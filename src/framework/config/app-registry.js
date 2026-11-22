@@ -151,7 +151,7 @@ function resolveAppByPath(pathname) {
 /**
  * 按请求 Host 解析所属应用
  *
- * 应用配置可选声明 `hosts: ['console.localhost', 'console.example.com']`。
+ * 应用配置可选声明 `hosts: ['admin.localhost', 'admin.example.com']`。
  * 用于"前端页面与 API 不同 host"的部署（API 网关统一域名），此时路径前缀指不准。
  *
  * @param {string} host 请求 Host（可带端口）

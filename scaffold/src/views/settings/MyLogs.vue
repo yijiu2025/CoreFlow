@@ -15,6 +15,7 @@ import { computed, onMounted, ref } from 'vue';
 import { History, RefreshCw, Search } from 'lucide-vue-next';
 import { myLogs } from '@/api/session';
 import type { MyLogRow } from '@/api/session';
+import { describeAudit } from '@/utils/audit-describe';
 import PersonalPage from '@/components/business/PersonalPage.vue';
 
 /** 时间档：value 是"往前多少小时"，null = 不限 */
@@ -124,6 +125,19 @@ function actionLabel(action: string): string {
   return action || '—';
 }
 
+/**
+ * 一行的人话描述
+ *
+ * 映射表在 `utils/audit-describe.ts`（管理端日志页也用它，两边措辞才不会分叉）。
+ * 只在渲染时算：一条记录只算一次，没必要在 `load()` 里多存一份派生字段。
+ *
+ * @param row 日志行
+ * @returns 中文描述；认不出的事件码为空串
+ */
+function detailText(row: MyLogRow): string {
+  return describeAudit(row.action, row.detail);
+}
+
 onMounted(() => {
   void load();
 });
@@ -167,11 +181,26 @@ onMounted(() => {
 
         <div class="table-wrap">
           <table class="table log-table">
+            <!--
+              列宽写死在 colgroup 里：`.table` 是 `table-layout: fixed`，不给宽度时每列
+              均分，「说明」这种长文本会被切得只剩几个字。说明列不写宽度 = 吃掉剩余空间。
+            -->
+            <colgroup>
+              <col style="width: 164px" />
+              <col style="width: 90px" />
+              <col style="width: 150px" />
+              <col />
+              <col style="width: 150px" />
+              <col style="width: 72px" />
+              <col style="width: 66px" />
+              <col style="width: 100px" />
+            </colgroup>
             <thead>
               <tr>
                 <th>时间</th>
                 <th>模块</th>
                 <th>动作</th>
+                <th>说明</th>
                 <th>请求</th>
                 <th>耗时</th>
                 <th>结果</th>
@@ -180,9 +209,11 @@ onMounted(() => {
             </thead>
             <tbody>
               <tr v-for="row in rows" :key="row.id">
-                <td class="mono">{{ when(row.created_at) }}</td>
+                <td class="mono" :title="when(row.created_at)">{{ when(row.created_at) }}</td>
                 <td :title="row.module">{{ row.module }}</td>
                 <td class="mono" :title="row.detail">{{ actionLabel(row.action) }}</td>
+                <!-- 说明为空（认不出的事件码）显示占位符，不留一格空白让人以为渲染崩了 -->
+                <td :title="detailText(row)">{{ detailText(row) || '—' }}</td>
                 <td class="mono req" :title="`${row.method} ${row.path}`">
                   <span v-if="row.method" class="req__verb">{{ row.method }}</span>
                   <span class="req__path">{{ row.path || '—' }}</span>
@@ -196,12 +227,12 @@ onMounted(() => {
               </tr>
 
               <tr v-if="loading">
-                <td colspan="7">
+                <td colspan="8">
                   <div class="empty">加载中…</div>
                 </td>
               </tr>
               <tr v-else-if="!rows.length && !error">
-                <td colspan="7" class="table-empty-cell">
+                <td colspan="8" class="table-empty-cell">
                   <div class="table-empty">
                     <History :size="24" aria-hidden="true" />
                     <p class="table-empty__title">这段时间没有操作记录</p>
@@ -218,12 +249,7 @@ onMounted(() => {
           <button class="btn btn--sm" type="button" :disabled="loading || pageNum <= 1" @click="turn(-1)">
             上一页
           </button>
-          <button
-            class="btn btn--sm"
-            type="button"
-            :disabled="loading || pageNum >= pageCount"
-            @click="turn(1)"
-          >
+          <button class="btn btn--sm" type="button" :disabled="loading || pageNum >= pageCount" @click="turn(1)">
             下一页
           </button>
         </footer>
@@ -252,6 +278,22 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+/*
+ * 只有搜索框参与伸缩，其余控件保持自然宽度
+ *
+ * `.select` 的全局规则是 `width: 100%`（为表单里的独占一行服务），放进 flex 行后
+ * 它的 flex-basis 按宽度算成"整个容器"，于是把「近 24 小时」拉成一米长、把「查询」
+ * 挤成一条细带 —— 这里钉死为内容宽，伸缩让给搜索框。
+ */
+.filters .select {
+  flex: none;
+  width: auto;
+}
+
+.filters > .btn {
+  flex: none;
 }
 
 .filters__search {

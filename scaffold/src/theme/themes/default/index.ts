@@ -7,7 +7,7 @@
  *
  * 结构：
  *   `themes/default/<设备>/<页面>/colors/<配色>/`  设备：standard / mobile
- *                                                 页面：console（后台壳）/ login（登录页）
+ *                                                 页面：admin（后台壳）/ login（登录页）
  *                                                 配色：white（浅）/ black（深）
  *
  * 🔴 `<页面>/` 下**没有**「版式」这一层：要另一种版式请新建包（如 `themes/compact/`）。

@@ -130,10 +130,10 @@ const MODES = [
  * 取「当前包 × 当前设备 × 壳页（console）」这一作用域 —— 配色记录是按
  * 「包 × 设备 × 页面」声明的，而设置页自己不住在任何一套配色下（它跟随外壳）。
  */
-const colorThemes = computed(() => listColorsOf(device.value, 'console', theme.packageId));
+const colorThemes = computed(() => listColorsOf(device.value, 'admin', theme.packageId));
 
 /** 当前生效的配色 id（含设备级覆盖，与注入同口径） */
-const currentColor = computed(() => theme.themeRecordFor(undefined, device.value, 'console').meta.id);
+const currentColor = computed(() => theme.themeRecordFor(undefined, device.value, 'admin').meta.id);
 
 /* ── 背景色：纯色那一格可以自己挑 ────────────────────────────
  * 走的是 `--mauth-bg` 的**覆盖项**，不另建存储。这样它天生与「自定义」那一档同源：
@@ -149,7 +149,7 @@ const isCustomBg = computed(() => Boolean(bgOverride.value));
 
 /** 取色器要的 hex：没自选时读当前配色自带的那份 */
 const bgHex = computed(() =>
-  toPickerHex(bgOverride.value || theme.themeRecordFor(undefined, device.value, 'console').tokens?.['--mauth-bg'] || '')
+  toPickerHex(bgOverride.value || theme.themeRecordFor(undefined, device.value, 'admin').tokens?.['--mauth-bg'] || '')
 );
 
 /**
@@ -162,18 +162,6 @@ const bgHex = computed(() =>
  */
 function thumbStyleOf(id: string): Record<string, string> | undefined {
   return id === 'none' ? { background: bgHex.value } : undefined;
-}
-
-/**
- * 图块描述
- *
- * 纯色自选之后「跟随配色自带的底色」就不成立了，改成把色值报出来。
- *
- * @param item 背景预设
- * @returns 描述文本
- */
-function descOf(item: { id: string; description: string }): string {
-  return item.id === 'none' && isCustomBg.value ? `自定义 ${bgHex.value}` : item.description;
 }
 
 /**
@@ -204,7 +192,7 @@ function resetBgColor(): void {
  * @returns 内联样式
  */
 function swatchOf(id: string): Record<string, string> {
-  const record = getThemeRecord({ id, device: device.value, pkg: theme.packageId, page: 'console' });
+  const record = getThemeRecord({ id, device: device.value, pkg: theme.packageId, page: 'admin' });
   const tokens = record.tokens ?? {};
   const bg = tokens['--mauth-bg'] ?? 'transparent';
   const primary = tokens['--mauth-primary'] ?? 'transparent';
@@ -223,17 +211,13 @@ const { packages, pick: pickPackage } = useThemePackage();
  * 缺一条就是"点了没反应"，那正是最容易被当成 bug 的形态。
  */
 const availPackages = computed(() =>
-  packages.filter(item => item.devices.includes(device.value) && item.pages.includes('console'))
+  packages.filter(item => item.devices.includes(device.value) && item.pages.includes('admin'))
 );
 </script>
 
 <template>
-  <!-- narrow：表单型设置页铺满整屏很难读，收在 820px 内；其余三页是表格，必须通栏 -->
-  <PersonalPage
-    title="外观与主题"
-    sub="背景、颜色、主题、自定义分四档配，互不干扰；选完即记住，刷新与换页都不会丢"
-    narrow
-  >
+  <!-- 通栏：与另外三个设置页保持同一条左边缘与同一宽度；内部图块自己限宽 -->
+  <PersonalPage title="外观与主题" sub="背景、颜色、主题、自定义分四档配，互不干扰；选完即记住，刷新与换页都不会丢">
     <div class="look">
       <!-- ① 背景 -->
       <section class="panel">
@@ -261,7 +245,6 @@ const availPackages = computed(() =>
                 <Check v-if="bg.currentId === item.id" :size="14" class="tile__check" />
               </span>
               <span class="tile__name">{{ item.name }}</span>
-              <span class="tile__desc">{{ descOf(item) }}</span>
             </button>
           </div>
 
@@ -293,8 +276,6 @@ const availPackages = computed(() =>
               还原
             </button>
           </div>
-
-          <p class="hint">「纯色」的底色可以自己挑；壁纸建议搭配深色配色，浅底上会比较抢。</p>
         </div>
       </section>
 
@@ -376,9 +357,7 @@ const availPackages = computed(() =>
             <template v-else-if="customInfo">
               主色 <b>{{ customInfo.primary }}</b> · 对当前底色 {{ customInfo.contrast.toFixed(1) }}:1（正文需 ≥ 4.5）。
             </template>
-            <template v-else>
-              点「自定义」可用任意色：主色会自动满足对比度要求，hover / 浅底 / 焦点环一并派生。
-            </template>
+            <template v-else> </template>
           </p>
 
           <p class="status" aria-live="polite">
@@ -404,7 +383,6 @@ const availPackages = computed(() =>
                 <Check v-if="currentColor === item.id" :size="14" class="tile__check" />
               </span>
               <span class="tile__name">{{ item.name }}</span>
-              <span class="tile__desc">{{ item.description }}</span>
             </button>
           </div>
         </div>
@@ -437,7 +415,6 @@ const availPackages = computed(() =>
               {{ item.name }}
             </button>
           </div>
-          <p class="hint">密度只改行高与内距（一屏放多少内容），不动字号与配色，可与任意外观组合。</p>
 
           <p class="field-label">版式</p>
           <div class="tiles" role="radiogroup" aria-label="版式">
@@ -454,13 +431,8 @@ const availPackages = computed(() =>
                 <Check v-if="theme.packageId === item.id" :size="14" class="tile__check" />
               </span>
               <span class="tile__name">{{ item.name }}</span>
-              <span class="tile__desc">{{ item.description }}</span>
             </button>
           </div>
-          <p class="hint">
-            版式列表只含<b>当前设备有后台壳版式</b>的包（桌面上不显示只有手机端的口袋版）。 版式 =
-            布局：只换颜色请用上面的「颜色主题」；安装 / 创建包需要在代码里加目录。
-          </p>
         </div>
       </section>
 
@@ -491,7 +463,7 @@ const availPackages = computed(() =>
 .look {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
 /* ── 三段行 ─────────────────────────────────────────────── */
@@ -660,18 +632,28 @@ const availPackages = computed(() =>
 }
 
 /* ── 图块（背景 / 颜色主题 / 版式）────────────────────────── */
+/*
+ * flex + 固定卡片宽度，**不用** grid 的 `1fr`
+ *
+ * 上一版是 `repeat(auto-fit, minmax(150px, 1fr))`：只有两张卡时它们各分到 700px，
+ * 缩略图变成一条横向的宽带、文字孤零零挂在下面 —— 用户的原话是"不能无脑拉宽"。
+ * 卡片宽度的判据应该是"缩略图的比例"，与容器宽度无关，所以这里写死 168px，
+ * 剩下的空间就让它空着（右侧留白比一张被拉变形的卡片好看）。
+ */
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 14px;
 }
 
 .tile {
   display: flex;
+  flex: 0 0 168px;
   flex-direction: column;
   align-items: flex-start;
   gap: 3px;
+  width: 168px;
   padding: 8px;
   border: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius-sm);
@@ -696,8 +678,13 @@ const availPackages = computed(() =>
   display: grid;
   place-items: center;
   width: 100%;
-  height: 52px;
-  margin-bottom: 4px;
+  /*
+   * 缩略图比例钉死 16:9：高度跟卡片宽度走，不再手写 52px。
+   * 旧的三种缩略图各有一个高度（52 / 34 / 34），并排时三张图比例不同，
+   * 行高参差不齐；统一比例后"图上名下"的卡片形状是一致的。
+   */
+  aspect-ratio: 16 / 9;
+  margin-bottom: 6px;
   border-radius: 6px;
   background: var(--mauth-surface-2);
   box-shadow: inset 0 0 0 1px var(--mauth-border);
@@ -725,12 +712,7 @@ const availPackages = computed(() =>
   box-shadow: 0 1px 4px rgba(16, 20, 24, 0.12);
 }
 
-.tile__thumb--color {
-  height: 34px;
-}
-
 .tile__thumb--pkg {
-  height: 34px;
   background: linear-gradient(135deg, var(--mauth-primary-soft), var(--mauth-surface-2));
 }
 
@@ -753,25 +735,9 @@ const availPackages = computed(() =>
   box-shadow: 0 0 0 1.5px var(--mauth-surface);
 }
 
-/* 配色 / 版式的缩略图只有 34px 高：徽标跟着小一号，否则占了小半张图 */
-.tile__thumb--color .tile__check,
-.tile__thumb--pkg .tile__check {
-  top: 4px;
-  right: 4px;
-  width: 15px;
-  height: 15px;
-  padding: 2px;
-}
-
 .tile__name {
   font-size: 13px;
   font-weight: 600;
-}
-
-.tile__desc {
-  color: var(--mauth-text-soft);
-  font-size: 11.5px;
-  line-height: 1.45;
 }
 
 /* ── 背景色（纯色那格）────────────────────────────────────── */
@@ -926,14 +892,14 @@ const availPackages = computed(() =>
 
 /* ── 窄屏 ─────────────────────────────────────────────────── */
 /*
- * 图块最小 150px：手机上一行只放得下 1 个，卡片被拉成整行宽、缩略图还是 52px 高，
- * 比例就散了。窄屏固定两列（每格 ~145px），和桌面上看到的是同一个比例。
+ * 卡片的 168px 是桌面尺寸；手机上把固定宽改成"一行两张、均分可用宽度"。
+ * 不用固定宽是因为 320px 屏放两张 168 会横向溢出 —— 溢出比略窄的卡片难看得多。
  */
 @media (max-width: 560px) {
-  .tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .tile {
+    flex: 1 1 calc(50% - 5px);
+    width: auto;
   }
-
   /*
    * 设置行：名称与说明独占一行，右侧那组（值 / 色块 / 还原）落到第二行靠右。
    * 不这样做的话，说明文字会被挤成窄窄一条、"选完 / 即时生效"断在词中间。

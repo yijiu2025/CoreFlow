@@ -20,6 +20,13 @@ const props = defineProps<{ ctx: ProfileViewContext }>();
  */
 const {
   userName,
+  username,
+  usernameDraft,
+  usernameError,
+  usernameSaved,
+  usernameDirty,
+  savingUsername,
+  submitUsername,
   nickname,
   avatar,
   avatarBroken,
@@ -70,38 +77,72 @@ const {
       </header>
 
       <div class="panel__body">
+        <!--
+          身份区：头像在左、字段在右，两列各管一件事。
+          旧版把「头像」也做成一个 label 字段塞进右侧网格，于是 昵称输入框被拉满整行、
+          上传按钮挤在中间，看不出哪个是主操作 —— 头像本来就该跟头像按钮在一起。
+        -->
         <div class="identity">
-          <span class="identity__avatar">
-            <!--
-              加载失败（文件被清理 / 反向代理漏配）时回落到首字母，
-              不要留一个裂图占位符 —— 那看起来像页面坏了，而不像"没设置头像"。
-            -->
-            <img v-if="avatar && !avatarBroken" :src="avatar" alt="" @error="avatarBroken = true" />
-            <span v-else>{{ (nickname || userName || 'U').slice(0, 1).toUpperCase() }}</span>
-          </span>
-          <div class="identity__fields">
-            <label class="field">
-              <span class="field__label">昵称（留空 = 用账号名）</span>
-              <input v-model="nickname" class="input" maxlength="64" :placeholder="userName || ''" />
-            </label>
-            <div class="field">
-              <span class="field__label">头像</span>
-              <div class="avatar-actions">
-                <button class="btn btn--sm" type="button" :disabled="uploading" @click="fileInput?.click()">
-                  {{ uploading ? '上传中…' : '上传图片' }}
-                </button>
-                <button v-if="avatar" class="btn btn--ghost btn--sm" type="button" @click="clearAvatar">移除</button>
-                <span class="avatar-hint">JPG / PNG / WebP，≤ 2MB</span>
-              </div>
-              <input
-                ref="fileInput"
-                class="visually-hidden"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                @change="onPickAvatar"
-              />
-              <p v-if="avatarError" class="status--error avatar-hint">{{ avatarError }}</p>
+          <div class="identity__avatar-col">
+            <span class="identity__avatar">
+              <!--
+                加载失败（文件被清理 / 反向代理漏配）时回落到首字母，
+                不要留一个裂图占位符 —— 那看起来像页面坏了，而不像"没设置头像"。
+              -->
+              <img v-if="avatar && !avatarBroken" :src="avatar" alt="" @error="avatarBroken = true" />
+              <span v-else>{{ (nickname || userName || 'U').slice(0, 1).toUpperCase() }}</span>
+            </span>
+            <div class="identity__avatar-actions">
+              <button class="btn btn--sm" type="button" :disabled="uploading" @click="fileInput?.click()">
+                {{ uploading ? '上传中…' : avatar ? '更换' : '上传' }}
+              </button>
+              <button v-if="avatar" class="btn btn--ghost btn--sm" type="button" @click="clearAvatar">移除</button>
             </div>
+            <span class="identity__hint">JPG / PNG / WebP，≤ 2MB</span>
+            <input
+              ref="fileInput"
+              class="visually-hidden"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              @change="onPickAvatar"
+            />
+          </div>
+
+          <div class="identity__fields">
+            <!--
+              两个字段**必须**先讲清分工，否则用户不知道该改哪个：
+              昵称 = 显示名（顶栏 / 操作记录 / 通知收件人），改了不影响登录；
+              账号名 = 登录凭据（用户名登录、找回密码按它找人），改完下次要用新名字。
+            -->
+            <label class="field identity__field">
+              <span class="field__label">昵称（显示名）</span>
+              <input v-model="nickname" class="input" maxlength="64" :placeholder="userName || ''" />
+              <span class="identity__hint">只用来显示：顶栏、操作记录与通知收件人里看到的名字，改了不影响登录</span>
+            </label>
+
+            <div class="field identity__field">
+              <span class="field__label">账号名（登录用）</span>
+              <div class="identity__username">
+                <input v-model="usernameDraft" class="input" maxlength="50" autocomplete="username" />
+                <button
+                  class="btn btn--sm"
+                  type="button"
+                  :disabled="!usernameDirty || savingUsername"
+                  @click="submitUsername"
+                >
+                  {{ savingUsername ? '保存中…' : '保存' }}
+                </button>
+              </div>
+              <span v-if="usernameSaved" class="identity__hint identity__hint--ok">
+                已保存：下次登录请使用新账号名「{{ username }}」
+              </span>
+              <span v-else-if="usernameError" class="identity__hint identity__hint--error">{{ usernameError }}</span>
+              <span v-else class="identity__hint">
+                登录用的唯一标识，可改但要做重名检查；会话不断开，下次登录用新账号名
+              </span>
+            </div>
+
+            <p v-if="avatarError" class="status--error identity__hint">{{ avatarError }}</p>
           </div>
         </div>
         <p class="status" aria-live="polite">
@@ -227,7 +268,18 @@ const {
 .profile {
   display: flex;
   flex-direction: column;
+  /*
+   * 间距只由 gap 出：页头是全局 `.page__head`（自带 `margin-bottom: 18px`），
+   * 这里叠 gap 会把间距变成 18+16。归零后与 `PersonalPage` 完全一致 ——
+   * 此前本页三块（头像 / 外观入口 / 登录设备）之间没有 gap，两张卡片边框直接
+   * 贴在一起，看着像"一张卡片中间有条裂缝"。
+   */
+  gap: 16px;
   min-width: 0;
+}
+
+.profile > .page__head {
+  margin-bottom: 0;
 }
 
 .profile__heading {
@@ -441,23 +493,38 @@ const {
 }
 
 /* 个人资料：头像预览 + 两个字段 */
+/*
+ * 身份区：头像一列（固定宽、不参与拉伸）+ 字段一列（可伸缩但限宽）
+ *
+ * 旧版是"头像 + 两列自动网格"，`auto-fit minmax(200px,1fr)` 在 1400px 下会把昵称
+ * 输入框拉到整行、把头像按钮挤到中间 —— 输入框宽度与内容无关，读起来很散。
+ */
 .identity {
   display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.identity__avatar-col {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
+  width: 96px;
 }
 
 .identity__avatar {
   display: grid;
   place-items: center;
   flex: none;
-  width: 56px;
-  height: 56px;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   overflow: hidden;
   background: var(--mauth-primary-soft);
   color: var(--mauth-primary);
-  font-size: 20px;
+  font-size: 26px;
   font-weight: 650;
 }
 
@@ -467,23 +534,67 @@ const {
   object-fit: cover;
 }
 
-.identity__fields {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px;
+.identity__avatar-actions {
+  display: flex;
+  gap: 6px;
 }
 
-.avatar-actions {
+/* 头像列只有 96px：两个按钮挤在一起时让文字换行而不是撑破面板 */
+.identity__avatar-actions .btn {
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.identity__fields {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 字段不铺满整行：输入框宽到能看清一段完整昵称就够，再宽只是空 */
+.identity__field {
+  max-width: 420px;
+}
+
+/* 账号名一行：输入框 + 保存按钮；按钮不与输入框等宽，贴着放 */
+.identity__username {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.avatar-hint {
-  font-size: 11.5px;
+.identity__username .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.identity__username .btn {
+  flex: none;
+}
+
+.identity__hint {
   color: var(--mauth-text-faint);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.identity__hint--ok {
+  color: var(--mauth-success);
+}
+
+.identity__hint--error {
+  color: var(--mauth-danger);
+}
+
+.identity__hint :deep(a) {
+  color: var(--mauth-primary);
+  text-decoration: none;
+}
+
+.identity__hint :deep(a:hover) {
+  text-decoration: underline;
 }
 
 /* 隐藏的文件选择框：仍可被 click() 触发，但不占位（display:none 在部分浏览器会拒绝打开选择器） */

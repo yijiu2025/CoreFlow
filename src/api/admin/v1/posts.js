@@ -12,8 +12,8 @@
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
-import postDao from '../../../app/admin/console/dao/post.dao.js';
-import { withFail } from '../../../app/admin/console/utils/respond.js';
+import postDao from '../../../app/admin/dao/post.dao.js';
+import { withFail } from '../../../app/admin/utils/respond.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
 
 /** 岗位写入字段 schema */
@@ -61,7 +61,7 @@ async function audit(request, type, details) {
     userId: request.state?.user?.userId ? Number(request.state.user.userId) : null,
     ip: request.ip,
     userAgent: request.headers['user-agent'] || '',
-    appId: 'console',
+    appId: 'admin',
     details
   });
 }

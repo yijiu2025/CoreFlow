@@ -13,12 +13,12 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
 import { actionMetaRegistry } from '../../../framework/security/pbac/index.js';
-import menuDao from '../../../app/admin/console/dao/menu.dao.js';
-import { getActorScope } from '../../../app/admin/console/services/access-scope.service.js';
-import { appNameOf, canConfigureApp } from '../../../app/admin/console/services/menu-scope.service.js';
-import { assertMenuDeclaresPermission } from '../../../app/admin/console/services/menu-visibility.service.js';
-import { invalidateButtonGrants } from '../../../app/admin/console/services/button-grant.service.js';
-import { withFail } from '../../../app/admin/console/utils/respond.js';
+import menuDao from '../../../app/admin/dao/menu.dao.js';
+import { getActorScope } from '../../../app/admin/services/access-scope.service.js';
+import { appNameOf, canConfigureApp } from '../../../app/admin/services/menu-scope.service.js';
+import { assertMenuDeclaresPermission } from '../../../app/admin/services/menu-visibility.service.js';
+import { invalidateButtonGrants } from '../../../app/admin/services/button-grant.service.js';
+import { withFail } from '../../../app/admin/utils/respond.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
 
 /** 菜单写入字段 schema（创建 / 编辑共用） */
@@ -175,7 +175,7 @@ async function audit(request, type, details) {
     userId: request.state?.user?.userId ? Number(request.state.user.userId) : null,
     ip: request.ip,
     userAgent: request.headers['user-agent'] || '',
-    appId: 'console',
+    appId: 'admin',
     details
   });
 }

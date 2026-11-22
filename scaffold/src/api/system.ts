@@ -285,7 +285,7 @@ export function permissionCatalog(): Promise<
  * 某用户的所有设备会话
  *
  * 🔴 路径**不走** `BASE`：会话管理挂在 user 域（`/admin/user/v1/sessions/*`），
- *    与 console 的 `/admin/v1` 是两个前缀。拼错会 404，而 404 在这里
+ *    与后台的 `/admin/v1` 是两个前缀。拼错会 404，而 404 在这里
  *    很容易被当成"这个人没有设备"。
  *
  * @param query userId 为数字主键（后端明确拒绝 uid/UUID）

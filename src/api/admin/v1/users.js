@@ -27,7 +27,7 @@
  *
  * 🔴 **二次验证默认是邮箱验证码，不是密码**：本仓大量账号用邮箱验证码登录、从没设过
  *    密码，对它们密码框是死路。密码只在"绑了密码但没绑邮箱"时作为后备
- *    （`app/admin/console/services/stepup.service.js`）。
+ *    （`app/admin/services/stepup.service.js`）。
  *
  * 🔴 **仍然没有「重置密码」**，这是刻意的：管理员代改密码等于绕过"本人知情"，
  *    谁都能悄悄接管任意下级账号，前面所有职级限制都会失效。密码只能本人改 ——
@@ -45,10 +45,10 @@
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
-import userDao from '../../../app/admin/console/dao/user.dao.js';
-import roleDao from '../../../app/admin/console/dao/role.dao.js';
-import deptDao from '../../../app/admin/console/dao/dept.dao.js';
-import grantDao from '../../../app/admin/console/dao/grant.dao.js';
+import userDao from '../../../app/admin/dao/user.dao.js';
+import roleDao from '../../../app/admin/dao/role.dao.js';
+import deptDao from '../../../app/admin/dao/dept.dao.js';
+import grantDao from '../../../app/admin/dao/grant.dao.js';
 import {
   appLabel,
   canWriteApp,
@@ -59,18 +59,18 @@ import {
   assertGrantable,
   assertCanSetRank,
   planRoleChange
-} from '../../../app/admin/console/services/access-scope.service.js';
-import { describeCurrentAccess } from '../../../app/admin/console/services/user-access.service.js';
-import userProfileService from '../../../app/admin/console/services/user-profile.service.js';
-import { resolveDataScope, assertDeptWritable } from '../../../app/admin/console/services/data-scope.service.js';
+} from '../../../app/admin/services/access-scope.service.js';
+import { describeCurrentAccess } from '../../../app/admin/services/user-access.service.js';
+import userProfileService from '../../../app/admin/services/user-profile.service.js';
+import { resolveDataScope, assertDeptWritable } from '../../../app/admin/services/data-scope.service.js';
 import {
   buildRoleLookup,
   resolveImportRoles,
   importFingerprint
-} from '../../../app/admin/console/services/import-roles.service.js';
-import userDangerService from '../../../app/admin/console/services/user-danger.service.js';
-import stepUpService from '../../../app/admin/console/services/stepup.service.js';
-import { withFail } from '../../../app/admin/console/utils/respond.js';
+} from '../../../app/admin/services/import-roles.service.js';
+import userDangerService from '../../../app/admin/services/user-danger.service.js';
+import stepUpService from '../../../app/admin/services/stepup.service.js';
+import { withFail } from '../../../app/admin/utils/respond.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
 import { listAppIds } from '../../../framework/config/app-registry.js';
 import {
@@ -79,7 +79,7 @@ import {
   diffProfile,
   roleNamesOf,
   statusText
-} from '../../../app/admin/console/services/user-audit.service.js';
+} from '../../../app/admin/services/user-audit.service.js';
 
 /**
  * 二次验证凭据（三个高危写接口共用）
@@ -563,7 +563,7 @@ async function registerUserRoutes(fastify) {
             userId: operatorId || null,
             ip: request.ip,
             userAgent: request.headers['user-agent'] || '',
-            appId: 'console',
+            appId: 'admin',
             details: {
               targetId,
               targetUid: targetUser?.uid || null,
@@ -864,7 +864,7 @@ async function registerUserRoutes(fastify) {
         userId: operator.id,
         ip: request.ip,
         userAgent: request.headers?.['user-agent'] || '',
-        appId: 'console',
+        appId: 'admin',
         details: { total: rows.length, created: created.length, failed: failed.length, stepUp: stepUpMethod }
       });
 

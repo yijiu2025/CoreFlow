@@ -17,9 +17,30 @@
  * @author yijiu2025
  * @since 2026-11-22
  */
-import { computed, onMounted, ref } from 'vue';
-import { AlertTriangle, Check, Copy, Globe, KeyRound, Link2, Lock, Plus, Trash2, Unlink } from 'lucide-vue-next';
-import { createMyToken, listMyIdentities, listMyTokens, revokeMyToken, unbindMyIdentity } from '@/api/user-center';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  Globe,
+  KeyRound,
+  Link2,
+  Lock,
+  Mail,
+  Plus,
+  Trash2,
+  Unlink,
+  X
+} from 'lucide-vue-next';
+import {
+  authorizeMyIdentityBind,
+  createMyToken,
+  listMyIdentities,
+  listMyTokens,
+  revokeMyToken,
+  unbindMyIdentity
+} from '@/api/user-center';
 import type {
   ApiTokenCreated,
   ApiTokenRow,
@@ -27,8 +48,12 @@ import type {
   IdentityProviderOption,
   TokenScopeOption
 } from '@/api/user-center';
-import { changePassword } from '@/api/session';
+import { changePassword, sendResetLink } from '@/api/session';
+import { generateCaptcha, verifyCaptcha } from '@/api/verify';
+import type { Captcha } from '@/api/verify';
+import { useMaskDismiss } from '@/composables/useMaskDismiss';
 import PersonalPage from '@/components/business/PersonalPage.vue';
+import { useAuthStore } from '@/stores/auth';
 import { useConfirmStore } from '@/stores/confirm';
 import { useToastStore } from '@/stores/toast';
 
@@ -36,6 +61,7 @@ type Tab = 'tokens' | 'password' | 'identities';
 
 const toast = useToastStore();
 const confirmStore = useConfirmStore();
+const auth = useAuthStore();
 
 /** 当前页签 */
 const tab = ref<Tab>('tokens');
@@ -53,6 +79,7 @@ function selectTab(next: Tab): void {
   if (next === 'identities' && !identitiesLoaded.value && !identitiesLoading.value) {
     void loadIdentities();
   }
+  /* 图形码搬到弹窗里了：打开弹窗时才加载，这里不再预取 */
 }
 
 /* ── 访问令牌 ─────────────────────────────────────────────── */
@@ -237,6 +264,96 @@ const unbindingId = ref<number | null>(null);
 /** 尚未绑定的 provider（已绑定的不出现在"可绑定"列表里，避免重复入口） */
 const unboundProviders = computed(() => providers.value.filter(item => !item.bound));
 
+/** 正在发起绑定的 provider（防连点，同时决定按钮文案） */
+const bindingProvider = ref<string | null>(null);
+
+/** 轮询弹窗关闭的定时器（组件卸载时统一清掉，避免定时器泄漏） */
+const popupTimers = new Set<number>();
+
+/** 关掉全部轮询定时器 */
+function clearPopupTimers(): void {
+  for (const timer of popupTimers) window.clearInterval(timer);
+  popupTimers.clear();
+}
+
+/**
+ * 等弹窗被关闭
+ *
+ * 回调页在服务端渲染（浏览器 302 过来，拿不到 SPA 的上下文），它自己处理完就
+ * `window.close()`；这里只负责"关了之后刷新列表"。不传 `postMessage`：
+ * 跨域消息要指定 targetOrigin，而打开方 origin 与回调方 origin 不同，
+ * 用 `'*'` 就变成任何页面都能伪造一个"绑定成功"，反而更差。
+ *
+ * @param popup 弹窗窗口对象
+ */
+function waitForPopupClose(popup: Window): Promise<void> {
+  return new Promise<void>(resolve => {
+    const timer = window.setInterval(() => {
+      if (!popup.closed) return;
+      window.clearInterval(timer);
+      popupTimers.delete(timer);
+      resolve();
+    }, 500);
+    popupTimers.add(timer);
+    // 兜底：5 分钟后停止轮询（用户可能把弹窗丢在一边不管）
+    const guard = window.setTimeout(
+      () => {
+        window.clearInterval(timer);
+        popupTimers.delete(timer);
+        resolve();
+      },
+      5 * 60 * 1000
+    );
+    popupTimers.add(guard);
+  });
+}
+
+/**
+ * 发起绑定：弹窗打开第三方授权页 → 用户授权 → 回调页自关 → 刷新列表
+ *
+ * 🔴 弹窗必须在 `await` **之前**打开，否则浏览器会认为不是用户手势而拦掉；
+ *    因此先开一张空白页，拿到地址后再 `location.replace` 过去。
+ *
+ * @param item 可绑定平台
+ */
+async function bindIdentity(item: IdentityProviderOption): Promise<void> {
+  if (bindingProvider.value) return;
+  bindingProvider.value = item.provider;
+  identitiesError.value = '';
+
+  const popup = window.open('about:blank', 'identity-bind', 'width=520,height=680');
+  if (!popup) {
+    identitiesError.value = '浏览器拦截了弹窗，请允许本站弹窗后重试';
+    bindingProvider.value = null;
+    return;
+  }
+
+  try {
+    const data = await authorizeMyIdentityBind(item.provider);
+    popup.location.replace(data.authorizeUrl);
+    await waitForPopupClose(popup);
+    await loadIdentities();
+    // 绑定结果由回调页展示，这里只提示"已完成"或"未完成"（用户可能中途关掉）
+    const bound = identities.value.some(row => row.provider === item.provider);
+    if (bound) toast.push(`已绑定${item.label}`);
+    else toast.push('未完成绑定');
+  } catch (err) {
+    popup.close();
+    identitiesError.value = err instanceof Error ? err.message : '发起绑定失败';
+  } finally {
+    bindingProvider.value = null;
+  }
+}
+
+onBeforeUnmount(clearPopupTimers);
+/* 倒计时定时器必须随页面卸载清掉：留在后台每秒醒一次，也不会有第二次用到它 */
+onBeforeUnmount(() => {
+  if (resendTimer) {
+    clearInterval(resendTimer);
+    resendTimer = null;
+  }
+});
+
 /** 拉我的第三方绑定 */
 async function loadIdentities(): Promise<void> {
   identitiesLoading.value = true;
@@ -299,6 +416,161 @@ const confirmPassword = ref('');
 const changingPwd = ref(false);
 const pwdError = ref('');
 
+/* ── 改密的第二道闸：图形验证码（弹窗）+ 两种改密方式 ────────
+ *
+ * 为什么图形码要弹窗：它是"确认是本人再发信"的一次性闸门，不是常驻表单字段。
+ * 塞在表单格子里时它平时不可见（还没到发信那步），占着格子又看不清 ——
+ * 弹窗把它放到"要点发送的那一刻"，图片也放得更大。
+ *
+ * 两种方式的分工：
+ *   · 邮箱验证码 —— 记得当前密码，想换个密码：旧密码 + 邮箱码双确认，当场生效；
+ *   · 邮件恢复链接 —— 忘了当前密码：发一封带一次性链接的邮件（30 分钟），点开在
+ *     新页面设新密码。链接页在登录应用里（后端 `send-reset-link` 原生支持）。
+ *
+ * 两条路的顺序都一样：图形码验证通过 → 才允许发邮件 → 邮箱码/链接验证 → 才允许提交。
+ */
+const boundEmail = computed(() => auth.me?.email || '');
+/** 当前改密方式：code = 邮箱验证码（当场改）；link = 邮件恢复链接（去邮件里改） */
+const pwdMode = ref<'code' | 'link'>('code');
+
+const captcha = ref<Captcha | null>(null);
+const captchaValue = ref('');
+const captchaLoading = ref(false);
+const captchaError = ref('');
+/** 弹窗开关 */
+const captchaOpen = ref(false);
+/** 弹窗确认后要做的动作：发邮箱码（当场改密）或发恢复链接 */
+const captchaAction = ref<'send-code' | 'send-link'>('send-code');
+const emailCode = ref('');
+const emailSending = ref(false);
+const linkSending = ref(false);
+/** 发码冷却剩余秒数（后端 60s 一条，倒计时只是把规则提前显示出来） */
+const resendIn = ref(0);
+let resendTimer: ReturnType<typeof setInterval> | null = null;
+/** 发码时用的那张图形码标识：邮箱码与它绑定，提交时必须回传同一个 */
+const sentCaptchaKey = ref('');
+
+/**
+ * 换一张图形验证码
+ *
+ * 失败不清空旧图：清掉会让弹窗里变成一块空白，用户不知道是"没加载"还是"没图"。
+ *
+ * @returns {Promise<void>}
+ */
+async function loadCaptcha(): Promise<void> {
+  captchaLoading.value = true;
+  captchaError.value = '';
+  try {
+    captcha.value = await generateCaptcha();
+  } catch (err) {
+    captchaError.value = err instanceof Error ? err.message : '验证码加载失败';
+  } finally {
+    captchaLoading.value = false;
+  }
+}
+
+/**
+ * 打开图形验证弹窗
+ *
+ * @param action 确认后要执行的动作
+ */
+function openCaptcha(action: 'send-code' | 'send-link'): void {
+  pwdError.value = '';
+  if (!boundEmail.value) {
+    pwdError.value = '当前账号没有绑定邮箱，无法使用邮箱方式改密';
+    return;
+  }
+  captchaAction.value = action;
+  captchaValue.value = '';
+  captchaError.value = '';
+  captchaOpen.value = true;
+  /* 每次弹窗都是新的一张：旧图可能已被消费（一次性） */
+  void loadCaptcha();
+}
+
+/* 三个弹窗的遮罩关闭都要防"按住内部拖到弹窗外"误关（见 useMaskDismiss 注释） */
+const captchaMask = useMaskDismiss(closeCaptcha);
+const createMask = useMaskDismiss(() => (createOpen.value = false));
+const secretMask = useMaskDismiss(closeSecret);
+
+function closeCaptcha(): void {
+  captchaOpen.value = false;
+  captchaValue.value = '';
+}
+
+/** 开始重发倒计时 */
+function startResendCountdown(seconds = 60): void {
+  if (resendTimer) clearInterval(resendTimer);
+  resendIn.value = seconds;
+  resendTimer = setInterval(() => {
+    resendIn.value -= 1;
+    if (resendIn.value <= 0 && resendTimer) {
+      clearInterval(resendTimer);
+      resendTimer = null;
+    }
+  }, 1000);
+}
+
+/**
+ * 弹窗确认：校验图形码，并按动作继续
+ *
+ * `send-code`：verify-captcha 带 email，校验通过**当场发出**邮箱码（一次请求两件事）。
+ * `send-link`：verify-captcha 只标记"人已验证"，真正的发信由 `send-reset-link`
+ * 完成 —— 它要求 captchaKey 处于已验证状态并消费掉（防脚本刷邮件）。
+ *
+ * @returns {Promise<void>}
+ */
+async function confirmCaptcha(): Promise<void> {
+  if (captchaLoading.value || emailSending.value || linkSending.value) return;
+  if (!captcha.value) {
+    captchaError.value = '验证码还没加载出来，请点图片重试';
+    return;
+  }
+  if (!captchaValue.value.trim()) {
+    captchaError.value = '请填写图形验证码';
+    return;
+  }
+
+  try {
+    if (captchaAction.value === 'send-code') {
+      emailSending.value = true;
+      const result = await verifyCaptcha({
+        captchaKey: captcha.value.captchaKey,
+        captchaValue: captchaValue.value.trim(),
+        email: boundEmail.value
+      });
+      if (!result.emailSent) {
+        captchaError.value = '验证通过，但邮件没发出去，请联系管理员检查邮件服务';
+        return;
+      }
+      sentCaptchaKey.value = captcha.value.captchaKey;
+      captchaOpen.value = false;
+      captchaValue.value = '';
+      toast.push(`验证码已发送到 ${boundEmail.value}`);
+      startResendCountdown(60);
+    } else {
+      linkSending.value = true;
+      await verifyCaptcha({
+        captchaKey: captcha.value.captchaKey,
+        captchaValue: captchaValue.value.trim()
+      });
+      /* 服务端会消费这张已验证的图形码；发送后本地的它也随之作废 */
+      await sendResetLink(boundEmail.value, captcha.value.captchaKey);
+      captchaOpen.value = false;
+      captchaValue.value = '';
+      toast.push('重置链接已发送，请到邮箱查收（注意垃圾箱）');
+    }
+  } catch (err) {
+    captchaError.value = err instanceof Error ? err.message : '发送失败';
+    /* 图形码错了也换一张：同一张反复试只会一直错 */
+    await loadCaptcha();
+    captchaValue.value = '';
+  } finally {
+    emailSending.value = false;
+    linkSending.value = false;
+  }
+}
+
 /** 两次输入是否不一致（只在确认框有内容时提示，不打断输入过程） */
 const pwdMismatch = computed(() => confirmPassword.value.length > 0 && confirmPassword.value !== newPassword.value);
 
@@ -330,14 +602,30 @@ async function submitPassword(): Promise<void> {
     pwdError.value = '新密码不能与当前密码相同';
     return;
   }
+  /*
+   * 邮箱码在前端也挡一道：不是为了安全（安全由服务端判），而是避免"填完三个框、
+   * 点了按钮、等一个来回"才被告知少填一个 —— 这一层的价值是省一次往返。
+   */
+  if (boundEmail.value && !emailCode.value.trim()) {
+    pwdError.value = '请输入邮箱验证码';
+    return;
+  }
 
   changingPwd.value = true;
   try {
-    await changePassword(oldPassword.value, newPassword.value);
+    await changePassword(
+      oldPassword.value,
+      newPassword.value,
+      boundEmail.value ? emailCode.value.trim() : undefined,
+      boundEmail.value ? sentCaptchaKey.value : undefined
+    );
     toast.push('密码已更新，其它设备仍保持登录');
     oldPassword.value = '';
     newPassword.value = '';
     confirmPassword.value = '';
+    emailCode.value = '';
+    sentCaptchaKey.value = '';
+    if (boundEmail.value) await loadCaptcha();
   } catch (err) {
     pwdError.value = err instanceof Error ? err.message : '修改失败';
   } finally {
@@ -446,7 +734,8 @@ onMounted(loadTokens);
           用于脚本 / 第三方调用，权限等同你本人（除全局通配）。令牌一旦泄露等于账号泄露，请像密码一样保管。
         </p>
         <p class="hint">
-          调用方式：在请求头带上 <code class="mono">Authorization: Bearer &lt;令牌&gt;</code>。接口权限仍按你当前的角色判定，
+          调用方式：在请求头带上
+          <code class="mono">Authorization: Bearer &lt;令牌&gt;</code>。接口权限仍按你当前的角色判定，
           角色被收回后令牌随之失效；令牌本身可在下方随时删除。
         </p>
         <p v-if="tokensError" class="field__error">{{ tokensError }}</p>
@@ -522,49 +811,197 @@ onMounted(loadTokens);
       </header>
 
       <div class="panel__body">
-        <div class="pwd-grid">
-          <label class="field">
-            <span class="field__label">当前密码</span>
-            <input v-model="oldPassword" class="input" type="password" autocomplete="current-password" />
-          </label>
-          <label class="field">
-            <span class="field__label">新密码</span>
-            <input
-              v-model="newPassword"
-              class="input"
-              type="password"
-              autocomplete="new-password"
-              placeholder="至少 8 位"
-            />
-          </label>
-          <label class="field">
-            <span class="field__label">确认新密码</span>
-            <input
-              v-model="confirmPassword"
-              class="input"
-              type="password"
-              autocomplete="new-password"
-              @keyup.enter="submitPassword"
-            />
-            <span v-if="pwdMismatch" class="field__error">两次输入的新密码不一致</span>
-          </label>
-        </div>
-
-        <p v-if="pwdError" class="field__error">{{ pwdError }}</p>
-
-        <div class="pwd-foot">
-          <button class="btn btn--primary btn--sm" type="button" :disabled="changingPwd" @click="submitPassword">
-            <Lock :size="14" aria-hidden="true" />
-            {{ changingPwd ? '提交中…' : '更新密码' }}
+        <!--
+          方式切换：两种改密路径服务两种处境 ——
+          记得旧密码 → 邮箱验证码当场改；忘了旧密码 → 邮件链接去邮件里改。
+        -->
+        <div class="tabbar pwd-mode" role="tablist" aria-label="改密方式">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="pwdMode === 'code'"
+            :class="['tab', { 'is-on': pwdMode === 'code' }]"
+            @click="pwdMode = 'code'"
+          >
+            邮箱验证码
           </button>
-          <span class="field__hint">密码强度由服务端判定（长度 / 字符类型）；这里只挡"两次不一致"这类明显错误。</span>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="pwdMode === 'link'"
+            :class="['tab', { 'is-on': pwdMode === 'link' }]"
+            @click="pwdMode = 'link'"
+          >
+            邮件恢复链接
+          </button>
         </div>
+
+        <!-- ── 方式一：验证码当场改 ── -->
+        <template v-if="pwdMode === 'code'">
+          <!--
+            两列网格：密码三项占三格。`1fr` 在通栏面板里会跟着面板变宽（1400px 下每格
+            450px+），而密码框里最多二十来个字符 —— 这里给两列各封顶 300px。
+          -->
+          <div class="pwd-grid">
+            <label class="field">
+              <span class="field__label">当前密码</span>
+              <input v-model="oldPassword" class="input" type="password" autocomplete="current-password" />
+            </label>
+            <label class="field">
+              <span class="field__label">新密码</span>
+              <input
+                v-model="newPassword"
+                class="input"
+                type="password"
+                autocomplete="new-password"
+                placeholder="至少 8 位"
+              />
+            </label>
+            <label class="field">
+              <span class="field__label">确认新密码</span>
+              <input
+                v-model="confirmPassword"
+                class="input"
+                type="password"
+                autocomplete="new-password"
+                @keyup.enter="submitPassword"
+              />
+              <span v-if="pwdMismatch" class="field__error">两次输入的新密码不一致</span>
+            </label>
+            <div v-if="boundEmail" class="field">
+              <span class="field__label">邮箱验证码</span>
+              <div class="pwd-email__row">
+                <input
+                  v-model="emailCode"
+                  class="input pwd-email__input"
+                  inputmode="numeric"
+                  maxlength="6"
+                  autocomplete="one-time-code"
+                  placeholder="6 位数字"
+                  aria-label="邮箱验证码"
+                />
+                <button
+                  class="btn btn--sm"
+                  type="button"
+                  :disabled="emailSending || resendIn > 0"
+                  @click="openCaptcha('send-code')"
+                >
+                  {{ emailSending ? '发送中…' : resendIn > 0 ? `${resendIn}s 后重发` : '发送验证码' }}
+                </button>
+              </div>
+              <span class="field__hint">发到 {{ boundEmail }}；点发送先过一道图形验证</span>
+            </div>
+          </div>
+
+          <p v-if="!boundEmail" class="field__hint pwd-nomail">
+            当前账号没有绑定邮箱，无法使用邮箱方式改密；先在系统里绑定邮箱后再来。
+          </p>
+          <p v-if="pwdError" class="field__error">{{ pwdError }}</p>
+
+          <div class="pwd-foot">
+            <button
+              class="btn btn--primary btn--sm"
+              type="button"
+              :disabled="changingPwd || !boundEmail"
+              @click="submitPassword"
+            >
+              <Lock :size="14" aria-hidden="true" />
+              {{ changingPwd ? '提交中…' : '更新密码' }}
+            </button>
+            <span class="field__hint">密码强度由服务端判定（长度 / 字符类型）；这里只挡"两次不一致"这类明显错误。</span>
+          </div>
+        </template>
+
+        <!-- ── 方式二：邮件链接改密（忘记当前密码时）── -->
+        <template v-else>
+          <div class="pwd-link">
+            <p class="pwd-link__desc">
+              忘了当前密码？我们会往
+              <b>{{ boundEmail || '（未绑定邮箱）' }}</b>
+              发一封带重置链接的邮件，点开链接即可直接设置新密码，<b>不需要当前密码</b>。
+            </p>
+            <button
+              class="btn btn--primary btn--sm"
+              type="button"
+              :disabled="!boundEmail || linkSending"
+              @click="openCaptcha('send-link')"
+            >
+              <Mail :size="14" aria-hidden="true" />
+              {{ linkSending ? '发送中…' : '发送恢复链接' }}
+            </button>
+            <span v-if="!boundEmail" class="field__error">未绑定邮箱，无法发送恢复链接</span>
+            <p v-else class="field__hint">链接 30 分钟内有效；点发送先过一道图形验证。</p>
+          </div>
+        </template>
 
         <p class="hint hint--foot">
           登录设备与会话下线在
           <RouterLink to="/settings/profile">个人资料</RouterLink>
           页管理 —— 那里同时有手机版式，跨端都能用。
         </p>
+      </div>
+
+      <!--
+        图形验证码弹窗：发码前的一次性人机闸门。
+        放弹窗而不是表单格子 —— 它只在"要点发送"那一刻需要，且大图才看得清笔画。
+      -->
+      <div v-if="captchaOpen" class="modal-mask" @mousedown="captchaMask.mousedown" @click="captchaMask.click">
+        <div class="modal modal--sm pwd-captcha-modal" role="dialog" aria-modal="true" aria-label="安全验证" @click.stop>
+          <header class="modal__head">
+            <span class="modal__title">安全验证</span>
+            <button class="btn btn--ghost btn--sm" type="button" aria-label="关闭" @click="closeCaptcha">
+              <X :size="16" />
+            </button>
+          </header>
+          <div class="modal__body">
+            <p class="pwd-captcha-modal__hint">
+              确认是本人操作后才会{{ captchaAction === 'send-code' ? '发送邮箱验证码' : '发送恢复链接' }}
+            </p>
+            <div class="pwd-captcha">
+              <input
+                v-model="captchaValue"
+                class="input pwd-captcha__input"
+                inputmode="text"
+                maxlength="6"
+                autocomplete="off"
+                placeholder="输入图中字符"
+                aria-label="图形验证码"
+                @keyup.enter="confirmCaptcha"
+              />
+              <button
+                class="pwd-captcha__img"
+                type="button"
+                :disabled="captchaLoading"
+                :title="captcha ? '看不清？点一下换一张' : '点击加载验证码'"
+                aria-label="换一张验证码"
+                @click="loadCaptcha"
+              >
+                <img v-if="captcha" :src="captcha.captchaImage" alt="图形验证码" />
+                <span v-else>{{ captchaLoading ? '加载中…' : '点此加载' }}</span>
+              </button>
+            </div>
+            <p v-if="captchaError" class="field__error">{{ captchaError }}</p>
+          </div>
+          <footer class="modal__foot">
+            <button class="btn btn--sm" type="button" @click="closeCaptcha">取消</button>
+            <button
+              class="btn btn--primary btn--sm"
+              type="button"
+              :disabled="captchaLoading || emailSending || linkSending || !captcha"
+              @click="confirmCaptcha"
+            >
+              {{
+                captchaAction === 'send-code'
+                  ? emailSending
+                    ? '发送中…'
+                    : '验证并发送验证码'
+                  : linkSending
+                    ? '发送中…'
+                    : '验证并发送链接'
+              }}
+            </button>
+          </footer>
+        </div>
       </div>
     </section>
 
@@ -577,8 +1014,13 @@ onMounted(loadTokens);
         </header>
 
         <div class="table-wrap">
-          <table class="table identity-table">
-            <thead>
+          <table class="table table--plain-head identity-table">
+            <!--
+              空列表不渲染列头：面板头「已绑定账号 0 个」下面紧跟一排没有内容的列名，
+              就是用户说的"双头" —— 一个空表没必要先立四根柱子。有数据时列头也退成
+              字段标签（`.table--plain-head`），不与面板标题争层级。
+            -->
+            <thead v-if="identities.length">
               <tr>
                 <th>平台</th>
                 <th>账号</th>
@@ -623,7 +1065,7 @@ onMounted(loadTokens);
                     <Link2 :size="24" aria-hidden="true" />
                     <p class="table-empty__title">还没有绑定第三方账号</p>
                     <span class="table-empty__sub"
-                      >绑定后可在下方「可绑定平台」里查看；目前还没有接入任何第三方登录</span
+                      >绑定后该账号可作为登录与账号找回的凭证；可在下方「可绑定平台」里发起绑定</span
                     >
                   </div>
                 </td>
@@ -654,9 +1096,17 @@ onMounted(loadTokens);
                 <span class="provider__name">{{ item.label }}</span>
                 <span class="provider__reason">{{ item.available ? '已完成配置，可以绑定' : item.reason }}</span>
               </span>
-              <span :class="['tag', item.available ? 'tag--ok' : 'tag--off']">
-                {{ item.available ? '可绑定' : '未接入' }}
-              </span>
+              <button
+                v-if="item.available"
+                class="btn btn--primary btn--sm"
+                type="button"
+                :disabled="bindingProvider !== null"
+                @click="bindIdentity(item)"
+              >
+                <ExternalLink :size="13" aria-hidden="true" />
+                {{ bindingProvider === item.provider ? '等待授权…' : '去绑定' }}
+              </button>
+              <span v-else class="tag tag--off">未接入</span>
             </li>
           </ul>
           <div v-else class="table-empty">
@@ -669,7 +1119,7 @@ onMounted(loadTokens);
     </div>
 
     <!-- ── 新建令牌 ─────────────────────────────────────────── -->
-    <div v-if="createOpen" class="modal-mask" @click.self="createOpen = false">
+    <div v-if="createOpen" class="modal-mask" @mousedown="createMask.mousedown" @click="createMask.click">
       <div class="modal modal--sm" role="dialog" aria-modal="true" aria-label="新建访问令牌">
         <header class="modal__head">
           <span class="modal__title">新建访问令牌</span>
@@ -723,7 +1173,7 @@ onMounted(loadTokens);
     </div>
 
     <!-- ── 明文只显示一次 ───────────────────────────────────── -->
-    <div v-if="created" class="modal-mask" @click.self="closeSecret">
+    <div v-if="created" class="modal-mask" @mousedown="secretMask.mousedown" @click="secretMask.click">
       <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="令牌已创建">
         <header class="modal__head">
           <span class="modal__title">令牌已创建</span>
@@ -762,10 +1212,109 @@ onMounted(loadTokens);
 
 <style scoped>
 /* 改密三格：宽屏一行三列，窄屏折成一列（密码框太窄时看不清自己输了什么） */
+/*
+ * 改密表单：两列 + 上限宽度
+ *
+ * `1fr` 在通栏面板里会跟着面板一起变宽（1400px 下每格 450px+），而密码框里最多
+ * 二十来个字符 —— 宽度和内容完全脱钩。这里给两列各封顶 300px：够放下"至少 8 位"
+ * 这类提示，又不会把眼睛拉开。窄屏自动退成一列。
+ */
 .pwd-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(2, minmax(200px, 300px));
   gap: 12px 16px;
+}
+
+@media (max-width: 720px) {
+  .pwd-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 图形码：输入框 + 大图（SVG 原始 80×40，容器太小会把笔画压成一团看不清） */
+.pwd-captcha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pwd-captcha__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/*
+ * 图形码图：112×56（正好 2:1，与 80×40 的原图同比例，放大 1.4 倍不裁切）。
+ * 之前 96×34 + `contain` 把原图压扁、笔画细颜色淡，用户原话"图形验证码看不到"。
+ * 白底是硬性的 —— SVG 自带 `fill="#fff"`，外层若给灰底整张图会显得"发灰"。
+ */
+.pwd-captcha__img {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 112px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius-sm);
+  background: #fff;
+  color: var(--mauth-text-faint);
+  font-size: 11.5px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.pwd-captcha__img img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 弹窗：图形码居中放，输入框与图各占一半宽 */
+.pwd-captcha-modal .pwd-captcha {
+  align-items: stretch;
+}
+
+.pwd-captcha-modal .pwd-captcha__input {
+  flex: 1 1 auto;
+}
+
+/* 方式切换：与页签同一套样式，只是位置在面板内 */
+.pwd-mode {
+  margin-bottom: 16px;
+}
+
+/* 邮件链接方式：说明 + 按钮 + 提示，纵向一段 */
+.pwd-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 460px;
+}
+
+.pwd-link__desc {
+  margin: 0;
+  color: var(--mauth-text-mid);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* 邮箱码：一行里放输入 + 发送按钮；窄屏折行 */
+.pwd-email__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pwd-email__input {
+  flex: 0 0 140px;
+  width: 140px;
+}
+
+.pwd-nomail {
+  margin-top: 14px;
 }
 
 /* 说明文字里的跳转：默认链接色，别让它在灰字里"消失" */
@@ -784,12 +1333,6 @@ onMounted(loadTokens);
   align-items: center;
   gap: 12px;
   margin-top: 12px;
-}
-
-.panel-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 
 /* 面板头右侧动作：标题与计数靠左，按钮整体吸右 */

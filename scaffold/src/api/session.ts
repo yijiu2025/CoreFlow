@@ -25,9 +25,16 @@ export function fetchRoutes(): Promise<MenuNode[]> {
  *
  * @param oldPassword 原密码
  * @param newPassword 新密码
+ * @param emailCode 邮箱验证码（账号绑了邮箱时必传，见后端 `/session/password`）
+ * @param captchaKey 发码时那张图形码的标识：邮箱码与它绑定，用码时要回传同一个
  */
-export function changePassword(oldPassword: string, newPassword: string): Promise<null> {
-  return put<null>('/admin/v1/session/password', { oldPassword, newPassword });
+export function changePassword(
+  oldPassword: string,
+  newPassword: string,
+  emailCode?: string,
+  captchaKey?: string
+): Promise<null> {
+  return put<null>('/admin/v1/session/password', { oldPassword, newPassword, emailCode, captchaKey });
 }
 
 /**
@@ -56,7 +63,7 @@ export function savePreferences(payload: {
 /**
  * 保存后台内的展示身份（昵称 / 头像）
  *
- * 只影响 console，不动全局 `user_user.username / avatar`。
+ * 只影响后台，不动全局 `user_user.username / avatar`。
  * 传空串表示清除该字段（回落到全局值）。
  */
 export function saveProfile(payload: {
@@ -64,6 +71,34 @@ export function saveProfile(payload: {
   avatar?: string;
 }): Promise<{ nickname: string; avatar: string }> {
   return put<{ nickname: string; avatar: string }>('/admin/v1/session/profile', payload);
+}
+
+/**
+ * 修改本人账号名
+ *
+ * 与昵称不同：账号名是登录凭据，改动必须显式提交（不自动保存），重名时后端返回
+ * `DUPLICATE:账号名已被占用`。成功后**本会话仍有效**（会话按 uid 记账），
+ * 但下次登录要用新账号名。
+ *
+ * @param username 新账号名
+ * @returns 服务端确认的最终账号名
+ */
+export function updateUsername(username: string): Promise<{ username: string }> {
+  return put<{ username: string }>('/admin/v1/session/username', { username });
+}
+
+/**
+ * 发送密码重置链接
+ *
+ * 「邮件链接改密」方式：邮件里是一次性链接（30 分钟有效），点开后在新页面设置
+ * 新密码，**不需要当前密码**。链接页面在登录应用（oauth21）里，这里只负责发信。
+ * 服务端要求先通过图形验证（`captchaKey` 已被 `verify-captcha` 标记 verified）。
+ *
+ * @param email 收件邮箱
+ * @param captchaKey 已通过校验的图形码标识
+ */
+export function sendResetLink(email: string, captchaKey: string): Promise<null> {
+  return post<null>('/user/v1/send-reset-link', { email, captchaKey });
 }
 
 /**

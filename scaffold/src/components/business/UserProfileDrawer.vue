@@ -419,38 +419,40 @@ const permCount = computed(() =>
  * 应用名从三处取（先到先得）：个人策略的 `appLabel`（最直接）、角色所属应用的
  * `app_label`、都没有就退化到域本身的字符串 —— 不编一个好看但不真的名字。
  */
-const permGroups = computed<Array<{ appId: string; label: string; rows: Array<{ code: string; effect: Effect }> }>>(() => {
-  const labels = new Map<string, string>();
-  for (const item of data.value?.inline ?? []) {
-    if (!labels.has(item.appId)) labels.set(item.appId, item.appLabel || item.appId);
-  }
-  for (const role of data.value?.access.roles ?? []) {
-    const label = role.app_label || role.app_id;
-    for (const code of role.permissions) {
-      const key = domainOf(code);
-      if (!labels.has(key)) labels.set(key, label);
+const permGroups = computed<Array<{ appId: string; label: string; rows: Array<{ code: string; effect: Effect }> }>>(
+  () => {
+    const labels = new Map<string, string>();
+    for (const item of data.value?.inline ?? []) {
+      if (!labels.has(item.appId)) labels.set(item.appId, item.appLabel || item.appId);
     }
-  }
+    for (const role of data.value?.access.roles ?? []) {
+      const label = role.app_label || role.app_id;
+      for (const code of role.permissions) {
+        const key = domainOf(code);
+        if (!labels.has(key)) labels.set(key, label);
+      }
+    }
 
-  const buckets = new Map<string, Array<{ code: string; effect: Effect }>>();
-  for (const row of permissionRows.value) {
-    const key = domainOf(row.code);
-    const list = buckets.get(key);
-    if (list) list.push({ code: row.code, effect: row.effect });
-    else buckets.set(key, [{ code: row.code, effect: row.effect }]);
+    const buckets = new Map<string, Array<{ code: string; effect: Effect }>>();
+    for (const row of permissionRows.value) {
+      const key = domainOf(row.code);
+      const list = buckets.get(key);
+      if (list) list.push({ code: row.code, effect: row.effect });
+      else buckets.set(key, [{ code: row.code, effect: row.effect }]);
+    }
+    return [...buckets.entries()]
+      .map(([appId, rows]) => ({
+        appId,
+        label: labels.get(appId) || (appId === 'GLOBAL' ? '公共' : appId),
+        rows
+      }))
+      .sort((a, b) => {
+        if (a.appId === 'GLOBAL') return b.appId === 'GLOBAL' ? 0 : -1;
+        if (b.appId === 'GLOBAL') return 1;
+        return a.label.localeCompare(b.label, 'zh-CN');
+      });
   }
-  return [...buckets.entries()]
-    .map(([appId, rows]) => ({
-      appId,
-      label: labels.get(appId) || (appId === 'GLOBAL' ? '公共' : appId),
-      rows
-    }))
-    .sort((a, b) => {
-      if (a.appId === 'GLOBAL') return b.appId === 'GLOBAL' ? 0 : -1;
-      if (b.appId === 'GLOBAL') return 1;
-      return a.label.localeCompare(b.label, 'zh-CN');
-    });
-});
+);
 
 /**
  * 来源文案
@@ -634,9 +636,7 @@ const canViewGrants = computed(() => auth.hasPermission('admin:user:grants'));
 /** 高危操作的三项能力（与列表页同一判据：超管 + 权限码） */
 const canDeleteUser = computed(
   () =>
-    options.value.scope?.isSuper === true &&
-    auth.hasPermission('admin:user:purge') &&
-    data.value?.manageable !== false
+    options.value.scope?.isSuper === true && auth.hasPermission('admin:user:purge') && data.value?.manageable !== false
 );
 const canTempPassword = computed(
   () =>
@@ -649,7 +649,12 @@ const canDeactivateApp = computed(
 );
 /** 是否有「更多」里的动作可点 */
 const hasMoreActions = computed(
-  () => canToggleStatus.value || canViewGrants.value || canDeleteUser.value || canTempPassword.value || canDeactivateApp.value
+  () =>
+    canToggleStatus.value ||
+    canViewGrants.value ||
+    canDeleteUser.value ||
+    canTempPassword.value ||
+    canDeactivateApp.value
 );
 
 /**
@@ -944,9 +949,7 @@ watch(
                     「点页签看明细」那句已删 —— 下划线页签本身就是"可点"的明示，
                     每屏常驻一句话，等于用一条噪音换零信息。
                   -->
-                  <p v-if="!data.canEdit" class="hint hint--panel">
-                    职级低于对方的账号看不到这里的任何内容。
-                  </p>
+                  <p v-if="!data.canEdit" class="hint hint--panel">职级低于对方的账号看不到这里的任何内容。</p>
                 </div>
               </section>
 
@@ -1043,10 +1046,15 @@ watch(
                           <span class="role-cell__name">{{ role.role_name }}</span>
                           <span class="mono role-cell__code">{{ role.role_code }}</span>
                         </td>
-                        <td><span class="tag tag--info" title="角色所属应用">{{ role.app_label }}</span></td>
+                        <td>
+                          <span class="tag tag--info" title="角色所属应用">{{ role.app_label }}</span>
+                        </td>
                         <!-- 与角色管理页同一说法：「门槛」= 要多大职级才能把这个角色授出去，
                              不是持有者的职级（写 Lv 80 会被读成"这人 80 级"） -->
-                        <td class="mono" :title="`授予门槛 ${role.rank_level}：要 ${role.rank_level} 级以上才能授予此角色`">
+                        <td
+                          class="mono"
+                          :title="`授予门槛 ${role.rank_level}：要 ${role.rank_level} 级以上才能授予此角色`"
+                        >
                           门槛 {{ role.rank_level }}
                         </td>
                       </tr>
@@ -1055,7 +1063,9 @@ watch(
                           <div class="table-empty">
                             <ShieldCheck :size="24" aria-hidden="true" />
                             <p class="table-empty__title">这个账号还没有任何角色</p>
-                            <span class="table-empty__sub">没有角色就没有任何权限，只能看到登录页；请到「角色管理」授予</span>
+                            <span class="table-empty__sub"
+                              >没有角色就没有任何权限，只能看到登录页；请到「角色管理」授予</span
+                            >
                           </div>
                         </td>
                       </tr>
@@ -1138,7 +1148,10 @@ watch(
                           之前只有两态，过期会话会被标成「活跃」—— 用户点下线却被告知
                           "没有活跃会话"，两句话互相矛盾。
                         -->
-                        <span v-else :class="['tag', isRevoked(row) ? 'tag--off' : row.stale ? 'tag--info' : 'tag--ok']">
+                        <span
+                          v-else
+                          :class="['tag', isRevoked(row) ? 'tag--off' : row.stale ? 'tag--info' : 'tag--ok']"
+                        >
                           {{ isRevoked(row) ? '已下线' : row.stale ? '已过期' : '活跃' }}
                         </span>
                       </div>
@@ -1249,9 +1262,7 @@ watch(
                             · {{ failReason(row.detail) }}
                           </span>
                         </td>
-                        <td class="mono">
-                          {{ row.ip }}{{ row.location ? ` · ${row.location}` : '' }}
-                        </td>
+                        <td class="mono">{{ row.ip }}{{ row.location ? ` · ${row.location}` : '' }}</td>
                       </tr>
                       <tr v-if="!data.recentLogins.length">
                         <td colspan="3" class="table-empty-cell">
@@ -1312,7 +1323,10 @@ watch(
           class="sheet__item"
           type="button"
           role="menuitem"
-          @click="sheetOpen = false; void toggleStatus()"
+          @click="
+            sheetOpen = false;
+            void toggleStatus();
+          "
         >
           <UserX v-if="data?.user.status === 1" :size="16" />
           <UserCheck v-else :size="16" />
@@ -1320,7 +1334,16 @@ watch(
           <span class="sheet__note">{{ data?.user.status === 1 ? '会话立即失效，可随时恢复' : '恢复登录' }}</span>
         </button>
 
-        <button v-if="canViewGrants" class="sheet__item" type="button" role="menuitem" @click="sheetOpen = false; grantOpen = true">
+        <button
+          v-if="canViewGrants"
+          class="sheet__item"
+          type="button"
+          role="menuitem"
+          @click="
+            sheetOpen = false;
+            grantOpen = true;
+          "
+        >
           <ShieldCheck :size="16" />
           <span>授权记录</span>
           <span class="sheet__note">谁在什么时候授了什么</span>
@@ -1331,7 +1354,10 @@ watch(
           class="sheet__item sheet__item--danger"
           type="button"
           role="menuitem"
-          @click="sheetOpen = false; dangerOpen = true"
+          @click="
+            sheetOpen = false;
+            dangerOpen = true;
+          "
         >
           <ShieldAlert :size="16" />
           <span>高危操作</span>
@@ -1351,7 +1377,10 @@ watch(
       :username="data?.user.username ?? ''"
       :adjustable="canEditUser"
       @close="grantOpen = false"
-      @adjust="grantOpen = false; editOpen = true"
+      @adjust="
+        grantOpen = false;
+        editOpen = true;
+      "
     />
 
     <!-- 账号高危操作：删除（缓冲期）/ 应用注销 / 临时密码 -->
@@ -1381,7 +1410,7 @@ watch(
  * 从列表点进来时宽度不该变窄一圈（那看起来像跳进了一个弹窗）。
  *
  * 🔴 `drawer` / `drawer--page` 这两个类名保留（虽然抽屉模式已删除）：手机主题包
- *    （pocket/mobile/console/kit）按 `.wx .wxbody .drawer.drawer--page` 与
+ *    （pocket/mobile/admin/kit）按 `.wx .wxbody .drawer.drawer--page` 与
  *    `.drawer--page .tabbar` 覆盖这一页的外观，改名会让那套覆盖静默失效。
  */
 .profile-page {
@@ -2055,12 +2084,6 @@ watch(
 }
 
 /* ── 面板 ─────────────────────────────────────────────────── */
-.panel-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
 .panel__pad {
   padding: 14px 16px;
 }

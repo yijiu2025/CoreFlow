@@ -10,9 +10,9 @@
  *   `src/theme/views/<page>.ts`                      页面域声明（defineThemePage）
  *   `src/views/device/devices.ts`                    设备词汇（宿主事实，不 import 主题库）
  *
- * 🔴 console 只交付**一套设计**（珍珠玻璃），所以壳层用 `<ThemeScope page="console">`
+ * 🔴 后台壳只交付**一套设计**（珍珠玻璃），所以壳层用 `<ThemeScope page="admin">`
  *    只取 token、不渲染版式组件；要「同一壳换一套 DOM」时新建主题包并在包定义里声明
- *    `views.console`，不要在 AppShell 里写 `if (pkg === …)`。
+ *    `views.admin`，不要在 AppShell 里写 `if (pkg === …)`。
  *
  * @author yijiu2025
  * @since 2026-11-09
@@ -28,7 +28,7 @@ export const useThemeStore = defineStore('theme', () =>
   /*
    * `defaultPage` 播种「还没人调 setActivePageView 时按哪一页取配色」：
    * 直接深链到 404、或页面在壳渲染前先出 token 的那一瞬间，activePage 是空串 ⇒ 空记录
-   * ⇒ 一个 `--mauth-*` 都不注入。播种成壳页（console）后，任何首屏都有底色。
+   * ⇒ 一个 `--mauth-*` 都不注入。播种成壳页（admin）后，任何首屏都有底色。
    */
-  createThemeState({ devices: DEVICES, defaultPage: 'console' })
+  createThemeState({ devices: DEVICES, defaultPage: 'admin' })
 );

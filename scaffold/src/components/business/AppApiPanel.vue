@@ -247,7 +247,7 @@ const DANGER_RE = /(purge|delete|remove|reset|revoke|block|kick|disable|export|i
 /**
  * 是否写操作
  *
- * @param key 接口路径（如 `/admin/console/v1/users/:id`）
+ * @param key 接口路径（如 `/admin/admin/v1/users/:id`）
  * @returns 是否属于高影响动作
  */
 function isDangerous(key: string): boolean {

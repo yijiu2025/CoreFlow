@@ -1,8 +1,8 @@
 /**
- * 第三方账号绑定服务
+ * 第三方账号绑定服务（清单 / 解绑）
  *
- * 本期只做**查看与解绑**：绑定（OAuth 回调换 openid）需要各 provider 的授权流程，
- * 属于独立的接入工作，不在这一版伪造一个"点了就能绑"的入口。
+ * 绑定（发起授权 + 回调换 openid）在 `identity-oauth.service.js`；本文件只负责
+ * 「列出来」和「解绑」，两个动作都不需要和第三方通信，失败面完全不同，不合并。
  *
  * 解绑的安全边界比"删一行"多一条：如果该用户没有任何认证凭证（密码 / 短信等），
  * 且这是最后一条绑定，解绑后他将无法登录 —— 必须拒绝并说明。
@@ -17,46 +17,7 @@ import {
   countByUser,
   countActiveCredentials
 } from '../dao/identity-binding.js';
-
-/**
- * 可绑定 provider 清单（本仓的唯一来源）
- *
- * oauth21 的 `oauth_clients` 是"本平台对外发布的 OAuth 客户端"，不是第三方 IdP 注册表；
- * 仓里目前没有 provider 常量，所以清单只能在这里声明一次，接口与页面都读它。
- * 接入某个 provider 时：把 `available` 置 true、补上绑定回调端点，再删除 reason。
- */
-const PROVIDER_CATALOG = Object.freeze([
-  {
-    provider: 'wechat',
-    label: '微信',
-    available: false,
-    reason: '需要在 OAuth 客户端里配置后才能绑定'
-  },
-  {
-    provider: 'github',
-    label: 'GitHub',
-    available: false,
-    reason: '需要在 OAuth 客户端里配置后才能绑定'
-  },
-  {
-    provider: 'google',
-    label: 'Google',
-    available: false,
-    reason: '需要在 OAuth 客户端里配置后才能绑定'
-  },
-  {
-    provider: 'qq',
-    label: 'QQ',
-    available: false,
-    reason: '需要在 OAuth 客户端里配置后才能绑定'
-  },
-  {
-    provider: 'apple',
-    label: 'Apple',
-    available: false,
-    reason: '需要在 OAuth 客户端里配置后才能绑定'
-  }
-]);
+import { listProviders, resolveProvider } from '../config/identity.js';
 
 /**
  * 绑定服务错误
@@ -84,7 +45,7 @@ class IdentityServiceError extends Error {
  * @returns {string} 显示名
  */
 function providerLabel(provider) {
-  return PROVIDER_CATALOG.find(item => item.provider === provider)?.label || provider;
+  return resolveProvider(provider).label;
 }
 
 /**
@@ -129,6 +90,9 @@ class IdentityService {
    * 已绑定的 provider 仍留在清单里并标 `bound: true`：前端据此置灰/隐藏"绑定"入口，
    * 不用自己拿两份数据求差集（两处判断迟早会不一致）。
    *
+   * `available` 由配置派生（是否 `supported` 且填了 clientId / clientSecret），
+   * 不在这里写死 —— 否则"配了密钥但按钮还是灰的"这种问题要靠读代码才能发现。
+   *
    * @param {number} userId 用户 ID（来自会话，不接受请求参数）
    * @returns {Promise<{identities: object[], providers: object[]}>} 绑定与候选
    */
@@ -139,13 +103,7 @@ class IdentityService {
 
     return {
       identities: rows.map(toPublicRow),
-      providers: PROVIDER_CATALOG.map(item => ({
-        provider: item.provider,
-        label: item.label,
-        available: item.available,
-        reason: item.available ? null : item.reason,
-        bound: bound.has(item.provider)
-      }))
+      providers: listProviders().map(item => ({ ...item, bound: bound.has(item.provider) }))
     };
   }
 
@@ -180,5 +138,5 @@ class IdentityService {
 
 const identityService = new IdentityService();
 
-export { identityService, IdentityServiceError, PROVIDER_CATALOG };
+export { identityService, IdentityServiceError };
 export default identityService;

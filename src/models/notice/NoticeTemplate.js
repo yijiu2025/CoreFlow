@@ -7,6 +7,25 @@
  * @author yijiu2025
  * @since 2026-11-22
  */
+/**
+ * variables 列归一：JSON 列在 ORM 读出层是**字符串**（本项目已知行为，见
+ * user-profile.service 对 preferences 的同款处理），历史行里还存过双编码的 '"[]"'
+ * （2026-11-22 实测：面板模板页签因此整页白屏 —— 字符串没有 .join）。
+ * 这里统一收敛成 string[]，写入路径不受影响（Sequelize JSON 序列化照常）。
+ */
+function normalizeVariables(value) {
+  let cur = value;
+  for (let i = 0; i < 3 && typeof cur === 'string'; i++) {
+    try {
+      cur = JSON.parse(cur);
+    } catch {
+      /* 不是 JSON：按逗号/空白拆 */
+      return typeof cur === 'string' ? cur.split(/[,，\s]+/).filter(Boolean) : [];
+    }
+  }
+  return Array.isArray(cur) ? cur.filter(item => typeof item === 'string') : [];
+}
+
 const defineNoticeTemplate = (sequelize, DataTypes) => {
   const NoticeTemplate = sequelize.define(
     'NoticeTemplate',
@@ -45,7 +64,12 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
       variables: {
         type: DataTypes.JSON,
         allowNull: true,
-        comment: '声明过的变量名数组，用于校验正文里的占位符'
+        comment: '声明过的变量名数组，用于校验正文里的占位符',
+        get() {
+          // 🔴 读出层归一（见上方 normalizeVariables 注释）：面板列表 .join、
+          //    模板更新时的变量校验（analyzeTemplate）都依赖这里是数组
+          return normalizeVariables(this.getDataValue('variables'));
+        }
       },
       enabled: {
         type: DataTypes.BOOLEAN,

@@ -28,7 +28,7 @@ const NOTICE_CHANNELS = [
     id: 'email',
     label: '邮件',
     implemented: true,
-    description: 'SMTP 直发，支持 HTML 模板；唯一已接入的通道',
+    description: 'SMTP 直发，支持 HTML 模板；需要 SMTP 凭据与用户邮箱',
     fields: [
       { key: 'host', label: 'SMTP 服务器', type: 'text', required: true, placeholder: 'smtp.example.com' },
       { key: 'port', label: '端口', type: 'number', required: true, placeholder: '465' },
@@ -43,6 +43,19 @@ const NOTICE_CHANNELS = [
       { key: 'from', label: '发件人显示名', type: 'text', placeholder: '留空则与发件账号一致' },
       { key: 'secure', label: '使用 SSL', type: 'boolean' }
     ]
+  },
+  {
+    /*
+     * 站内信：唯一**不需要任何外部配置**的渠道。
+     *
+     * `fields: []` 是刻意的 —— 渠道凭据页对没有字段的渠道只显示"无需配置"，
+     * 而不是一个空白表单。它也是新环境里唯一能立刻跑通的通道（邮件要 SMTP + 邮箱）。
+     */
+    id: 'inapp',
+    label: '站内',
+    implemented: true,
+    description: '写进后台「消息中心」，不依赖 SMTP / 邮箱等外部条件',
+    fields: []
   },
   {
     id: 'wecom',
@@ -138,27 +151,80 @@ const NOTICE_EVENTS = [
     code: 'user.created',
     label: '用户创建',
     description: '新账号创建成功后通知本人（欢迎/开通信息）',
-    defaultChannels: ['email']
+    category: '用户个人类',
+    // 必达：账号开通是用户必须知道的事，不受个人偏好与免打扰时段约束
+    tier: 'critical',
+    defaultChannels: ['email', 'inapp']
   },
   {
     code: 'user.deactivated',
     label: '账号停用/注销',
     description: '账号被停用或注销后通知本人留档',
-    defaultChannels: ['email']
+    category: '用户个人类',
+    tier: 'critical',
+    defaultChannels: ['email', 'inapp']
   },
   {
     code: 'security.login_failed',
     label: '登录失败告警',
     description: '连续登录失败时通知账号本人，便于发现盗号尝试',
-    defaultChannels: ['email']
+    category: '用户个人类',
+    tier: 'critical',
+    defaultChannels: ['email', 'inapp']
   },
   {
     code: 'system.alert',
     label: '系统告警',
-    description: '服务异常、容量告警等运维事件',
-    defaultChannels: ['email']
+    description: '服务异常、容量告警等运维事件（管理员手动下发）',
+    category: '系统类',
+    // 强制弹窗：管理员手动触发并勾选时全屏弹出，必达
+    tier: 'popup',
+    defaultChannels: ['inapp']
+  },
+  {
+    code: 'admin.announcement',
+    label: '管理员公告',
+    description: '管理员手动下发的通知（通知中心「发送」页签），可勾选强制弹窗',
+    category: '管理员公告',
+    tier: 'popup',
+    defaultChannels: ['inapp']
   }
 ];
+
+/**
+ * 送达等级（tier）
+ *
+ * | tier     | 用户偏好 | 免打扰时段 | 前端形态           |
+ * | -------- | -------- | ---------- | ------------------ |
+ * | normal   | 可关闭   | 可跳过     | 顶栏角标 + 收件箱  |
+ * | critical | 不可关闭 | 不受限     | 顶栏角标 + 收件箱  |
+ * | popup    | 不可关闭 | 不受限     | 全屏遮罩必须点确认 |
+ *
+ * critical/popup 的判据写在投递层 buildDeliveries（绕过偏好与免打扰），
+ * 弹窗行为由 force_popup 列驱动（前端 stores/messages.ts）。
+ */
+const NOTICE_TIERS = {
+  normal: '普通提醒',
+  critical: '必达',
+  popup: '强制弹窗'
+};
+
+/** 事件分类（订阅矩阵分组展示用，不参与判定） */
+const NOTICE_EVENT_CATEGORIES = ['用户个人类', '系统类', '管理员公告'];
+
+/**
+ * 允许「强制弹窗」的事件码白名单
+ *
+ * 强制弹窗 = 全屏遮罩 + 必须点确认才能继续操作，对用户是高打扰动作 —— 只给
+ * 管理员手动下发的通知开，业务事件（登录失败告警这类）一律不许，避免被当成
+ * 广告位滥用。send 接口与投递层都校验这份清单（双层，防止调用方绕过）。
+ */
+const FORCE_POPUP_EVENT_CODES = ['system.alert', 'admin.announcement'];
+
+/** 该事件是否允许强制弹窗 */
+function isForcePopupEvent(code) {
+  return FORCE_POPUP_EVENT_CODES.includes(String(code || ''));
+}
 
 /** 渠道 id 列表（投递遍历顺序即此顺序） */
 const NOTICE_CHANNEL_IDS = NOTICE_CHANNELS.map(channel => channel.id);
@@ -219,6 +285,10 @@ export {
   NOTICE_EVENTS,
   NOTICE_CHANNEL_IDS,
   NOTICE_EVENT_CODES,
+  FORCE_POPUP_EVENT_CODES,
+  isForcePopupEvent,
+  NOTICE_TIERS,
+  NOTICE_EVENT_CATEGORIES,
   getChannel,
   getEvent,
   isChannelImplemented,

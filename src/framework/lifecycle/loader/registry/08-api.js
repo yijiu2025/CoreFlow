@@ -51,7 +51,7 @@ const apiLoader = async app => {
            * 路由系统 → 登录应用（可选声明）。
            *
            * `system.json` 写 `app_id` 就表示"这个路径前缀属于哪个应用"，例如
-           * `src/api/admin/system.json` 声明 `app_id: 'console'`（管理后台）。
+           * `src/api/admin/system.json` 声明 `app_id: 'admin'`（管理后台）。
            * 登记后，认证层能判出"这个请求属于哪个应用"，据此决定读哪个 sid、
            * 以及会话归属是否匹配 —— 共享系统（Auth / verify / notice）不写 app_id，
            * 就永远不参与归属校验。

@@ -11,8 +11,9 @@
  * 本文件是**结构守卫**：只读源文件文本做静态断言，不 import 任何被测模块
  * （已登记进 test-effectiveness 的 STRUCTURAL_GUARD_WHITELIST）。
  *
- * 2026-11-21：`console` 已并入 `admin`（见 `app/admin/config.js` 的合并说明），
- * 代码目录也挪到了 `app/admin/console/` —— 守卫回到严格的"一个目录一个应用"。
+ * 2026-11-21：`console` 已并入 `admin`（见 `app/admin/config.js` 的合并说明）；
+ * 2026-11-22：代码目录去掉 console 子层，统一在 `app/admin/` 根层 ——
+ * 守卫回到严格的"一个目录一个应用"。
  *
  * @author yijiu2025
  * @since 2026-09-19
@@ -58,8 +59,8 @@ const ALLOWED_EDGES = new Set([
   // 后台「删除账号 / 注销应用账号 / 临时密码」只是权限与二次验证的编排，
   // 真正的注销与凭据生命周期由用户域负责（缓冲期、清理范围都在那边）；
   // 反向依赖（user → console）会让人域为了后台的管理规则而绑死后台，故只保留这一条单向边。
-  'admin/console/services/user-danger.service.js -> user/services/deactivation.service.js',
-  'admin/console/services/user-danger.service.js -> user/services/temp-password.service.js',
+  'admin/services/user-danger.service.js -> user/services/deactivation.service.js',
+  'admin/services/user-danger.service.js -> user/services/temp-password.service.js',
   // 个人访问令牌的作用域就是 OAuth scope（同一套语义、同一份注册表）：
   // 签发令牌时要按 scope 注册表校验用户选的作用域，user 域只**只读**引用它。
   // 反向依赖不存在（oauth21 不认识 user 的令牌表），所以这是一条明确的单向边。

@@ -17,8 +17,25 @@ import type { MyDeviceRow } from '@/api/types';
 
 /** 个人设置版式上下文（版式只读它） */
 export interface ProfileViewContext {
-  /** 顶栏 / 头像兜底用的账号名 */
+  /** 顶栏 / 头像兜底用的账号名（**已保存**的值） */
   userName: string;
+  /**
+   * 账号名（登录凭据，可改）
+   *
+   * 与昵称的分工必须讲清：昵称是显示名、随便改；账号名是登录用的唯一标识，
+   * 改完下次登录要用新名字。所以它**不自动保存**，必须显式提交，重名由服务端判定。
+   */
+  username: Ref<string>;
+  /** 账号名输入草稿（未提交） */
+  usernameDraft: Ref<string>;
+  /** 提交失败的错误（格式不对 / 重名） */
+  usernameError: Ref<string>;
+  /** 刚保存成功（一次性提示） */
+  usernameSaved: Ref<boolean>;
+  /** 草稿是否与已保存值不同（决定保存按钮可用性） */
+  usernameDirty: ComputedRef<boolean>;
+  savingUsername: Ref<boolean>;
+  submitUsername: () => Promise<void>;
   /** 昵称（自动保存） */
   nickname: Ref<string>;
   avatar: Ref<string>;

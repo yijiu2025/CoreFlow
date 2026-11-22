@@ -27,6 +27,10 @@ public/user/*
 # console 的头像等用户上传：同样是运行期数据，绝不入库（曾混进过 avatar-*.jpg）
 public/console/*
 !public/console/.gitkeep
+
+# admin 与 console 同构：头像等上传也是运行期数据，不能随代码提交
+public/admin/*
+!public/admin/.gitkeep
 # 历史：firewall 前端曾把构建产物写到这里（outDir 已改为本工程 dist/，由 nginx/CDN 部署）。
 # 保留忽略只为挡住旧分支/旧缓存误建出来的产物。
 public/firewall/

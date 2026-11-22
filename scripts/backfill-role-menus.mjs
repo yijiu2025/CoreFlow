@@ -61,9 +61,9 @@ function parseAllow(policy) {
 }
 
 await loadAllModels();
-const Menu = getModel('console.SysMenu');
+const Menu = getModel('admin.SysMenu');
 const Role = getModel('Role');
-const RoleMenu = getModel('console.SysRoleMenu');
+const RoleMenu = getModel('admin.SysRoleMenu');
 
 const menus = await Menu.findAll({ attributes: ['id', 'parent_id', 'permission', 'type'], raw: true });
 const pages = menus.filter(m => m.type === 'menu' && m.permission);

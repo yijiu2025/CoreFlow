@@ -15,8 +15,8 @@
  * @since 2026-11-22
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
-import logDao from '../../../app/admin/console/dao/log.dao.js';
-import { withFail } from '../../../app/admin/console/utils/respond.js';
+import logDao from '../../../app/admin/dao/log.dao.js';
+import { withFail } from '../../../app/admin/utils/respond.js';
 
 async function registerMyLogRoutes(fastify) {
   registerGroupMetadata({

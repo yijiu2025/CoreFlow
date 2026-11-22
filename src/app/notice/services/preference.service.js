@@ -169,6 +169,9 @@ async function listForUser(userId) {
       code: event.code,
       label: event.label,
       description: event.description,
+      category: event.category || '其他',
+      // 必达 / 强制弹窗事件在个人偏好里不可关闭（投递层会绕过本页设置）
+      tier: event.tier || 'normal',
       defaultChannels: event.defaultChannels
     }))
   };

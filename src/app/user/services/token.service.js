@@ -251,7 +251,8 @@ class TokenService {
    * 校验明文令牌
    *
    * 命中后写 `last_used_at`（失败不写）；过期 / 已吊销一律视为无效。
-   * 本期未接入登录认证链路，此方法供后续 Bearer 鉴权与自测使用。
+   * 由用户应用的启动钩子注册进框架认证层（`app/user/init.js` → `api-token-auth.js`），
+   * 因此 `Authorization: Bearer <令牌>` 与自测走的都是这一个方法。
    *
    * @param {string} plain 明文令牌
    * @returns {Promise<{id: number, userId: number, name: string, scopes: string[]}|null>} 命中信息

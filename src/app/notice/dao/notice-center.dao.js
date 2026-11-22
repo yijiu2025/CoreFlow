@@ -221,6 +221,155 @@ class NoticeCenterDao {
 
   /* ── 用户联系方式 ────────────────────────────────────────── */
 
+  /* ── 站内消息 ────────────────────────────────────────────── */
+
+  /**
+   * 写一条站内消息
+   *
+   * @param {object} payload 消息字段
+   * @param {number} payload.userId 收件人数字主键
+   * @param {string} payload.eventCode 事件 code
+   * @param {string} payload.title 标题
+   * @param {string} [payload.body] 纯文本正文
+   * @returns {Promise<object>} 新建的行
+   */
+  async createMessage({ userId, eventCode, title, body, forcePopup = false }) {
+    const NoticeMessage = getModel('NoticeMessage');
+    return NoticeMessage.create({
+      userId: Number(userId),
+      eventCode: String(eventCode).slice(0, 64),
+      title: String(title || '通知').slice(0, 200),
+      body: body == null ? null : String(body),
+      forcePopup: Boolean(forcePopup)
+    });
+  }
+
+  /**
+   * 我的消息列表（按时间倒序）
+   *
+   * @param {number} userId 收件人数字主键
+   * @param {object} [options] 分页与筛选
+   * @param {number} [options.pageNum=1] 页码
+   * @param {number} [options.pageSize=20] 每页条数
+   * @param {boolean} [options.unreadOnly=false] 只看未读
+   * @returns {Promise<{rows: Array, total: number}>} 分页结果
+   */
+  async listMessages(userId, { pageNum = 1, pageSize = 20, unreadOnly = false } = {}) {
+    const NoticeMessage = getModel('NoticeMessage');
+    const size = Math.min(Math.max(Number(pageSize) || 20, 1), MAX_PAGE_SIZE);
+    const page = Math.max(Number(pageNum) || 1, 1);
+    const where = { userId: Number(userId) };
+    if (unreadOnly) where.readAt = null;
+
+    const { rows, count } = await NoticeMessage.findAndCountAll({
+      where,
+      order: [
+        ['createdAt', 'DESC'],
+        ['id', 'DESC']
+      ],
+      offset: (page - 1) * size,
+      limit: size
+    });
+
+    return {
+      rows: rows.map(row => {
+        const plain = row.get({ plain: true });
+        return {
+          id: Number(plain.id),
+          eventCode: plain.eventCode || '',
+          title: plain.title,
+          body: plain.body || '',
+          readAt: plain.readAt || null,
+          forcePopup: Boolean(plain.forcePopup),
+          popupConfirmedAt: plain.popupConfirmedAt || null,
+          createdAt: plain.createdAt
+        };
+      }),
+      total: Number(count || 0)
+    };
+  }
+
+  /**
+   * 未读条数（顶栏角标用）
+   *
+   * @param {number} userId 收件人数字主键
+   * @returns {Promise<number>} 未读数
+   */
+  async countUnreadMessages(userId) {
+    const NoticeMessage = getModel('NoticeMessage');
+    return NoticeMessage.count({ where: { userId: Number(userId), readAt: null } });
+  }
+
+  /**
+   * 标记已读
+   *
+   * `ids` 为空表示**全部**标已读。无论哪种都带 `user_id` 条件 —— 只传 id 的话，
+   * 猜一个别人的消息 id 就能替对方清掉未读角标。
+   *
+   * @param {number} userId 收件人数字主键
+   * @param {number[]} [ids] 消息 id 列表；空表示全部
+   * @returns {Promise<number>} 实际更新条数
+   */
+  async markMessagesRead(userId, ids = []) {
+    const NoticeMessage = getModel('NoticeMessage');
+    const where = { userId: Number(userId), readAt: null };
+    const list = (Array.isArray(ids) ? ids : []).map(Number).filter(id => Number.isInteger(id) && id > 0);
+    if (list.length > 0) where.id = { [Op.in]: list };
+
+    const [affected] = await NoticeMessage.update({ readAt: new Date() }, { where });
+    return Number(affected || 0);
+  }
+
+  /**
+   * 我还没确认过的强制弹窗（最新 3 条）
+   *
+   * 只取 force_popup=1 且 popup_confirmed_at 为空的行 —— 前端轮询到就逐条弹
+   * 全屏遮罩，确认一条少一条。limit 3 是防刷兜底：就算被灌了一百条强弹，
+   * 一次也只打扰三次，剩下的随轮询陆续弹。
+   *
+   * @param {number} userId 收件人数字主键
+   * @returns {Promise<Array<{id:number,title:string,body:string,createdAt:string}>>}
+   */
+  async listPopupMessages(userId) {
+    const NoticeMessage = getModel('NoticeMessage');
+    const rows = await NoticeMessage.findAll({
+      where: { userId: Number(userId), forcePopup: true, popupConfirmedAt: null },
+      order: [['id', 'DESC']],
+      limit: 3
+    });
+    return rows.map(row => {
+      const plain = row.get({ plain: true });
+      return {
+        id: Number(plain.id),
+        eventCode: plain.eventCode || '',
+        title: plain.title,
+        body: plain.body || '',
+        createdAt: plain.createdAt
+      };
+    });
+  }
+
+  /**
+   * 确认强弹已读
+   *
+   * 与 markMessagesRead 一样带 user_id 归属条件：猜别人的消息 id 确认不了。
+   * 只更新 force_popup=1 的行 —— 普通消息不配有"确认"语义。
+   *
+   * @param {number} userId 收件人数字主键
+   * @param {number[]} ids 消息 id 列表
+   * @returns {Promise<number>} 实际确认条数
+   */
+  async confirmPopupMessages(userId, ids = []) {
+    const NoticeMessage = getModel('NoticeMessage');
+    const list = (Array.isArray(ids) ? ids : []).map(Number).filter(id => Number.isInteger(id) && id > 0);
+    if (list.length === 0) return 0;
+    const [affected] = await NoticeMessage.update(
+      { popupConfirmedAt: new Date() },
+      { where: { userId: Number(userId), id: { [Op.in]: list }, forcePopup: true } }
+    );
+    return Number(affected || 0);
+  }
+
   /**
    * 批量取接收人联系方式
    *
@@ -231,6 +380,55 @@ class NoticeCenterDao {
    * @param {number[]} userIds 用户数字主键
    * @returns {Promise<Array<{id:number,email:string|null,username:string|null}>>}
    */
+  /**
+   * 候选接收人分页（通知中心「发送」页签的用户选择器）
+   *
+   * 只列**状态正常**（status=1）的用户：冻结/注销的人不该出现在发送对象里；
+   * 软删除（paranoid）由 Sequelize 默认排除。keyword 模糊匹配用户名或邮箱。
+   *
+   * @param {object} [options] keyword / pageNum / pageSize
+   * @returns {Promise<{rows: Array<{id:number,username:string,email:string}>, total: number}>}
+   */
+  async listRecipientCandidates({ keyword = '', pageNum = 1, pageSize = 20 } = {}) {
+    const User = getModel('User');
+    const where = { status: 1 };
+    const kw = String(keyword || '').trim();
+    if (kw) {
+      where[Op.or] = [{ username: { [Op.like]: `%${kw}%` } }, { email: { [Op.like]: `%${kw}%` } }];
+    }
+    const size = Math.min(Math.max(Number(pageSize) || 20, 1), 50);
+    const page = Math.max(Number(pageNum) || 1, 1);
+    const { rows, count } = await User.findAndCountAll({
+      where,
+      attributes: ['id', 'username', 'email'],
+      order: [['id', 'ASC']],
+      offset: (page - 1) * size,
+      limit: size
+    });
+    return {
+      rows: rows.map(row => ({
+        id: Number(row.id),
+        username: row.username || '',
+        email: row.email || ''
+      })),
+      total: Number(count || 0)
+    };
+  }
+
+  /**
+   * 全员发送的用户 ID 清单
+   *
+   * 「全员」= 全部状态正常的用户（冻结/注销/软删除一律排除）。
+   * 不设 200 上限：全员本来就是批量语义，但投递逐人写日志，量级由调用方自己掂量。
+   *
+   * @returns {Promise<number[]>}
+   */
+  async listAllActiveUserIds() {
+    const User = getModel('User');
+    const rows = await User.findAll({ where: { status: 1 }, attributes: ['id'], raw: true });
+    return rows.map(row => Number(row.id));
+  }
+
   async findUserContacts(userIds) {
     if (!Array.isArray(userIds) || userIds.length === 0) return [];
     const User = getModel('User');

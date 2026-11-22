@@ -721,7 +721,7 @@ const {
   color: var(--mauth-text-faint);
 }
 
-/* 模块名最多 6-8 个字符（console / posecraft），给固定宽度免得它撑走整列 */
+/* 模块名最多 6-8 个字符（admin / posecraft），给固定宽度免得它撑走整列 */
 .oper-module {
   max-width: 76px;
   overflow: hidden;

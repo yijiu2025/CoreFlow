@@ -34,7 +34,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { syncGuardConfigFromDb } from '../../guard-config.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
-import { listAppsOverview, canManageApp } from '../../../app/admin/console/services/app-overview.service.js';
+import { listAppsOverview, canManageApp } from '../../../app/admin/services/app-overview.service.js';
 import {
   listAppSystems,
   toggleAppNode,
@@ -45,7 +45,7 @@ import {
 import { createChallenge, verifyChallenge } from '../../../app/guard/services/stepup.service.js';
 import { getApiSwitchPolicy, setApiSwitchPolicy } from '../../../app/guard/services/app-switch-policy.service.js';
 import { isSuperAdmin } from '../../../app/guard/services/authority.js';
-import { withFail } from '../../../app/admin/console/utils/respond.js';
+import { withFail } from '../../../app/admin/utils/respond.js';
 
 /**
  * 断言操作者能管理该应用

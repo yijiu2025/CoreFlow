@@ -130,6 +130,51 @@ access_token 过期（10分钟）
 | 扫码登录   | 生成二维码 → 手机扫码 → 确认              | PC + 移动端 |
 | 设备码登录 | 生成设备码 → 用户在另一设备输入 → 授权    | IoT/TV/CLI  |
 
+## 第三方账号绑定
+
+**绑定不等于第三方登录**：本节只做"已登录用户把自己的 GitHub / Google 账号关联到当前账号"，
+不处理"拿第三方身份直接登进来"（后者要决定无本地账号时怎么建号、用户名怎么取、要不要合并，
+是产品决策，另属一条链路）。
+
+```
+POST /user/v1/identities/:provider/authorize   → 返回对方授权地址（含 state / PKCE）
+  → 浏览器打开授权页 → 用户同意
+GET  /user/v1/identities/:provider/callback    → 公开端点，换令牌 + 取资料 + 写绑定
+  → 返回一张"可以关掉了"的页（弹窗流程）
+```
+
+**安全边界（四条，缺一条就能把别人的账号绑到自己名下）**
+
+1. `userId` **只在发起授权时**从会话取，回调时从 state 里读。回调是浏览器 302 过来的，
+   没有 `Authorization` 头，任何"从请求参数拿 userId"的写法都等于越权。
+2. state = 32 字节随机串，存服务端（Redis / MapStore）、**一次性消费**、带 TTL。
+   它同时承担 CSRF 防护：没 state 的回调一律拒。
+3. PKCE 的 `code_verifier` 只存在服务端 state 里，不进浏览器。
+4. `client_secret` / `code` / `access_token` 不进日志、不进错误信息、不进 URL。
+
+**回调必须与登录端点分开分组**：守卫的 `requireLogin` 是系统 → 分组 → 接口三级**各自独立**
+判定，只收紧不放松。和登录端点同组时，写 `requireLogin: false` 松不开 ——
+公开端点只能独立成组（见 `src/api/user/v1/identity-callback.js`）。
+
+**配置**（三层：本仓默认值 ← `src/config/identity_config.js` ← `data/identity_config.json` 热改）
+
+```jsonc
+// data/identity_config.json —— 🔴 密钥只写这里，不要写进仓库里的 src/config
+{
+  "providers": {
+    "github": { "clientId": "xxx", "clientSecret": "xxx" }
+  }
+}
+```
+
+只填 `clientId` / `clientSecret` 就够：端点、scope、字段映射（`uidField` / `nameField`）
+在 `src/app/user/config/identity.js` 里有保底值。接口下发的 `available` **完全由配置派生**
+（`supported` 且密钥齐全），页面按钮与后端 `authorize` 都读它 —— 不会出现"页面能点但后端拒绝"。
+
+微信 / QQ / Apple 标 `supported: false`：它们的授权协议不是标准 OAuth2（参数名、
+令牌响应格式、`client_secret` 是 JWT 等），需要按 provider 单独写适配器，
+硬塞进同一个引擎只会得到"配好了但一定失败"，失败点还在对方服务器上。
+
 ## iframe 快捷登录
 
 通过 `iframe` 嵌入认证中心的极简登录页，利用 `postMessage` 跨域通信：

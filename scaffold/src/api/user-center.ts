@@ -102,6 +102,24 @@ export function listMyIdentities(): Promise<IdentityList> {
   return get(`${BASE}/identities`);
 }
 
+/** 发起绑定需要跳转的授权地址 */
+export interface IdentityAuthorizeTicket {
+  /** 第三方平台的授权页地址（含 state / PKCE），前端只负责打开它 */
+  authorizeUrl: string;
+  /** state 有效期（秒） */
+  expiresIn: number;
+}
+
+/**
+ * 发起第三方绑定
+ *
+ * 只拿地址，不在这里打开窗口 —— 弹窗必须由调用方在**用户点击的同一个调用栈**里打开，
+ * 等完这个请求再 `window.open` 会被浏览器当成非用户手势弹窗拦掉。
+ */
+export function authorizeMyIdentityBind(provider: string): Promise<IdentityAuthorizeTicket> {
+  return post(`${BASE}/identities/${encodeURIComponent(provider)}/authorize`);
+}
+
 /** 解绑第三方账号（唯一登录方式会被服务端拒绝） */
 export function unbindMyIdentity(id: number): Promise<{ id: number }> {
   return del(`${BASE}/identities/${id}`);

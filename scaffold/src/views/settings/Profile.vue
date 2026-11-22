@@ -21,6 +21,7 @@ import {
   myDevices,
   pruneMyRevokedDevices,
   saveProfile,
+  updateUsername,
   uploadAvatar
 } from '@/api/session';
 import type { MyDeviceRow } from '@/api/types';
@@ -123,6 +124,59 @@ async function clearAvatar(): Promise<void> {
   avatar.value = '';
   if (auth.me) auth.me.profile = { nickname: nickname.value || auth.me.username, avatar: '' };
   await saveProfile({ avatar: '' }).catch(() => {});
+}
+
+/* ── 账号名（登录凭据，可改但要过重名检查）────────────────── */
+
+/**
+ * 账号名与昵称的分工
+ *
+ * 昵称：后台里的**显示名**（顶栏、操作记录、通知收件人），随便改，不影响登录。
+ * 账号名：**登录凭据**（用户名登录、找回密码都按它找人），所以这里不自动保存、
+ * 必须显式点「保存」，重名由服务端判定（`DUPLICATE`）—— 前端的正则只是提示。
+ */
+const username = ref(auth.me?.username || '');
+const usernameDraft = ref(auth.me?.username || '');
+const savingUsername = ref(false);
+const usernameError = ref('');
+const usernameSaved = ref(false);
+
+/** 账号名格式（与服务端同一条正则：2-50 位，字母/数字/汉字开头，可带 . _ -） */
+const USERNAME_RE = /^[\p{L}\p{N}][\p{L}\p{N}._-]{1,49}$/u;
+
+/** 草稿与已保存值是否一致（一致时按钮禁用，避免产生"从 A 改到 A"的日志噪音） */
+const usernameDirty = computed(() => usernameDraft.value.trim() !== username.value);
+
+/**
+ * 提交改名
+ *
+ * 成功后同步 `auth.me.username`：顶栏与个人资料页的展示值立即跟上，不用刷新。
+ * 会话本身按 uid 记账，不会被这次改名踢下线；但**下次登录要用新账号名**，
+ * 提示里必须说清这一点。
+ *
+ * @returns {Promise<void>}
+ */
+async function submitUsername(): Promise<void> {
+  if (savingUsername.value) return;
+  usernameError.value = '';
+  usernameSaved.value = false;
+  const next = usernameDraft.value.trim();
+  if (!USERNAME_RE.test(next)) {
+    usernameError.value = '账号名 2-50 位，以字母、数字或汉字开头，可带 . _ -';
+    return;
+  }
+  savingUsername.value = true;
+  try {
+    const result = await updateUsername(next);
+    username.value = result.username;
+    usernameDraft.value = result.username;
+    if (auth.me) auth.me.username = result.username;
+    usernameSaved.value = true;
+  } catch (err) {
+    usernameError.value = err instanceof Error ? err.message : '修改失败';
+  } finally {
+    savingUsername.value = false;
+  }
 }
 
 /* ── 我的登录设备 ───────────────────────────────────────────── */
@@ -372,7 +426,6 @@ onMounted(loadDevices);
 const device = useRenderDevice();
 const confirmStore = useConfirmStore();
 
-
 /**
  * 版式上下文
  *
@@ -381,6 +434,13 @@ const confirmStore = useConfirmStore();
  */
 const ctx: ProfileViewContext = {
   userName: auth.me?.username || '管理员',
+  username,
+  usernameDraft,
+  usernameError,
+  usernameSaved,
+  usernameDirty,
+  savingUsername,
+  submitUsername,
   nickname,
   avatar,
   avatarBroken,

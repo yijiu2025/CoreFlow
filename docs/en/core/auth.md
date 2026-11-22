@@ -140,6 +140,59 @@ user visits a third-party app
 | QR code     | generate QR → scan on phone → confirm                      | desktop + mobile |
 | Device code | generate device code → enter on another device → authorize | IoT / TV / CLI   |
 
+## Third-party account binding
+
+**Binding is not third-party login.** This section only covers "a signed-in user links their
+GitHub / Google account to the current account". "Sign in with a third party" is a separate
+flow — it has to decide how to create an account when none exists, what username to use, and
+whether to merge, which is a product decision rather than a transport concern.
+
+```
+POST /user/v1/identities/:provider/authorize   → returns the provider authorize URL (state + PKCE)
+  → browser opens it → user consents
+GET  /user/v1/identities/:provider/callback    → public endpoint; exchanges the code, fetches the
+                                                 profile, writes the binding
+  → renders a self-closing page (popup flow)
+```
+
+**Four security boundaries** (miss one and anyone can bind someone else's account to their own)
+
+1. `userId` is read from the session **only when the flow starts**; on the callback it comes from
+   the stored state. The callback is a browser 302 with no `Authorization` header — reading a
+   userId from request parameters there is privilege escalation by construction.
+2. state is a 32-byte random string stored server-side, **single use**, with a TTL. It doubles as
+   the CSRF guard: a callback without state is rejected outright.
+3. The PKCE `code_verifier` never leaves the server-side state — it is not sent to the browser.
+4. `client_secret`, `code` and `access_token` never appear in logs, error messages or URLs.
+
+**The callback must live in its own guard group.** `requireLogin` is evaluated independently at
+system → group → api level, and each level can only tighten, never relax. In a group that
+declares `requireLogin: true`, an endpoint-level `requireLogin: false` cannot open it — so public
+endpoints belong in a separate group (see `src/api/user/v1/identity-callback.js`).
+
+**Configuration** (three layers: built-in defaults ← `src/config/identity_config.js` ←
+`data/identity_config.json`, hot-reloaded)
+
+```jsonc
+// data/identity_config.json — 🔴 secrets go here only, never into the committed src/config
+{
+  "providers": {
+    "github": { "clientId": "xxx", "clientSecret": "xxx" }
+  }
+}
+```
+
+Filling in `clientId` / `clientSecret` is enough: endpoints, scope and field mapping
+(`uidField` / `nameField`) have defaults in `src/app/user/config/identity.js`. The `available`
+flag returned by the API is **derived from configuration** (`supported` plus both credentials),
+and both the UI button and the `authorize` endpoint read it — so "the button works but the server
+refuses" cannot happen.
+
+WeChat / QQ / Apple ship with `supported: false`: their authorization protocols are not plain
+OAuth 2.0 (parameter names, token response format, JWT client secrets), so each needs a
+provider-specific adapter. Forcing them into the generic engine only produces "configured but
+always failing", with the failure happening on someone else's server.
+
 ## iframe quick login
 
 The auth centre exposes a minimal login page for iframe embedding, talking to the parent over

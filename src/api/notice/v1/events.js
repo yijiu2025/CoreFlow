@@ -13,7 +13,13 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { NOTICE_PERMISSIONS } from '../../../app/notice/permission/index.js';
 import noticeCenterDao from '../../../app/notice/dao/notice-center.dao.js';
-import { NOTICE_CHANNELS, NOTICE_EVENTS, getChannel, getEvent } from '../../../app/notice/constants.js';
+import {
+  NOTICE_CHANNELS,
+  NOTICE_EVENTS,
+  getChannel,
+  getEvent,
+  isForcePopupEvent
+} from '../../../app/notice/constants.js';
 
 /**
  * 组装接口返回的事件行
@@ -34,7 +40,11 @@ function serializeEvent(event, subscriptionMap) {
     code: event.code,
     label: event.label,
     description: event.description,
+    category: event.category || '其他',
+    tier: event.tier || 'normal',
     defaultChannels: event.defaultChannels,
+    // 发送页签的「强制弹窗」勾选框是否出现，以此为准（白名单在前端不写死）
+    forcePopup: isForcePopupEvent(event.code),
     subscriptions
   };
 }

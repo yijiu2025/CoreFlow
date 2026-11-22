@@ -75,10 +75,10 @@ async function main() {
   logStdout('🔧 超级管理员初始化脚本\n');
 
   // 1. 加载所有模型
-  await import('../src/models/user/User.js');
-  await import('../src/models/user/UserIdentity.js');
-  await import('../src/models/iam/Role.js');
-  await import('../src/models/iam/UserRole.js');
+  // 🔴 模型文件是**工厂**（导入不注册），必须走统一装载器 —— 2026-11-22 修复：
+  //    原来的裸 import 在模型工厂化之后什么都不注册，脚本永远走到"模型未加载"。
+  const { loadAllModels } = await import('../src/framework/persistence/db/models.js');
+  await loadAllModels();
 
   const { User, UserIdentity, Role, UserRole } = sequelize.models;
 

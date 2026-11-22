@@ -154,11 +154,11 @@ fields, and echoing the same rank is not "adjusting a rank".
 
 ## Menu visibility (default deny)
 
-`GET /admin/v1/session/routes` decides the sidebar. Only three cases are admitted:
+`GET /admin/v1/session/routes` decides the sidebar. Three cases are admitted, in this order:
 
 1. **Exempt accounts**: role includes `superadmin`, or the policy holds `*` → the whole tree (including brand-new, not-yet-granted menus — otherwise nobody could ever grant them).
-2. **Self-service area**: a page whose `path` starts with `/settings/` **and** declares no permission code (profile / notification preferences / appearance / account security). A directory is admitted only when every child is a self-service page.
-3. **Explicit grant**: a `sys_role_menu` row for that role × menu.
+2. **Explicit grant**: a `sys_role_menu` row for that role × menu — the **main path**. `/settings/*` takes this path too, with no exception.
+3. **Zero-grant fallback**: when every role the account holds adds up to **not a single grant**, it at least gets the self-service area back (pages whose `path` starts with `/settings/` and that declare no permission code; a directory is included only when every child qualifies). The criterion is "empty set", not "personal settings was not ticked".
 
 Nothing else is visible by default. `admin:*` is **not** a menu exemption — it means "all APIs and buttons allowed"; menus are the navigation layer, a different concern.
 
@@ -174,7 +174,7 @@ Nothing else is visible by default. `admin:*` is **not** a menu exemption — it
 | Empty directory             | Directory granted but **no** child page granted → the whole group is dropped. An expandable group that opens to nothing reads as a rendering bug (that is exactly what `admin_operator` saw with `System` on 2026-11-22) |
 | Unpublish                   | `visible=0` outranks grants: even granted users stop seeing it, while `sys_role_menu` rows are kept (set back to 1 to restore)                                                                                           |
 
-Single source of truth: `src/app/admin/console/services/menu-visibility.service.js`, shared by the read-side pruning and the write-side validation. Regression guards: `src/__tests__/app/admin/console/session-routes.test.js` and `menu-visibility.test.js`.
+Single source of truth: `src/app/admin/services/menu-visibility.service.js`, shared by the read-side pruning and the write-side validation. Regression guards: `src/__tests__/app/admin/session-routes.test.js` and `menu-visibility.test.js`.
 
 ## Admission gate vs. self-service
 
@@ -187,16 +187,21 @@ Two layers, **never mixed**:
 
 `bind-session` (at login) and `GET /session/me` (on every refresh) read the **same** policy. Writing it twice produces either "logs in, then 403 on refresh" or the reverse.
 
-### Why personal settings is not a permission code
+### Why personal settings has no permission code
 
-Profile / notification preferences / appearance / account security are visible to **every account that can enter the console**. That comes from two things only: the `/settings/` prefix on the menu side, and `requireLogin` plus a "read only `request.state.user.uid`" scope on the API side.
+It lives in **menu grants** (`sys_role_menu`), not in **permission codes** (`permission` stays `NULL`). That split is deliberate: a code would join API authorization, so revoking it would turn into "login succeeds, `/settings/profile` answers 403". That failure only reproduces on accounts **without** `admin:*` — test accounts hold `admin:*`, so tests never catch it.
 
-It is deliberately **not** a grantable code (such as `admin:self`): codes get granted and revoked by roles, and one unticked box turns into "login succeeds, sidebar is blank". Worse, that failure only reproduces on accounts **without** `admin:*` — test accounts hold `admin:*`, so tests never catch it.
+As a menu grant it only affects **navigation**: turn it off and the page still works if typed in directly (the API checks `requireLogin` plus a "read only `request.state.user.uid`" scope), it just stops appearing in the sidebar. The default comes from data — migration `20261122000010` backfilled every existing role, and `POST /roles` seeds new roles — not from a `|| true` in code, which would make the checkbox fake again.
+
+The two write paths differ, and the difference matters:
+
+- `POST /roles`: the default applies **only** when the `menuIds` key is absent; an explicit `[]` means "this role gets no menu at all". That is why the schema deliberately has **no** `default: []` — adding it would collapse the two cases into one and make "empty" inexpressible.
+- `PUT /roles/:id/menus`: a full overwrite, so `[]` clears the list. Unticking everything in the Menu grants dialog takes this path — this is where the switch actually takes effect.
 
 `access.selfService` is an **admission** switch, not a permission:
 
-- `false` (default, current state) = **closed app**: an account without `admin:*` / `superadmin` cannot even call `/session/me`; the four personal pages are visible only to accounts already granted management capability;
-- `true` = **semi-open**: any fully authenticated account may enter, but sees only those four pages; every other endpoint still answers 403 through its own `requirePermission`.
+- `false` (default, current state) = **closed app**: an account without `admin:*` / `superadmin` cannot even call `/session/me`; the self-service pages (six today) are visible only to accounts already granted management capability;
+- `true` = **semi-open**: any fully authenticated account may enter, but sees only those pages; every other endpoint still answers 403 through its own `requirePermission`.
 
 `denies` outranks `selfService`: a banned account does not gain self-service access by being logged in. The switch only accepts a strict `true` (`'true'`, `1` count as off), because flipping it by accident opens the console to every registered user.
 

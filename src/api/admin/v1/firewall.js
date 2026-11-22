@@ -10,7 +10,7 @@
  *
  * ── 数据来源（2026-11-21 调整）──
  * 汇总原先取自 `app/firewall/data/store.js`（面板应用的遥测实现）。面板被卸载后
- * 这条 import 直接让整个 API 加载器失败（连坐整个 `/admin/console` 目录）。
+ * 这条 import 直接让整个 API 加载器失败（连坐整个 admin 后台的路由加载）。
  * 现在汇总改读 framework 自带的遥测存储（`framework/ingress/firewall/telemetry/store.js`）：
  * 记录本来就在防护核心里产生，计数器跟核心同层才不会被「装不装面板」左右。
  *
@@ -27,7 +27,7 @@ import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
 import { getSummary } from '../../../framework/ingress/firewall/telemetry/store.js';
 import { getActiveBlocks, getActiveWhitelist } from '../../../framework/ingress/firewall/block-manager.js';
-import { withFail } from '../../../app/admin/console/utils/respond.js';
+import { withFail } from '../../../app/admin/utils/respond.js';
 
 /**
  * 把底层维度记录归一成前端视图

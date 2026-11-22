@@ -1,5 +1,5 @@
 {
-  "name": "console-scaffold",
+  "name": "admin-scaffold",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "axios": "^1.7.9",
-    "console-scaffold": "file:",
+    "admin-scaffold": "file:",
     "gsap": "^3.12.5",
     "lucide-vue-next": "^0.468.0",
     "pinia": "^3.0.1",

@@ -23,10 +23,10 @@ import { computed, type ComputedRef } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import type { MenuNode } from '@/api/types';
-import type { ConsoleNavGroup, ConsoleNavItem } from '@/theme/views/console';
+import type { AdminNavGroup, AdminNavItem } from '@/theme/views/admin';
 
 /** 扁平后的一个页面（命令面板用） */
-export interface NavPage extends ConsoleNavItem {
+export interface NavPage extends AdminNavItem {
   /** 所属分组标题（顶层菜单为「导航」） */
   group: string;
 }
@@ -51,7 +51,7 @@ function canEnterPath(
 }
 
 export function useNavGroups(): {
-  groups: ComputedRef<ConsoleNavGroup[]>;
+  groups: ComputedRef<AdminNavGroup[]>;
   pages: ComputedRef<NavPage[]>;
   /** 这条路径当前账号进不进得去（侧栏用来禁用入口、命令面板用来过滤） */
   can: (path: string) => boolean;
@@ -59,8 +59,8 @@ export function useNavGroups(): {
   const auth = useAuthStore();
   const router = useRouter();
 
-  const groups = computed<ConsoleNavGroup[]>(() => {
-    const out: ConsoleNavGroup[] = [];
+  const groups = computed<AdminNavGroup[]>(() => {
+    const out: AdminNavGroup[] = [];
     const loose: MenuNode[] = [];
 
     /** 递归过滤：去下架、去空目录、去进不去的 */

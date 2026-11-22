@@ -9,6 +9,13 @@
  *
  * 🔴 根元素**不要**加 `.page`：外层已提供内边距。
  *
+ * === 宽度：一律通栏，不再收窄 ===
+ * 「外观与主题」曾用 `max-width: 820px` 收窄（理由是一行一个控件的表单铺满 1400px
+ * 不好读）。实际效果是：四个设置页里三个通栏、一个窄一半，右边空出一大片灰底；
+ * 且侧栏在左、内容左对齐时，收窄又不居中 = 看起来像"没铺满"而不是"刻意留白"。
+ * 真正撑不住通栏的是**内部栅格**（色卡/图块），那要在栅格上下限里解决
+ * （见 `views/settings/Theme.vue` 的 `.tiles`），而不是把整页砍窄。
+ *
  * 主题包里的「个人资料」版式不走这个组件（版式归主题），但它必须渲染同样的
  * `.page__head` / `.page__title` / `.page__sub` 三个类，视觉才对得上。
  *
@@ -20,18 +27,11 @@ defineProps<{
   title: string;
   /** 一句说明「这一页能做什么」；不写就只显示标题 */
   sub?: string;
-  /**
-   * 收窄内容宽度（820px）
-   *
-   * 只有表单型页（外观与主题）需要：一行一个控件的设置页铺满 1400px 会很难读。
-   * 带表格的页（令牌、通知矩阵）必须保持通栏，否则表格被压到横向滚动。
-   */
-  narrow?: boolean;
 }>();
 </script>
 
 <template>
-  <div class="personal" :class="{ 'personal--narrow': narrow }">
+  <div class="personal">
     <header class="page__head">
       <div class="personal__heading">
         <h1 class="page__title">{{ title }}</h1>
@@ -47,14 +47,21 @@ defineProps<{
 </template>
 
 <style scoped>
+/*
+ * 页头与内容之间、内容块之间用**同一个 gap**。
+ *
+ * 页头是全局 `.page__head`（自带 `margin-bottom: 18px`），若这里再叠 gap 就是
+ * 18 + 16 两段间距；所以在本容器内把页头的外边距归零，间距只由 gap 出。
+ */
 .personal {
   display: flex;
   flex-direction: column;
+  gap: 16px;
   min-width: 0;
 }
 
-.personal--narrow {
-  max-width: 820px;
+.personal > .page__head {
+  margin-bottom: 0;
 }
 
 .personal__heading {

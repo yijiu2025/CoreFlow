@@ -2,7 +2,7 @@
  * 管理后台（admin）应用配置 —— **唯一来源**
  *
  * 2026-11-21 合并：此前这里是"空壳"（只声明 app_id 给角色一个落点），真正的应用
- * 声明在 `src/app/admin/console/config.js`（登录应用 `console`），两者靠
+ * 声明在登录应用的 config.js（当时登录应用还叫 `console`），两者靠
  * `permission_app_id: 'admin'` 相连。结果是同一个后台在注册表里登记了两次：
  * 应用清单出现两行同名"管理后台"、会话 appId 一个叫 console 一个叫 admin，
  * 每写一处权限判断都要先问"这是登录应用还是命名空间"。
@@ -10,8 +10,9 @@
  * 现在只有**一个**应用标识 `admin`：
  *   · 会话 `appId`、OAuth 客户端 id、`iam_role.app_id`、`sys_menu.app_id` 全部是 `admin`；
  *   · `permission_app_id` 已删除（它就是自己，留着只会让 `resolvePermissionAppId` 多绕一层）；
- *   · 代码统一在 `app/admin/` 下：IAM 与权限声明在根层，控制台业务实现在
- *     `app/admin/console/`（2026-11-21 从 `app/console/` 整体搬入）。
+ *   · 代码统一在 `app/admin/` 根层：IAM 与权限声明、控制台业务实现在同一层
+ *     的 `dao/ services/ utils/`（2026-11-21 从 `app/console/` 搬入，2026-11-22
+ *     去掉 console 子层，与应用目录彻底合一）。
  *
  * @author yijiu2025
  * @since 2026-08-17（2026-11-21 合并 console → admin）
@@ -68,17 +69,17 @@ const adminConfig = {
     /**
      * 自助区准入 —— 决定"没管理角色的登录用户能不能进后台"
      *
-     * `false`（当前）：封闭应用。个人设置四页对**能进后台的每个账号**都免授权可见
-     *   （菜单侧靠 `/settings/` 前缀，见 `console/services/menu-visibility.service.js`），
+     * `false`（当前）：封闭应用。个人设置各页对**能进后台的每个账号**都免授权可见
+     *   （菜单侧靠 `/settings/` 前缀，见 `services/menu-visibility.service.js`），
      *   但进后台本身仍要有 `admin:*` 或 `superadmin`。个人设置因此是"登录即有的
      *   固有权利"，不是"要管理员勾选的权限码"。
      *
-     * `true`：半开放。任何走完统一认证的账号都能进，进去只看见个人设置四页 ——
+     * `true`：半开放。任何走完统一认证的账号都能进，进去只看见个人设置各页 ——
      *   其余菜单没有角色授权，接口各自 `requirePermission` 照旧 403。
      *
      * 🔴 改 `true` 之前先想清楚这两件事：
      *   1. 后台会出现在**所有注册用户**的入口里（含外部注册账号，若认证侧开了自助注册）；
-     *   2. 四页里的"账号与安全"能自助建 API Token / 解绑第三方身份，这些接口只按
+     *   2. "账号与安全"能自助建 API Token / 解绑第三方身份，这些接口只按
      *      `request.state.user.uid` 取自身数据 —— 开放后它们对全站可达，属预期但需评估。
      * 默认关闭是刻意的：这一项从来不是"顺手打开"的开关。
      */
@@ -124,7 +125,7 @@ const adminConfig = {
     client_id: 'admin',
     client_name: '管理后台',
     client_secret: null,
-    redirect_uris: ['http://localhost:5175/', 'http://localhost:3000/console/'],
+    redirect_uris: ['http://localhost:5175/', 'http://localhost:3000/admin/'],
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
     scope: 'openid profile email',

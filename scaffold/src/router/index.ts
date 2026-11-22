@@ -41,7 +41,7 @@ const routes: RouteRecordRaw[] = [
         /*
          * 通讯录 / 发现 / 我 —— 手机端「口袋版」外壳的三个栏目根页
          *
-         * 它们**住在口袋版主题包里**（`theme/themes/pocket/mobile/console/pages/`），
+         * 它们**住在口袋版主题包里**（`theme/themes/pocket/mobile/admin/pages/`），
          * 不在 `views/`：这一屏是版式骨架的一部分，用的是口袋版的 cell 语言，
          * 与"业务页面不知道自己长什么样"是相反的两类东西。路由仍然在这里静态声明 ——
          * 页面文件的位置可以跟着主题走，路由表不行（见文件头"不做动态 addRoute"）。
@@ -58,19 +58,19 @@ const routes: RouteRecordRaw[] = [
          */
         path: 'org',
         name: 'org',
-        component: () => import('@/theme/themes/pocket/mobile/console/pages/org/index.vue'),
+        component: () => import('@/theme/themes/pocket/mobile/admin/pages/org/index.vue'),
         meta: { title: '通讯录', themePkg: 'pocket' }
       },
       {
         path: 'discover',
         name: 'discover',
-        component: () => import('@/theme/themes/pocket/mobile/console/pages/discover/index.vue'),
+        component: () => import('@/theme/themes/pocket/mobile/admin/pages/discover/index.vue'),
         meta: { title: '发现', themePkg: 'pocket' }
       },
       {
         path: 'me',
         name: 'me',
-        component: () => import('@/theme/themes/pocket/mobile/console/pages/me/index.vue'),
+        component: () => import('@/theme/themes/pocket/mobile/admin/pages/me/index.vue'),
         meta: { title: '我', themePkg: 'pocket' }
       },
       {
@@ -117,7 +117,7 @@ const routes: RouteRecordRaw[] = [
          * 应用接口开关（整页，不是抽屉）
          *
          * 为什么单独成页：一个应用可以有一百多个接口（管理后台 101 个），抽屉宽度
-         * 只够把路径截成 `console:app:listP...`。整页之后表头可吸顶、路径能看全、
+         * 只够把路径截成 `admin:app:listP...`。整页之后表头可吸顶、路径能看全、
          * 搜索与筛选有地方放；顺带能深链、能按返回键回列表（`meta.stack`）。
          *
          * 权限码与列表页相同：能看应用就能看它的接口开关，接口本身仍由后端 PBAC 判定。
@@ -201,6 +201,16 @@ const routes: RouteRecordRaw[] = [
         name: 'settings-center',
         component: () => import('@/views/user/Center.vue'),
         meta: { title: '账号与安全' }
+      },
+      {
+        /*
+         * 消息中心：站内信。与「通知偏好」互补 —— 那个决定"收不收"，这里存放"收到的东西"。
+         * 同样不挂权限码，接口只认会话里的 userId。
+         */
+        path: 'settings/messages',
+        name: 'settings-messages',
+        component: () => import('@/views/settings/Messages.vue'),
+        meta: { title: '消息中心' }
       },
       {
         /*

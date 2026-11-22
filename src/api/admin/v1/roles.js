@@ -29,12 +29,13 @@ import roleDao, {
   isProtectedRoleCode,
   isRankLockedRole,
   extractPermissions
-} from '../../../app/admin/console/dao/role.dao.js';
-import menuDao from '../../../app/admin/console/dao/menu.dao.js';
+} from '../../../app/admin/dao/role.dao.js';
+import menuDao from '../../../app/admin/dao/menu.dao.js';
+import { selfServiceMenuIds } from '../../../app/admin/services/menu-visibility.service.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
-import { withFail } from '../../../app/admin/console/utils/respond.js';
-import { hasPermissionLike } from '../../../app/admin/console/utils/permissions.js';
-import { assertScopeConfigurable } from '../../../app/admin/console/services/data-scope.service.js';
+import { withFail } from '../../../app/admin/utils/respond.js';
+import { hasPermissionLike } from '../../../app/admin/utils/permissions.js';
+import { assertScopeConfigurable } from '../../../app/admin/services/data-scope.service.js';
 import {
   appLabel,
   canWriteApp,
@@ -44,8 +45,8 @@ import {
   assertRankBelowActor,
   assertRankChangeAllowed,
   assertCanGrantCodes
-} from '../../../app/admin/console/services/access-scope.service.js';
-import { invalidateButtonGrants } from '../../../app/admin/console/services/button-grant.service.js';
+} from '../../../app/admin/services/access-scope.service.js';
+import { invalidateButtonGrants } from '../../../app/admin/services/button-grant.service.js';
 import { listAppIds } from '../../../framework/config/app-registry.js';
 
 /*
@@ -71,7 +72,7 @@ async function audit(request, type, details) {
     userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
     ip: request.ip,
     userAgent: request.headers['user-agent'] || '',
-    appId: 'console',
+    appId: 'admin',
     details
   });
 }
@@ -167,7 +168,12 @@ async function registerRoleRoutes(fastify) {
           rankLevel: { type: 'integer', minimum: 0, maximum: 99, default: 1 },
           description: { type: 'string', maxLength: 255 },
           permissions: { type: 'array', items: { type: 'string' }, default: [] },
-          menuIds: { type: 'array', items: { type: 'integer', minimum: 1 }, default: [] },
+          /*
+           * 这里**故意不写 `default: []`**：缺省与"显式传空数组"要能区分开 ——
+           * 前者落「个人设置」默认授权，后者表示调用方明确要求"这个角色什么都没有"。
+           * 补了 default 就再也分不出来（schema 默认值会把两者压成同一个 `[]`）。
+           */
+          menuIds: { type: 'array', items: { type: 'integer', minimum: 1 } },
           /**
            * 数据范围：1 全部 / 2 自定义 / 3 本部门 / 4 本部门及以下 / 5 仅本人
            *
@@ -188,7 +194,8 @@ async function registerRoleRoutes(fastify) {
       }
     },
     handler: withFail(async (request, reply) => {
-      const { menuIds = [], ...payload } = request.body;
+      /* `menuIds` 不参与 payload：它要区分"没传"与"传了空数组"，不能先兜成 `[]` */
+      const { menuIds, ...payload } = request.body;
       const actor = await getActorScope(request.state.user?.userId);
       /*
        * 新职级必须**严格低于**自己。
@@ -215,8 +222,26 @@ async function registerRoleRoutes(fastify) {
       // 数据范围的档位限制：非管理员 / 审核员 / 观察者只能「仅本人」
       assertScopeConfigurable(payload.code, payload.dataScope);
       const role = await roleDao.create(payload);
-      if (menuIds.length > 0) {
-        await menuDao.setRoleMenus(role.id, menuIds);
+
+      /*
+       * 初始菜单授权：调用方没指定就是「个人设置」那一组。
+       *
+       * 为什么默认给这一组：个人设置（个人资料 / 通知偏好 / 外观与主题 / 账号与安全 /
+       * 消息中心 / 我的操作日志）是每个后台账号的基础能力，不该让"新建角色时忘了勾"
+       * 变成"这个人进来什么也没有"。同时它**仍然是一个开关** —— 在角色管理的
+       * 「菜单授权」里取消勾选并保存，这个角色下次登录就看不到入口了。
+       *
+       * 只在不传 `menuIds` 时兜底：显式传了一组（哪怕为空数组）就按调用方说的来，
+       * 后台脚本批量建角色时不会被偷偷塞进额外授权。
+       *
+       * 判据用 `undefined` 而不是"长度为 0"：空数组同样是调用方的明确表态
+       * （schema 里因此没有 `default: []`，见上方注释）。
+       */
+      const initialMenuIds =
+        menuIds === undefined ? selfServiceMenuIds(await menuDao.tree({ onlyEnabled: true, appId: 'admin' })) : menuIds;
+
+      if (initialMenuIds.length > 0) {
+        await menuDao.setRoleMenus(role.id, initialMenuIds);
         invalidateButtonGrants();
       }
       await audit(request, 'ROLE_CREATE', {
@@ -227,7 +252,7 @@ async function registerRoleRoutes(fastify) {
         rankLevel: payload.rankLevel ?? 1,
         dataScope: payload.dataScope ?? 5,
         permissionCount: (payload.permissions || []).length,
-        menuCount: menuIds.length
+        menuCount: initialMenuIds.length
       });
       return reply.result.success('创建成功', { id: role.id });
     })

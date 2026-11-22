@@ -8,6 +8,7 @@
  * | `difficulty.js` | 这一次该给多难（基准 ± 信誉浮动） | 不出题、不判题 |
  * | `metrics.js` | 签发/通过/失败的进程内计数与分位估算 | 不决定难度、不碰 Redis |
  * | `template.js` | 内置挑战页 HTML + 专属 CSP + 302 跳转 + PoW 载荷签发 | 不判题（判题在 `verify/pow`） |
+ * | `service.js` + `providers/` | 编排：挑战态闸门 → 出题 → 判题 → 签 pass 令牌；provider 抽象（pow / 第三方） | 不碰 HTTP（路由在 `api/firewall`） |
  *
  * 三条边界是**故意**划的：难度决策会被 `template`（出题时算一次）和 app 的 provider
  * （答错时记一次）同时调用，判题能力却只有一个来源 `verify/pow` —— 把它塞进这里
@@ -46,3 +47,5 @@ export {
   CHALLENGE_TTL_SEC,
   MAX_DIFFICULTY
 } from './template.js';
+
+export { issueChallenge, verifyChallenge } from './service.js';

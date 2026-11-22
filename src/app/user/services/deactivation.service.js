@@ -659,7 +659,7 @@ class DeactivationService {
     }
 
     // sys_user_post：联合主键、无 paranoid，直接删
-    const SysUserPost = getModel('console.SysUserPost');
+    const SysUserPost = getModel('admin.SysUserPost');
     if (SysUserPost) {
       result.user_posts = await SysUserPost.destroy({ where: { user_id: userId }, transaction });
     }

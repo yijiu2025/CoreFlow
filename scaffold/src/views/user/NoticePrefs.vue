@@ -13,7 +13,7 @@
  * @author yijiu2025
  * @since 2026-11-22
  */
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, type Ref } from 'vue';
 import { BellOff, RefreshCw } from 'lucide-vue-next';
 import AppSwitch from '@/components/ui/AppSwitch.vue';
 import PersonalPage from '@/components/business/PersonalPage.vue';
@@ -22,8 +22,13 @@ import { useToastStore } from '@/stores/toast';
 
 /** 能不能跳去管理侧的通知中心（只有持 notice:config:read 的人才有这个页面） */
 const auth = useAuthStore();
-import { getNoticePreferences, saveNoticePreferences } from '@/api/notice-center';
-import type { NoticePreferenceEvent } from '@/api/notice-center';
+import {
+  getNoticePreferences,
+  saveNoticePreferences,
+  NOTICE_TIER_LABELS,
+  type NoticeTier,
+  type NoticePreferenceEvent
+} from '@/api/notice-center';
 
 const toast = useToastStore();
 
@@ -31,11 +36,59 @@ const toast = useToastStore();
 const channels = ref<Array<{ id: string; label: string; implemented: boolean }>>([]);
 /** 事件行 */
 const events = ref<NoticePreferenceEvent[]>([]);
+
+/** 分类顺序（与后端常量一致；未知分类排最后） */
+const CATEGORY_ORDER = ['用户个人类', '系统类', '管理员公告'];
+
+/** 按「分类 → 事件」两级分组，矩阵按组渲染（归类后扫读不再是一条长列表） */
+const groupedEvents = computed(() => {
+  const groups = new Map<string, NoticePreferenceEvent[]>();
+  for (const event of events.value) {
+    const key = event.category || '其他';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(event);
+  }
+  const order = [...CATEGORY_ORDER, ...[...groups.keys()].filter(k => !CATEGORY_ORDER.includes(k))];
+  return order.filter(k => groups.has(k)).map(category => ({ category, events: groups.get(category)! }));
+});
+
+/** 必达 / 强制弹窗事件的开关不可用（投递层会绕过本页设置，开了也是误导） */
+function isLocked(event: { tier: NoticeTier }): boolean {
+  return event.tier !== 'normal';
+}
 /** 开关状态：`eventCode|channel` → 是否接收 */
 const matrix = reactive<Record<string, boolean>>({});
 /** 免打扰时段（HH:MM；空串表示不限制） */
 const quietFrom = ref('');
 const quietTo = ref('');
+
+/* 时 / 分下拉的选项与双向转换（替代原生 time 输入：跨浏览器的下拉观感一致且可精确定制） */
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+function hhmmToParts(value: string): { h: string; m: string } {
+  const match = /^(\d{2}):(\d{2})$/.exec(value || '');
+  return match ? { h: match[1], m: match[2] } : { h: '', m: '' };
+}
+
+function partsToHhmm(h: string, m: string): string {
+  return h && m ? `${h}:${m}` : '';
+}
+
+function quietPartRef(value: Ref<string>, part: 'h' | 'm') {
+  return computed({
+    get: () => hhmmToParts(value.value)[part],
+    set: (next: string) => {
+      const parts = hhmmToParts(value.value);
+      value.value = partsToHhmm(part === 'h' ? next : parts.h, part === 'm' ? next : parts.m);
+    }
+  });
+}
+
+const quietFromHour = quietPartRef(quietFrom, 'h');
+const quietFromMinute = quietPartRef(quietFrom, 'm');
+const quietToHour = quietPartRef(quietTo, 'h');
+const quietToMinute = quietPartRef(quietTo, 'm');
 const loading = ref(false);
 const saving = ref(false);
 
@@ -142,17 +195,35 @@ onMounted(() => {
     <section class="panel prefs-quiet">
       <header class="panel__head">
         <span class="panel__title">免打扰时段</span>
-        <span class="prefs-note">时段内不发通知，可跨天（如 22:00–08:00）；两端相同表示不限制</span>
+        <span class="prefs-note">时段对所有普通通知生效；标记「必达 / 强制弹窗」的事件不受免打扰与偏好限制。可跨天（如 22:00–08:00）；两端相同表示不限制</span>
       </header>
       <div class="panel__body prefs-quiet__body">
         <div class="field">
           <span class="field__label">开始</span>
-          <input v-model="quietFrom" class="input prefs-time" type="time" aria-label="免打扰开始时间" />
+          <div class="prefs-time">
+            <select v-model="quietFromHour" class="input" aria-label="免打扰开始小时">
+              <option value="" disabled>时</option>
+              <option v-for="item in HOUR_OPTIONS" :key="item" :value="item">{{ item }}</option>
+            </select>
+            <select v-model="quietFromMinute" class="input" aria-label="免打扰开始分钟">
+              <option value="" disabled>分</option>
+              <option v-for="item in MINUTE_OPTIONS" :key="item" :value="item">{{ item }}</option>
+            </select>
+          </div>
         </div>
         <span class="prefs-quiet__sep">至</span>
         <div class="field">
           <span class="field__label">结束</span>
-          <input v-model="quietTo" class="input prefs-time" type="time" aria-label="免打扰结束时间" />
+          <div class="prefs-time">
+            <select v-model="quietToHour" class="input" aria-label="免打扰结束小时">
+              <option value="" disabled>时</option>
+              <option v-for="item in HOUR_OPTIONS" :key="item" :value="item">{{ item }}</option>
+            </select>
+            <select v-model="quietToMinute" class="input" aria-label="免打扰结束分钟">
+              <option value="" disabled>分</option>
+              <option v-for="item in MINUTE_OPTIONS" :key="item" :value="item">{{ item }}</option>
+            </select>
+          </div>
         </div>
         <button class="btn btn--ghost btn--sm" type="button" @click="clearQuiet">清除</button>
         <span class="field__hint">时段对所有事件生效；点击「保存偏好」后应用。</span>
@@ -166,7 +237,7 @@ onMounted(() => {
       </header>
 
       <div class="table-wrap">
-        <table class="table">
+        <table class="table table--plain-head">
           <colgroup>
             <col style="width: 20%" />
             <!-- 渠道列给 12%：9% 在 1160 宽下只有约 104px，「企业微信 + 待接入」会被截成省略号 -->
@@ -184,21 +255,31 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="event in events" :key="event.code">
-              <td>
-                <span class="prefs-event__label">{{ event.label }}</span>
-                <span class="mono prefs-event__code">{{ event.code }}</span>
-              </td>
-              <td v-for="channel in channels" :key="channel.id">
-                <AppSwitch
-                  :model-value="enabledOf(event.code, channel.id)"
-                  :disabled="!channel.implemented"
-                  :label="`${event.label} / ${channel.label}`"
-                  @update:model-value="value => setEnabled(event.code, channel.id, value)"
-                />
-              </td>
-              <td class="prefs-event__desc" :title="event.description">{{ event.description }}</td>
-            </tr>
+            <template v-for="group in groupedEvents" :key="group.category">
+              <!-- 分类头：跨全部列的分组条，扫读时先找到自己的分类再找事件 -->
+              <tr class="prefs-category">
+                <td :colspan="channels.length + 2">{{ group.category }}</td>
+              </tr>
+              <tr v-for="event in group.events" :key="event.code">
+                <td>
+                  <span class="prefs-event__label">{{ event.label }}</span>
+                  <span class="mono prefs-event__code">{{ event.code }}</span>
+                  <span v-if="event.tier !== 'normal'" class="tag prefs-tier" :class="`prefs-tier--${event.tier}`">
+                    {{ NOTICE_TIER_LABELS[event.tier as NoticeTier] }}
+                  </span>
+                </td>
+                <td v-for="channel in channels" :key="channel.id">
+                  <AppSwitch
+                    :model-value="enabledOf(event.code, channel.id)"
+                    :disabled="!channel.implemented || isLocked(event)"
+                    :title="isLocked(event) ? '必达 / 强制弹窗通知不受个人偏好限制，不可关闭' : undefined"
+                    :label="`${event.label} / ${channel.label}`"
+                    @update:model-value="value => setEnabled(event.code, channel.id, value)"
+                  />
+                </td>
+                <td class="prefs-event__desc" :title="event.description">{{ event.description }}</td>
+              </tr>
+            </template>
             <tr v-if="!loading && events.length === 0">
               <td :colspan="channels.length + 2" class="table-empty-cell">
                 <div class="table-empty">
@@ -221,6 +302,37 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.prefs-category td {
+  background: var(--mauth-surface-2, rgba(15, 23, 42, 0.04));
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--mauth-text-soft);
+  letter-spacing: 0.04em;
+}
+
+.prefs-tier {
+  margin-left: 6px;
+}
+
+.prefs-tier--critical {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.prefs-tier--popup {
+  color: #be123c;
+  background: rgba(244, 63, 94, 0.14);
+}
+
+.prefs-time {
+  display: flex;
+  gap: 8px;
+}
+
+.prefs-time .input {
+  width: 76px;
+}
+
 .prefs-note {
   color: var(--mauth-text-soft);
   font-size: 12px;

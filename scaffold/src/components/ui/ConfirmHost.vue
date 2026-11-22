@@ -10,7 +10,7 @@
 <template>
   <Teleport to="body">
     <Transition name="confirm">
-      <div v-if="confirm.pending" class="modal-mask" @click.self="confirm.settle(false)">
+      <div v-if="confirm.pending" class="modal-mask" @mousedown="mask.mousedown" @click="mask.click">
         <div
           ref="panel"
           class="modal modal--xs"
@@ -48,8 +48,11 @@
 import { nextTick, ref, watch } from 'vue';
 import { useConfirmStore } from '@/stores/confirm';
 import { createFocusTrap } from '@/composables/useFocusTrap';
+import { useMaskDismiss } from '@/composables/useMaskDismiss';
 
 const confirm = useConfirmStore();
+/* 遮罩关闭要防"按住内部拖到弹窗外"误关：mousedown 起点必须在遮罩上才算点空白 */
+const mask = useMaskDismiss(() => confirm.settle(false));
 
 /** 弹窗根元素（焦点陷阱的容器） */
 const panel = ref<HTMLElement | null>(null);

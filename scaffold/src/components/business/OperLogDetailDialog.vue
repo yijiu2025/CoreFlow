@@ -127,7 +127,7 @@ function firstText(source: Record<string, unknown>, keys: string[]): string {
  *
  * 🔴 `audit_logs` 只存一列「人」：`user_id` 恒为**操作者**（谁点的这个按钮）。
  *    被操作的对象不在表里，只可能出现在业务自己写的 `details` 里 —— 而且各写入点
- *    字段名并不统一（`targetUsername` 见 console/user-profile.service.js，
+ *    字段名并不统一（`targetUsername` 见 services/user-profile.service.js，
  *    `targetUserId` 见 admin/user/v1/sessions.js，还有只写 `targetId` 的）。
  *
  *    所以按候选键依次取，一个都取不到就**不显示这一格**：绝不能用操作者的名字去填，

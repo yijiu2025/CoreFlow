@@ -163,7 +163,7 @@ async function registerSessionsRoutes(fastify) {
         userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
         ip: request.ip,
         userAgent: request.headers['user-agent'] || '',
-        appId: 'console',
+        appId: 'admin',
         details: {
           targetUserId: numericUserId,
           targetUsername: target?.username || '',

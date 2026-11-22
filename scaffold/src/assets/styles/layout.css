@@ -55,6 +55,8 @@
   letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
+  /* 固定块：菜单再长也不许压缩品牌区高度 */
+  flex: 0 0 auto;
 }
 
 .rail__mark {
@@ -72,12 +74,50 @@
   font-weight: 700;
 }
 
+/*
+ * 导航滚动区
+ *
+ * 🔴 三条缺一不可，否则"菜单变多"会表现为**每行被压扁**而不是出现滚动条：
+ *
+ * 1. `flex: 1 1 auto` + `min-height: 0` —— 让 nav 成为唯一可伸缩的那一块。
+ *    只写 `overflow-y: auto` 不够：列方向 flex 子项在 `overflow` 非 visible 时，
+ *    自动最小尺寸会退化成 0，于是 nav 会被压到比内容还矮。
+ * 2. 子项 `flex: 0 0 auto`（见 `.rail__link` / `.rail__group`）—— 行高由自己说了算。
+ *    它们的默认 `flex-shrink: 1` 会让每一行按比例缩，38px 的行被压到 14px、
+ *    文字互相盖住（真实发生过：侧栏 20+ 项时整列糊成一团）。
+ * 3. `scrollbar-gutter: stable` —— 滚动条出现/消失时不横向抖一下。
+ */
 .rail__nav {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 2px;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding-right: 2px;
+  /* Firefox / 新版 Chromium 的细滚动条；Webkit 伪元素见下 */
+  scrollbar-width: thin;
+  scrollbar-color: var(--mauth-border-strong) transparent;
+}
+
+/* 滚动条常驻但很轻：不抢视觉，又能在菜单超长时让人一眼看出"下面还有" */
+.rail__nav::-webkit-scrollbar {
+  width: 6px;
+}
+
+.rail__nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.rail__nav::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-text-faint) 38%, transparent);
+}
+
+.rail__nav::-webkit-scrollbar-thumb:hover {
+  background: var(--mauth-text-faint);
 }
 
 .rail__group {
@@ -87,12 +127,16 @@
   color: var(--mauth-text-faint);
   white-space: nowrap;
   overflow: hidden;
+  /* 分组标题也是"一行"，同样不许被压缩 */
+  flex: 0 0 auto;
 }
 
 .rail__link {
   display: flex;
   align-items: center;
   gap: 10px;
+  /* 行高固定：靠 nav 滚动，不靠压扁行来腾空间 */
+  flex: 0 0 auto;
   height: 38px;
   padding: 0 10px;
   border-radius: var(--mauth-radius-sm);
@@ -141,6 +185,8 @@
 }
 
 .rail__foot {
+  /* 固定块：与 brand 对称，菜单再长也不压它 */
+  flex: 0 0 auto;
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid var(--mauth-border);

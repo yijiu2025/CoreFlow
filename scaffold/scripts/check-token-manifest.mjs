@@ -17,7 +17,7 @@ const MANIFEST = path.join(ROOT, 'src/theme/token-manifest.ts');
 /** 基准配色：取珍珠白桌面端后台壳那一份（全仓 token 最全） */
 const BASELINE = path.join(
   ROOT,
-  'src/theme/themes/default/standard/console/colors/white/index.ts'
+  'src/theme/themes/default/standard/admin/colors/white/index.ts'
 );
 
 /**

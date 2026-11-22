@@ -4,12 +4,12 @@
  *
  * 只做四件事：判设备 → 把菜单树过滤成导航数据 → 准备壳上下文 → 交给主题包的版式。
  * 长什么样已经不在这里决定了：珍珠玻璃与口袋版是两套版式，住在各自的主题包里
- * （`themes/<包>/<设备>/console/index.vue`），本文件一行 `if (包名 === …)` 都没有。
+ * （`themes/<包>/<设备>/admin/index.vue`），本文件一行 `if (包名 === …)` 都没有。
  *
  * 依赖单例：
  *   · 设备判定 → `useRenderDevice()`（≤820px 或 `?device=mobile`）
- *   · 壳版式 → `<ThemeView page="console">`（URL `?th=` > 包声明 > 当前包）
- *   · 上下文契约 → `theme/views/console.ts` 的 `ConsoleViewContext`
+ *   · 壳版式 → `<ThemeView page="admin">`（URL `?th=` > 包声明 > 当前包）
+ *   · 上下文契约 → `theme/views/admin.ts` 的 `AdminViewContext`
  *
  * @author yijiu2025
  * @since 2026-11-09
@@ -22,8 +22,10 @@ import { useAuthStore } from '@/stores/auth';
 import { useNavGroups } from '@/composables/useNavGroups';
 import { useResponsiveTables } from '@/composables/useResponsiveTables';
 import { useThemeStore } from '@/stores/theme';
+import { useMessagesStore } from '@/stores/messages';
+import NoticePopupModal from '@/components/notice/NoticePopupModal.vue';
 import type { MenuNode } from '@/api/types';
-import type { ConsoleNavGroup, ConsoleViewContext } from '@/theme/views/console';
+import type { AdminNavGroup, AdminViewContext } from '@/theme/views/admin';
 
 const route = useRoute();
 const router = useRouter();
@@ -82,6 +84,38 @@ function goBack(): void {
 const { groups, can } = useNavGroups();
 
 /**
+ * 站内信入口的路径
+ *
+ * 「消息中心」从侧栏移到顶栏（图标 + 未读圆点）。这里只做**搬运**，不重新定义入口：
+ * 名称 / 图标 / 路径仍取自菜单树里的那一行，角色没被授予这条菜单时整条不存在 ——
+ * 顶栏也就没有图标（与"取消勾选就看不到入口"的授权语义保持一致）。
+ */
+const MESSAGES_PATH = '/settings/messages';
+
+/** 侧栏分组：剔除站内信那一条；剔空的分组整组消失 */
+const shellGroups = computed<AdminNavGroup[]>(() =>
+  groups.value
+    .map(group => ({ ...group, items: group.items.filter(item => item.path !== MESSAGES_PATH) }))
+    .filter(group => group.items.length > 0)
+);
+
+/** 站内信入口（菜单里没有 → null） */
+const messagesNode = computed(() => {
+  for (const group of groups.value) {
+    const hit = group.items.find(item => item.path === MESSAGES_PATH);
+    if (hit) return hit;
+  }
+  return null;
+});
+
+/**
+ * 未读数
+ *
+ * 拉取与轮询都在 store 里（`stores/messages.ts`）：顶栏是版式，版式不发请求。
+ */
+const messagesStore = useMessagesStore();
+
+/**
  * 页面内容（内部一个 `<RouterView />`）
  *
  * 为什么由宿主造这个组件而不是让版式自己写 `<router-view>`：版式与 AppShell 处在
@@ -89,14 +123,14 @@ const { groups, can } = useNavGroups();
  * 一遍在版式里、一遍在壳里。做成组件当 ctx 传下去，深度只算一次。
  */
 const RouteContent = defineComponent({
-  name: 'ConsoleRouteContent',
+  name: 'AdminRouteContent',
   setup: () => () => h(RouterView)
 });
 
 /** 壳上下文（版式只读它；换包 / 换设备 / 换路由都会重算） */
-const ctx = computed<ConsoleViewContext>(() => ({
+const ctx = computed<AdminViewContext>(() => ({
   title: pageTitle.value,
-  groups: groups.value,
+  groups: shellGroups.value,
   activePath: route.path,
   stack: isStackPage.value,
   isDark: themeStore.isDark,
@@ -104,6 +138,14 @@ const ctx = computed<ConsoleViewContext>(() => ({
     ? {
         name: auth.me.profile?.nickname || auth.me.username,
         avatar: auth.me.profile?.avatar || ''
+      }
+    : null,
+  messages: messagesNode.value
+    ? {
+        name: messagesNode.value.name,
+        path: messagesNode.value.path,
+        icon: messagesNode.value.icon,
+        unread: messagesStore.unread
       }
     : null,
   content: RouteContent,
@@ -121,6 +163,8 @@ const ctx = computed<ConsoleViewContext>(() => ({
 /** 退出登录 */
 async function signOut(): Promise<void> {
   await auth.logout();
+  /* 换个账号进来不该带着上一个人的未读角标 */
+  messagesStore.reset();
   router.replace('/login');
 }
 
@@ -133,8 +177,14 @@ async function signOut(): Promise<void> {
 let uninstallTables: (() => void) | null = null;
 onMounted(() => {
   uninstallTables = useResponsiveTables();
+  /* 顶栏未读角标：进来先查一次，之后按 store 的节奏轮询 */
+  void messagesStore.refresh();
+  messagesStore.start();
 });
-onBeforeUnmount(() => uninstallTables?.());
+onBeforeUnmount(() => {
+  uninstallTables?.();
+  messagesStore.stop();
+});
 </script>
 
 <template>
@@ -142,5 +192,11 @@ onBeforeUnmount(() => uninstallTables?.());
     ThemeView：按「包 × 设备」挑壳版式。默认包是同步 eager 的（首帧零请求），
     wechat 这类外部包是惰性 chunk，加载完成前先显示默认壳 —— 不会白屏。
   -->
-  <ThemeView page="console" :device="device" :ctx="ctx" />
+  <ThemeView page="admin" :device="device" :ctx="ctx" />
+
+  <!--
+    强制弹窗通知：挂在壳的最外层（Teleport 到 body），遮罩压过所有业务弹窗。
+    队列空时它什么也不渲染，无任何开销。
+  -->
+  <NoticePopupModal />
 </template>

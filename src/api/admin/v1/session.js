@@ -17,19 +17,23 @@ import {
   clearAuthCookies,
   hashPassword,
   verifyPassword,
-  validatePasswordStrength
+  validatePasswordStrength,
+  logAuditEvent
 } from '../../../framework/security/auth/index.js';
-import menuDao from '../../../app/admin/console/dao/menu.dao.js';
-import userDao from '../../../app/admin/console/dao/user.dao.js';
-import roleDao from '../../../app/admin/console/dao/role.dao.js';
-import deptDao from '../../../app/admin/console/dao/dept.dao.js';
-import profileDao from '../../../app/admin/console/dao/profile.dao.js';
-import { effectiveCodes } from '../../../app/admin/console/services/button-grant.service.js';
+import { emailDao } from '../../../framework/security/verify/email/index.js';
+import { clientContext, sessionIdFromRequest } from '../../../framework/security/verify/context.js';
+import { getStore } from '../../../framework/persistence/redis/index.js';
+import menuDao from '../../../app/admin/dao/menu.dao.js';
+import userDao from '../../../app/admin/dao/user.dao.js';
+import roleDao from '../../../app/admin/dao/role.dao.js';
+import deptDao from '../../../app/admin/dao/dept.dao.js';
+import profileDao from '../../../app/admin/dao/profile.dao.js';
+import { effectiveCodes } from '../../../app/admin/services/button-grant.service.js';
 import { getAccessPolicy, matchesAccessPolicy } from '../../../framework/security/auth/permission/app-access.js';
-import { withFail } from '../../../app/admin/console/utils/respond.js';
-import avatarService from '../../../app/admin/console/services/avatar.service.js';
-import { hasPermissionLike } from '../../../app/admin/console/utils/permissions.js';
-import { isSelfServicePath } from '../../../app/admin/console/services/menu-visibility.service.js';
+import { withFail } from '../../../app/admin/utils/respond.js';
+import avatarService from '../../../app/admin/services/avatar.service.js';
+import { hasPermissionLike } from '../../../app/admin/utils/permissions.js';
+import { isSelfServicePage, isSelfServiceDir } from '../../../app/admin/services/menu-visibility.service.js';
 
 /*
  * 两套判据，**不要混用**（混用就是 2026-11-22 那次"超管也看不到菜单"的成因）：
@@ -89,7 +93,7 @@ async function registerSessionRoutes(fastify) {
   /**
    * 读取某用户在后台管理里的个人资料（昵称 / 头像 / 偏好）
    *
-   * 这张表**只属于 console**（`console_user_profile`）。全局身份仍在 `user_user`，
+   * 这张表**只属于 admin 后台**（`admin_user_profile`）。全局身份仍在 `user_user`，
    * 这里的字段为空时由调用方回落到全局值。
    *
    * @param {number} userId 用户内部 ID
@@ -220,8 +224,11 @@ async function registerSessionRoutes(fastify) {
        * 2. **其余账号**：只认「角色 → 菜单」显式授权。没授权就没有节点 —— 新建菜单默认
        *    对所有人不可见（包括各应用管理员），必须由超管在角色管理里显式勾选。
        *
-       * 唯一的旁路是「自助区」`/settings/*`（个人资料 / 通知偏好 / 外观主题 / 账号与安全）：
-       * 详见下方 `isSelfServicePage`，判据是**路径前缀**，不是"没写权限码"。
+       * 「个人设置」不在这条规则之外：它同样由角色授权决定，默认值是"已授权"
+       * （迁移 `20261122000010` 给所有角色补了这组，新建角色也会带上），
+       * 所以角色管理里那个勾选框**是真的开关** —— 取消后该角色就看不到入口。
+       * 唯一的保底是"一条授权都没有的账号"（半开部署的自助准入用户），见
+       * 下方 `selfServiceFallback`：不这样的话他们进来会是一片空白。
        */
       const isMenuExempt = user =>
         (user?.roles || []).includes('superadmin') || hasPermissionLike(user?.permissions, '*');
@@ -236,47 +243,32 @@ async function registerSessionRoutes(fastify) {
       }
 
       /**
-       * 是否自助区页面：`/settings/*` 是**唯一的免授权命名空间**
+       * 是否走自助区**保底**
        *
-       * 两个条件都要满足：路径在 `/settings/` 下，且没有声明权限码 —— 一旦声明，
-       * 它就是管理页，按角色授权走（自助区不是管理页的后门）。
+       * `sys_role_menu` 是白名单，正常情况下它说了算：超级管理员之外的账号，
+       * 角色没勾「个人设置」就看不到它 —— 这正是角色管理里那个勾选框应有的效果。
        *
-       * 前缀与写入校验同在 `menu-visibility.service.js`（单一来源）：那边拒收
-       * "没有权限码、又不在 /settings/ 下"的页面菜单，这边对应地放行自助页。
-       * 两处各写一份就会出现"能建但看不见"或"看不见却能建"的错位。
+       * 但有一种账号身上**一条授权都没有**：半开部署（`access.selfService`）下
+       * 走自助准入进来的用户，他们没有角色、也没有菜单授权，全部按白名单裁完
+       * 就是一片空白 —— 那等于"能进来，但什么也点不了"，比拒绝准入更难解释。
        *
-       * 🔴 判据是**路径前缀**，不是"没写权限码"：后者等于"漏写一个码就自动对
-       *    所有人放行" —— 新建一个顶级页面、忘了填码，当天就全员可见。
+       * 所以保底只在这种**极端形态**下生效：一条授权都没有时，至少把自助区还给
+       * 他（改自己的密码、看自己的日志）。一旦有了任何授权，一切按授权走。
+       *
+       * 🔴 不要把它放宽成"没有个人设置授权就补上"：那样勾选框又会变成假的。
        */
-      const isSelfServicePage = node => node.type === 'menu' && node.permission == null && isSelfServicePath(node.path);
-
-      /**
-       * 顶级自助目录：**全部子项**都是自助区页面才整组放行
-       *
-       * 只要有一个子项带权限码 / 不在 `/settings/` 下，这一组就按授权走：
-       * 混合组放行等于把管理页送给所有人，而带码子项又会被前端过滤掉，
-       * 结果是一个点开空一半的目录。
-       *
-       * 🔴 "是否顶层"用**递归深度**判，不用 `parent_id`：后者是数据字段，
-       *    漏填或被改成 0 会让一个深层目录冒充顶级自助目录 —— 判错就是
-       *    "给所有人放开一组页面"。树形是递归出来的结构事实，伪造不了。
-       *
-       * @param {object} node 菜单节点
-       * @param {number} depth 当前层级（0 = 顶级）
-       * @returns {boolean} 是否自助目录
-       */
-      const isSelfServiceDir = (node, depth) => {
-        if (depth !== 0 || node.type !== 'dir') return false;
-        const children = node.children || [];
-        return children.length > 0 && children.every(isSelfServicePage);
-      };
+      const selfServiceFallback = allowed.size === 0;
 
       /**
        * 递归裁剪：**没被显式授权就丢弃**，父节点未授权则整枝丢弃
        *
-       * 没有"默认可见"分支 —— 除了上面两条（豁免账号 / 自助区），其余全部
-       * `allowed.has(id)` 说话。`allowed` 只来自用户**实际持有**的角色，
-       * 角色编码匹配不上时是空集（`findIdsByCodes` 不会退化成查全部）。
+       * 默认拒绝，只有三类例外：
+       *   1. 豁免账号（前面已 return：`superadmin` / 持 `*`）；
+       *   2. 角色显式授权（`allowed.has(id)`）—— 主路径；
+       *   3. 一条授权都没有的账号 → 自助区保底（见 `selfServiceFallback`）。
+       *
+       * `allowed` 只来自用户**实际持有**的角色，角色编码匹配不上时是空集
+       * （`findIdsByCodes` 不会退化成查全部）。
        *
        * 最后一步还要**丢掉空目录**：只授了目录、没授任何子页面时，前端拿到的会是一个
        * 点开后什么都没有的分组（`admin_operator` 的"系统管理"就是这样 —— 授权 16 条里
@@ -289,7 +281,11 @@ async function registerSessionRoutes(fastify) {
        */
       const prune = (nodes, depth = 0) =>
         nodes
-          .filter(node => allowed.has(Number(node.id)) || isSelfServicePage(node) || isSelfServiceDir(node, depth))
+          .filter(
+            node =>
+              allowed.has(Number(node.id)) ||
+              (selfServiceFallback && (isSelfServicePage(node) || isSelfServiceDir(node, depth)))
+          )
           .map(node => ({ ...node, children: prune(node.children || [], depth + 1) }))
           .filter(node => node.type !== 'dir' || node.children.length > 0);
 
@@ -415,7 +411,7 @@ async function registerSessionRoutes(fastify) {
    * 上传头像（multipart）
    *
    * 走上传而不是"填外链"：外链会随对方站点失效/防盗链变成裂图。
-   * 文件落 `public/console/u/<userId>/`，由静态资源服务直出；文件名由服务端生成，
+   * 文件落 `public/admin/u/<userId>/`，由静态资源服务直出；文件名由服务端生成，
    * 类型按 MIME 白名单 + 文件头魔数双重校验（见 avatar.service）。
    */
   registerSecureRoute(fastify, {
@@ -458,13 +454,20 @@ async function registerSessionRoutes(fastify) {
         required: ['oldPassword', 'newPassword'],
         properties: {
           oldPassword: { type: 'string', minLength: 1, maxLength: 128 },
-          newPassword: { type: 'string', minLength: 8, maxLength: 128 }
+          newPassword: { type: 'string', minLength: 8, maxLength: 128 },
+          /*
+           * 邮箱验证码：账号绑了邮箱时**必须**带，否则改密只凭"当前密码"就能完成 ——
+           * 密码泄露的场景下那等于没有第二道闸。没绑邮箱的账号由服务端放行（见 handler）。
+           */
+          emailCode: { type: 'string', maxLength: 12 },
+          /** 发码时的图形码标识：邮箱码与它是绑定的（防 A 流程的码被 B 流程复用） */
+          captchaKey: { type: 'string', maxLength: 64 }
         }
       }
     },
     handler: withFail(async (request, reply) => {
       const user = request.state.user || {};
-      const { oldPassword, newPassword } = request.body;
+      const { oldPassword, newPassword, emailCode = '', captchaKey = '' } = request.body;
 
       const identity = await userDao.findPasswordIdentity(user.userId);
       if (!identity) throw new Error('NOT_FOUND:当前账号没有密码凭证，无法修改密码');
@@ -472,11 +475,56 @@ async function registerSessionRoutes(fastify) {
       const ok = await verifyPassword(oldPassword, identity.credential);
       if (!ok) throw new Error('INVALID_PARAM:原密码不正确');
 
+      /*
+       * 邮箱二次确认
+       *
+       * 为什么先校邮箱码、再校验强度：强度规则要读 `newPassword`，而"改密成功但没有
+       * 第二因子"是更严重的问题 —— 顺序反了会把最强的拒绝理由排在最后，用户按提示
+       * 改完密码强度才被通知"验证码错了"，前面那次输入白费。
+       *
+       * 没绑邮箱的账号（邮箱登录是另开的）不强制：否则这类账号永远改不了密码。
+       * 这一点必须由**服务端**读库判断，不能信任前端"我不发 emailCode"就放过。
+       */
+      const row = await userDao.findByUid(user.uid, ['id', 'email']);
+      const boundEmail = row?.email || '';
+      if (boundEmail) {
+        if (!emailCode) throw new Error('INVALID_PARAM:请输入邮箱验证码');
+        try {
+          await emailDao.verifyCode(boundEmail, emailCode, getStore('email_code'), {
+            ...clientContext(request),
+            sessionId: captchaKey || sessionIdFromRequest(request)
+          });
+        } catch (err) {
+          /* 统一成 400 业务错误：VerificationError 的 message 已是中文，直接透传 */
+          throw new Error(`INVALID_PARAM:${err.message}`, { cause: err });
+        }
+      }
+
       const validation = validatePasswordStrength(newPassword);
       if (!validation.valid) throw new Error(`INVALID_PARAM:${validation.errors[0]}`);
 
       const hashed = await hashPassword(newPassword);
       await userDao.updatePasswordIdentity(identity.id, hashed);
+
+      /*
+       * 改密留痕
+       *
+       * `details` 里**不放**任何密码字段（不必、也不该落库）。写 `via` 是为了事后能回答
+       * "这次改密有没有过第二因子"，而不是只说"某人某时改了密码"。
+       */
+      await logAuditEvent({
+        type: 'PASSWORD_CHANGE',
+        userId: Number(user.userId) || null,
+        ip: request.ip,
+        /* 测试夹具与 M2M 调用可能没有 headers；审计是附属动作，不能因为它把改密打挂 */
+        userAgent: request.headers?.['user-agent'] || '',
+        appId: 'admin',
+        details: {
+          via: boundEmail ? 'email-code' : 'password-only',
+          emailBound: Boolean(boundEmail)
+        }
+      });
+
       return reply.result.success('密码已更新', null);
     })
   });
@@ -492,6 +540,69 @@ async function registerSessionRoutes(fastify) {
     handler: withFail(async (request, reply) => {
       await clearAuthCookies(reply);
       return reply.result.success('已退出登录', null);
+    })
+  });
+
+  /**
+   * PUT /session/username —— 修改本人账号名
+   *
+   * 为什么自助改名要谨慎：账号名是**登录凭据**（用户名登录、找回密码都按它找人），
+   * 改错了轻则登不进，重则被人抢注旧名冒充。所以这里三条底线：
+   *   1. 字符集收紧（字母/数字开头，可带 . _ -），不给"看起来像别人"的名字留口子；
+   *   2. 重名检查在**服务端**做（排除自己后全库唯一）—— 前端的提示只是体验；
+   *   3. 改动留痕（from → to），账号名变化必须能被审计回答。
+   */
+  registerSecureRoute(fastify, {
+    name: 'adminChangeUsername',
+    alias: '修改本人账号名',
+    method: 'PUT',
+    url: '/session/username',
+    requireLogin: true,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['username'],
+        properties: {
+          username: { type: 'string', minLength: 2, maxLength: 50 }
+        }
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      const user = request.state.user || {};
+      const username = String(request.body.username || '').trim();
+
+      /*
+       * 字符集用 Unicode 字母/数字（`\p{L}\p{N}`）而不是 ASCII：库里已存在中文账号名
+       * （如「管理员」），注册侧也没禁过 —— 自助改名沿用同一口径，只挡空白与符号。
+       */
+      if (!/^[\p{L}\p{N}][\p{L}\p{N}._-]{1,49}$/u.test(username)) {
+        throw new Error('INVALID_PARAM:账号名 2-50 位，以字母、数字或汉字开头，可带 . _ -');
+      }
+
+      const row = await userDao.findByUid(user.uid, ['id', 'username']);
+      if (!row) throw new Error('NOT_FOUND:当前会话没有对应用户');
+
+      /* 原值没变就不折腾：幂等，也不产生一条"从 A 改到 A"的日志噪音 */
+      if (row.username === username) {
+        return reply.result.success('账号名未变化', { username });
+      }
+
+      if (await userDao.isUsernameTaken(username, row.id)) {
+        throw new Error('DUPLICATE:账号名已被占用');
+      }
+
+      await userDao.updateUsername(row.id, username);
+
+      await logAuditEvent({
+        type: 'USERNAME_CHANGE',
+        userId: Number(user.userId) || null,
+        ip: request.ip,
+        userAgent: request.headers?.['user-agent'] || '',
+        appId: 'admin',
+        details: { from: row.username, to: username }
+      });
+
+      return reply.result.success('账号名已更新', { username });
     })
   });
 }

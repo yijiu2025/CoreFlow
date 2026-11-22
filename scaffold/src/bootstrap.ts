@@ -39,7 +39,7 @@ app.config.errorHandler = (err, instance, info) => {
   const type = (instance as { type?: { name?: string; __name?: string } } | null)?.type;
   const name = type?.name || type?.__name || '(匿名组件)';
   const route = router.currentRoute.value;
-  console.error(`[Console] 未捕获异常 · 组件=${name} · 路由=${route.fullPath} · 阶段=${info}`, err);
+  console.error(`[Admin] 未捕获异常 · 组件=${name} · 路由=${route.fullPath} · 阶段=${info}`, err);
 };
 
 // 2. 插件注册（顺序：pinia → router → theme）
@@ -66,6 +66,6 @@ router
   .isReady()
   .then(() => app.mount('#app'))
   .catch(err => {
-    console.error('[Console] 路由初始化失败，降级挂载:', err);
+    console.error('[Admin] 路由初始化失败，降级挂载:', err);
     app.mount('#app');
   });

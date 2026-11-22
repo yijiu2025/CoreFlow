@@ -1,7 +1,7 @@
 /**
  * 授权范围 · 前端展示层判定
  *
- * ⚠️ 这不是权限闸门，**服务端才是**（`app/console/services/access-scope.service.js`）。
+ * ⚠️ 这不是权限闸门，**服务端才是**（`app/admin/services/access-scope.service.js`）。
  * 这里只解决一个体验问题：让按钮在"点了必被拒"的时候就是灰的，而不是让用户填完
  * 表单、点保存、再收到 403。
  *

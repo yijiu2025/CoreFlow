@@ -231,6 +231,20 @@
   padding: 16px;
 }
 
+/*
+ * 面板纵向堆叠
+ *
+ * 两块 `.panel` 直接相邻时，各自 1px 边框 + 阴影会贴在一起，视觉上像"一张卡片中间
+ * 有条裂缝"。间距写在这里而不是让每个页面各写一份 —— 之前 `Center.vue` 与
+ * `UserProfileDrawer.vue` 各有一份同名 scoped 规则，第三个页面忘了写就贴在一起
+ * （个人资料页就是这么暴露的）。
+ */
+.panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -551,6 +565,21 @@
   letter-spacing: 0.06em;
   background: var(--mauth-table-head-bg, var(--mauth-surface-2));
   border-bottom: 1px solid var(--mauth-border);
+}
+
+/*
+ * 表头只当「字段标签」，不再做第二条横杠（`.table--plain-head`）
+ *
+ * 用在"面板头已经写着标题"的表格上（事件订阅、已绑定账号）：面板头自带底色与下边线，
+ * 表头再来一条实底带 + 边线，两层横条叠在一起就是用户说的"双头" —— 看起来像两个
+ * 组件拼错了位置。
+ *
+ * 只删"底色"和"重边线"，不改字号与字距：列名仍然是列名，只是不再抢面板标题的层级。
+ * 需要视觉分隔时由下面那条极浅的细线承担。
+ */
+.table--plain-head th {
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 70%, transparent);
 }
 
 .table tbody tr {
