@@ -311,9 +311,13 @@ async function saveAudience(): Promise<void> {
 async function deleteAudience(row: NoticeAudience): Promise<void> {
   const ok = await confirm.ask({ title: '删除人群包', message: `确定删除「${row.name}」？` });
   if (!ok) return;
-  await removeNoticeAudience(row.id);
-  toast.push('已删除');
-  await loadGovernance();
+  try {
+    await removeNoticeAudience(row.id);
+    toast.push('已删除');
+    await loadGovernance();
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '删除失败', 'danger');
+  }
 }
 
 /** 把人群包解析成当前用户列表，带入发送页 */
@@ -339,10 +343,14 @@ async function saveRateRule(eventCode: string): Promise<void> {
 }
 
 async function deleteRateRule(eventCode: string): Promise<void> {
-  await removeNoticeRateRule(eventCode);
-  delete rateRuleDraft[eventCode];
-  toast.push('已删除规则（恢复不限）');
-  await loadGovernance();
+  try {
+    await removeNoticeRateRule(eventCode);
+    delete rateRuleDraft[eventCode];
+    toast.push('已删除规则（恢复不限）');
+    await loadGovernance();
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '删除失败', 'danger');
+  }
 }
 
 /** 启用 / 停用频率规则：不改动已填的上限，只切开关 */
@@ -767,10 +775,14 @@ const missingVariables = computed(() => sendVariables.value.filter(key => {
   const value = parsedPayload.value[key];
   return value === undefined || value === null || value === '';
 }));
+/** 指定用户模式下的接收人总数：手选用户 + 人群包解析结果（与 buildSendConfig 的 explicitIds 同源） */
+const explicitRecipientCount = computed(() =>
+  new Set([...selectedUsers.value.map(user => user.id), ...audienceUserIds.value]).size
+);
 const sendWarnings = computed<string[]>(() => {
   const list: string[] = [];
   if (!sendEventCode.value) list.push('还没选事件');
-  if (sendScope.value === 'pick' && selectedUsers.value.length === 0) list.push('还没选接收人');
+  if (sendScope.value === 'pick' && explicitRecipientCount.value === 0) list.push('还没选接收人：手选用户或带入人群包');
   if (missingVariables.value.length) list.push(`变量未填：${missingVariables.value.join('、')}`);
   if (sendForcePopup.value && popupBlockedByTemplate.value) list.push('强弹需要站内渠道，已自动取消');
   return list;
@@ -778,7 +790,7 @@ const sendWarnings = computed<string[]>(() => {
 
 /** 只有「没事件 / 没接收人 / 正在发送」才禁用按钮；变量未填只提醒，不拦着发 */
 const sendBlocked = computed(
-  () => sending.value || !sendEventCode.value || (sendScope.value === 'pick' && selectedUsers.value.length === 0)
+  () => sending.value || !sendEventCode.value || (sendScope.value === 'pick' && explicitRecipientCount.value === 0)
 );
 
 /** 切换模板选择方式；回到「自动」时清掉手选 id，避免状态残留 */
@@ -1394,7 +1406,9 @@ function buildSendConfig(): { config: NoticeSendConfig; event: NoticeEvent; useA
       payload,
       forcePopup: sendForceAllowed.value && sendForcePopup.value,
       allUsers: useAllUsers,
-      templateId: typeof sendTemplateId.value === 'number' ? sendTemplateId.value : null,
+      // 自动模式不提交 templateId：后端 schema 要求 integer≥1，传 null 会在鉴权前 400。
+      // 手选模式才带该字段；axios 序列化会忽略 undefined。
+      templateId: typeof sendTemplateId.value === 'number' ? sendTemplateId.value : undefined,
       channels: sendChannels.value.length ? [...sendChannels.value] : undefined,
       images: [...sendImages.value],
       cardActions: validCardActions()
@@ -1659,6 +1673,16 @@ function toggleEvent(event: NoticeEvent, channel: string, value: boolean): void 
   dirtyEvents.value = next;
 }
 
+/**
+ * 锁定事件（userConfigurable=false）由系统统一按 defaultChannels 投递，个人无法改渠道：
+ * 用户个人类（注册/停用/登录失败）都是 ['email'] 仅邮件必达。这些事件在订阅表里
+ * 只有邮件开关有意义，其余渠道给无效开关会误导管理员以为配了会生效，故渲染成占位说明。
+ * 判据与后端 isEventLocked(event) 一致，避免前后端不一致。
+ */
+function isEmailOnlyEvent(event: NoticeEvent): boolean {
+  return event.userConfigurable === false;
+}
+
 /** 是否已有未保存的订阅修改 */
 const hasDirtyEvents = computed(() => dirtyEvents.value.size > 0);
 
@@ -1734,7 +1758,18 @@ function exportLogsCsv(): void {
     toast.push('当前页没有可导出的记录', 'danger');
     return;
   }
-  const quote = (value: unknown): string => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  /**
+   * CSV 单元格转义：
+   * 1. 双引号加倍，避免破坏 CSV 结构；
+   * 2. 以 = + - @ 或制表符/回车开头的值加单引号前缀 —— Excel/WPS 会把这些当公式执行，
+   *    事件名/邮箱/错误文案来自外部输入，可能被构造成公式注入（数据外带/执行命令）。
+   *    前置单引号在 Excel 里显示为普通文本，不影响阅读。
+   */
+  const quote = (value: unknown): string => {
+    let text = String(value ?? '');
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
   const rows = [
     ['时间', '事件', '渠道', '接收人', '批次', '状态', '错误'].map(quote).join(','),
     ...logs.value.map(log =>
@@ -2101,7 +2136,13 @@ onMounted(async () => {
                     </span>
                   </td>
                   <td v-for="channel in eventChannels" :key="channel.id">
+                    <span
+                      v-if="isEmailOnlyEvent(event)"
+                      class="notice-event__locked"
+                      :title="channel.id === 'email' ? '该类事件仅邮件通知本人，由系统锁定、不可修改' : '该类事件不投递到此渠道，开关无效'"
+                    >{{ channel.id === 'email' ? '仅邮件 · 必达' : '—' }}</span>
                     <AppSwitch
+                      v-else
                       :model-value="Boolean(event.subscriptions[channel.id])"
                       :title="event.tier !== 'normal' ? '必达 / 强制弹窗事件：这里的开关决定默认渠道，用户本人不可关闭' : undefined"
                       :label="`${event.label} / ${channel.label}`"
@@ -3578,6 +3619,16 @@ onMounted(async () => {
 .notice-event__desc {
   color: var(--mauth-text-soft);
   font-size: 12px;
+}
+
+/* 仅邮件必达的锁定事件：渠道由系统锁定，显示不可切换的说明占位，避免误导 */
+.notice-event__locked {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  color: var(--mauth-text-faint);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .notice-tag-inline {

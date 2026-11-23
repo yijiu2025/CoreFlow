@@ -54,7 +54,9 @@ function normalizeCardActions(list) {
   const result = [];
   for (const item of list.slice(0, MAX_CARD_ACTIONS)) {
     if (!item || typeof item !== 'object') continue;
-    const label = String(item.label ?? '').trim().slice(0, 24);
+    const label = String(item.label ?? '')
+      .trim()
+      .slice(0, 24);
     const rawAction = String(item.action ?? '').trim();
     const rawUrl = String(item.url ?? '').trim();
     const action = /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(rawAction) ? rawAction : '';
@@ -97,6 +99,7 @@ function buildDeliveries({
   overrideChannel = null,
   personalBindings = [],
   personalFallback = ['inapp'],
+  requireInapp = false,
   now = new Date()
 }) {
   const preferencesByUser = new Map();
@@ -161,6 +164,16 @@ function buildDeliveries({
       channels = fallbackChannels;
     } else {
       channels = resolveEnabledChannels(event, rows, subscriptions);
+    }
+
+    /*
+     * 强制弹窗必须有站内载体：弹窗正文写在站内消息里，若最终渠道被个人绑定换成
+     * 飞书/Webhook（不含 inapp），弹窗无处可弹但 summary 会误报成功。这里在渠道
+     * 判定之后兜底补回 inapp；管理员显式选了非站内渠道的情况已在 send() 的
+     * effectiveChannels 校验里明确报错，不走这条静默兜底。
+     */
+    if (requireInapp && !channels.includes(IN_APP_CHANNEL)) {
+      channels = [IN_APP_CHANNEL, ...channels];
     }
 
     for (const channel of channels) {
@@ -404,6 +417,28 @@ function absoluteImageUrls(images, origin) {
 }
 
 /**
+ * 邮件内的绝对地址（图片、追踪像素、点击跳板）的基础 origin
+ *
+ * 🔴 客户端传入的 origin 只用于本地/未配置场景。生产应配置 NOTICE_PUBLIC_ORIGIN：
+ * 配置后强制用它，忽略请求体/Host 头，防止调用方把追踪 token（含 userId）与图片
+ * 引到攻击域名。未配置时回落到请求 origin，保持本地开发可用。
+ *
+ * @param {string} rawOrigin 请求侧给的 origin
+ * @returns {string} 收敛后的 http(s) origin
+ */
+function resolveMailOrigin(rawOrigin) {
+  const configured = String(process.env.NOTICE_PUBLIC_ORIGIN || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const candidate =
+    configured ||
+    String(rawOrigin || '')
+      .trim()
+      .replace(/\/+$/, '');
+  return /^https?:\/\/[^\s/]+$/i.test(candidate) ? candidate : '';
+}
+
+/**
  * 在 HTML 正文末尾追加图片
  *
  * @param {string} html 已渲染的正文
@@ -516,7 +551,9 @@ async function send({
   };
   /* 图片 URL 只认本项目上传路径，外链 / data: / javascript: 一律丢弃 —— 收件人侧是邮件 HTML */
   const safeImages = normalizeImages(images);
-  const mailImageUrls = absoluteImageUrls(safeImages, origin);
+  // 邮件里的图片/追踪链接基础域名：配置 NOTICE_PUBLIC_ORIGIN 后忽略客户端传值，防域名注入
+  const mailOrigin = resolveMailOrigin(origin);
+  const mailImageUrls = absoluteImageUrls(safeImages, mailOrigin);
 
   /*
    * 显式渠道：管理员在发送页勾选的"发到哪几个渠道"。空 = 不限制（保持原链路）。
@@ -672,9 +709,8 @@ async function send({
   if (recipients.length === 0) {
     return {
       ...summary,
-      error: rateResult.limited.length > 0
-        ? '所有收件人都触发了频率上限'
-        : allUsers ? '没有状态正常的用户' : 'userIds 为空'
+      error:
+        rateResult.limited.length > 0 ? '所有收件人都触发了频率上限' : allUsers ? '没有状态正常的用户' : 'userIds 为空'
     };
   }
 
@@ -740,7 +776,8 @@ async function send({
               subscriptions: subscriptionPlain,
               allowedChannels,
               overrideChannel,
-              personalBindings
+              personalBindings,
+              requireInapp: popup
             });
       const user = userMap.get(userId);
       const emailTarget = user?.email || '';
@@ -893,9 +930,10 @@ async function send({
                 personalConfig: binding
                   ? { target: personalTarget, label: binding.label, ...(binding.token ? { token: binding.token } : {}) }
                   : null,
-                tracking: delivery.channel === 'email'
-                  ? { userId, eventCode, batchId: summary.batchId, origin, logId: pendingLogId }
-                  : null
+                tracking:
+                  delivery.channel === 'email'
+                    ? { userId, eventCode, batchId: summary.batchId, origin: mailOrigin, logId: pendingLogId }
+                    : null
               });
         if (result.ok) {
           summary.sent += 1;

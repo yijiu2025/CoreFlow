@@ -36,6 +36,11 @@ const NOTICE_PERMISSIONS = createPermissionRegistry('notice', '通知模块', {
   },
   SEND: {
     EXECUTE: { code: 'notice:send', label: '发送通知', type: 'execute' }
+  },
+  // 审批与发送分离：能提交/发送的人不一定能审批，避免自己存草稿自己放行（自审自发）。
+  // 全员与强弹这类高影响批次必须先存草稿，再由持此权限的人 approve/reject。
+  APPROVE: {
+    EXECUTE: { code: 'notice:approve', label: '审批发送批次', type: 'execute' }
   }
 });
 

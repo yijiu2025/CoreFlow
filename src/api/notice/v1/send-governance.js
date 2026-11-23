@@ -244,7 +244,8 @@ async function registerSendGovernanceRoutes(fastify) {
     method: 'POST',
     url: '/send/batches/:id/approve',
     requireLogin: true,
-    requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
+    // 审批需独立权限：提交草稿用 notice:send，放行需 notice:approve，避免自审自发
+    requirePermission: NOTICE_PERMISSIONS.APPROVE.EXECUTE,
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } },
       body: {

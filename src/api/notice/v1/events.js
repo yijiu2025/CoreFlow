@@ -18,6 +18,7 @@ import {
   NOTICE_EVENTS,
   getChannel,
   getEvent,
+  isEventLocked,
   isForcePopupEvent,
   listEventCategories
 } from '../../../app/notice/constants.js';
@@ -144,6 +145,13 @@ async function registerEventRoutes(fastify) {
 
       for (const [channel, enabled] of entries) {
         if (!getChannel(channel)) return reply.result.fail(`未知渠道: ${channel}`);
+        // 锁定事件（如用户个人类：仅邮件必达）按 defaultChannels 系统统一投递，
+        // 订阅开关对它无效。拒绝保存非默认渠道，避免前端/接口写入永不生效的假配置。
+        if (isEventLocked(event) && !event.defaultChannels.includes(channel)) {
+          return reply.result.fail(
+            `事件「${event.label}」仅支持 ${event.defaultChannels.join('、')}，渠道由系统锁定不可修改`
+          );
+        }
         await noticeCenterDao.saveSubscription(event.code, channel, enabled);
       }
 

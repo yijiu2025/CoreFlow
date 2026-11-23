@@ -187,6 +187,18 @@ describe('buildDeliveries：个人绑定优先级与回落', () => {
     expect(deliveries.map(item => item.channel)).toEqual(['feishu', 'webhook']);
   });
 
+  it('强制弹窗即使用户只绑定了外部渠道也强制保留站内载体', () => {
+    const deliveries = buildDeliveries({
+      event: getEvent('admin.announcement'),
+      userIds: [1],
+      requireInapp: true,
+      personalBindings: [{ userId: 1, channel: 'feishu', enabled: true }]
+    });
+    // 弹窗正文写在站内消息里：即使个人绑定把渠道换成飞书，也必须补回 inapp，
+    // 否则弹窗无处可弹但 summary 误报成功。
+    expect(deliveries.map(item => item.channel)).toEqual(['inapp', 'feishu']);
+  });
+
   it('既没有偏好记录也没有个人绑定时只剩站内；锁定事件仍走邮件', () => {
     expect(buildDeliveries({ event: getEvent('admin.announcement'), userIds: [1] }).map(item => item.channel)).toEqual([
       'inapp'

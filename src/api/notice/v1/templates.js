@@ -107,7 +107,8 @@ async function registerTemplateRoutes(fastify) {
     schema: { body: { ...templateBodySchema, required: ['code', 'name', 'channel', 'body'] } },
     handler: async (request, reply) => {
       try {
-        const template = await templateService.create(request.body);
+        // 版本快照的 createdBy 由服务端注入，不能信客户端 —— 审计链记录真实操作人
+        const template = await templateService.create({ ...request.body, createdBy: operatorId(request) });
         return reply.result.success('创建成功', template);
       } catch (err) {
         return reply.result.fail(err.message || '创建失败');
@@ -128,7 +129,10 @@ async function registerTemplateRoutes(fastify) {
     },
     handler: async (request, reply) => {
       try {
-        const template = await templateService.update(request.params.id, request.body);
+        const template = await templateService.update(request.params.id, {
+          ...request.body,
+          createdBy: operatorId(request)
+        });
         return reply.result.success('保存成功', template);
       } catch (err) {
         return reply.result.fail(err.message || '保存失败');

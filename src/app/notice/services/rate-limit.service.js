@@ -37,6 +37,16 @@ async function saveRule({ eventCode, maxPerDay, enabled = true }) {
   if (!code) throw new Error('事件码不能为空');
   const max = Number(maxPerDay);
   if (!Number.isInteger(max) || max < 0) throw new Error('每日上限必须是非负整数');
+  // 只给已存在的事件配规则，避免管理页显示"已生效"但永不命中的死配置。
+  // 与草稿路径（send-governance.service.js）一致：先对齐动态事件注册表再判存在。
+  try {
+    const { ensureLoaded, getEvent } = await import('./event-registry.service.js');
+    await ensureLoaded();
+    if (!getEvent(code)) throw new Error(`未知事件: ${code}`);
+  } catch (err) {
+    // 注册表模块不可用（老测试桩）时跳过校验，不阻断保存；真正的"未知事件"错误要透传
+    if (err.message.startsWith('未知事件:')) throw err;
+  }
   const Model = await getRuleModel();
   if (!Model) throw new Error('当前环境不支持频率规则');
   await Model.upsert({ eventCode: code, maxPerDay: max, enabled: Boolean(enabled) });
