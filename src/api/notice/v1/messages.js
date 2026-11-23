@@ -15,6 +15,8 @@
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import noticeCenterDao from '../../../app/notice/dao/notice-center.dao.js';
+import { listEventCategories } from '../../../app/notice/constants.js';
+import { ensureLoaded, listVisibleEvents } from '../../../app/notice/services/event-registry.service.js';
 
 /**
  * 取当前登录用户的数字主键
@@ -51,7 +53,14 @@ async function registerMessageRoutes(fastify) {
         properties: {
           pageNum: { type: 'integer', minimum: 1, default: 1 },
           pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
-          unreadOnly: { type: 'boolean', default: false }
+          unreadOnly: { type: 'boolean', default: false },
+          category: { type: 'string', maxLength: 64 },
+          eventCode: { type: 'string', minLength: 1, maxLength: 64 },
+          keyword: { type: 'string', maxLength: 100 },
+          savedOnly: { type: 'boolean', default: false },
+          dateFrom: { type: 'string', maxLength: 32 },
+          dateTo: { type: 'string', maxLength: 32 },
+          conversationId: { type: 'string', maxLength: 80 }
         }
       }
     },
@@ -59,11 +68,161 @@ async function registerMessageRoutes(fastify) {
       const userId = currentUserId(request);
       if (userId === null) return reply.result.unauth('当前凭证没有用户身份');
 
-      const pageNum = request.query.pageNum || 1;
-      const pageSize = request.query.pageSize || 20;
-      const unreadOnly = Boolean(request.query.unreadOnly);
-      const { rows, total } = await noticeCenterDao.listMessages(userId, { pageNum, pageSize, unreadOnly });
+      const {
+        pageNum = 1,
+        pageSize = 20,
+        unreadOnly = false,
+        category = '',
+        eventCode = '',
+        keyword = '',
+        savedOnly = false,
+        dateFrom = '',
+        dateTo = '',
+        conversationId = ''
+      } = request.query;
+      const { rows, total } = await noticeCenterDao.listMessages(userId, {
+        pageNum,
+        pageSize,
+        unreadOnly,
+        category,
+        eventCode,
+        keyword,
+        savedOnly,
+        dateFrom,
+        dateTo,
+        conversationId
+      });
       return reply.result.success('获取成功', { rows, total, pageNum, pageSize });
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeMessageCatalog',
+    alias: '消息分类与事件目录',
+    method: 'GET',
+    url: '/messages/catalog',
+    requireLogin: true,
+    schema: { querystring: { type: 'object', properties: {} } },
+    handler: async (request, reply) => {
+      // 只要求登录：这是"我的收件箱"的筛选项，不是管理配置
+      await ensureLoaded();
+      return reply.result.success('获取成功', {
+        categories: listEventCategories(),
+        events: listVisibleEvents().map(event => ({
+          code: event.code,
+          label: event.label,
+          category: event.category || '其他'
+        }))
+      });
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeListConversations',
+    alias: '消息会话列表',
+    method: 'GET',
+    url: '/messages/conversations',
+    requireLogin: true,
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: {
+          pageNum: { type: 'integer', minimum: 1, default: 1 },
+          pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+          unreadOnly: { type: 'boolean', default: false },
+          keyword: { type: 'string', maxLength: 100 },
+          savedOnly: { type: 'boolean', default: false }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      const userId = currentUserId(request);
+      if (userId === null) return reply.result.unauth('当前凭证没有用户身份');
+      const { pageNum = 1, pageSize = 20, unreadOnly = false, keyword = '', savedOnly = false } = request.query;
+      const result = await noticeCenterDao.listConversations(userId, {
+        pageNum,
+        pageSize,
+        unreadOnly,
+        keyword,
+        savedOnly
+      });
+      return reply.result.success('获取成功', { ...result, pageNum, pageSize });
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeSaveMessages',
+    alias: '收藏消息',
+    method: 'POST',
+    url: '/messages/save',
+    requireLogin: true,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['ids'],
+        properties: {
+          ids: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'integer', minimum: 1 } },
+          saved: { type: 'boolean', default: true }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      const userId = currentUserId(request);
+      if (userId === null) return reply.result.unauth('当前凭证没有用户身份');
+      const updated = await noticeCenterDao.saveMessages(userId, request.body.ids, request.body.saved !== false);
+      return reply.result.success(request.body.saved === false ? '已取消收藏' : '已收藏', { updated });
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeDeleteMessages',
+    alias: '删除站内消息',
+    method: 'POST',
+    url: '/messages/delete',
+    requireLogin: true,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['ids'],
+        properties: {
+          ids: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'integer', minimum: 1 } }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      const userId = currentUserId(request);
+      if (userId === null) return reply.result.unauth('当前凭证没有用户身份');
+
+      const updated = await noticeCenterDao.deleteMessages(userId, request.body.ids);
+      return reply.result.success('已删除', { updated });
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeSnoozePopup',
+    alias: '稍后再说（延后强弹）',
+    method: 'POST',
+    url: '/messages/popup-snooze',
+    requireLogin: true,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['id', 'minutes'],
+        properties: {
+          id: { type: 'integer', minimum: 1 },
+          minutes: { type: 'integer', minimum: 1, maximum: 1440 }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      const userId = currentUserId(request);
+      if (userId === null) return reply.result.unauth('当前凭证没有用户身份');
+
+      const { id, minutes } = request.body;
+      const until = new Date(Date.now() + minutes * 60 * 1000);
+      const updated = await noticeCenterDao.snoozePopupMessage(userId, id, until);
+      if (updated === 0) return reply.result.fail('消息不存在或不是可延后的强弹消息');
+      return reply.result.success('已延后', { updated, until: until.toISOString() });
     }
   });
 

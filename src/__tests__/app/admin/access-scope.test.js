@@ -19,6 +19,7 @@ import {
   planRoleChangeWithRoles,
   assertGrantableRoles,
   canWriteApp,
+  visibleRoleAppIds,
   assertCanGrantCodes
 } from '../../../app/admin/services/access-scope.service.js';
 
@@ -264,6 +265,38 @@ describe('assertCanManageRole / canWriteApp —— 角色本身的维护边界',
   test('超管仍可编辑别人的角色（只锁自己那一行）', () => {
     expect(() => assertCanManageRole(persona([superRole]), adminAdmin)).not.toThrow();
     expect(() => assertCanManageRole(persona([superRole]), fwAdmin)).not.toThrow();
+  });
+});
+
+/**
+ * 角色列表「可见应用」= 已注册应用 ∩ canWriteApp（+ 永远放行的 GLOBAL）。
+ * 与应用管理页一样在数据源侧过滤，不靠前端置灰。
+ */
+describe('visibleRoleAppIds —— 角色列表能看到哪些应用的角色', () => {
+  const registered = ['GLOBAL', 'admin', 'notice', 'oauth', 'firewall', 'retroweb'];
+
+  test('业务应用管理员只看得到自己的应用 + 全局', () => {
+    expect(visibleRoleAppIds(persona([fwAdmin]), registered)).toEqual(['GLOBAL', 'firewall']);
+  });
+
+  test('普通用户只有全局角色：只剩 GLOBAL', () => {
+    expect(visibleRoleAppIds(persona([normalUser]), registered)).toEqual(['GLOBAL']);
+  });
+
+  test('持有管理后台角色 = 跨应用管理员：全部应用可见', () => {
+    expect(visibleRoleAppIds(persona([adminOperator]), registered)).toEqual(registered);
+  });
+
+  test('超管同理：全部应用可见', () => {
+    expect(visibleRoleAppIds(persona([superRole]), registered)).toEqual(registered);
+  });
+
+  test('重复 id 去重，registered 不含 GLOBAL 时也补上', () => {
+    expect(visibleRoleAppIds(persona([adminOperator]), ['notice', 'notice', 'firewall'])).toEqual([
+      'GLOBAL',
+      'notice',
+      'firewall'
+    ]);
   });
 });
 

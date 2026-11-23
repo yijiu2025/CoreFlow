@@ -43,12 +43,14 @@ import {
 } from 'lucide-vue-next';
 import { kickUserSession, listUserSessions, updateUserStatus, userOptions, userProfile } from '@/api/system';
 import { ApiError } from '@/api/http';
-import type { UserEditTarget, UserOptions, UserProfile, UserRow, UserSessionRow } from '@/api/types';
+import type { OperLogRow, UserEditTarget, UserOptions, UserProfile, UserRow, UserSessionRow } from '@/api/types';
 import UserEditDialog from '@/components/business/UserEditDialog.vue';
 import GrantHistoryDialog from '@/components/business/GrantHistoryDialog.vue';
+import OperLogDetailDialog from '@/components/business/OperLogDetailDialog.vue';
 import UserDangerDialog from '@/components/business/UserDangerDialog.vue';
 import { canManageUser, indexRoles } from '@/utils/scope';
 import { appText, summarizeOperEvent } from '@/utils/operLogSummary';
+import { shortUserAgent } from '@/utils/loginLogSummary';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 import { useConfirmStore } from '@/stores/confirm';
@@ -551,6 +553,40 @@ interface FeedItem {
   meta: string;
   tone: 'ok' | 'danger' | 'info';
   at: string;
+  /** 点击后详情弹窗要展示的原始记录（列表只放一句话，细节进弹窗） */
+  record: OperLogRow;
+}
+
+/**
+ * 最近动态的两种来源（登录 / 操作）统一成 `OperLogRow`
+ *
+ * 详情弹窗（`OperLogDetailDialog`）是操作日志页那一份，字段口径也按它来：
+ * 这里只把"概览用的几条记录"补成同一形状，**不另写一个弹窗** —— 两套详情必然会
+ * 在"显示哪些字段"上分叉，而排查问题时看的就是这些字段。
+ *
+ * @param row 档案接口返回的最近操作 / 最近登录
+ * @param kind login | op
+ * @returns 弹窗所需行（缺失字段留空，弹窗自己会显示 `—`）
+ */
+function toOperRow(
+  row: UserProfile['recentOps'][number] | UserProfile['recentLogins'][number],
+  kind: 'login' | 'op'
+): OperLogRow {
+  return {
+    id: 0,
+    username: '',
+    module: 'appId' in row ? row.appId : '',
+    action: row.event,
+    method: '',
+    path: '',
+    cost_ms: 0,
+    ip: row.ip,
+    device_id: '',
+    user_agent: row.userAgent || '',
+    detail: row.detail || '',
+    status: kind === 'login' && 'failed' in row && row.failed ? 0 : 1,
+    created_at: row.createdAt || ''
+  };
 }
 
 const recentFeed = computed<FeedItem[]>(() => {
@@ -559,19 +595,67 @@ const recentFeed = computed<FeedItem[]>(() => {
   const logins: FeedItem[] = (d.recentLogins ?? []).map(row => ({
     key: `login-${row.createdAt}-${row.appId}-${row.ip}`,
     title: row.failed ? '登录失败' : '登录成功',
-    meta: [row.appId, row.location, row.ip, when(row.createdAt)].filter(Boolean).join(' · '),
+    meta: [appText(row.appId), row.location, row.ip, when(row.createdAt)].filter(Boolean).join(' · '),
     tone: row.failed ? 'danger' : 'ok',
-    at: row.createdAt ?? ''
+    at: row.createdAt ?? '',
+    record: toOperRow(row, 'login')
   }));
   const ops: FeedItem[] = (d.recentOps ?? []).map(row => ({
     key: `op-${row.createdAt}-${row.event}-${row.ip}`,
-    title: row.event,
-    meta: [row.appId, row.ip, when(row.createdAt)].filter(Boolean).join(' · '),
+    /*
+     * 事件码翻译成人话（与操作日志页同一份 `summarizeOperEvent`）。
+     * 未收录的事件由它兜底成「事件码：键=值」—— 那仍然是码，概览一屏只有 6 条，
+     * 塞一行 `SOME_EVENT` 等于没说，所以以事件码开头时统一显示「系统操作」；
+     * 真正的码在详情弹窗的「事件」格里能看到。
+     */
+    title: friendlyTitle(row.event, row.detail ?? ''),
+    meta: [appText(row.appId), row.ip, when(row.createdAt)].filter(Boolean).join(' · '),
     tone: 'info',
-    at: row.createdAt ?? ''
+    at: row.createdAt ?? '',
+    record: toOperRow(row, 'op')
   }));
   return [...logins, ...ops].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
 });
+
+/** 正在查看的动态详情（null = 弹窗关闭） */
+const feedDetail = ref<OperLogRow | null>(null);
+
+/**
+ * 设备短标签（去掉版本号）
+ *
+ * `shortUserAgent` 给的是 `Chrome 157 · Windows 10/11`，在这两张只有 150px 的来源列里
+ * 会被截成 `Chrome 157 · Win…` —— 版本号对"换了台设备没有"这个问题没有信息量，
+ * 却把真正有用的系统名挤掉了。这里只留浏览器与系统家族，完整 UA 在行 title 里，
+ * 版本号在「登录日志」页可见。
+ *
+ * @param ua 原始 UA
+ * @returns 形如 `Chrome · Windows` 的短标签
+ */
+function deviceLabel(ua: string): string {
+  return (
+    shortUserAgent(ua)
+      /* 版本号可能是 `157`、`18.0`、`10/11`（Windows）三种写法，一并去掉 */
+      .replace(/\s\d+(?:[./]\d+)*/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
+/**
+ * 概览里的一句话标题
+ *
+ * `summarizeOperEvent` 对**未收录**的事件码会兜底成「事件码：key=value」（操作日志
+ * 页需要那个兜底，至少比空白强）。概览栏位更窄、只有 6 条，露事件码等于没信息，
+ * 所以这里把"以事件码开头"的结果收成「系统操作」—— 码本身在详情弹窗里可见。
+ *
+ * @param action 事件码
+ * @param detail details 原文
+ * @returns 简短中文描述
+ */
+function friendlyTitle(action: string, detail: string): string {
+  const text = summarizeOperEvent({ action, detail });
+  return text.startsWith(action) ? '系统操作' : text;
+}
 
 /* ── 操作区 ───────────────────────────────────────────────── */
 
@@ -960,10 +1044,21 @@ watch(
                 </header>
                 <div class="panel__body">
                   <ul v-if="recentFeed.length" class="feed">
-                    <li v-for="item in recentFeed" :key="item.key" class="feed__item">
-                      <span class="feed__dot" :data-tone="item.tone" aria-hidden="true"></span>
-                      <span class="feed__title">{{ item.title }}</span>
-                      <span class="feed__meta mono">{{ item.meta }}</span>
+                    <!--
+                      整行可点：概览只放得下一句话，点开才是完整记录（载荷/来源/请求）。
+                      用 button 而不是给 li 挂 @click —— 键盘 Tab 与读屏都要能到达。
+                    -->
+                    <li v-for="item in recentFeed" :key="item.key">
+                      <button
+                        class="feed__item"
+                        type="button"
+                        :title="`${item.title} · 点击查看详情`"
+                        @click="feedDetail = item.record"
+                      >
+                        <span class="feed__dot" :data-tone="item.tone" aria-hidden="true"></span>
+                        <span class="feed__title">{{ item.title }}</span>
+                        <span class="feed__meta mono">{{ item.meta }}</span>
+                      </button>
                     </li>
                   </ul>
                   <div v-else class="profile-empty profile-empty--sm">
@@ -1214,18 +1309,21 @@ watch(
                     <tbody>
                       <tr v-for="(row, i) in data.recentOps" :key="`op-${i}`">
                         <td class="mono">{{ when(row.createdAt) }}</td>
-                        <!-- 事件码翻译成「删除了部门 X」这类人话：与操作日志页同一份 summarize -->
-                        <td :title="`${row.event} · ${row.userAgent || ''}`">
-                          {{ summarizeOperEvent({ action: row.event, detail: row.detail ?? '' }) }}
-                        </td>
                         <!--
-                          来源拆两行：`管理后台 · 127.0.0.1` 挤在 150px 里会被截成
-                          「管理后台 · 127.0.0…」—— 数字断在中间最难读。
-                          IP 在上（与「最近登录」同一位次），应用名在下当上下文。
+                          事件码翻译成「删除了部门 X」这类人话：与操作日志页同一份 summarize。
+                          第二行放**应用**：同一条审计可能来自任何应用，"在哪个应用里做的"
+                          与"做了什么"同等重要，而来源列要留给网络与设备。
                         -->
+                        <td class="event-cell" :title="`${row.event} · ${row.userAgent || ''}`">
+                          <span class="event-cell__main">
+                            {{ summarizeOperEvent({ action: row.event, detail: row.detail ?? '' }) }}
+                          </span>
+                          <span class="event-cell__app">{{ appText(row.appId) }}</span>
+                        </td>
+                        <!-- 来源：IP 在上，设备在下（UA 摘要，完整 UA 在行 title 里） -->
                         <td class="source-cell">
                           <span class="source-cell__ip mono">{{ row.ip }}</span>
-                          <span class="source-cell__app">{{ appText(row.appId) }}</span>
+                          <span class="source-cell__device">{{ deviceLabel(row.userAgent || '') }}</span>
                         </td>
                       </tr>
                       <tr v-if="!data.recentOps.length">
@@ -1259,16 +1357,21 @@ watch(
                     <tbody>
                       <tr v-for="(row, i) in data.recentLogins" :key="`lg-${i}`" :title="row.userAgent || ''">
                         <td class="mono">{{ when(row.createdAt) }}</td>
-                        <td :class="{ 'text-danger': row.failed }">
-                          {{ row.failed ? '登录失败' : '登录成功' }}
-                          <span v-if="row.failed && failReason(row.detail)" class="record-reason">
-                            · {{ failReason(row.detail) }}
+                        <td class="event-cell" :class="{ 'text-danger': row.failed }">
+                          <span class="event-cell__main">
+                            {{ row.failed ? '登录失败' : '登录成功' }}
+                            <span v-if="row.failed && failReason(row.detail)" class="record-reason">
+                              · {{ failReason(row.detail) }}
+                            </span>
                           </span>
+                          <!-- 登录到哪个应用：脱离应用，"登录成功"这句话没有意义 -->
+                          <span class="event-cell__app">{{ appText(row.appId) }}</span>
                         </td>
-                        <!-- 同一位次：IP 在上，地区在下（没有地区就只显示 IP） -->
+                        <!-- 来源：IP / 设备 / 地区（地区多为空，来自 IP 库） -->
                         <td class="source-cell">
                           <span class="source-cell__ip mono">{{ row.ip }}</span>
-                          <span v-if="row.location" class="source-cell__app">{{ row.location }}</span>
+                          <span class="source-cell__device">{{ deviceLabel(row.userAgent || '') }}</span>
+                          <span v-if="row.location" class="source-cell__device">{{ row.location }}</span>
                         </td>
                       </tr>
                       <tr v-if="!data.recentLogins.length">
@@ -1400,6 +1503,9 @@ watch(
       @close="dangerOpen = false"
       @changed="refreshAfterDanger"
     />
+
+    <!-- 最近动态的详情：复用操作日志页那一份弹窗（字段口径只此一处） -->
+    <OperLogDetailDialog :row="feedDetail" @close="feedDetail = null" />
   </div>
 </template>
 
@@ -1418,11 +1524,39 @@ watch(
   line-height: 1.35;
 }
 
-.source-cell__app {
+/*
+ * 设备行：UA 摘要（`Chrome · Windows 10/11`）。
+ *
+ * 登录记录原来只有 IP —— 但"从 127.0.0.1 登录成功"回答不了"他用的什么设备"，
+ * 而异地登录排查第一眼看的就是设备变化。摘要由 `shortUserAgent` 统一生成
+ * （与登录日志页同一份），完整 UA 在整行的 title 里。
+ */
+.source-cell__device {
   display: block;
   font-size: 11px;
   line-height: 1.3;
   color: var(--mauth-text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 事件列两行：做了什么（主）+ 在哪个应用里做的（次）
+ *
+ * 应用原先挤在来源列的第二行，与 IP / 设备抢同一格 —— 那一列只有 150px，
+ * 三样东西叠在一起必然截断。拆开后：事件列说"做了什么、在哪"，来源列说"从哪来"。
+ */
+.event-cell__main {
+  display: block;
+  line-height: 1.35;
+}
+
+.event-cell__app {
+  display: block;
+  color: var(--mauth-text-soft);
+  font-size: 11px;
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1999,26 +2133,83 @@ watch(
   list-style: none;
 }
 
+/*
+ * 一行动态 = 一个按钮（两行）
+ *
+ * 🔴 原来是一行三列 `8px auto 1fr`：描述翻成中文后**长度不再可控**，`auto` 那一列按
+ *    max-content 撑满整行，右侧 1fr 被压成 0 —— 时间/IP/应用全被挤没了，只剩一条描述。
+ *    改成两行：第一行"点 + 描述"（描述过长自己省略），第二行元信息（应用 · IP · 时间）。
+ *    这样描述再长也不会把元信息吃掉。
+ *
+ * 元素是 button 而不是 li：整行可点开详情，键盘 Tab 与读屏都要能到达。
+ * 这里把按钮的默认外观（边框/底色/内边距/对齐）全部抹平，视觉上仍是"列表行"，
+ * 只在 hover / focus 时给反馈 —— 否则整块会变成一排凸起的小按钮。
+ */
 .feed__item {
   display: grid;
-  grid-template-columns: 8px auto minmax(0, 1fr);
+  grid-template-columns: 8px minmax(0, 1fr);
+  grid-template-areas:
+    'dot title'
+    '.   meta';
   align-items: center;
-  gap: 8px;
-  padding: 9px 0;
+  gap: 1px 8px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 6px;
+  border: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 78%, transparent);
+  border-radius: var(--mauth-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.feed__item:last-child {
+.feed__item:hover {
+  background: var(--mauth-hover);
+}
+
+.feed__item:focus-visible {
+  outline: 2px solid var(--mauth-primary);
+  outline-offset: -2px;
+}
+
+li:last-child .feed__item {
   border-bottom: 0;
 }
 
 .feed__dot {
+  grid-area: dot;
+  align-self: start;
+  /* 与第一行文字视觉居中：文字行高约 18，圆点 7 → 下沉 6 */
+  margin-top: 6px;
   width: 7px;
   height: 7px;
   border-radius: 999px;
   background: var(--mauth-text-faint);
 }
 
+.feed__title {
+  grid-area: title;
+  overflow: hidden;
+  color: var(--mauth-text);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.feed__meta {
+  grid-area: meta;
+  overflow: hidden;
+  color: var(--mauth-text-soft);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 只有色调差异留在原处：几何尺寸与栅格定位已在上面那条 `.feed__dot` 里定过 */
 .feed__dot[data-tone='ok'] {
   background: var(--mauth-success);
 }
@@ -2029,21 +2220,6 @@ watch(
 
 .feed__dot[data-tone='info'] {
   background: var(--mauth-primary);
-}
-
-.feed__title {
-  color: var(--mauth-text);
-  font-size: 13px;
-  font-weight: 550;
-  white-space: nowrap;
-}
-
-.feed__meta {
-  overflow: hidden;
-  color: var(--mauth-text-soft);
-  font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 空态：图标 + 一句主文 + 一句解释。只有一行灰字时，空态看起来像"还没加载" */
@@ -2339,45 +2515,14 @@ watch(
   font-size: 12px;
 }
 
-/* ── 记录 ─────────────────────────────────────────────────── */
-.feed {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.feed li {
-  display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: 5px 0;
-  border-bottom: 1px dashed var(--mauth-border);
-  font-size: 12px;
-}
-
-.feed li:last-child {
-  border-bottom: 0;
-}
-
-.feed__time {
-  color: var(--mauth-text-faint);
-}
-
-.feed__main {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.feed__main.is-bad {
-  color: var(--mauth-danger);
-}
-
-.feed__meta {
-  color: var(--mauth-text-faint);
-  text-align: right;
-}
+/*
+ * 这里原有一组「时间 108px + 正文 + 右侧」三列的 `.feed li` 规则，以及 `.feed__time`
+ * / `.feed__main` —— 那是早先"记录时间线"的写法，模板早已不用（现在 li 里是一个
+ * 可点的 button）。它们没有随模板一起删掉，结果 `.feed li { display:grid;
+ * grid-template-columns: 108px 1fr auto }` 把每一行压进 108px 的第一列，
+ * `.feed__meta { text-align:right }` 又把元信息推到右边缘 —— 表现就是"描述挤在左边、
+ * 时间/IP 消失"。死样式已整段移除，行布局由 `.feed__item` 自己负责。
+ */
 
 /* ── 失败块 ───────────────────────────────────────────────── */
 .profile-error {

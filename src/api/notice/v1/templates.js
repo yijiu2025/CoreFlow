@@ -26,14 +26,39 @@ const templateBodySchema = {
     channel: { type: 'string', minLength: 1, maxLength: 32 },
     subject: { type: ['string', 'null'], maxLength: 200 },
     body: { type: 'string', minLength: 1 },
+    format: { type: 'string', enum: ['text', 'markdown'] },
+    variableDefs: {
+      type: ['array', 'null'],
+      maxItems: 50,
+      items: {
+        type: 'object',
+        required: ['key'],
+        properties: {
+          key: { type: 'string', minLength: 1, maxLength: 64 },
+          label: { type: 'string', maxLength: 64 },
+          description: { type: 'string', maxLength: 200 },
+          defaultValue: { type: 'string', maxLength: 200 },
+          required: { type: 'boolean' },
+          example: { type: 'string', maxLength: 200 }
+        }
+      }
+    },
     variables: {
       type: ['array', 'null'],
       maxItems: 50,
       items: { type: 'string', minLength: 1, maxLength: 64 }
     },
+    language: { type: 'string', minLength: 1, maxLength: 16 },
     enabled: { type: 'boolean' }
   }
 };
+
+/** 当前操作人（审批留痕用；客户端凭证没有用户上下文时为 null） */
+function operatorId(request) {
+  const value = request.state?.user?.userId;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
 
 async function registerTemplateRoutes(fastify) {
   registerGroupMetadata({
@@ -55,11 +80,19 @@ async function registerTemplateRoutes(fastify) {
     schema: {
       querystring: {
         type: 'object',
-        properties: { channel: { type: 'string', maxLength: 32 } }
+        properties: {
+          channel: { type: 'string', maxLength: 32 },
+          language: { type: 'string', maxLength: 16 },
+          status: { type: 'string', enum: ['draft', 'pending', 'published', 'rejected'] }
+        }
       }
     },
     handler: async (request, reply) => {
-      const rows = await templateService.list({ channel: request.query.channel });
+      const rows = await templateService.list({
+        channel: request.query.channel,
+        language: request.query.language,
+        status: request.query.status
+      });
       return reply.result.success('获取成功', { rows });
     }
   });
@@ -119,6 +152,87 @@ async function registerTemplateRoutes(fastify) {
         return reply.result.success('删除成功', null);
       } catch (err) {
         return reply.result.fail(err.message || '删除失败');
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeTemplateVersions',
+    alias: '模板版本历史',
+    method: 'GET',
+    url: '/templates/:id/versions',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.TEMPLATE.READ,
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } }
+    },
+    handler: async (request, reply) => {
+      const rows = await templateService.listVersions(request.params.id);
+      return reply.result.success('获取成功', { rows });
+    }
+  });
+
+  /* 审批动作：提交 / 发布 / 驳回共用一条路由，动作名走枚举白名单 */
+  registerSecureRoute(fastify, {
+    name: 'noticeTemplateReview',
+    alias: '模板审批',
+    method: 'POST',
+    url: '/templates/:id/:action',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.TEMPLATE.WRITE,
+    schema: {
+      params: {
+        type: 'object',
+        required: ['id', 'action'],
+        properties: {
+          id: { type: 'integer', minimum: 1 },
+          action: { type: 'string', enum: ['submit', 'publish', 'reject'] }
+        }
+      },
+      body: { type: 'object', properties: { note: { type: 'string', maxLength: 500 } } }
+    },
+    handler: async (request, reply) => {
+      try {
+        const { id, action } = request.params;
+        const options = { reviewedBy: operatorId(request), note: request.body?.note || '' };
+        if (action === 'submit') {
+          return reply.result.success('已提交审批', await templateService.submit(id));
+        }
+        if (action === 'publish') {
+          return reply.result.success('已发布', await templateService.publish(id, options));
+        }
+        return reply.result.success('已驳回', await templateService.reject(id, options));
+      } catch (err) {
+        return reply.result.fail(err.message || '操作失败');
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeTemplateRollback',
+    alias: '模板版本回滚',
+    method: 'POST',
+    url: '/templates/:id/rollback/:version',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.TEMPLATE.WRITE,
+    schema: {
+      params: {
+        type: 'object',
+        required: ['id', 'version'],
+        properties: {
+          id: { type: 'integer', minimum: 1 },
+          version: { type: 'integer', minimum: 1 }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      try {
+        const template = await templateService.rollback(request.params.id, request.params.version, {
+          createdBy: operatorId(request)
+        });
+        return reply.result.success('已回滚到指定版本，请重新审批发布', template);
+      } catch (err) {
+        return reply.result.fail(err.message || '回滚失败');
       }
     }
   });

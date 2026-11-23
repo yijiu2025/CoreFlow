@@ -14,6 +14,7 @@ import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { NOTICE_PERMISSIONS } from '../../../app/notice/permission/index.js';
 import noticeCenterDao from '../../../app/notice/dao/notice-center.dao.js';
 import { getChannel, getEvent } from '../../../app/notice/constants.js';
+import { ensureLoaded } from '../../../app/notice/services/event-registry.service.js';
 
 /** 允许筛选的投递状态（与模型注释一致） */
 const LOG_STATUSES = ['sent', 'failed'];
@@ -40,14 +41,41 @@ async function registerLogRoutes(fastify) {
         type: 'object',
         properties: {
           status: { type: 'string', enum: LOG_STATUSES },
+          channel: { type: 'string', maxLength: 32 },
+          eventCode: { type: 'string', maxLength: 64 },
+          dateFrom: { type: 'string', maxLength: 40 },
+          dateTo: { type: 'string', maxLength: 40 },
+          sortBy: { type: 'string', enum: ['createdAt', 'eventCode', 'channel', 'status'], default: 'createdAt' },
+          sortOrder: { type: 'string', enum: ['asc', 'desc'], default: 'desc' },
           pageNum: { type: 'integer', minimum: 1, default: 1 },
           pageSize: { type: 'integer', minimum: 1, maximum: 200, default: 20 }
         }
       }
     },
     handler: async (request, reply) => {
-      const { status, pageNum = 1, pageSize = 20 } = request.query;
-      const { rows, total } = await noticeCenterDao.pageDeliveryLogs({ status, pageNum, pageSize });
+      await ensureLoaded();
+      const {
+        status,
+        channel = '',
+        eventCode = '',
+        dateFrom = '',
+        dateTo = '',
+        sortBy = 'createdAt',
+        sortOrder = 'desc',
+        pageNum = 1,
+        pageSize = 20
+      } = request.query;
+      const { rows, total } = await noticeCenterDao.pageDeliveryLogs({
+        status,
+        channel,
+        eventCode,
+        dateFrom,
+        dateTo,
+        sortBy,
+        sortOrder,
+        pageNum,
+        pageSize
+      });
 
       const data = rows.map(row => {
         const plain = row.get({ plain: true });
@@ -61,6 +89,8 @@ async function registerLogRoutes(fastify) {
           target: plain.target,
           status: plain.status,
           error: plain.error,
+          /** 同一批发送共享；直接发送也会落批次号，便于从记录跳到回执 */
+          batchId: plain.batchId === undefined || plain.batchId === null ? null : Number(plain.batchId),
           createdAt: plain.createdAt
         };
       });

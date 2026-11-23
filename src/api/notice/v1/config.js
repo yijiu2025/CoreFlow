@@ -9,6 +9,7 @@ import noticeDao from '../../../app/notice/dao/notice.js';
 import emailService from '../../../framework/support/notice/services/email.js';
 import { getChannel, getChannelSecretKeys } from '../../../app/notice/constants.js';
 import { NOTICE_PERMISSIONS } from '../../../app/notice/permission/index.js';
+import { isAllowedWebhookUrl } from '../../../app/notice/services/url-safety.js';
 
 /** 凭据字段在读接口里的掩码形态（保存时命中此值 = 未修改，跳过更新） */
 const SMTP_PASS_MASK = '******';
@@ -103,6 +104,13 @@ async function registerConfigRoutes(fastify, opts) {
     handler: async (request, reply) => {
       const { type } = request.params;
       if (!getChannel(type)) return reply.result.fail(`未知通知通道: ${type}`);
+      if (type === 'webhook') {
+        const url = String(request.body?.url || '').trim();
+        const allowPrivate = process.env.NOTICE_WEBHOOK_ALLOW_PRIVATE === '1';
+        if (url && !isAllowedWebhookUrl(url, { allowPrivate })) {
+          return reply.result.fail('Webhook 地址必须是公网 http(s)，且不能指向内网或回环地址');
+        }
+      }
 
       try {
         await noticeDao.saveConfig(type, { ...(request.body || {}) });

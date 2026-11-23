@@ -21,7 +21,13 @@
  */
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { confirmPopupMessages, listPopupMessages, myUnreadMessages, type NoticePopupMessage } from '@/api/notice-center';
+import {
+  confirmPopupMessages,
+  listPopupMessages,
+  myUnreadMessages,
+  snoozePopupMessage,
+  type NoticePopupMessage
+} from '@/api/notice-center';
 
 /** 轮询间隔（毫秒） */
 const POLL_MS = 60_000;
@@ -124,6 +130,21 @@ export const useMessagesStore = defineStore('messages', () => {
     }
   }
 
+  /**
+   * 稍后提醒一条强制弹窗
+   *
+   * 后端会记录到期时间，在此之前把这条从强弹列表过滤掉；本地同样先出队让遮罩立刻消失。
+   * 不在这里主动 refresh：轮询时机不变，下个周期拉到的列表本就不含这条。
+   */
+  async function snoozePopup(id: number, minutes: number): Promise<void> {
+    popupQueue.value = popupQueue.value.filter(item => item.id !== id);
+    try {
+      await snoozePopupMessage({ id, minutes });
+    } catch {
+      /* 静默：下一轮轮询会以服务端为准 */
+    }
+  }
+
   /** 退出登录时清空（换个账号进来不该带着上一个人的角标） */
   function reset(): void {
     stop();
@@ -131,5 +152,5 @@ export const useMessagesStore = defineStore('messages', () => {
     popupQueue.value = [];
   }
 
-  return { unread, hasUnread, popupQueue, refresh, setUnread, confirmPopup, start, stop, reset };
+  return { unread, hasUnread, popupQueue, refresh, setUnread, confirmPopup, snoozePopup, start, stop, reset };
 });

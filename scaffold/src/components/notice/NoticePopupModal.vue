@@ -8,10 +8,10 @@
  * `stores/messages.ts` 的轮询发现「我没确认过的强弹」后放进 `popupQueue`，
  * 这里渲染队首那条；确认一条出一条，弹完为止。
  *
- * === 为什么必须点确认 ===
- * 「强制」的语义就是**打断**：不确认就不能继续操作（遮罩挡住整个内容区）。
- * 不做"稍后提醒"入口 —— 稍后 = 下个轮询周期再弹，用户只会更烦；
- * 要弱提醒就该用角标，而不是强弹。
+ * === 为什么必须先处理 ===
+ * 「强制」的语义就是**打断**：不处理就不能继续操作（遮罩挡住整个内容区）。
+ * 「我知道了」= 确认；「稍后提醒」走后端 snooze，把这条推迟到指定分钟之后，
+ * 到期前强弹列表会自动过滤它，不会下个轮询就再弹一次。
  *
  * === 安全 ===
  * 正文是后端剥离 HTML 后的纯文本，这里用插值渲染，不接 v-html。
@@ -19,11 +19,22 @@
  * @author yijiu2025
  * @since 2026-11-22
  */
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useMessagesStore } from '@/stores/messages';
 
 const messages = useMessagesStore();
 const current = computed(() => messages.popupQueue[0] || null);
+
+/** 可选的稍后提醒时长（分钟） */
+const SNOOZE_OPTIONS = [5, 10, 30, 60];
+/** 默认 10 分钟 */
+const snoozeMinutes = ref(10);
+
+/** 稍后提醒：出队即关闭当前弹窗，到期前不会再弹 */
+function snooze(): void {
+  if (!current.value) return;
+  void messages.snoozePopup(current.value.id, snoozeMinutes.value);
+}
 
 /** 格式化下发时间（本地时区） */
 const timeText = computed(() => {
@@ -44,7 +55,20 @@ const timeText = computed(() => {
         </header>
         <h2 class="popup-card__title">{{ current.title }}</h2>
         <p class="popup-card__body">{{ current.body || '（无正文）' }}</p>
+        <div v-if="current.images?.length" class="popup-card__images">
+          <img v-for="(url, i) in current.images" :key="i" :src="url" :alt="`通知图片 ${i + 1}`" />
+        </div>
         <footer class="popup-card__foot">
+          <label class="popup-card__snooze">
+            <select
+              v-model.number="snoozeMinutes"
+              class="select popup-card__select"
+              aria-label="稍后提醒时间"
+            >
+              <option v-for="minute in SNOOZE_OPTIONS" :key="minute" :value="minute">{{ minute }} 分钟</option>
+            </select>
+          </label>
+          <button class="popup-card__btn popup-card__btn--ghost" type="button" @click="snooze">稍后提醒</button>
           <button class="popup-card__btn" type="button" @click="messages.confirmPopup(current.id)">
             我知道了
           </button>
@@ -118,10 +142,38 @@ const timeText = computed(() => {
   overflow: auto;
 }
 
+.popup-card__images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.popup-card__images img {
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
 .popup-card__foot {
   margin-top: 18px;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
+}
+
+.popup-card__snooze {
+  display: inline-flex;
+  align-items: center;
+}
+
+.popup-card__select {
+  width: auto;
+  padding: 7px 8px;
+  font-size: 13px;
 }
 
 .popup-card__btn {
@@ -142,5 +194,18 @@ const timeText = computed(() => {
 
 .popup-card__btn:active {
   background: #184fb0;
+}
+
+.popup-card__btn--ghost {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.popup-card__btn--ghost:hover {
+  background: #e2e8f0;
+}
+
+.popup-card__btn--ghost:active {
+  background: #cbd5e1;
 }
 </style>

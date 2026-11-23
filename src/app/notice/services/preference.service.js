@@ -12,7 +12,15 @@
  * @since 2026-11-22
  */
 import noticeCenterDao from '../dao/notice-center.dao.js';
-import { NOTICE_CHANNELS, NOTICE_CHANNEL_IDS, NOTICE_EVENTS, getChannel, getEvent } from '../constants.js';
+import {
+  NOTICE_CHANNELS,
+  NOTICE_CHANNEL_IDS,
+  getChannel,
+  getEvent,
+  isEventLocked,
+  listAllEvents
+} from '../constants.js';
+import { ensureLoaded, listVisibleEvents } from './event-registry.service.js';
 
 /**
  * 时间文本 → 当日分钟数
@@ -108,6 +116,7 @@ function resolveEnabledChannels(event, preferenceRows = [], subscriptionRows = [
  * 组装"事件 × 渠道"完整矩阵（纯函数）
  *
  * 返回每一格的有效值与来源标记，页面不需要自己再算一遍回落逻辑。
+ * `userConfigurable:false` 的锁定事件不生成格子（由 listForUser.lockedEvents 单独说明）。
  *
  * @param {object} options 输入
  * @param {Array} [options.preferences] 该用户的偏好行（plain object）
@@ -119,7 +128,10 @@ function buildUserMatrix({ preferences = [], subscriptions = [] } = {}) {
   const subscriptionMap = new Map(subscriptions.map(row => [`${row.eventCode}|${row.channel}`, row]));
   const rows = [];
 
-  for (const event of NOTICE_EVENTS) {
+  for (const event of listAllEvents()) {
+    // 锁定事件（账号开通/停用/登录失败）由系统按默认渠道统一发送，
+    // 个人既不该看到开关格子，也不该以为自己能改 —— 前端改用 lockedEvents 的只读说明。
+    if (isEventLocked(event)) continue;
     for (const channel of NOTICE_CHANNEL_IDS) {
       const key = `${event.code}|${channel}`;
       const preference = preferenceMap.get(key);
@@ -148,13 +160,32 @@ function buildUserMatrix({ preferences = [], subscriptions = [] } = {}) {
  * 页面就永远只能显示空表。目录本身不是敏感信息（渠道名与事件说明）。
  *
  * @param {number} userId 用户数字主键
- * @returns {Promise<{rows: Array, channels: Array, events: Array}>}
+ * @returns {Promise<{rows: Array, channels: Array, events: Array, lockedEvents: Array}>}
  */
 async function listForUser(userId) {
+  await ensureLoaded();
   const [preferences, subscriptions] = await Promise.all([
     noticeCenterDao.listPreferences(userId),
     noticeCenterDao.listSubscriptions()
   ]);
+
+  /*
+   * 锁定事件单独给一段只读说明：不进 rows（没有格子可点），但页面要告诉用户
+   * "这些通知你关不掉、也不用关"，否则用户会以为漏了一行配置。
+   */
+  const lockedEvents = listVisibleEvents()
+    .filter(event => isEventLocked(event))
+    .map(event => {
+      const channelLabels = (event.defaultChannels || []).map(id => getChannel(id)?.label || id);
+      return {
+        code: event.code,
+        label: event.label,
+        description: event.description,
+        channelLabels,
+        reason: `仅${channelLabels.join('、')}必达，由系统统一发送，个人不可修改`
+      };
+    });
+
   return {
     rows: buildUserMatrix({
       preferences: preferences.map(row => row.get({ plain: true })),
@@ -165,15 +196,19 @@ async function listForUser(userId) {
       label: channel.label,
       implemented: channel.implemented
     })),
-    events: NOTICE_EVENTS.map(event => ({
+    events: listVisibleEvents().map(event => ({
       code: event.code,
       label: event.label,
       description: event.description,
       category: event.category || '其他',
       // 必达 / 强制弹窗事件在个人偏好里不可关闭（投递层会绕过本页设置）
       tier: event.tier || 'normal',
-      defaultChannels: event.defaultChannels
-    }))
+      defaultChannels: event.defaultChannels,
+      userConfigurable: event.userConfigurable !== false,
+      personalChannelsAllowed: event.personalChannelsAllowed === true,
+      variables: Array.isArray(event.variables) ? event.variables : []
+    })),
+    lockedEvents
   };
 }
 
@@ -204,7 +239,11 @@ async function saveForUser(userId, { items, quietFrom, quietTo } = {}) {
   for (const item of items) {
     const eventCode = String(item?.eventCode || '');
     const channel = String(item?.channel || '');
-    if (!getEvent(eventCode)) throw new Error(`未知事件: ${eventCode}`);
+    const event = getEvent(eventCode);
+    if (!event) throw new Error(`未知事件: ${eventCode}`);
+    // 明确报错而不是静默忽略：前端传了锁定事件说明它对该事件的理解已经错了，
+    // 静默跳过会让用户以为保存成功，下次仍会重复提交同一份错误数据。
+    if (isEventLocked(event)) throw new Error(`事件 ${eventCode} 由系统统一发送，个人不可修改`);
     if (!getChannel(channel)) throw new Error(`未知渠道: ${channel}`);
     if (typeof item.enabled !== 'boolean') throw new Error(`enabled 必须是布尔值: ${eventCode}/${channel}`);
     const key = `${eventCode}|${channel}`;

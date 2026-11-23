@@ -440,6 +440,28 @@ export function summarizeOperEvent(row: OperSummaryInput): string {
     case 'LOGIN':
       return '登录成功（该事件属登录日志，不应出现在这里）';
 
+    /* ── 登录失败：原因在 details.reason 里，那才是排查要看的东西 ── */
+    case 'LOGIN_FAILED': {
+      const reason = pick(details, ['reason']);
+      return reason ? `登录失败：${reason}` : '登录失败';
+    }
+
+    /*
+     * 自助改密 / 改名
+     *
+     * 这两条是账号主人自己发起的，`audit_logs.user_id` 就是本人，
+     * 摘要要回答的是"这次改动经没经过第二因子 / 从什么名字改成了什么名字"。
+     */
+    case 'PASSWORD_CHANGE': {
+      const via = pick(details, ['via']);
+      return via === 'email-code' ? '修改登录密码（已通过邮箱验证）' : '修改登录密码（未绑邮箱，仅当前密码）';
+    }
+    case 'USERNAME_CHANGE': {
+      const from = pick(details, ['from']);
+      const to = pick(details, ['to']);
+      return from && to ? `账号名「${from}」改为「${to}」` : '修改账号名';
+    }
+
     default: {
       const extra = fallback(details);
       return extra ? `${action}：${extra}` : `${action}（未附带详情）`;

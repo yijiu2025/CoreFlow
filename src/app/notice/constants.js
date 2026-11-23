@@ -91,10 +91,15 @@ const NOTICE_CHANNELS = [
     ]
   },
   {
+    /*
+     * 飞书群机器人：平台级不再存一份全局 webhook —— 每个用户在「通知偏好 → 个人渠道绑定」
+     * 里填自己的机器人地址，投递时按收件人取绑定。未绑定就明确失败（不能假成功）。
+     */
     id: 'feishu',
     label: '飞书',
-    implemented: false,
-    description: '群机器人 Webhook，待接入',
+    implemented: true,
+    personalBinding: true,
+    description: '个人飞书群机器人；需在通知偏好里绑定自己的地址',
     fields: [
       {
         key: 'webhookUrl',
@@ -107,10 +112,16 @@ const NOTICE_CHANNELS = [
     ]
   },
   {
+    /*
+     * 通用 Webhook：已接入。只允许公网 http(s)，私网/回环/链路本地默认拒绝
+     * （NOTICE_WEBHOOK_ALLOW_PRIVATE=1 可在本地联调时放开，见 services/webhook.service.js）。
+     * token 既是 Bearer 凭据也是 HMAC-SHA256 签名密钥，不写进 JSON body。
+     */
     id: 'webhook',
     label: 'Webhook',
-    implemented: false,
-    description: '通用 HTTP 回调，待接入',
+    implemented: true,
+    personalBinding: true,
+    description: '通用 HTTP 回调：POST JSON，支持 Bearer 令牌与 HMAC-SHA256 签名',
     fields: [
       { key: 'url', label: '回调地址', type: 'text', required: true, placeholder: 'https://example.com/hooks/notice' },
       { key: 'token', label: '鉴权令牌', type: 'password', secret: true },
@@ -145,49 +156,89 @@ const NOTICE_CHANNELS = [
  *
  * `defaultChannels` 是"用户没设置、全局也没订阅"时的兜底：只在默认渠道上开启。
  * 全关是一个合法选择（用户就是要静音），所以不能用"空即全开"的写法。
+ *
+ * 🔴 `trigger` 是**事件由谁发起**，决定它出不出现在管理页的「发送」下拉里：
+ *   · auto   —— 业务代码里自动调用（注册成功、登录失败告警等），管理员不该手选补发；
+ *   · manual —— 只有管理员在通知中心手动下发（管理员公告、系统告警）。
+ * 只给 manual 事件开发送入口，是因为 auto 事件由业务触发、模板编码约定把它们绑在一起；
+ * 手动发送若混进去，编码就变成"到底按约定匹配还是按人选"的二义性。
+ * 模板的 `code` 约定只服务于 auto 事件，手动发送一律由人指定模板，不看编码。
  */
 const NOTICE_EVENTS = [
   {
     code: 'user.created',
     label: '用户创建',
-    description: '新账号创建成功后通知本人（欢迎/开通信息）',
+    description: '注册欢迎邮件，由注册流程自动触发',
+    trigger: 'auto',
     category: '用户个人类',
     // 必达：账号开通是用户必须知道的事，不受个人偏好与免打扰时段约束
     tier: 'critical',
-    defaultChannels: ['email', 'inapp']
+    // 锁定事件：仅邮件必达，系统统一发送，个人无权在偏好里开关或改渠道
+    defaultChannels: ['email'],
+    userConfigurable: false,
+    personalChannelsAllowed: false,
+    variables: [
+      { key: 'username', label: '用户名', description: '新注册用户的用户名', example: '张三' },
+      { key: 'email', label: '邮箱', description: '新注册用户的邮箱地址', example: 'zhangsan@example.com' },
+      { key: 'createdAt', label: '创建时间', description: '账号创建时间', example: '2026-11-23 10:00:00' }
+    ]
   },
   {
     code: 'user.deactivated',
     label: '账号停用/注销',
     description: '账号被停用或注销后通知本人留档',
+    trigger: 'auto',
     category: '用户个人类',
     tier: 'critical',
-    defaultChannels: ['email', 'inapp']
+    defaultChannels: ['email'],
+    userConfigurable: false,
+    personalChannelsAllowed: false,
+    variables: [
+      { key: 'username', label: '用户名', description: '被停用账号的用户名', example: '张三' },
+      { key: 'reason', label: '停用原因', description: '账号被停用或注销的原因', example: '用户主动注销' }
+    ]
   },
   {
     code: 'security.login_failed',
     label: '登录失败告警',
     description: '连续登录失败时通知账号本人，便于发现盗号尝试',
+    trigger: 'auto',
     category: '用户个人类',
     tier: 'critical',
-    defaultChannels: ['email', 'inapp']
+    defaultChannels: ['email'],
+    userConfigurable: false,
+    personalChannelsAllowed: false,
+    variables: [
+      { key: 'username', label: '用户名', description: '登录失败的账号用户名', example: '张三' },
+      { key: 'ip', label: 'IP 地址', description: '发起失败登录的客户端 IP', example: '203.0.113.7' },
+      { key: 'time', label: '失败时间', description: '登录失败发生的时间', example: '2026-11-23 10:00:00' }
+    ]
   },
   {
     code: 'system.alert',
     label: '系统告警',
-    description: '服务异常、容量告警等运维事件（管理员手动下发）',
+    description: '服务异常、容量告警等运维通知',
+    trigger: 'manual',
     category: '系统类',
     // 强制弹窗：管理员手动触发并勾选时全屏弹出，必达
     tier: 'popup',
-    defaultChannels: ['inapp']
+    defaultChannels: ['inapp'],
+    // 手动事件允许用户用自己的渠道绑定替换默认投递渠道
+    userConfigurable: true,
+    personalChannelsAllowed: true,
+    variables: []
   },
   {
     code: 'admin.announcement',
     label: '管理员公告',
-    description: '管理员手动下发的通知（通知中心「发送」页签），可勾选强制弹窗',
+    description: '管理员手动下发的通知，可设为全屏提醒',
+    trigger: 'manual',
     category: '管理员公告',
     tier: 'popup',
-    defaultChannels: ['inapp']
+    defaultChannels: ['inapp'],
+    userConfigurable: true,
+    personalChannelsAllowed: true,
+    variables: []
   }
 ];
 
@@ -221,9 +272,16 @@ const NOTICE_EVENT_CATEGORIES = ['用户个人类', '系统类', '管理员公�
  */
 const FORCE_POPUP_EVENT_CODES = ['system.alert', 'admin.announcement'];
 
-/** 该事件是否允许强制弹窗 */
+/**
+ * 该事件是否允许强制弹窗
+ *
+ * 内置白名单保底（历史调用约定），同时允许管理员给自定义事件设 `tier: 'popup'`：
+ * 否则新建的事件永远拿不到强弹能力，跟内置 admin.announcement 不对等。
+ */
 function isForcePopupEvent(code) {
-  return FORCE_POPUP_EVENT_CODES.includes(String(code || ''));
+  const key = String(code || '');
+  if (FORCE_POPUP_EVENT_CODES.includes(key)) return true;
+  return getEvent(key)?.tier === 'popup';
 }
 
 /** 渠道 id 列表（投递遍历顺序即此顺序） */
@@ -233,7 +291,18 @@ const NOTICE_CHANNEL_IDS = NOTICE_CHANNELS.map(channel => channel.id);
 const NOTICE_EVENT_CODES = NOTICE_EVENTS.map(event => event.code);
 
 const CHANNEL_MAP = new Map(NOTICE_CHANNELS.map(channel => [channel.id, channel]));
+
+/*
+ * 事件注册表是**可增长**的：内置事件是种子，管理员可以在管理页新增/编辑/删除事件
+ * （数据库表 notice_event_defs），运行期由 event-registry.service 从库里读到后注册进来。
+ *
+ * 之所以仍是一张同步 Map 而不是每次查库：`getEvent()` 被投递层、偏好层、日志映射
+ * 在热路径上同步调用，改成异步会把整条链路的签名都改掉。写库成功后即时 register，
+ * 进程启动时 ensureEventDefsLoaded() 再全量重建一次，两者保证 Map 与库一致。
+ */
 const EVENT_MAP = new Map(NOTICE_EVENTS.map(event => [event.code, event]));
+/** 由数据库注册进来的 code，重载时可精确清掉，不误伤内置种子 */
+const DYNAMIC_EVENT_CODES = new Set();
 
 /**
  * 取渠道定义
@@ -256,6 +325,62 @@ function getEvent(code) {
 }
 
 /**
+ * 注册/覆盖一个事件定义（管理员新建或编辑后即时生效）
+ *
+ * 同名 code 覆盖内置事件：管理员可以把「用户创建」改成自己公司的措辞、变量清单。
+ * 不改 code 是为了不破坏业务代码里写死的触发码与历史消息的分类归属。
+ *
+ * @param {object} def 事件定义
+ * @param {boolean} [def.dynamic=true] 是否来自数据库（重载时会被清掉重建）
+ */
+function registerEventDefinition(def) {
+  if (!def || !def.code) return;
+  const code = String(def.code);
+  EVENT_MAP.set(code, def);
+  if (def.dynamic !== false) DYNAMIC_EVENT_CODES.add(code);
+}
+
+/**
+ * 注销一个事件定义
+ *
+ * 若 code 原本是内置事件，回落种子定义：前端"删除"内置事件只表示不再出现在清单里，
+ * 但业务代码仍在调用它时，投递层应能按原语义工作，而不是突然报"未知事件"。
+ *
+ * @param {string} code 事件 code
+ */
+function unregisterEventDefinition(code) {
+  const key = String(code || '');
+  DYNAMIC_EVENT_CODES.delete(key);
+  const seed = NOTICE_EVENTS.find(event => event.code === key);
+  if (seed) EVENT_MAP.set(key, seed);
+  else EVENT_MAP.delete(key);
+}
+
+/** 清空全部由数据库注册的事件（重载前调用），保留内置种子 */
+function clearDynamicEventDefinitions() {
+  for (const code of DYNAMIC_EVENT_CODES) {
+    const seed = NOTICE_EVENTS.find(event => event.code === code);
+    if (seed) EVENT_MAP.set(code, seed);
+    else EVENT_MAP.delete(code);
+  }
+  DYNAMIC_EVENT_CODES.clear();
+}
+
+/** 当前生效的全部事件定义（内置 + 数据库覆盖/新增） */
+function listAllEvents() {
+  return [...EVENT_MAP.values()];
+}
+
+/** 当前生效的全部事件分类（供前端筛选下拉，管理员新增分类自动出现） */
+function listEventCategories() {
+  const categories = new Set(NOTICE_EVENT_CATEGORIES);
+  for (const event of EVENT_MAP.values()) {
+    if (event.category) categories.add(event.category);
+  }
+  return [...categories];
+}
+
+/**
  * 渠道是否已接入（只有已接入的渠道会真正发送）
  *
  * @param {string} id 渠道 id
@@ -263,6 +388,30 @@ function getEvent(code) {
  */
 function isChannelImplemented(id) {
   return getChannel(id)?.implemented === true;
+}
+
+/**
+ * 渠道是否支持「个人绑定」（用户可在通知偏好里填自己的地址）
+ *
+ * 清单从常量推导，API 白名单与服务层共用一份：将来新增可绑定渠道时只改这里。
+ *
+ * @param {string} id 渠道 id
+ * @returns {boolean}
+ */
+function isChannelPersonalBinding(id) {
+  return getChannel(id)?.personalBinding === true;
+}
+
+/**
+ * 事件是否为系统锁定的「统一发送」事件（个人不可修改偏好、不走个人渠道）
+ *
+ * 缺省按可配置处理：老数据/临时事件对象没写这个字段时不至于把所有事件都锁死。
+ *
+ * @param {object} event 事件定义
+ * @returns {boolean}
+ */
+function isEventLocked(event) {
+  return Boolean(event && event.userConfigurable === false);
 }
 
 /**
@@ -291,6 +440,13 @@ export {
   NOTICE_EVENT_CATEGORIES,
   getChannel,
   getEvent,
+  registerEventDefinition,
+  unregisterEventDefinition,
+  clearDynamicEventDefinitions,
+  listAllEvents,
+  listEventCategories,
   isChannelImplemented,
+  isChannelPersonalBinding,
+  isEventLocked,
   getChannelSecretKeys
 };

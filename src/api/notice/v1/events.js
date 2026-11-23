@@ -18,8 +18,17 @@ import {
   NOTICE_EVENTS,
   getChannel,
   getEvent,
-  isForcePopupEvent
+  isForcePopupEvent,
+  listEventCategories
 } from '../../../app/notice/constants.js';
+import {
+  ensureLoaded,
+  listVisibleEvents,
+  listAllDefinitions,
+  saveDefinition,
+  removeDefinition,
+  restoreDefinition
+} from '../../../app/notice/services/event-registry.service.js';
 
 /**
  * 组装接口返回的事件行
@@ -41,8 +50,16 @@ function serializeEvent(event, subscriptionMap) {
     label: event.label,
     description: event.description,
     category: event.category || '其他',
+    // auto = 业务代码自动触发；manual = 管理员在发送页手动下发。
+    // 前端发送页只列 manual，避免把编码约定只服务于自动事件的码混进手选场景。
+    trigger: event.trigger || 'auto',
     tier: event.tier || 'normal',
     defaultChannels: event.defaultChannels,
+    // 个人偏好页据此决定要不要渲染格子；锁定事件只有一行只读说明（lockedEvents）
+    userConfigurable: event.userConfigurable !== false,
+    personalChannelsAllowed: event.personalChannelsAllowed === true,
+    // 变量契约：`{{key}}` 的清单与示例，模板页与个人渠道测试消息复用
+    variables: Array.isArray(event.variables) ? event.variables : [],
     // 发送页签的「强制弹窗」勾选框是否出现，以此为准（白名单在前端不写死）
     forcePopup: isForcePopupEvent(event.code),
     subscriptions
@@ -82,6 +99,7 @@ async function registerEventRoutes(fastify) {
     requireLogin: true,
     requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,
     handler: async (request, reply) => {
+      await ensureLoaded();
       const subscriptionMap = await loadSubscriptionMap();
       return reply.result.success('获取成功', {
         channels: NOTICE_CHANNELS.map(channel => ({
@@ -89,7 +107,9 @@ async function registerEventRoutes(fastify) {
           label: channel.label,
           implemented: channel.implemented
         })),
-        events: NOTICE_EVENTS.map(event => serializeEvent(event, subscriptionMap))
+        // 分类来自"当前生效的事件"，管理员新建分类后前端下拉自动出现
+        categories: listEventCategories(),
+        events: listVisibleEvents().map(event => serializeEvent(event, subscriptionMap))
       });
     }
   });
@@ -115,6 +135,7 @@ async function registerEventRoutes(fastify) {
       }
     },
     handler: async (request, reply) => {
+      await ensureLoaded();
       const event = getEvent(request.params.code);
       if (!event) return reply.result.fail(`未知事件: ${request.params.code}`);
 
@@ -130,6 +151,165 @@ async function registerEventRoutes(fastify) {
       return reply.result.success('已保存', serializeEvent(event, subscriptionMap));
     }
   });
+
+  /* ── 事件定义管理（可增删改事件类型） ─────────────────────── */
+
+  registerSecureRoute(fastify, {
+    name: 'noticeListEventDefs',
+    alias: '事件定义清单',
+    method: 'GET',
+    url: '/event-defs',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,
+    handler: async (request, reply) => {
+      const definitions = await listAllDefinitions();
+      // 内置事件没有库记录，也要出现在管理列表里（可编辑措辞/变量、可"删除"出清单）
+      const builtins = listVisibleEvents()
+        .filter(event => !definitions.some(def => def.code === event.code))
+        .map(event => ({
+          ...event,
+          description: event.description || '',
+          userConfigurable: event.userConfigurable !== false,
+          personalChannelsAllowed: event.personalChannelsAllowed === true,
+          enabled: true,
+          builtin: true
+        }));
+      const all = [...definitions.map(def => ({ ...def, builtin: isBuiltinEvent(def.code) })), ...builtins].sort(
+        (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || String(a.code).localeCompare(String(b.code))
+      );
+      return reply.result.success('获取成功', {
+        definitions: all,
+        categories: listEventCategories(),
+        channels: NOTICE_CHANNELS.map(channel => ({
+          id: channel.id,
+          label: channel.label,
+          implemented: channel.implemented
+        }))
+      });
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeSaveEventDef',
+    alias: '新建或编辑事件类型',
+    method: 'POST',
+    url: '/event-defs',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.CONFIG.UPDATE,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['code', 'label'],
+        properties: {
+          code: { type: 'string', maxLength: 64 },
+          label: { type: 'string', maxLength: 128 },
+          description: { type: 'string', maxLength: 1000 },
+          trigger: { type: 'string', enum: ['auto', 'manual'] },
+          category: { type: 'string', maxLength: 64 },
+          tier: { type: 'string', enum: ['normal', 'critical', 'popup'] },
+          defaultChannels: { type: 'array', items: { type: 'string' } },
+          userConfigurable: { type: 'boolean' },
+          personalChannelsAllowed: { type: 'boolean' },
+          variables: { type: 'array', items: { type: 'object' } },
+          enabled: { type: 'boolean' },
+          sortOrder: { type: 'number' }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      try {
+        const saved = await saveDefinition(request.body);
+        return reply.result.success('已保存', saved);
+      } catch (err) {
+        return reply.result.fail(err.message || '保存失败');
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeUpdateEventDef',
+    alias: '编辑事件类型',
+    method: 'PUT',
+    url: '/event-defs/:code',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.CONFIG.UPDATE,
+    schema: {
+      params: { type: 'object', required: ['code'], properties: { code: { type: 'string', maxLength: 64 } } },
+      body: {
+        type: 'object',
+        required: ['label'],
+        properties: {
+          label: { type: 'string', maxLength: 128 },
+          description: { type: 'string', maxLength: 1000 },
+          trigger: { type: 'string', enum: ['auto', 'manual'] },
+          category: { type: 'string', maxLength: 64 },
+          tier: { type: 'string', enum: ['normal', 'critical', 'popup'] },
+          defaultChannels: { type: 'array', items: { type: 'string' } },
+          userConfigurable: { type: 'boolean' },
+          personalChannelsAllowed: { type: 'boolean' },
+          variables: { type: 'array', items: { type: 'object' } },
+          enabled: { type: 'boolean' },
+          sortOrder: { type: 'number' }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      try {
+        const saved = await saveDefinition(request.body, request.params.code);
+        return reply.result.success('已保存', saved);
+      } catch (err) {
+        return reply.result.fail(err.message || '保存失败');
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeRemoveEventDef',
+    alias: '删除事件类型',
+    method: 'DELETE',
+    url: '/event-defs/:code',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.CONFIG.UPDATE,
+    schema: {
+      params: { type: 'object', required: ['code'], properties: { code: { type: 'string', maxLength: 64 } } }
+    },
+    handler: async (request, reply) => {
+      try {
+        const result = await removeDefinition(request.params.code);
+        return reply.result.success(
+          result.restoredBuiltin ? '已从清单移除（内置定义保留，业务触发仍可用）' : '已删除',
+          result
+        );
+      } catch (err) {
+        return reply.result.fail(err.message || '删除失败');
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeRestoreEventDef',
+    alias: '恢复事件类型',
+    method: 'POST',
+    url: '/event-defs/:code/restore',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.CONFIG.UPDATE,
+    schema: {
+      params: { type: 'object', required: ['code'], properties: { code: { type: 'string', maxLength: 64 } } }
+    },
+    handler: async (request, reply) => {
+      try {
+        await restoreDefinition(request.params.code);
+        return reply.result.success('已恢复');
+      } catch (err) {
+        return reply.result.fail(err.message || '恢复失败');
+      }
+    }
+  });
+}
+
+/** 事件码是否属于内置种子（管理页给"内置/自定义"打标） */
+function isBuiltinEvent(code) {
+  return NOTICE_EVENTS.some(event => event.code === String(code));
 }
 
 export default registerEventRoutes;
