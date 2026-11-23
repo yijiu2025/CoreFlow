@@ -48,12 +48,20 @@ export interface NoticeEvent {
   description: string;
   /** 事件分类（用户个人类 / 系统类 / 管理员公告） */
   category: string;
+  /** 触发方式：auto = 业务自动触发；manual = 管理员手动发送（发送页只列这类） */
+  trigger: 'auto' | 'manual';
   /** 送达等级：normal（角标）/ critical（必达）/ popup（强制弹窗） */
   tier: NoticeTier;
   defaultChannels: string[];
   subscriptions: NoticeEventSubscriptions;
   /** 该事件是否允许强制弹窗（白名单见后端 FORCE_POPUP_EVENT_CODES） */
   forcePopup?: boolean;
+  /** false = 系统统一发送，用户不能改偏好（个人类事件都是 false） */
+  userConfigurable?: boolean;
+  /** 是否允许个人渠道绑定替换默认投递 */
+  personalChannelsAllowed?: boolean;
+  /** 事件变量契约（模板编辑台据此展示可用变量） */
+  variables?: NoticeVariableDef[];
 }
 
 /** 送达等级（与后端 NOTICE_TIERS 对齐） */
@@ -70,7 +78,42 @@ export const NOTICE_TIER_LABELS: Record<NoticeTier, string> = {
 export interface NoticeEventCatalog {
   channels: Array<{ id: string; label: string; implemented: boolean }>;
   events: NoticeEvent[];
+  /** 当前生效的分类（管理员新增分类后自动出现） */
+  categories?: string[];
 }
+
+/** 事件定义（管理页可增删改；内置事件也有行，builtin=true） */
+export interface NoticeEventDef {
+  code: string;
+  label: string;
+  description: string;
+  trigger: 'auto' | 'manual';
+  category: string;
+  tier: NoticeTier;
+  defaultChannels: string[];
+  userConfigurable: boolean;
+  personalChannelsAllowed: boolean;
+  variables: NoticeVariableDef[];
+  enabled: boolean;
+  sortOrder: number;
+  builtin: boolean;
+}
+
+/** 新建/编辑事件定义的请求体（编辑时 code 由路径给出，不可改） */
+export type NoticeEventDefInput = Omit<NoticeEventDef, 'builtin'>;
+
+/** 模板变量定义（编辑页动态变量表；variables 仍是展开后的变量名清单） */
+export interface NoticeVariableDef {
+  key: string;
+  label: string;
+  description: string;
+  defaultValue: string;
+  required: boolean;
+  example: string;
+}
+
+/** 正文格式（markdown 在站内以纯文本回退展示，不注入 HTML） */
+export type NoticeTemplateFormat = 'text' | 'markdown';
 
 /** 通知模板 */
 export interface NoticeTemplate {
@@ -80,10 +123,41 @@ export interface NoticeTemplate {
   channel: string;
   subject: string | null;
   body: string;
+  format: NoticeTemplateFormat;
   variables: string[];
+  variableDefs: NoticeVariableDef[];
   enabled: boolean;
+  /** 审批状态：只有 published 参与自动匹配 */
+  status?: NoticeTemplateStatus;
+  language?: string;
+  version?: number;
+  publishedAt?: string | null;
+  submittedAt?: string | null;
+  reviewedBy?: number | null;
+  reviewNote?: string | null;
   createdAt?: string;
   updatedAt?: string;
+}
+
+/** 模板审批状态 */
+export type NoticeTemplateStatus = 'draft' | 'pending' | 'published' | 'rejected';
+
+/** 模板版本快照 */
+export interface NoticeTemplateVersion {
+  id: number;
+  templateId: number;
+  version: number;
+  code: string;
+  name: string;
+  channel: string;
+  language: string;
+  subject: string | null;
+  body: string;
+  format: NoticeTemplateFormat;
+  variableDefs: NoticeVariableDef[];
+  status: NoticeTemplateStatus;
+  createdBy: number | null;
+  createdAt: string;
 }
 
 /** 模板写入字段 */
@@ -93,8 +167,11 @@ export interface NoticeTemplateInput {
   channel?: string;
   subject?: string | null;
   body?: string;
+  format?: NoticeTemplateFormat;
   variables?: string[];
+  variableDefs?: NoticeVariableDef[];
   enabled?: boolean;
+  language?: string;
 }
 
 /** 个人偏好的一格 */
@@ -119,12 +196,23 @@ export interface NoticeLogRow {
   target: string | null;
   status: 'sent' | 'failed';
   error: string | null;
+  /** 批次号；历史记录（迁移前）可能为 null */
+  batchId?: number | null;
   createdAt: string;
 }
 
 /** 日志查询参数 */
 export interface NoticeLogQuery {
   status?: 'sent' | 'failed';
+  /** 按渠道 / 事件精确筛选（列筛选） */
+  channel?: string;
+  eventCode?: string;
+  /** 与统计卡共用的时间窗（ISO 字符串），明细与统计保持同一口径 */
+  dateFrom?: string;
+  dateTo?: string;
+  /** 服务端排序：白名单列 + 方向，翻页后仍然有序 */
+  sortBy?: 'createdAt' | 'eventCode' | 'channel' | 'status';
+  sortOrder?: 'asc' | 'desc';
   pageNum?: number;
   pageSize?: number;
 }
@@ -150,8 +238,12 @@ export function testNoticeEmail(email: string): Promise<null> {
 }
 
 /** 模板列表 */
-export function listNoticeTemplates(channel?: string): Promise<{ rows: NoticeTemplate[] }> {
-  return get(`${BASE}/templates`, channel ? { channel } : undefined);
+export function listNoticeTemplates(query?: {
+  channel?: string;
+  language?: string;
+  status?: NoticeTemplateStatus;
+}): Promise<{ rows: NoticeTemplate[] }> {
+  return get(`${BASE}/templates`, query);
 }
 
 /** 新建模板 */
@@ -169,6 +261,25 @@ export function removeNoticeTemplate(id: number): Promise<null> {
   return del(`${BASE}/templates/${id}`);
 }
 
+/** 模板版本历史 */
+export function listNoticeTemplateVersions(id: number): Promise<{ rows: NoticeTemplateVersion[] }> {
+  return get(`${BASE}/templates/${id}/versions`);
+}
+
+/** 模板审批动作：提交 / 发布 / 驳回 */
+export function reviewNoticeTemplate(
+  id: number,
+  action: 'submit' | 'publish' | 'reject',
+  note = ''
+): Promise<NoticeTemplate> {
+  return post(`${BASE}/templates/${id}/${action}`, { note });
+}
+
+/** 回滚到历史版本（回滚后重新进入待审批） */
+export function rollbackNoticeTemplate(id: number, version: number): Promise<NoticeTemplate> {
+  return post(`${BASE}/templates/${id}/rollback/${version}`, {});
+}
+
 /** 事件清单 + 全局默认渠道 */
 export function getNoticeEvents(): Promise<NoticeEventCatalog> {
   return get(`${BASE}/events`);
@@ -182,6 +293,43 @@ export function saveNoticeEventSubscriptions(
   return put(`${BASE}/events/${encodeURIComponent(code)}`, { subscriptions });
 }
 
+/** 事件定义清单（管理页"事件类型"用，含已删除可恢复项） */
+export function listNoticeEventDefs(): Promise<{
+  definitions: NoticeEventDef[];
+  categories: string[];
+  channels: Array<{ id: string; label: string; implemented: boolean }>;
+}> {
+  return get(`${BASE}/event-defs`);
+}
+
+/** 新建事件类型（trigger=manual 即为可手动下发的"发送码"） */
+export function createNoticeEventDef(body: NoticeEventDefInput): Promise<NoticeEventDef> {
+  return post(`${BASE}/event-defs`, body);
+}
+
+/** 编辑事件类型（code 不可改） */
+export function updateNoticeEventDef(code: string, body: NoticeEventDefInput): Promise<NoticeEventDef> {
+  return put(`${BASE}/event-defs/${encodeURIComponent(code)}`, body);
+}
+
+/** 删除事件类型（软删：从清单移除，内置事件仍保留业务触发能力） */
+export function removeNoticeEventDef(code: string): Promise<null> {
+  return del(`${BASE}/event-defs/${encodeURIComponent(code)}`);
+}
+
+/** 恢复被删除的事件类型 */
+export function restoreNoticeEventDef(code: string): Promise<null> {
+  return post(`${BASE}/event-defs/${encodeURIComponent(code)}/restore`, {});
+}
+
+/** 事件模板变量（偏好页只用于说明文案，不向用户暴露 key） */
+export interface NoticeEventVariable {
+  key: string;
+  label: string;
+  description: string;
+  example: string;
+}
+
 /** 个人偏好页所需的事件目录（随偏好一起返回，避免普通用户去打管理接口） */
 export interface NoticePreferenceEvent {
   code: string;
@@ -190,6 +338,21 @@ export interface NoticePreferenceEvent {
   category: string;
   tier: NoticeTier;
   defaultChannels: string[];
+  /** false = 系统锁定事件，不进个人偏好矩阵（另见 lockedEvents） */
+  userConfigurable: boolean;
+  /** 是否允许把事件投到用户自己绑定的飞书/Webhook */
+  personalChannelsAllowed: boolean;
+  variables: NoticeEventVariable[];
+}
+
+/** 系统统一发送、个人不可修改的事件（只读展示） */
+export interface NoticeLockedEvent {
+  code: string;
+  label: string;
+  description: string;
+  /** 投递渠道的中文名，如「邮件」 */
+  channelLabels: string[];
+  reason: string;
 }
 
 /** 个人偏好矩阵 + 渲染所需的渠道/事件目录 */
@@ -197,6 +360,7 @@ export interface NoticePreferenceCatalog {
   rows: NoticePreferenceRow[];
   channels: Array<{ id: string; label: string; implemented: boolean }>;
   events: NoticePreferenceEvent[];
+  lockedEvents: NoticeLockedEvent[];
 }
 
 /** 本人偏好矩阵（未设置的格已按全局/默认补齐） */
@@ -211,6 +375,62 @@ export function saveNoticePreferences(body: {
   quietTo: string | null;
 }): Promise<{ count: number }> {
   return put(`${BASE}/preferences`, body);
+}
+
+/* ── 个人渠道绑定（飞书群机器人 / 通用 Webhook） ───────────
+ *
+ * 只有 `feishu` 与 `webhook` 支持用户自己绑定；企业微信/钉钉/短信在管理页配置。
+ * 地址只回显 `targetMasked`（掩码），页面不得把明文写回模板。
+ */
+
+/** 用户可自行绑定的渠道 */
+export type PersonalBindingChannel = 'feishu' | 'webhook';
+
+/** 一条个人渠道绑定（targetMasked 是掩码，不是原地址） */
+export interface UserChannelRow {
+  id: number;
+  channel: string;
+  label: string;
+  enabled: boolean;
+  targetMasked: string;
+  configured: true;
+}
+
+/** 我的个人渠道绑定清单 */
+export function getUserChannels(): Promise<{ rows: UserChannelRow[] }> {
+  return get(`${BASE}/user-channels`);
+}
+
+/** 绑定/更新个人渠道（target 为明文地址，仅在提交时出现） */
+export function saveUserChannel(body: {
+  channel: PersonalBindingChannel;
+  label: string;
+  target: string;
+}): Promise<UserChannelRow> {
+  return post(`${BASE}/user-channels`, body);
+}
+
+/** 解绑个人渠道 */
+export function deleteUserChannel(channel: PersonalBindingChannel): Promise<null> {
+  return del(`${BASE}/user-channels/${encodeURIComponent(channel)}`);
+}
+
+/** 发送一条测试通知到已绑定的个人渠道 */
+export function testUserChannel(channel: PersonalBindingChannel): Promise<null> {
+  return post(`${BASE}/user-channels/${encodeURIComponent(channel)}/test`);
+}
+
+/**
+ * 暂停/启用个人渠道绑定
+ *
+ * ⚠️ 契约里未列出单独的开关端点；此处按 REST 约定走 `PUT /user-channels/:channel`。
+ * 后端若尚未实现，调用会失败并由页面用 toast 如实提示、开关回退，不会假装设置成功。
+ */
+export function setUserChannelEnabled(
+  channel: PersonalBindingChannel,
+  enabled: boolean
+): Promise<UserChannelRow> {
+  return put(`${BASE}/user-channels/${encodeURIComponent(channel)}`, { enabled });
 }
 
 /** 投递日志分页（时间倒序） */
@@ -230,14 +450,57 @@ export function listNoticeLogs(
 export interface NoticeMessageRow {
   id: number;
   eventCode: string;
+  /** 事件中文名（后端 join 事件目录返回，前端只做兜底显示） */
+  eventLabel?: string;
+  /** 消息分类（与 catalog.categories 对齐） */
+  category?: string;
   title: string;
   /** 纯文本（后端已在写入前剥离 HTML） */
   body: string;
+  /** 随消息下发的图片 URL（站内相对路径） */
+  images?: string[];
   readAt: string | null;
   /** 强制弹窗：1 = 打开页面必须点确认才能继续 */
   forcePopup?: boolean;
   popupConfirmedAt?: string | null;
+  /** 稍后提醒到期时间（未到期时该消息不进入强弹队列） */
+  popupSnoozedUntil?: string | null;
+  /** 同事件同批次共用一个 id，消息中心按会话聚合 */
+  conversationId?: string;
+  /** 收藏（稍后处理）时间；null = 未收藏 */
+  savedAt?: string | null;
+  /** 富文本卡片按钮：label 必填，action 与 url 至少有一个 */
+  cardActions?: NoticeCardAction[];
   createdAt: string;
+}
+
+/** 站内消息卡片按钮 */
+export interface NoticeCardAction {
+  label: string;
+  /** 内置动作：read=标已读、confirm=确认强弹、snooze=稍后提醒；其他值仅作业务标识 */
+  action?: string;
+  /** 只接受 http(s)，后端已在入库前过滤 javascript: 等危险协议 */
+  url?: string;
+}
+
+/** 会话聚合行（同 conversationId 的多条消息只占一行） */
+export interface NoticeConversationRow {
+  conversationId: string;
+  eventCode: string;
+  eventLabel: string;
+  title: string;
+  latestAt: string;
+  total: number;
+  unread: number;
+  ids: number[];
+  images: string[];
+  savedAt: string | null;
+}
+
+/** 消息筛选目录：分类清单 + 事件中文名映射 */
+export interface NoticeMessageCatalog {
+  categories: string[];
+  events: Array<{ code: string; label: string; category: string }>;
 }
 
 /** 待确认的强制弹窗（轮询接口返回的形状） */
@@ -246,6 +509,7 @@ export interface NoticePopupMessage {
   eventCode: string;
   title: string;
   body: string;
+  images?: string[];
   createdAt: string;
 }
 
@@ -256,7 +520,27 @@ export interface NoticeSendSummary {
   sent: number;
   failed: number;
   skipped: number;
+  /** 同一批发送共享的批次号，便于回查这一批的逐人投递明细 */
+  batchId?: number;
   error?: string;
+}
+
+/** 我的站内消息查询参数 */
+export interface NoticeMessageQuery {
+  pageNum?: number;
+  pageSize?: number;
+  category?: string;
+  eventCode?: string;
+  /** 标题 / 正文关键词，后端模糊匹配 */
+  keyword?: string;
+  unreadOnly?: boolean;
+  /** 只看收藏（稍后处理）的消息 */
+  savedOnly?: boolean;
+  /** 创建时间下界 / 上界（ISO 日期或时间串） */
+  dateFrom?: string;
+  dateTo?: string;
+  /** 只看某个会话（从会话视图点进来时带） */
+  conversationId?: string;
 }
 
 /**
@@ -265,16 +549,82 @@ export interface NoticeSendSummary {
  * @param query 分页与筛选
  * @returns 分页结果
  */
-export function listMyMessages(query: {
-  pageNum?: number;
-  pageSize?: number;
-  unreadOnly?: boolean;
-} = {}): Promise<{ rows: NoticeMessageRow[]; total: number; pageNum: number; pageSize: number }> {
+export function listMyMessages(
+  query: NoticeMessageQuery = {}
+): Promise<{ rows: NoticeMessageRow[]; total: number; pageNum: number; pageSize: number }> {
   return get(`${BASE}/messages`, {
     pageNum: query.pageNum,
     pageSize: query.pageSize,
-    unreadOnly: query.unreadOnly
+    category: query.category,
+    eventCode: query.eventCode,
+    keyword: query.keyword,
+    unreadOnly: query.unreadOnly,
+    savedOnly: query.savedOnly,
+    dateFrom: query.dateFrom,
+    dateTo: query.dateTo,
+    conversationId: query.conversationId
   });
+}
+
+/**
+ * 会话视图：同批次消息聚成一行，点开再按 ids 取明细
+ */
+export function listMyConversations(
+  query: { pageNum?: number; pageSize?: number; unreadOnly?: boolean; keyword?: string; savedOnly?: boolean } = {}
+): Promise<{
+  rows: NoticeConversationRow[];
+  total: number;
+  pageNum: number;
+  pageSize: number;
+}> {
+  return get(`${BASE}/messages/conversations`, {
+    pageNum: query.pageNum,
+    pageSize: query.pageSize,
+    unreadOnly: query.unreadOnly,
+    keyword: query.keyword,
+    savedOnly: query.savedOnly
+  });
+}
+
+/**
+ * 收藏 / 取消收藏（"稍后处理"）
+ */
+export function saveMyMessages(ids: number[], saved = true): Promise<{ updated: number }> {
+  return post(`${BASE}/messages/save`, { ids, saved });
+}
+
+/**
+ * 我的消息筛选目录（只要求登录）
+ *
+ * 分类 tab 与事件下拉都从这里取，不在前端硬编码。
+ */
+export function getMyMessageCatalog(): Promise<NoticeMessageCatalog> {
+  return get(`${BASE}/messages/catalog`);
+}
+
+/**
+ * 软删自己的消息（只影响当前账号，别人不受影响）
+ *
+ * @param ids 消息 id 列表
+ * @returns 实际更新条数
+ */
+export function deleteMyMessages(ids: number[]): Promise<{ updated: number }> {
+  return post(`${BASE}/messages/delete`, { ids });
+}
+
+/**
+ * 强制弹窗「稍后提醒」
+ *
+ * 把这条强弹推迟到 until 之后，到期前不会再进入强弹队列。
+ *
+ * @param body 消息 id 与推迟分钟数
+ * @returns 更新条数与到期时间
+ */
+export function snoozePopupMessage(body: {
+  id: number;
+  minutes: number;
+}): Promise<{ updated: number; until: string }> {
+  return post(`${BASE}/messages/popup-snooze`, body);
 }
 
 /**
@@ -317,8 +667,26 @@ export function sendNotice(body: {
    * 手选时模板编码无需等于事件码（编码约定只服务于自动匹配）。
    */
   templateId?: number | null;
+  /**
+   * 显式指定发送渠道：只往这些渠道投，绕过订阅/用户开关；不传 = 保持自动回落。
+   * 与手选模板渠道冲突、或强弹未含站内时，后端明确报错。
+   */
+  channels?: string[];
+  /** 图片 URL（来自 uploadNoticeImage）；站内以附件展示，邮件正文内嵌 */
+  images?: string[];
+  /** 站内消息卡片按钮；最多 8 个，链接只允许 http(s) */
+  cardActions?: NoticeCardAction[];
+  /** 模板语言：命中该语言的模板才渲染，未命中回落 zh-CN */
+  language?: string;
 }): Promise<NoticeSendSummary> {
   return post(`${BASE}/send`, body as Record<string, unknown>);
+}
+
+/** 上传通知图片，返回可直接用于 images 参数的站内 URL */
+export function uploadNoticeImage(file: File): Promise<{ url: string; size: number }> {
+  const form = new FormData();
+  form.append('file', file);
+  return post<{ url: string; size: number }>(`${BASE}/images`, form);
 }
 
 /** 候选接收人（状态正常的用户，发送页选择器数据源） */
@@ -328,14 +696,18 @@ export interface NoticeRecipient {
   email: string;
 }
 
-/** 候选接收人分页 */
+/** 候选接收人分页（可按部门 / 角色收窄） */
 export function listNoticeSendRecipients(query: {
   keyword?: string;
+  deptId?: number;
+  roleId?: number;
   pageNum?: number;
   pageSize?: number;
 } = {}): Promise<{ rows: NoticeRecipient[]; total: number }> {
   return get(`${BASE}/send/recipients`, {
     keyword: query.keyword,
+    deptId: query.deptId,
+    roleId: query.roleId,
     pageNum: query.pageNum,
     pageSize: query.pageSize
   });

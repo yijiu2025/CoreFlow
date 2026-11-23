@@ -26,6 +26,42 @@ function normalizeVariables(value) {
   return Array.isArray(cur) ? cur.filter(item => typeof item === 'string') : [];
 }
 
+/**
+ * variableDefs 列归一：TEXT 列读出是字符串，历史行可能双编码或部分损坏。
+ * 读出层只做收敛不抛错 —— 一条脏数据不能让整个模板列表白屏。
+ *
+ * @param {unknown} value 原始值
+ * @returns {Array<{key:string,label:string,description:string,defaultValue:string,required:boolean,example:string}>}
+ */
+function normalizeVariableDefs(value) {
+  let cur = value;
+  for (let i = 0; i < 3 && typeof cur === 'string'; i++) {
+    try {
+      cur = JSON.parse(cur);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(cur)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const item of cur) {
+    if (!item || typeof item !== 'object') continue;
+    const key = String(item.key || '').trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      key,
+      label: String(item.label || key),
+      description: String(item.description || ''),
+      defaultValue: String(item.defaultValue ?? ''),
+      required: Boolean(item.required),
+      example: String(item.example || '')
+    });
+  }
+  return result;
+}
+
 const defineNoticeTemplate = (sequelize, DataTypes) => {
   const NoticeTemplate = sequelize.define(
     'NoticeTemplate',
@@ -61,14 +97,33 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
         allowNull: false,
         comment: '正文模板，变量写作 {{name}}'
       },
+      format: {
+        type: DataTypes.STRING(8),
+        allowNull: false,
+        defaultValue: 'text',
+        comment: '正文格式：text（纯文本/HTML 转义） | markdown（邮件正文安全渲染）'
+      },
+      variableDefs: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+        comment: '变量定义（JSON 文本）；variables 列保留为 key 数组以兼容存量',
+        get() {
+          return normalizeVariableDefs(this.getDataValue('variableDefs'));
+        },
+        set(value) {
+          this.setDataValue('variableDefs', JSON.stringify(normalizeVariableDefs(value)));
+        }
+      },
       variables: {
         type: DataTypes.JSON,
         allowNull: true,
-        comment: '声明过的变量名数组，用于校验正文里的占位符',
+        comment: '声明过的变量名数组（由 variableDefs 的 key 派生，兼容存量）',
         get() {
           // 🔴 读出层归一（见上方 normalizeVariables 注释）：面板列表 .join、
-          //    模板更新时的变量校验（analyzeTemplate）都依赖这里是数组
-          return normalizeVariables(this.getDataValue('variables'));
+          //    模板更新时的变量校验（analyzeTemplate）都依赖这里是数组。
+          //    新行以 variableDefs 为准，旧行只有 variables 时继续走旧解析。
+          const defs = normalizeVariableDefs(this.getDataValue('variableDefs'));
+          return defs.length ? defs.map(def => def.key) : normalizeVariables(this.getDataValue('variables'));
         }
       },
       enabled: {
@@ -76,6 +131,48 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: true,
         comment: '是否启用（停用后投递会回落到兜底正文）'
+      },
+      status: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: 'draft',
+        comment: 'draft / pending / published / rejected；只有 published 参与自动匹配'
+      },
+      language: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: 'zh-CN',
+        comment: '模板语言；同一 code+channel 可有多种语言'
+      },
+      version: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 1,
+        comment: '当前版本号，每次保存自增并写版本快照'
+      },
+      publishedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'published_at',
+        comment: '发布时间'
+      },
+      submittedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'submitted_at',
+        comment: '提交审批时间'
+      },
+      reviewedBy: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        field: 'reviewed_by',
+        comment: '审批人用户 id'
+      },
+      reviewNote: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+        field: 'review_note',
+        comment: '审批意见'
       }
     },
     {
@@ -83,7 +180,7 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
       timestamps: true,
       underscored: true,
       indexes: [
-        { fields: ['code'], unique: true, name: 'uk_notice_templates_code' },
+        { fields: ['code', 'channel', 'language'], unique: true, name: 'uk_notice_templates_code_channel_lang' },
         { fields: ['channel'], name: 'idx_notice_templates_channel' }
       ]
     }

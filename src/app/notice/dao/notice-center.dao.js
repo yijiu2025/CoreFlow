@@ -13,9 +13,16 @@
  */
 import { Op } from 'sequelize';
 import { getModel } from '../../../framework/persistence/db/index.js';
+import { getEvent, listAllEvents } from '../constants.js';
+import { ensureLoaded } from '../services/event-registry.service.js';
+import sendGovernanceDao from './send-governance.dao.js';
+import userChannelDao from './user-channel.dao.js';
 
 /** 日志分页上限：超过 200 的页大小只会拖慢面板，没有业务价值 */
 const MAX_PAGE_SIZE = 200;
+
+/** 强弹稍后提醒次数上限：超过后必须确认，防止无限延后等于永不出现 */
+const MAX_POPUP_SNOOZES = 3;
 
 class NoticeCenterDao {
   /* ── 模板 ────────────────────────────────────────────────── */
@@ -27,10 +34,12 @@ class NoticeCenterDao {
    * @param {string} [options.channel] 渠道 id
    * @returns {Promise<Array>} 模板行（按 id 升序，先建的在上面）
    */
-  async listTemplates({ channel } = {}) {
+  async listTemplates({ channel, language, status } = {}) {
     const NoticeTemplate = getModel('notice.NoticeTemplate');
     const where = {};
     if (channel) where.channel = channel;
+    if (language) where.language = language;
+    if (status) where.status = status;
     return NoticeTemplate.findAll({ where, order: [['id', 'ASC']] });
   }
 
@@ -51,9 +60,12 @@ class NoticeCenterDao {
    * @param {string} code 模板编码
    * @returns {Promise<object|null>}
    */
-  async findTemplateByCode(code) {
+  async findTemplateByCode(code, channel = '', language = '') {
     const NoticeTemplate = getModel('notice.NoticeTemplate');
-    return NoticeTemplate.findOne({ where: { code } });
+    const where = { code };
+    if (channel) where.channel = channel;
+    if (language) where.language = language;
+    return NoticeTemplate.findOne({ where });
   }
 
   /**
@@ -67,22 +79,29 @@ class NoticeCenterDao {
    * @param {string} channel 渠道 id
    * @returns {Promise<object|null>}
    */
-  async findEnabledTemplate(eventCode, channel) {
+  async findEnabledTemplate(eventCode, channel, language = 'zh-CN') {
     const NoticeTemplate = getModel('notice.NoticeTemplate');
     const exactCode = String(eventCode);
     const suffixedCode = `${eventCode}.${channel}`;
-    return NoticeTemplate.findOne({
-      where: {
-        channel,
-        enabled: true,
-        code: { [Op.in]: [exactCode, suffixedCode] }
-      },
-      // 精确编码优先：`user.created` 比 `user.created.email` 更"专属这个事件"
-      order: [
-        ['code', 'ASC'],
-        ['id', 'ASC']
-      ]
-    });
+    const where = {
+      channel,
+      enabled: true,
+      // 🔴 审批语义：未发布（草稿/待审/驳回）的模板绝不参与自动投递
+      status: 'published',
+      code: { [Op.in]: [exactCode, suffixedCode] }
+    };
+    // 精确编码优先：`user.created` 比 `user.created.email` 更"专属这个事件"
+    const order = [
+      ['code', 'ASC'],
+      ['id', 'ASC']
+    ];
+    const wanted = String(language || 'zh-CN');
+    if (wanted !== 'zh-CN') {
+      const localized = await NoticeTemplate.findOne({ where: { ...where, language: wanted }, order });
+      if (localized) return localized;
+    }
+    // 目标语言没有就回落中文：升级前的存量模板全是 zh-CN，不能因为多语言改造而失效
+    return NoticeTemplate.findOne({ where: { ...where, language: 'zh-CN' }, order });
   }
 
   /**
@@ -115,6 +134,39 @@ class NoticeCenterDao {
    */
   async removeTemplate(template) {
     await template.destroy();
+  }
+
+  /* ── 模板版本 / 审批 ─────────────────────────────────────── */
+
+  /** 写一条版本快照 */
+  async createTemplateVersion(payload) {
+    const NoticeTemplateVersion = getModel('notice.NoticeTemplateVersion');
+    if (!NoticeTemplateVersion) return null;
+    return NoticeTemplateVersion.create(payload);
+  }
+
+  /** 模板的版本历史（倒序，最新在前） */
+  async listTemplateVersions(templateId) {
+    const NoticeTemplateVersion = getModel('notice.NoticeTemplateVersion');
+    if (!NoticeTemplateVersion) return [];
+    return NoticeTemplateVersion.findAll({
+      where: { templateId: Number(templateId) },
+      order: [['version', 'DESC'], ['id', 'DESC']]
+    });
+  }
+
+  /** 某个具体版本 */
+  async findTemplateVersion(templateId, version) {
+    const NoticeTemplateVersion = getModel('notice.NoticeTemplateVersion');
+    if (!NoticeTemplateVersion) return null;
+    return NoticeTemplateVersion.findOne({
+      where: { templateId: Number(templateId), version: Number(version) }
+    });
+  }
+
+  /** 更新审批状态（状态字段单独走这里，避免误改正文） */
+  async updateTemplateReview(template, fields) {
+    return template.update(fields);
   }
 
   /* ── 全局订阅 ────────────────────────────────────────────── */
@@ -179,6 +231,19 @@ class NoticeCenterDao {
     return rows.length;
   }
 
+  /**
+   * 批量取收件人的个人渠道绑定（投递层专用，一次 IN 查询替代逐人查库）
+   *
+   * 只对现有 DAO 做一层委托：这样未迁移环境里整份 notice-center.dao 被替换成内存桩
+   * 时，投递层按方法是否存在自然跳过绑定读取，老代码路径的行为完全不变。
+   *
+   * @param {number[]} userIds 收件人主键
+   * @returns {Promise<Array>} 行（target 仍为密文）
+   */
+  async listUserChannelsByUserIds(userIds) {
+    return userChannelDao.listByUserIds(userIds);
+  }
+
   /* ── 投递日志 ────────────────────────────────────────────── */
 
   /**
@@ -192,6 +257,13 @@ class NoticeCenterDao {
     return NoticeDeliveryLog.create(payload);
   }
 
+  /** 回填投递日志：邮件追踪要拿主键，所以必须先建日志再发送 */
+  async updateDeliveryLog(id, patch) {
+    const NoticeDeliveryLog = getModel('notice.NoticeDeliveryLog');
+    const [affected] = await NoticeDeliveryLog.update(patch, { where: { id: Number(id) } });
+    return Number(affected || 0) > 0;
+  }
+
   /**
    * 投递日志分页（按时间倒序）
    *
@@ -201,22 +273,56 @@ class NoticeCenterDao {
    * @param {number} [query.pageSize] 页大小
    * @returns {Promise<{rows: Array, total: number}>}
    */
-  async pageDeliveryLogs({ status, pageNum = 1, pageSize = 20 } = {}) {
+  async pageDeliveryLogs({ status, channel = '', eventCode = '', dateFrom = '', dateTo = '', sortBy = 'createdAt', sortOrder = 'desc', pageNum = 1, pageSize = 20 } = {}) {
     const NoticeDeliveryLog = getModel('notice.NoticeDeliveryLog');
     const where = {};
     if (status) where.status = status;
+    if (channel) where.channel = String(channel).slice(0, 32);
+    if (eventCode) where.eventCode = String(eventCode).slice(0, 64);
+    // 与统计卡共用的时间窗：明细和统计必须同一口径，否则"近 7 天 95%"点进去对不上账
+    const dateRange = {};
+    if (dateFrom && !Number.isNaN(new Date(dateFrom).getTime())) dateRange[Op.gte] = new Date(dateFrom);
+    if (dateTo && !Number.isNaN(new Date(dateTo).getTime())) dateRange[Op.lte] = new Date(dateTo);
+    if (Object.keys(dateRange).length) where.createdAt = dateRange;
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), MAX_PAGE_SIZE);
     const page = Math.max(Number(pageNum) || 1, 1);
+    // 排序列必须来自白名单：前端传什么就拼进 order 等于把 SQL 结构开放给调用方
+    const sortColumns = ['createdAt', 'eventCode', 'channel', 'status'];
+    const column = sortColumns.includes(sortBy) ? sortBy : 'createdAt';
+    const direction = String(sortOrder).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
     const { rows, count } = await NoticeDeliveryLog.findAndCountAll({
       where,
       limit: size,
       offset: (page - 1) * size,
       order: [
-        ['createdAt', 'DESC'],
+        [column, direction],
         ['id', 'DESC']
       ]
     });
     return { rows, total: count };
+  }
+
+  /* ── 批次（投递层只用到这两个，其余见 send-governance.dao） ── */
+
+  /**
+   * 为一次直接发送建批次账本
+   *
+   * @param {object} payload 批次字段
+   * @returns {Promise<object>}
+   */
+  async createBatch(payload) {
+    return sendGovernanceDao.createBatch(payload);
+  }
+
+  /**
+   * 回写批次投递汇总
+   *
+   * @param {number} batchId 批次 id
+   * @param {object} summary 汇总
+   * @returns {Promise<void>}
+   */
+  async updateBatchSummary(batchId, summary) {
+    return sendGovernanceDao.updateBatchSummary(batchId, summary);
   }
 
   /* ── 用户联系方式 ────────────────────────────────────────── */
@@ -233,14 +339,30 @@ class NoticeCenterDao {
    * @param {string} [payload.body] 纯文本正文
    * @returns {Promise<object>} 新建的行
    */
-  async createMessage({ userId, eventCode, title, body, forcePopup = false }) {
+  async createMessage({
+    userId,
+    eventCode,
+    title,
+    body,
+    forcePopup = false,
+    images = [],
+    batchId = null,
+    conversationId = '',
+    cardActions = []
+  }) {
     const NoticeMessage = getModel('NoticeMessage');
+    const code = String(eventCode).slice(0, 64);
     return NoticeMessage.create({
       userId: Number(userId),
-      eventCode: String(eventCode).slice(0, 64),
+      eventCode: code,
       title: String(title || '通知').slice(0, 200),
       body: body == null ? null : String(body),
-      forcePopup: Boolean(forcePopup)
+      forcePopup: Boolean(forcePopup),
+      images: Array.isArray(images) ? images.slice(0, 6) : [],
+      batchId: batchId === null || batchId === undefined ? null : Number(batchId),
+      // 同事件同批次聚成一个会话；直接发送没有批次就用事件码兜底
+      conversationId: String(conversationId || `${code}|${batchId || 'direct'}`).slice(0, 80),
+      cardActions: Array.isArray(cardActions) ? cardActions.slice(0, 8) : []
     });
   }
 
@@ -252,14 +374,59 @@ class NoticeCenterDao {
    * @param {number} [options.pageNum=1] 页码
    * @param {number} [options.pageSize=20] 每页条数
    * @param {boolean} [options.unreadOnly=false] 只看未读
+   * @param {string} [options.category] 事件分类文字（来自 constants.js）
+   * @param {string} [options.eventCode] 事件 code 精确筛选
+   * @param {string} [options.keyword] 标题/正文关键词
    * @returns {Promise<{rows: Array, total: number}>} 分页结果
    */
-  async listMessages(userId, { pageNum = 1, pageSize = 20, unreadOnly = false } = {}) {
+  async listMessages(
+    userId,
+    {
+      pageNum = 1,
+      pageSize = 20,
+      unreadOnly = false,
+      category = '',
+      eventCode = '',
+      keyword = '',
+      savedOnly = false,
+      dateFrom = '',
+      dateTo = '',
+      conversationId = ''
+    } = {}
+  ) {
+    await ensureLoaded();
     const NoticeMessage = getModel('NoticeMessage');
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), MAX_PAGE_SIZE);
     const page = Math.max(Number(pageNum) || 1, 1);
-    const where = { userId: Number(userId) };
+    const where = { userId: Number(userId), deletedAt: null };
     if (unreadOnly) where.readAt = null;
+    if (savedOnly) where.savedAt = { [Op.ne]: null };
+    if (dateFrom) {
+      const from = new Date(dateFrom);
+      if (Number.isFinite(from.getTime())) where.createdAt = { ...(where.createdAt || {}), [Op.gte]: from };
+    }
+    if (dateTo) {
+      const to = new Date(dateTo);
+      if (Number.isFinite(to.getTime())) where.createdAt = { ...(where.createdAt || {}), [Op.lte]: to };
+    }
+
+    // 分类是事件定义上的文字，不是消息列：先换成事件码集合再筛，避免消息表冗余一列。
+    // 分类与事件码同时给时取交集，交不上就直接返回空页。
+    if (category) {
+      const codes = listAllEvents().filter(item => item.category === String(category)).map(item => item.code);
+      if (eventCode) {
+        if (!codes.includes(String(eventCode))) return { rows: [], total: 0 };
+      } else {
+        where.eventCode = { [Op.in]: codes };
+      }
+    }
+    if (eventCode) where.eventCode = String(eventCode).slice(0, 64);
+    if (conversationId) where.conversationId = String(conversationId).slice(0, 80);
+
+    const kw = String(keyword || '').trim();
+    if (kw) {
+      where[Op.or] = [{ title: { [Op.like]: `%${kw}%` } }, { body: { [Op.like]: `%${kw}%` } }];
+    }
 
     const { rows, count } = await NoticeMessage.findAndCountAll({
       where,
@@ -277,16 +444,94 @@ class NoticeCenterDao {
         return {
           id: Number(plain.id),
           eventCode: plain.eventCode || '',
+          category: getEvent(plain.eventCode)?.category || '其他',
           title: plain.title,
           body: plain.body || '',
           readAt: plain.readAt || null,
           forcePopup: Boolean(plain.forcePopup),
           popupConfirmedAt: plain.popupConfirmedAt || null,
+          popupSnoozedUntil: plain.popupSnoozedUntil || null,
+          images: Array.isArray(plain.images) ? plain.images : [],
+          conversationId: plain.conversationId || '',
+          savedAt: plain.savedAt || null,
+          cardActions: Array.isArray(plain.cardActions) ? plain.cardActions : [],
           createdAt: plain.createdAt
         };
       }),
       total: Number(count || 0)
     };
+  }
+
+  /**
+   * 会话聚合视图：同 conversation_id 的消息算一个会话
+   *
+   * 取最近 500 条在内存里分组（消息中心是"最近发生什么"的视图，不是归档检索），
+   * 避免按 conversation_id 做 GROUP_CONCAT 把正文拼爆。
+   *
+   * @param {number} userId 收件人
+   * @param {object} [options] 筛选
+   * @returns {Promise<{rows: Array, total: number}>}
+   */
+  async listConversations(userId, { pageNum = 1, pageSize = 20, unreadOnly = false, keyword = '', savedOnly = false } = {}) {
+    await ensureLoaded();
+    const NoticeMessage = getModel('NoticeMessage');
+    const where = { userId: Number(userId), deletedAt: null };
+    if (unreadOnly) where.readAt = null;
+    if (savedOnly) where.savedAt = { [Op.ne]: null };
+    const kw = String(keyword || '').trim();
+    if (kw) where[Op.or] = [{ title: { [Op.like]: `%${kw}%` } }, { body: { [Op.like]: `%${kw}%` } }];
+
+    const rows = await NoticeMessage.findAll({
+      where,
+      order: [['createdAt', 'DESC'], ['id', 'DESC']],
+      limit: 500
+    });
+    const groups = new Map();
+    for (const row of rows) {
+      const plain = row.get({ plain: true });
+      const key = plain.conversationId || `${plain.eventCode}|single-${plain.id}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          conversationId: key,
+          eventCode: plain.eventCode || '',
+          eventLabel: getEvent(plain.eventCode)?.label || plain.eventCode || '',
+          title: plain.title,
+          latestAt: plain.createdAt,
+          total: 0,
+          unread: 0,
+          ids: [],
+          images: Array.isArray(plain.images) ? plain.images : [],
+          savedAt: plain.savedAt || null
+        });
+      }
+      const group = groups.get(key);
+      group.total += 1;
+      if (!plain.readAt) group.unread += 1;
+      group.ids.push(Number(plain.id));
+    }
+    const all = [...groups.values()];
+    const size = Math.min(Math.max(Number(pageSize) || 20, 1), MAX_PAGE_SIZE);
+    const page = Math.max(Number(pageNum) || 1, 1);
+    return { rows: all.slice((page - 1) * size, page * size), total: all.length };
+  }
+
+  /**
+   * 收藏 / 取消收藏自己的消息（"稍后处理"）
+   *
+   * @param {number} userId 收件人
+   * @param {number[]} ids 消息 id
+   * @param {boolean} saved true=收藏，false=取消
+   * @returns {Promise<number>} 实际更新条数
+   */
+  async saveMessages(userId, ids = [], saved = true) {
+    const NoticeMessage = getModel('NoticeMessage');
+    const list = (Array.isArray(ids) ? ids : []).map(Number).filter(id => Number.isInteger(id) && id > 0);
+    if (list.length === 0) return 0;
+    const [affected] = await NoticeMessage.update(
+      { savedAt: saved ? new Date() : null },
+      { where: { userId: Number(userId), id: { [Op.in]: list }, deletedAt: null } }
+    );
+    return Number(affected || 0);
   }
 
   /**
@@ -297,7 +542,7 @@ class NoticeCenterDao {
    */
   async countUnreadMessages(userId) {
     const NoticeMessage = getModel('NoticeMessage');
-    return NoticeMessage.count({ where: { userId: Number(userId), readAt: null } });
+    return NoticeMessage.count({ where: { userId: Number(userId), readAt: null, deletedAt: null } });
   }
 
   /**
@@ -333,7 +578,14 @@ class NoticeCenterDao {
   async listPopupMessages(userId) {
     const NoticeMessage = getModel('NoticeMessage');
     const rows = await NoticeMessage.findAll({
-      where: { userId: Number(userId), forcePopup: true, popupConfirmedAt: null },
+      where: {
+        userId: Number(userId),
+        forcePopup: true,
+        popupConfirmedAt: null,
+        deletedAt: null,
+        // 未延后，或延后时间已到；未到期的 snooze 不能弹，否则"稍后再说"没有意义
+        [Op.or]: [{ popupSnoozedUntil: null }, { popupSnoozedUntil: { [Op.lte]: new Date() } }]
+      },
       order: [['id', 'DESC']],
       limit: 3
     });
@@ -344,6 +596,7 @@ class NoticeCenterDao {
         eventCode: plain.eventCode || '',
         title: plain.title,
         body: plain.body || '',
+        images: Array.isArray(plain.images) ? plain.images : [],
         createdAt: plain.createdAt
       };
     });
@@ -365,7 +618,68 @@ class NoticeCenterDao {
     if (list.length === 0) return 0;
     const [affected] = await NoticeMessage.update(
       { popupConfirmedAt: new Date() },
-      { where: { userId: Number(userId), id: { [Op.in]: list }, forcePopup: true } }
+      { where: { userId: Number(userId), id: { [Op.in]: list }, forcePopup: true, deletedAt: null } }
+    );
+    return Number(affected || 0);
+  }
+
+  /**
+   * 软删自己的消息（只删自己的，猜别人的 id 删不掉）
+   *
+   * @param {number} userId 收件人数字主键
+   * @param {number[]} ids 消息 id 列表
+   * @returns {Promise<number>} 实际删除条数
+   */
+  async deleteMessages(userId, ids = []) {
+    const NoticeMessage = getModel('NoticeMessage');
+    const list = (Array.isArray(ids) ? ids : []).map(Number).filter(id => Number.isInteger(id) && id > 0);
+    if (list.length === 0) return 0;
+    const [affected] = await NoticeMessage.update(
+      { deletedAt: new Date() },
+      { where: { userId: Number(userId), id: { [Op.in]: list }, deletedAt: null } }
+    );
+    return Number(affected || 0);
+  }
+
+  /**
+   * 延后自己的强弹消息
+   *
+   * @param {number} userId 收件人数字主键
+   * @param {number} id 消息 id
+   * @param {Date} until 延后到的时刻
+   * @returns {Promise<number>} 实际更新条数（0 = 越权 / 不是可延后的强弹）
+   */
+  async snoozePopupMessage(userId, id, until) {
+    const NoticeMessage = getModel('NoticeMessage');
+    const messageId = Number(id);
+    if (!Number.isInteger(messageId) || messageId <= 0) return 0;
+    const row = await NoticeMessage.findByPk(messageId);
+    if (!row) return 0;
+    const plain = row.get ? row.get({ plain: true }) : row;
+    if (
+      Number(plain.userId) !== Number(userId) ||
+      !plain.forcePopup ||
+      plain.popupConfirmedAt ||
+      plain.deletedAt ||
+      Number(plain.popupSnoozeCount || 0) >= MAX_POPUP_SNOOZES
+    ) {
+      return 0;
+    }
+    // 绝对上限：一次最多延后 24 小时，防止每次只推一点点造成事实上永不出现
+    const requested = new Date(until).getTime();
+    if (!Number.isFinite(requested)) return 0;
+    const capped = Math.min(requested, Date.now() + 24 * 60 * 60 * 1000);
+    const [affected] = await NoticeMessage.update(
+      { popupSnoozedUntil: new Date(capped), popupSnoozeCount: Number(plain.popupSnoozeCount || 0) + 1 },
+      {
+        where: {
+          userId: Number(userId),
+          id: messageId,
+          forcePopup: true,
+          popupConfirmedAt: null,
+          deletedAt: null
+        }
+      }
     );
     return Number(affected || 0);
   }
@@ -384,22 +698,45 @@ class NoticeCenterDao {
    * 候选接收人分页（通知中心「发送」页签的用户选择器）
    *
    * 只列**状态正常**（status=1）的用户：冻结/注销的人不该出现在发送对象里；
-   * 软删除（paranoid）由 Sequelize 默认排除。keyword 模糊匹配用户名或邮箱。
+   * 软删除（paranoid）由 Sequelize 默认排除。keyword 模糊匹配用户名或邮箱；
+   * deptId 精确匹配 `user.dept_id`；roleId 通过活跃的角色授权连接表过滤。
    *
-   * @param {object} [options] keyword / pageNum / pageSize
+   * @param {object} [options] keyword / deptId / roleId / pageNum / pageSize
    * @returns {Promise<{rows: Array<{id:number,username:string,email:string}>, total: number}>}
    */
-  async listRecipientCandidates({ keyword = '', pageNum = 1, pageSize = 20 } = {}) {
+  async listRecipientCandidates({ keyword = '', deptId = null, roleId = null, pageNum = 1, pageSize = 20 } = {}) {
     const User = getModel('User');
     const where = { status: 1 };
     const kw = String(keyword || '').trim();
     if (kw) {
       where[Op.or] = [{ username: { [Op.like]: `%${kw}%` } }, { email: { [Op.like]: `%${kw}%` } }];
     }
+    const dept = Number(deptId);
+    if (Number.isInteger(dept) && dept > 0) where.dept_id = dept;
+
+    /*
+     * 角色过滤走 User.hasMany(UserRole, as: 'userRoles')：连接表本身 paranoid，
+     * 已撤销的授权自动排除。`required: true` 才是 INNER JOIN；写成 false 会退化成
+     * "有角色就带出来、没角色也照样返回"，筛选直接失效。
+     * `distinct: true` 防止一人多角色时 count/分页重复计数。
+     */
+    const include = [];
+    const role = Number(roleId);
+    if (Number.isInteger(role) && role > 0) {
+      include.push({
+        model: getModel('UserRole'),
+        as: 'userRoles',
+        where: { role_id: role },
+        required: true,
+        attributes: []
+      });
+    }
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 50);
     const page = Math.max(Number(pageNum) || 1, 1);
     const { rows, count } = await User.findAndCountAll({
       where,
+      include,
+      distinct: include.length > 0,
       attributes: ['id', 'username', 'email'],
       order: [['id', 'ASC']],
       offset: (page - 1) * size,
@@ -432,7 +769,8 @@ class NoticeCenterDao {
   async findUserContacts(userIds) {
     if (!Array.isArray(userIds) || userIds.length === 0) return [];
     const User = getModel('User');
-    return User.findAll({ where: { id: userIds }, attributes: ['id', 'email', 'username'] });
+    // 与候选列表 / 全员发送同口径：冻结、注销、软删用户不能被显式 userIds 悄悄带进来
+    return User.findAll({ where: { id: userIds, status: 1 }, attributes: ['id', 'email', 'username'] });
   }
 }
 

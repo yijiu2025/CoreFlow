@@ -39,6 +39,12 @@ const defineNoticeDeliveryLog = (sequelize, DataTypes) => {
         allowNull: true,
         comment: '收件地址（邮箱 / webhook 等）'
       },
+      batchId: {
+        type: DataTypes.BIGINT,
+        allowNull: true,
+        field: 'batch_id',
+        comment: '来源发送批次（重试时按批次的失败 user × channel 精准重发）'
+      },
       status: {
         type: DataTypes.STRING(16),
         allowNull: false,
@@ -48,6 +54,18 @@ const defineNoticeDeliveryLog = (sequelize, DataTypes) => {
         type: DataTypes.STRING(500),
         allowNull: true,
         comment: '失败原因（成功时为空）'
+      },
+      openedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'opened_at',
+        comment: '邮件首次打开时间（追踪像素）'
+      },
+      clickedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'clicked_at',
+        comment: '邮件首次点击时间（追踪链接）'
       }
     },
     {
@@ -57,7 +75,8 @@ const defineNoticeDeliveryLog = (sequelize, DataTypes) => {
       indexes: [
         // 索引字段用属性名（createdAt → created_at）
         { fields: ['createdAt'], name: 'idx_notice_delivery_logs_created_at' },
-        { fields: ['status'], name: 'idx_notice_delivery_logs_status' }
+        { fields: ['status'], name: 'idx_notice_delivery_logs_status' },
+        { fields: ['batchId'], name: 'idx_notice_delivery_logs_batch' }
       ]
     }
   );
