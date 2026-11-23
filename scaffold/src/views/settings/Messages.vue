@@ -182,12 +182,14 @@ function setCategory(value: string): void {
 
 /** 切换列表 / 会话视图；视图变了就丢掉上一个视图的选择与展开状态 */
 function setViewMode(mode: 'list' | 'conversation'): void {
-  if (viewMode.value === mode) return;
+  // 会话钻取态也是 list 模式，但带 activeConversation 过滤。用户在钻取态点「全部消息」
+  // 时 mode 同为 list，若直接 return 就无法退出钻取（按钮看似无响应）。这里把
+  // "切到 list 且有 activeConversation" 视为一次有效切换：清掉钻取态、回到完整列表。
+  const leavingConversation = mode === 'list' && Boolean(activeConversation.value);
+  if (viewMode.value === mode && !leavingConversation) return;
   viewMode.value = mode;
-  if (mode === 'conversation') {
-    activeConversation.value = '';
-    activeConversationTitle.value = '';
-  }
+  activeConversation.value = '';
+  activeConversationTitle.value = '';
   expandedId.value = null;
   selectedIds.value = new Set();
   void reload();

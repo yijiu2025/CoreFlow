@@ -48,6 +48,8 @@ export const useMessagesStore = defineStore('messages', () => {
   const popupQueue = ref<NoticePopupMessage[]>([]);
 
   let timer: ReturnType<typeof setInterval> | null = null;
+  /** visibilitychange 监听器具名保存，stop 时移除，避免热更新/反复挂载累积 */
+  let onVisibilityChange: (() => void) | null = null;
   /** 并发保护：轮询与手动刷新撞在一起时只发一次 */
   let inflight: Promise<void> | null = null;
 
@@ -102,17 +104,23 @@ export const useMessagesStore = defineStore('messages', () => {
     // 从后台标签页切回来立刻拉一次：用户「回到页面」就是最该发现新通知的时刻，
     // 不必等下一个 60s 周期。visibilitychange 与上面的隐藏跳转是一对。
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', () => {
+      onVisibilityChange = () => {
         if (!document.hidden) void refresh();
-      });
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
     }
   }
 
-  /** 停止轮询（壳卸载时调用，避免热更新后堆出多个定时器） */
+  /** 停止轮询（壳卸载时调用，避免热更新后堆出多个定时器/监听器） */
   function stop(): void {
-    if (!timer) return;
-    clearInterval(timer);
-    timer = null;
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (typeof document !== 'undefined' && onVisibilityChange) {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      onVisibilityChange = null;
+    }
   }
 
   /**
