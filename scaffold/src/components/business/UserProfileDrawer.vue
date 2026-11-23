@@ -1217,12 +1217,12 @@ watch(
                         </td>
                         <!--
                           来源拆两行：`管理后台 · 127.0.0.1` 挤在 150px 里会被截成
-                          「管理后台 · 127.0.0…」—— 数字断在中间最难读，且看不出是 IP。
-                          应用名在上（弱色）、IP 在下（等宽），两行都在 row-h 内。
+                          「管理后台 · 127.0.0…」—— 数字断在中间最难读。
+                          IP 在上（与「最近登录」同一位次），应用名在下当上下文。
                         -->
                         <td class="source-cell">
-                          <span class="source-cell__app">{{ appText(row.appId) }}</span>
                           <span class="source-cell__ip mono">{{ row.ip }}</span>
+                          <span class="source-cell__app">{{ appText(row.appId) }}</span>
                         </td>
                       </tr>
                       <tr v-if="!data.recentOps.length">
@@ -1262,7 +1262,11 @@ watch(
                             · {{ failReason(row.detail) }}
                           </span>
                         </td>
-                        <td class="mono">{{ row.ip }}{{ row.location ? ` · ${row.location}` : '' }}</td>
+                        <!-- 同一位次：IP 在上，地区在下（没有地区就只显示 IP） -->
+                        <td class="source-cell">
+                          <span class="source-cell__ip mono">{{ row.ip }}</span>
+                          <span v-if="row.location" class="source-cell__app">{{ row.location }}</span>
+                        </td>
                       </tr>
                       <tr v-if="!data.recentLogins.length">
                         <td colspan="3" class="table-empty-cell">
@@ -1397,6 +1401,39 @@ watch(
 </template>
 
 <style scoped>
+/*
+ * 记录表的「来源」列：IP 在上、附加信息在下
+ *
+ * 挤成一行时 `管理后台 · 127.0.0.1` 要 190px 才放得下，而列宽只有 150 ——
+ * `text-overflow` 会把它截成「管理后台 · 127.0.0…」，数字断在中间最难受。
+ * 拆两行后每行都短，且两张表（操作 / 登录）的 IP 保持在同一水平位次。
+ * 两行合计约 30px，仍在 `--row-h` 之内，不会把行撑高。
+ */
+.source-cell__ip {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.source-cell__app {
+  display: block;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--mauth-text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 无表头的记录表（面板标题即表头）：最后一行直接贴到面板底边，
+ * 内容会顶在圆角上，看着像"没装进卡片"。补 4px 底部留白。
+ * 只加在这两张表上 —— 有表头的表格自带灰底表头，不存在这个问题。
+ */
+.flat-list {
+  padding-bottom: 4px;
+}
+
 /* 登录失败的原因：跟在红色"登录失败"后面，色弱一档，避免整行都是警告色 */
 .record-reason {
   color: var(--mauth-text-faint);
