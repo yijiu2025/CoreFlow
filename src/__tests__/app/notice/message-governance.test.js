@@ -1,0 +1,297 @@
+/**
+ * 站内消息治理 DAO：筛选 / 软删 / 越权 / 强弹延后
+ *
+ * 真实加载 notice-center.dao.js，只在其依赖的 db/index.getModel 处换成内存模型，
+ * 因此所有 WHERE 条件（含 user_id 归属）都是被测代码自己拼出来的，不是测试里手写常量。
+ *
+ * @author yijiu2025
+ * @since 2026-11-23
+ */
+import { Op } from 'sequelize';
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+
+/** 内存模型：支持 DAO 用到的 Sequelize 查询形态 */
+class FakeModel {
+  constructor(name) {
+    this.name = name;
+    this.rows = [];
+    this.nextId = 1;
+  }
+
+  make(row) {
+    return { ...row, get: () => ({ ...row }) };
+  }
+
+  async create(payload) {
+    const row = { id: this.nextId++, createdAt: new Date(), updatedAt: new Date(), ...payload };
+    this.rows.push(row);
+    return this.make(row);
+  }
+
+  async findAndCountAll({ where = {}, offset = 0, limit = 100, order = [] } = {}) {
+    let list = this.rows.filter(row => match(row, where));
+    if (order.some(([, direction]) => direction === 'DESC')) list = [...list].sort((a, b) => b.id - a.id);
+    return { rows: list.slice(offset, offset + limit).map(row => this.make(row)), count: list.length };
+  }
+
+  async findAll({ where = {}, order = [], limit } = {}) {
+    let list = this.rows.filter(row => match(row, where));
+    if (order.some(([, direction]) => direction === 'DESC')) list = [...list].sort((a, b) => b.id - a.id);
+    if (limit) list = list.slice(0, limit);
+    return list.map(row => this.make(row));
+  }
+
+  async count({ where = {} } = {}) {
+    return this.rows.filter(row => match(row, where)).length;
+  }
+
+  async update(fields, { where = {} } = {}) {
+    let affected = 0;
+    for (const row of this.rows) {
+      if (!match(row, where)) continue;
+      Object.assign(row, fields);
+      affected += 1;
+    }
+    return [affected];
+  }
+
+  async findByPk(id) {
+    const row = this.rows.find(item => Number(item.id) === Number(id));
+    return row ? this.make(row) : null;
+  }
+}
+
+/** 模拟 Sequelize 的 where 条件 */
+function matchValue(value, cond) {
+  if (cond === null || cond === undefined) return value === cond;
+  if (typeof cond === 'object' && !Array.isArray(cond) && cond instanceof Date === false) {
+    const symbols = Object.getOwnPropertySymbols(cond);
+    if (symbols.length > 0) {
+      return symbols.every(symbol => {
+        const operand = cond[symbol];
+        if (symbol === Op.in) return operand.map(String).includes(String(value));
+        if (symbol === Op.lte) return value != null && new Date(value) <= new Date(operand);
+        if (symbol === Op.gte) return value != null && new Date(value) >= new Date(operand);
+        if (symbol === Op.ne) return value !== operand && String(value) !== String(operand);
+        if (symbol === Op.or) return operand.some(sub => matchValue(value, sub));
+        if (symbol === Op.between) return value >= operand[0] && value <= operand[1];
+        if (symbol === Op.like) {
+          const pattern = String(operand)
+            .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            .replace(/%/g, '.*');
+          return new RegExp(`^${pattern}$`).test(String(value ?? ''));
+        }
+        return true;
+      });
+    }
+  }
+  return value === cond;
+}
+
+function match(row, where = {}) {
+  for (const key of Reflect.ownKeys(where)) {
+    const cond = where[key];
+    if (typeof key === 'symbol') {
+      if (key === Op.or && !cond.some(sub => match(row, sub))) return false;
+      continue;
+    }
+    if (!matchValue(row[key], cond)) return false;
+  }
+  return true;
+}
+
+const models = {
+  NoticeMessage: new FakeModel('NoticeMessage'),
+  NoticeSendBatch: new FakeModel('NoticeSendBatch'),
+  NoticeDeliveryLog: new FakeModel('NoticeDeliveryLog'),
+  User: new FakeModel('User')
+};
+
+jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => ({
+  getModel: name => models[name],
+  sequelize: {},
+  Sequelize: {}
+}));
+
+const dao = (await import('../../../app/notice/dao/notice-center.dao.js')).default;
+
+const daysAgo = days => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+function seedMessages() {
+  models.NoticeMessage.rows = [
+    {
+      id: 1,
+      userId: 1,
+      eventCode: 'system.alert',
+      title: '维护通知',
+      body: '今晚维护',
+      readAt: null,
+      forcePopup: true,
+      popupConfirmedAt: null,
+      popupSnoozedUntil: null,
+      deletedAt: null,
+      images: [],
+      conversationId: 'system.alert|batch-9',
+      savedAt: null,
+      cardActions: [],
+      createdAt: daysAgo(1)
+    },
+    {
+      id: 2,
+      userId: 2,
+      eventCode: 'admin.announcement',
+      title: '别人的消息',
+      body: 'x',
+      readAt: null,
+      forcePopup: true,
+      popupConfirmedAt: null,
+      popupSnoozedUntil: null,
+      deletedAt: null,
+      images: [],
+      createdAt: daysAgo(1)
+    },
+    {
+      id: 3,
+      userId: 1,
+      eventCode: 'admin.announcement',
+      title: '系统升级',
+      body: '维护窗口',
+      readAt: daysAgo(2),
+      forcePopup: false,
+      popupConfirmedAt: null,
+      popupSnoozedUntil: null,
+      deletedAt: daysAgo(1),
+      images: [],
+      conversationId: 'system.alert|batch-9',
+      savedAt: null,
+      cardActions: [],
+      createdAt: daysAgo(2)
+    },
+    {
+      id: 4,
+      userId: 1,
+      eventCode: 'user.created',
+      title: '欢迎',
+      body: 'hi',
+      readAt: null,
+      forcePopup: false,
+      popupConfirmedAt: null,
+      popupSnoozedUntil: null,
+      deletedAt: null,
+      images: [],
+      conversationId: 'user.created|direct',
+      savedAt: null,
+      cardActions: [{ label: '查看详情', url: 'https://example.com/detail' }],
+      createdAt: daysAgo(3)
+    }
+  ];
+}
+
+beforeEach(() => {
+  seedMessages();
+});
+
+describe('listMessages：筛选与返回字段', () => {
+  it('只看自己的、未软删的消息，并带出分类与 snooze 字段', async () => {
+    const { rows, total } = await dao.listMessages(1);
+    expect(total).toBe(2);
+    expect(rows.map(row => row.id).sort()).toEqual([1, 4]);
+    expect(rows.find(row => row.id === 1)).toMatchObject({ category: '系统类', popupSnoozedUntil: null });
+  });
+
+  it('category / eventCode / keyword / unreadOnly 组合筛选', async () => {
+    const byCategory = await dao.listMessages(1, { category: '系统类', unreadOnly: true });
+    expect(byCategory.rows.map(row => row.id)).toEqual([1]);
+
+    const byEvent = await dao.listMessages(1, { eventCode: 'user.created' });
+    expect(byEvent.rows.map(row => row.id)).toEqual([4]);
+
+    const byKeyword = await dao.listMessages(1, { keyword: '维护' });
+    expect(byKeyword.rows.map(row => row.id)).toEqual([1]);
+
+    const none = await dao.listMessages(1, { keyword: '不存在' });
+    expect(none.total).toBe(0);
+  });
+});
+
+describe('软删与越权', () => {
+  it('deleteMessages 只删自己的，已软删的不重复删', async () => {
+    expect(await dao.deleteMessages(2, [1])).toBe(0);
+    expect(models.NoticeMessage.rows[0].deletedAt).toBeNull();
+
+    expect(await dao.deleteMessages(1, [1, 3])).toBe(1);
+    expect(models.NoticeMessage.rows[0].deletedAt).toBeInstanceOf(Date);
+    expect((await dao.listMessages(1)).rows.map(row => row.id)).toEqual([4]);
+  });
+
+  it('软删后未读数与强弹队列都排除该消息', async () => {
+    await dao.deleteMessages(1, [1]);
+    expect(await dao.countUnreadMessages(1)).toBe(1);
+    expect((await dao.listPopupMessages(1)).map(row => row.id)).toEqual([]);
+  });
+});
+
+describe('稍后处理与高级筛选', () => {
+  it('savedOnly / dateFrom / dateTo 按当前用户筛选', async () => {
+    const saved = await dao.listMessages(1, { savedOnly: true });
+    expect(saved.total).toBe(0);
+
+    expect(await dao.saveMessages(2, [1])).toBe(0);
+    expect(await dao.saveMessages(1, [1])).toBe(1);
+    expect((await dao.listMessages(1, { savedOnly: true })).rows.map(row => row.id)).toEqual([1]);
+
+    const from = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    expect((await dao.listMessages(1, { dateFrom: from })).rows.map(row => row.id)).toEqual([1]);
+
+    const to = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    expect((await dao.listMessages(1, { dateTo: to })).rows.map(row => row.id)).toEqual([4]);
+
+    expect(await dao.saveMessages(1, [1], false)).toBe(1);
+    expect((await dao.listMessages(1, { savedOnly: true })).total).toBe(0);
+  });
+
+  it('listConversations 把同批次消息聚成一个会话，并带出卡片按钮', async () => {
+    const { rows, total } = await dao.listConversations(1);
+    expect(total).toBe(2);
+    const group = rows.find(item => item.conversationId === 'system.alert|batch-9');
+    // id=3 已软删，不该混进会话；未读只算 id=1
+    expect(group).toMatchObject({ total: 1, unread: 1 });
+    expect(group.ids).toEqual([1]);
+    expect((await dao.listMessages(1, { conversationId: 'system.alert|batch-9' })).rows.map(row => row.id)).toEqual([
+      1
+    ]);
+    expect(rows.find(item => item.conversationId === 'user.created|direct').eventLabel).toBeTruthy();
+    expect((await dao.listMessages(1)).rows.find(row => row.id === 4).cardActions).toEqual([
+      { label: '查看详情', url: 'https://example.com/detail' }
+    ]);
+  });
+
+  it('会话视图支持未读 / 关键词 / 收藏筛选', async () => {
+    expect((await dao.listConversations(1, { unreadOnly: true })).rows.map(row => row.conversationId)).toEqual([
+      'user.created|direct',
+      'system.alert|batch-9'
+    ]);
+    expect((await dao.listConversations(1, { keyword: '欢迎' })).total).toBe(1);
+    await dao.saveMessages(1, [4]);
+    expect((await dao.listConversations(1, { savedOnly: true })).total).toBe(1);
+  });
+});
+
+describe('强弹延后', () => {
+  it('只能延后自己的、未确认的强弹消息', async () => {
+    const until = new Date(Date.now() + 60 * 1000);
+    expect(await dao.snoozePopupMessage(2, 1, until)).toBe(0);
+    expect(await dao.snoozePopupMessage(1, 4, until)).toBe(0);
+    expect(await dao.snoozePopupMessage(1, 1, until)).toBe(1);
+  });
+
+  it('listPopupMessages 过滤未到期的 snooze，到期后重新出现', async () => {
+    expect((await dao.listPopupMessages(1)).map(row => row.id)).toEqual([1]);
+
+    await dao.snoozePopupMessage(1, 1, new Date(Date.now() + 60 * 1000));
+    expect((await dao.listPopupMessages(1)).map(row => row.id)).toEqual([]);
+
+    models.NoticeMessage.rows[0].popupSnoozedUntil = new Date(Date.now() - 1000);
+    expect((await dao.listPopupMessages(1)).map(row => row.id)).toEqual([1]);
+  });
+});

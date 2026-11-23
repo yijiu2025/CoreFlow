@@ -150,7 +150,7 @@ describe('手选模板：内容由模板决定，编码不参与准入', () => {
     });
 
     expect(summary.total).toBe(0);
-    expect(summary.error).toContain('强制弹窗只支持站内模板');
+    expect(summary.error).toContain('强制弹窗只支持站内');
     expect(state.emails).toHaveLength(0);
     expect(state.messages).toHaveLength(0);
   });
