@@ -1,0 +1,150 @@
+/**
+ * 通知发送批次接口（草稿 / 定时 / 重发 / 撤回 / 回执 / 统计）
+ *
+ * 与 `notice-center.ts` 分开：那边的 `sendNotice` 是「立即投递」的单次动作，
+ * 这里管的是**发出去之后还能不能追溯和补救**。后端批次号由发送接口返回，
+ * 页面拿到 batchId 后即可在这里查回执、重发失败项或撤回站内消息。
+ *
+ * @author yijiu2025
+ * @since 2026-11-23
+ */
+import { get, post } from './http';
+import type { NoticeCardAction } from './notice-center';
+
+const BASE = '/notice/v1/send';
+
+/** 与后端 send 接口同形的发送配置（origin 由后端从请求推导） */
+export interface NoticeSendConfig {
+  eventCode: string;
+  userIds: number[];
+  payload: Record<string, unknown>;
+  forcePopup?: boolean;
+  allUsers?: boolean;
+  templateId?: number | null;
+  channels?: string[];
+  images?: string[];
+  /** 站内消息卡片按钮，随批次配置一起保存 */
+  cardActions?: NoticeCardAction[];
+  /** 模板语言，随批次配置一起保存，重发时还原 */
+  language?: string;
+}
+
+/** 批次状态 */
+export type NoticeBatchStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'scheduled'
+  | 'processing'
+  | 'sent'
+  | 'failed'
+  | 'recalled'
+  | 'rejected'
+  | 'cancelled';
+
+/** 批次汇总计数 */
+export interface NoticeBatchSummary {
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+}
+
+/** 批次列表行 */
+export interface NoticeBatchRow {
+  id: number;
+  eventCode: string;
+  status: NoticeBatchStatus;
+  /** direct = 直接发送；draft/schedule = 草稿或定时任务 */
+  source: 'direct' | 'draft' | 'schedule';
+  scheduledAt: string | null;
+  createdBy: number | null;
+  config: NoticeSendConfig;
+  summary: NoticeBatchSummary;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string | null;
+  /** 重发接口额外带回：本次实际重投的失败条数 */
+  retried?: number;
+}
+
+/** 已读回执行 */
+export interface NoticeReceiptRow {
+  userId: number;
+  username: string;
+  readAt: string | null;
+  forcePopup: boolean;
+  popupConfirmedAt: string | null;
+}
+
+/** 送达统计 */
+export interface NoticeStats {
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  readRate: number;
+  /** 邮件打开率 / 点击率（分母为成功投递的邮件数） */
+  openRate?: number;
+  clickRate?: number;
+  byChannel: Array<{ channel: string; label: string; sent: number; failed: number }>;
+}
+
+/** 存为草稿：配置留在服务端，不产生任何投递 */
+export function saveNoticeDraft(config: NoticeSendConfig): Promise<{ batch: NoticeBatchRow }> {
+  return post(`${BASE}/drafts`, { config });
+}
+
+/** 定时发送：scheduledAt 为 ISO 时间串，后端只接受未来时间 */
+export function scheduleNoticeSend(
+  config: NoticeSendConfig,
+  scheduledAt: string
+): Promise<{ batch: NoticeBatchRow }> {
+  return post(`${BASE}/schedule`, { config, scheduledAt });
+}
+
+/** 批次列表（管理页「发送记录」的批次区） */
+export function listNoticeBatches(query: {
+  status?: NoticeBatchStatus;
+  sortBy?: 'createdAt' | 'id' | 'status' | 'scheduledAt';
+  sortOrder?: 'asc' | 'desc';
+  pageNum?: number;
+  pageSize?: number;
+} = {}): Promise<{ rows: NoticeBatchRow[]; total: number }> {
+  return get(`${BASE}/batches`, query as Record<string, unknown>);
+}
+
+/** 立即发送一份草稿 */
+export function sendDraftBatch(id: number): Promise<{ batch: NoticeBatchRow }> {
+  return post(`${BASE}/batches/${id}/send`, {});
+}
+
+/** 只重发该批次失败的渠道/接收人 */
+export function retryNoticeBatch(id: number): Promise<{ batch: NoticeBatchRow }> {
+  return post(`${BASE}/batches/${id}/retry`, {});
+}
+
+/** 撤回：软删该批次的站内消息；未发出的定时批次会被取消 */
+/** 审批发送批次：approved=false 即驳回 */
+export function approveNoticeBatch(
+  id: number,
+  approved: boolean,
+  note = ''
+): Promise<{ batch: NoticeBatchRow }> {
+  return post(`${BASE}/batches/${id}/approve`, { approved, note });
+}
+
+export function recallNoticeBatch(id: number): Promise<{ batch: NoticeBatchRow }> {
+  return post(`${BASE}/batches/${id}/recall`, {});
+}
+
+/** 某批次站内消息的已读回执 */
+export function listBatchReceipts(
+  id: number
+): Promise<{ rows: NoticeReceiptRow[]; total: number; readCount: number }> {
+  return get(`${BASE}/batches/${id}/receipts`);
+}
+
+/** 送达统计（可按时间窗过滤，ISO 时间串） */
+export function getNoticeStats(from?: string, to?: string): Promise<NoticeStats> {
+  return get(`${BASE}/stats`, { from, to });
+}

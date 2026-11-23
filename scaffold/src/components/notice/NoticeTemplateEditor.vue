@@ -1,0 +1,1337 @@
+<script setup lang="ts">
+/**
+ * 通知模板编辑台
+ *
+ * === 为什么是左右分栏 ===
+ * 模板正文是"写给人的内容"，光看源码很难想象发出去长什么样。左写右看，
+ * 改一个字预览立刻跟着变，管理员不用保存再回到列表里猜效果。
+ *
+ * === 安全 ===
+ * 右侧预览用 `v-html`，但只喂 `src/utils/notice-markdown.ts` 的输出：
+ * 用户内容先整体转义，再由白名单渲染器拼装，原始 HTML 进不来。
+ *
+ * === 变量 ===
+ * 旧模板只有 `variables`（字符串数组）；打开编辑时补齐成完整的变量行，
+ * 保存时同时提交 `variableDefs` 和 key 列表 `variables`，后端照常能用。
+ *
+ * @author yijiu2025
+ * @since 2026-11-23
+ */
+import { computed, nextTick, reactive, ref, watch } from 'vue';
+import {
+  Bold,
+  Braces,
+  Code2,
+  Eye,
+  Heading2,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Plus,
+  Quote,
+  Trash2
+} from 'lucide-vue-next';
+import AppSwitch from '@/components/ui/AppSwitch.vue';
+import { useMaskDismiss } from '@/composables/useMaskDismiss';
+import { useToastStore } from '@/stores/toast';
+import {
+  renderNoticeMarkdown,
+  renderNoticePlainText,
+  substituteNoticeVariables,
+  type NoticeVariableDef
+} from '@/utils/notice-markdown';
+import {
+  listNoticeTemplateVersions,
+  reviewNoticeTemplate,
+  rollbackNoticeTemplate
+} from '@/api/notice-center';
+import type {
+  NoticeChannel,
+  NoticeEvent,
+  NoticeTemplate,
+  NoticeTemplateFormat,
+  NoticeTemplateInput,
+  NoticeTemplateStatus,
+  NoticeTemplateVersion
+} from '@/api/notice-center';
+
+/** 保存时必须带上格式与变量表（接口里这两个字段是可选的） */
+type TemplateInputExtras = NoticeTemplateInput & {
+  format: NoticeTemplateFormat;
+  variableDefs: NoticeVariableDef[];
+};
+
+interface VariableRow extends NoticeVariableDef {
+  /** 仅用于 v-for 稳定 key，提交时剔除 */
+  uid: number;
+}
+
+/** 事件里的变量：后端目录新增字段，本地按结构描述，避免依赖尚未落地的新类型 */
+interface EventVariableRef {
+  key: string;
+  label: string;
+  description: string;
+  example: string;
+}
+
+/** 事件目录项（只取变量参考区需要的字段） */
+interface EventCatalogItem {
+  code: string;
+  label: string;
+  trigger?: 'auto' | 'manual';
+  variables?: EventVariableRef[];
+}
+
+const props = defineProps<{
+  template: NoticeTemplate | null;
+  channels: NoticeChannel[];
+  events: NoticeEvent[];
+  /** 与 events 同源的事件目录，单独一份本地类型，变量清单可缺省 */
+  eventCatalog?: EventCatalogItem[];
+  defaultChannel?: string;
+}>();
+const emit = defineEmits<{
+  close: [];
+  saved: [payload: TemplateInputExtras];
+  /** 审批/回滚后只刷新列表，不关闭编辑台 */
+  refreshed: [];
+}>();
+
+const toast = useToastStore();
+const mask = useMaskDismiss(() => emit('close'));
+
+let uidSeed = 0;
+
+function makeRow(def: NoticeVariableDef): VariableRow {
+  return {
+    uid: ++uidSeed,
+    key: String(def.key || ''),
+    label: String(def.label || ''),
+    description: String(def.description || ''),
+    defaultValue: String(def.defaultValue || ''),
+    required: Boolean(def.required),
+    example: String(def.example || '')
+  };
+}
+
+/** 历史变量的形状五花八门（数组 / 逗号串 / 双编码 JSON），统一摊成字符串数组 */
+function normalizeVars(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(item => String(item)).filter(Boolean);
+  if (typeof value !== 'string' || !value.trim()) return [];
+  let text = value.trim();
+  for (let depth = 0; depth < 3 && text.startsWith('"'); depth += 1) {
+    try {
+      const inner = JSON.parse(text);
+      if (typeof inner !== 'string') break;
+      text = inner.trim();
+    } catch {
+      break;
+    }
+  }
+  if (text.startsWith('[')) {
+    try {
+      const arr = JSON.parse(text);
+      if (Array.isArray(arr)) return arr.map(item => String(item)).filter(Boolean);
+    } catch {
+      /* 落到按逗号拆 */
+    }
+  }
+  return text
+    .split(/[,\s，]+/)
+    .map(item => item.trim())
+    .filter(Boolean);
+}
+
+const form = reactive({
+  code: '',
+  name: '',
+  channel: 'email',
+  subject: '',
+  body: '',
+  enabled: true,
+  format: 'text' as NoticeTemplateFormat,
+  language: 'zh-CN',
+  status: 'draft' as NoticeTemplateStatus,
+  version: 1,
+  variableDefs: [] as VariableRow[]
+});
+
+function initForm(): void {
+  const template = props.template;
+  form.code = template?.code || '';
+  form.name = template?.name || '';
+  form.channel = template?.channel || props.defaultChannel || props.channels[0]?.id || 'email';
+  form.subject = template?.subject || '';
+  form.body = template?.body || '';
+  form.enabled = template?.enabled ?? true;
+  form.format = template?.format === 'markdown' ? 'markdown' : 'text';
+  form.language = template?.language || 'zh-CN';
+  form.status = template?.status || 'draft';
+  form.version = template?.version || 1;
+
+  const defs = template?.variableDefs;
+  if (Array.isArray(defs) && defs.length) {
+    form.variableDefs = defs.map(makeRow);
+  } else {
+    form.variableDefs = normalizeVars(template?.variables).map(key =>
+      makeRow({ key, label: key, description: '', defaultValue: '', required: false, example: '' })
+    );
+  }
+}
+
+initForm();
+
+/* ── 可用变量参考区 ─────────────────────────────────────── */
+/** '' = 看当前模板自己声明的变量 */
+const referenceSource = ref('');
+
+/** 预置了变量的事件，供管理员切换查看（自动事件通常带变量） */
+const variableSources = computed(() =>
+  (props.eventCatalog || [])
+    .filter(event => Array.isArray(event.variables) && event.variables.length > 0)
+    .map(event => ({ code: event.code, label: event.label, variables: event.variables as EventVariableRef[] }))
+);
+
+/** 模板编码可能是事件码，也可能是「事件码.渠道」 */
+function matchedEvent(): EventCatalogItem | null {
+  const code = form.code.trim();
+  if (!code) return null;
+  return (props.eventCatalog || []).find(event => event.code === code || code.startsWith(`${event.code}.`)) || null;
+}
+
+/** 模板绑定的事件变了，就自动切到它的变量；手动事件没有预置变量时退回模板自己的声明 */
+function syncReferenceToTemplate(): void {
+  const event = matchedEvent();
+  referenceSource.value = event && Array.isArray(event.variables) && event.variables.length ? event.code : '';
+}
+syncReferenceToTemplate();
+watch(() => props.eventCatalog, syncReferenceToTemplate);
+watch(() => form.code, syncReferenceToTemplate);
+
+const referenceEvent = computed(
+  () => variableSources.value.find(source => source.code === referenceSource.value) || null
+);
+
+/** 当前列出的变量：选中事件用它的预置变量，否则用模板自己声明的 */
+const referenceVariables = computed<EventVariableRef[]>(() => {
+  if (referenceEvent.value) return referenceEvent.value.variables;
+  return form.variableDefs
+    .filter(row => row.key.trim())
+    .map(row => ({
+      key: row.key.trim(),
+      label: row.label.trim() || row.key.trim(),
+      description: row.description.trim(),
+      example: row.example.trim() || row.defaultValue.trim()
+    }));
+});
+
+/** 给管理员看的用法示例，跟随当前变量 */
+const usageExample = computed(() => {
+  const keys = referenceVariables.value.map(item => item.key);
+  if (keys.includes('username') && keys.includes('email')) return '欢迎你，{{username}}！你的注册邮箱是 {{email}}。';
+  if (keys.length >= 2) return `你好，{{${keys[0]}}}！你的{{${keys[1]}}}已确认。`;
+  if (keys.length === 1) return `你好，{{${keys[0]}}}！`;
+  return '欢迎你，{{username}}！你的注册邮箱是 {{email}}。';
+});
+
+/** 把变量的 {{key}} 插到正文光标处 */
+function insertReferenceVariable(item: EventVariableRef): void {
+  const key = item.key.trim();
+  if (key) insertAtCursor(`{{${key}}}`);
+}
+
+/** 一键登记到变量表：默认值取示例值，省得管理员手敲 */
+function registerReferenceVariable(item: EventVariableRef): void {
+  const key = item.key.trim();
+  if (!key) return;
+  if (form.variableDefs.some(row => row.key.trim() === key)) {
+    toast.push(`变量「${item.label || key}」已经在表里了`);
+    return;
+  }
+  const example = item.example.trim();
+  form.variableDefs.push(
+    makeRow({
+      key,
+      label: item.label || key,
+      description: item.description || '',
+      defaultValue: example,
+      required: false,
+      example
+    })
+  );
+  toast.push(`已添加变量「${item.label || key}」`);
+}
+
+/* ── 正文排版工具栏 ─────────────────────────────────────── */
+const bodyInput = ref<HTMLTextAreaElement | null>(null);
+const varToInsert = ref('');
+
+/** 在光标处替换/插入一段文字，并把新插入的内容选中，方便接着改 */
+function insertAtCursor(text: string, selectLength = text.length): void {
+  const el = bodyInput.value;
+  if (!el) return;
+  const start = el.selectionStart ?? form.body.length;
+  const end = el.selectionEnd ?? start;
+  form.body = form.body.slice(0, start) + text + form.body.slice(end);
+  nextTick(() => {
+    el.focus();
+    el.setSelectionRange(start, start + selectLength);
+  });
+}
+
+/** 加粗 / 斜体 / 链接这类"包住选中文字"的按钮 */
+function wrapSelection(before: string, after: string, placeholder: string): void {
+  const el = bodyInput.value;
+  if (!el) return;
+  const start = el.selectionStart ?? 0;
+  const end = el.selectionEnd ?? start;
+  const selected = form.body.slice(start, end) || placeholder;
+  insertAtCursor(before + selected + after, before.length + selected.length);
+}
+
+/** 标题 / 列表 / 引用这类"加在行首"的按钮 */
+function prefixLine(prefix: string): void {
+  const el = bodyInput.value;
+  if (!el) return;
+  const pos = el.selectionStart ?? form.body.length;
+  const lineStart = form.body.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+  form.body = form.body.slice(0, lineStart) + prefix + form.body.slice(lineStart);
+  nextTick(() => {
+    el.focus();
+    el.setSelectionRange(pos + prefix.length, pos + prefix.length);
+  });
+}
+
+function insertVariable(): void {
+  const key = varToInsert.value;
+  if (!key) return;
+  insertAtCursor(`{{${key}}}`);
+  varToInsert.value = '';
+}
+
+function onBodyKeydown(event: KeyboardEvent): void {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+  const key = event.key.toLowerCase();
+  if (key === 'b') {
+    event.preventDefault();
+    wrapSelection('**', '**', '加粗文字');
+  } else if (key === 'i') {
+    event.preventDefault();
+    wrapSelection('*', '*', '斜体文字');
+  }
+}
+
+/* ── 变量表 ─────────────────────────────────────────────── */
+function addVariable(): void {
+  form.variableDefs.push(
+    makeRow({ key: '', label: '', description: '', defaultValue: '', required: false, example: '' })
+  );
+}
+
+function removeVariable(index: number): void {
+  form.variableDefs.splice(index, 1);
+}
+
+const definedKeys = computed(() => form.variableDefs.map(row => row.key.trim()).filter(Boolean));
+
+/** 正文与标题里用到的 {{变量}} */
+const usedKeys = computed(() => {
+  const keys = new Set<string>();
+  const text = `${form.subject}\n${form.body}`;
+  for (const match of text.matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)) keys.add(match[1]);
+  return [...keys];
+});
+
+/**
+ * 正文里输入 `{{key}}` 时自动登记到变量表
+ *
+ * 管理员写模板时最自然的顺序就是"先写文案，顺手打出 {{username}}"，再回头补变量说明。
+ * 以前这一步要靠手动点「添加变量」，漏了就被保存校验拦住并报一堆英文 key；现在
+ * 检测到新出现的占位符就先补一行（label 默认等于 key），管理员只需补示例和说明。
+ *
+ * watch 依赖 usedKeys 而不是 undeclaredKeys：后者在管理员主动删行时也会变化，
+ * 会把刚删掉的行又加回来，导致变量表删不干净。
+ */
+watch(
+  usedKeys,
+  keys => {
+    for (const key of keys) {
+      if (form.variableDefs.some(row => row.key.trim() === key)) continue;
+      form.variableDefs.push(
+        makeRow({ key, label: key, description: '', defaultValue: '', required: false, example: '' })
+      );
+    }
+  },
+  { immediate: true }
+);
+
+/** 用了却没登记的变量：就地提示并拦住保存（自动登记后通常为空） */
+const undeclaredKeys = computed(() => usedKeys.value.filter(key => !definedKeys.value.includes(key)));
+const duplicateKeys = computed(() => {
+  const seen = new Set<string>();
+  const duplicated = new Set<string>();
+  for (const key of definedKeys.value) {
+    if (seen.has(key)) duplicated.add(key);
+    else seen.add(key);
+  }
+  return [...duplicated];
+});
+const hasBlankRow = computed(() =>
+  form.variableDefs.some(
+    row =>
+      !row.key.trim() &&
+      Boolean(row.label.trim() || row.description.trim() || row.defaultValue.trim() || row.example.trim() || row.required)
+  )
+);
+
+/* ── 实时预览 ───────────────────────────────────────────── */
+const sampleDefs = computed<NoticeVariableDef[]>(() =>
+  form.variableDefs.map(row => ({
+    key: row.key,
+    label: row.label,
+    description: row.description,
+    defaultValue: row.defaultValue,
+    required: row.required,
+    example: row.example
+  }))
+);
+
+const previewSubject = computed(() => {
+  const subject = substituteNoticeVariables(form.subject, sampleDefs.value).trim();
+  return subject || '（标题留空，其他渠道不显示）';
+});
+
+/** v-html 的唯一入口：两个渲染函数都先转义，输出只有白名单标签 */
+const previewHtml = computed(() => {
+  const filled = substituteNoticeVariables(form.body, sampleDefs.value);
+  return form.format === 'markdown' ? renderNoticeMarkdown(filled) : renderNoticePlainText(filled);
+});
+
+/* ── 保存 ───────────────────────────────────────────────── */
+function submit(): void {
+  if (!form.code.trim() || !form.name.trim()) {
+    toast.push('编码与名称都要填');
+    return;
+  }
+  if (!form.body.trim()) {
+    toast.push('正文不能为空');
+    return;
+  }
+  if (undeclaredKeys.value.length) {
+    toast.push(`还有变量没登记：${undeclaredKeys.value.join('、')}`);
+    return;
+  }
+  if (duplicateKeys.value.length) {
+    toast.push(`变量名重复：${duplicateKeys.value.join('、')}`);
+    return;
+  }
+  if (hasBlankRow.value) {
+    toast.push('有变量行填了内容却没写变量名');
+    return;
+  }
+
+  const defs: NoticeVariableDef[] = sampleDefs.value
+    .map(def => ({ ...def, key: def.key.trim() }))
+    .filter(def => def.key);
+
+  emit('saved', {
+    code: form.code.trim(),
+    name: form.name.trim(),
+    channel: form.channel,
+    subject: form.subject.trim() || null,
+    body: form.body,
+    enabled: form.enabled,
+    format: form.format,
+    language: form.language.trim() || 'zh-CN',
+    variableDefs: defs,
+    variables: defs.map(def => def.key)
+  });
+}
+
+/* ── 审批与版本历史 ─────────────────────────────────────── */
+
+const STATUS_LABELS: Record<NoticeTemplateStatus, string> = {
+  draft: '草稿',
+  pending: '待审批',
+  published: '已发布',
+  rejected: '已驳回'
+};
+
+const versionsOpen = ref(false);
+const versions = ref<NoticeTemplateVersion[]>([]);
+const versionsLoading = ref(false);
+
+/** 审批按钮与后端状态机同源：draft/rejected 可提交，pending 才可决定，published 无审批动作 */
+const canSubmitReview = computed(() => form.status === 'draft' || form.status === 'rejected');
+const canDecideReview = computed(() => form.status === 'pending');
+
+/** 审批动作要求模板已落库，避免审批到还没保存的改动 */
+async function doReview(action: 'submit' | 'publish' | 'reject'): Promise<void> {
+  const id = props.template?.id;
+  if (!id) {
+    toast.push('请先保存模板，再提交审批');
+    return;
+  }
+  try {
+    const updated = await reviewNoticeTemplate(id, action);
+    form.status = updated.status || form.status;
+    form.version = updated.version || form.version;
+    toast.push(action === 'publish' ? '已发布，自动匹配立即生效' : action === 'submit' ? '已提交审批' : '已驳回');
+    emit('refreshed');
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '操作失败', 'danger');
+  }
+}
+
+/** 打开版本历史 */
+async function openVersions(): Promise<void> {
+  const id = props.template?.id;
+  if (!id) {
+    toast.push('请先保存模板，再看版本历史');
+    return;
+  }
+  versionsLoading.value = true;
+  try {
+    const res = await listNoticeTemplateVersions(id);
+    versions.value = res.rows || [];
+    versionsOpen.value = true;
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '版本加载失败', 'danger');
+  } finally {
+    versionsLoading.value = false;
+  }
+}
+
+/** 回滚到历史版本：内容同步回编辑台，状态回到待审批 */
+async function doRollback(version: number): Promise<void> {
+  const id = props.template?.id;
+  if (!id) return;
+  try {
+    const updated = await rollbackNoticeTemplate(id, version);
+    form.code = updated.code;
+    form.name = updated.name;
+    form.channel = updated.channel;
+    form.subject = updated.subject || '';
+    form.body = updated.body;
+    form.format = updated.format === 'markdown' ? 'markdown' : 'text';
+    form.language = updated.language || 'zh-CN';
+    form.status = updated.status || 'pending';
+    form.version = updated.version || form.version + 1;
+    if (Array.isArray(updated.variableDefs)) form.variableDefs = updated.variableDefs.map(makeRow);
+    versionsOpen.value = false;
+    toast.push(`已回滚到 v${version}，请重新审批发布`);
+    emit('refreshed');
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '回滚失败', 'danger');
+  }
+}
+</script>
+
+<template>
+  <div class="modal-mask" @mousedown="mask.mousedown" @click="mask.click">
+    <div class="modal modal--xl" role="dialog" aria-modal="true" aria-label="模板编辑">
+      <header class="modal__head">
+        <span class="modal__title">{{ props.template ? '编辑模板' : '新建模板' }}</span>
+        <span v-if="props.template" class="tag tpl-status" :class="`tpl-status--${form.status}`">
+          {{ STATUS_LABELS[form.status] }} · v{{ form.version }}
+        </span>
+        <span class="tpl-editor__head-note">左边写，右边即时看效果</span>
+        <div class="filterbar__actions">
+          <button class="btn btn--sm" type="button" @click="openVersions">版本历史</button>
+        </div>
+      </header>
+
+      <div class="modal__body tpl-editor">
+        <div class="tpl-editor__split">
+          <!-- 左：编辑区 -->
+          <div class="tpl-editor__form">
+            <div class="tpl-editor__grid">
+              <div class="field">
+                <span class="field__label">编码<span class="field__required">*</span></span>
+                <input v-model="form.code" class="input mono" type="text" placeholder="例如 user.created" />
+                <span class="field__hint">自动发送时按此编码匹配事件；手动发送可以任意命名。</span>
+                <div class="tpl-editor__presets">
+                  <button
+                    v-for="event in props.events"
+                    :key="event.code"
+                    class="btn btn--ghost btn--sm"
+                    type="button"
+                    :title="`填入「${event.label}」（${event.code}）`"
+                    @click="form.code = event.code"
+                  >
+                    {{ event.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="field">
+                <span class="field__label">名称<span class="field__required">*</span></span>
+                <input v-model="form.name" class="input" type="text" placeholder="例如 用户创建通知" />
+              </div>
+
+              <div class="field">
+                <span class="field__label">渠道</span>
+                <select v-model="form.channel" class="select">
+                  <option v-for="channel in props.channels" :key="channel.id" :value="channel.id">
+                    {{ channel.label }}{{ channel.implemented ? '' : '（待接入）' }}
+                  </option>
+                </select>
+              </div>
+
+              <div class="field">
+                <span class="field__label">语言</span>
+                <input v-model="form.language" class="input" type="text" placeholder="zh-CN" />
+                <span class="field__hint">同编码同渠道可存多种语言；用户语言没有对应模板时回落 zh-CN</span>
+              </div>
+
+              <div class="field">
+                <span class="field__label">状态</span>
+                <div class="tpl-editor__switch">
+                  <AppSwitch v-model="form.enabled" label="启用模板" />
+                  <span class="field__hint">停用后自动发送会回落到统一正文</span>
+                </div>
+              </div>
+
+              <div class="field">
+                <span class="field__label">正文格式</span>
+                <div class="tpl-format" role="group" aria-label="正文格式">
+                  <button
+                    type="button"
+                    :class="{ 'is-on': form.format === 'text' }"
+                    :aria-pressed="form.format === 'text'"
+                    @click="form.format = 'text'"
+                  >
+                    纯文本
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ 'is-on': form.format === 'markdown' }"
+                    :aria-pressed="form.format === 'markdown'"
+                    @click="form.format = 'markdown'"
+                  >
+                    Markdown
+                  </button>
+                </div>
+                <span class="field__hint">Markdown 支持标题、列表和链接；纯文本按原文发送。</span>
+              </div>
+
+              <div class="field">
+                <span class="field__label">标题</span>
+                <input v-model="form.subject" class="input" type="text" placeholder="邮件主题；其他渠道可留空" />
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="field__label">正文<span class="field__required">*</span></span>
+              <div class="tpl-toolbar" role="toolbar" aria-label="正文排版工具">
+                <button type="button" class="tpl-tool" title="加粗（Ctrl+B）" aria-label="加粗" @click="wrapSelection('**', '**', '加粗文字')">
+                  <Bold :size="15" />
+                </button>
+                <button type="button" class="tpl-tool" title="斜体（Ctrl+I）" aria-label="斜体" @click="wrapSelection('*', '*', '斜体文字')">
+                  <Italic :size="15" />
+                </button>
+                <button type="button" class="tpl-tool" title="标题" aria-label="标题" @click="prefixLine('## ')">
+                  <Heading2 :size="15" />
+                </button>
+                <button type="button" class="tpl-tool" title="无序列表" aria-label="无序列表" @click="prefixLine('- ')">
+                  <List :size="15" />
+                </button>
+                <button type="button" class="tpl-tool" title="有序列表" aria-label="有序列表" @click="prefixLine('1. ')">
+                  <ListOrdered :size="15" />
+                </button>
+                <button type="button" class="tpl-tool" title="引用" aria-label="引用" @click="prefixLine('> ')">
+                  <Quote :size="15" />
+                </button>
+                <button type="button" class="tpl-tool" title="代码块" aria-label="代码块" @click="insertAtCursor('\n```\n示例代码\n```\n')">
+                  <Code2 :size="15" />
+                </button>
+                <button type="button" class="tpl-tool" title="链接" aria-label="链接" @click="wrapSelection('[', '](https://)', '链接文字')">
+                  <Link2 :size="15" />
+                </button>
+                <select v-model="varToInsert" class="tpl-tool__var" aria-label="插入变量" @change="insertVariable">
+                  <option value="">插入变量…</option>
+                  <option v-for="row in form.variableDefs" :key="row.uid" :value="row.key">
+                    {{ row.label || row.key }}
+                  </option>
+                </select>
+              </div>
+
+              <textarea
+                ref="bodyInput"
+                v-model="form.body"
+                class="input tpl-editor__textarea"
+                rows="9"
+                placeholder="在这里写正文；需要替换的内容用双花括号包住变量名"
+                @keydown="onBodyKeydown"
+              ></textarea>
+
+              <p v-if="undeclaredKeys.length" class="tpl-editor__error">
+                正文或标题用到了还没登记的变量：{{ undeclaredKeys.join('、') }}。请在下方变量表里补一行。
+              </p>
+              <span v-else class="field__hint">用到的每个变量都要在下方变量表里登记，保存时才不会报错。</span>
+            </div>
+          </div>
+
+          <!-- 右：实时预览 -->
+          <aside class="tpl-editor__preview">
+            <header class="tpl-editor__preview-head">
+              <span><Eye :size="15" /> 实时预览</span>
+              <span class="tag tag--info">{{ form.format === 'markdown' ? 'Markdown' : '纯文本' }}</span>
+            </header>
+            <div class="tpl-editor__preview-card">
+              <strong>{{ previewSubject }}</strong>
+              <!-- v-html 只接受安全渲染器的输出，绝不直接塞模板原文 -->
+              <div class="tpl-editor__rendered" v-html="previewHtml"></div>
+            </div>
+            <p class="tpl-editor__preview-note">
+              变量已用示例值或默认值替换；没填示例的会保留原来的占位，方便看出哪里还缺内容。
+            </p>
+          </aside>
+        </div>
+
+        <!-- 可用变量：按模板绑定的事件（与渠道）给出可直接用的变量 -->
+        <section class="tpl-editor__refvars">
+          <header class="tpl-editor__refvars-head">
+            <span>
+              可用变量
+              <span class="field__hint">· 变量由触发事件自动填入，发送时不用手填；按当前渠道与事件列出</span>
+            </span>
+            <select v-model="referenceSource" class="select tpl-editor__refvars-select" aria-label="选择变量来源">
+              <option value="">本模板声明的变量</option>
+              <option v-for="source in variableSources" :key="source.code" :value="source.code" :title="source.code">
+                {{ source.label }}
+              </option>
+            </select>
+          </header>
+
+          <p class="tpl-editor__refvars-example">用法示例：{{ usageExample }}</p>
+
+          <div v-if="referenceVariables.length" class="tpl-refvars">
+            <div class="tpl-refvars__row tpl-refvars__row--head">
+              <span>显示名</span>
+              <span>变量名</span>
+              <span>说明</span>
+              <span>示例值</span>
+              <span>操作</span>
+            </div>
+            <div v-for="item in referenceVariables" :key="item.key" class="tpl-refvars__row">
+              <span class="tpl-refvars__label">{{ item.label || item.key }}</span>
+              <code class="tpl-refvars__key mono" :title="item.key">{{ item.key }}</code>
+              <span class="tpl-refvars__desc">{{ item.description || '—' }}</span>
+              <span class="tpl-refvars__example mono">{{ item.example || '—' }}</span>
+              <span class="tpl-refvars__actions">
+                <button
+                  class="btn btn--ghost btn--sm"
+                  type="button"
+                  :title="`插入变量 ${item.key}`"
+                  @click="insertReferenceVariable(item)"
+                >
+                  插入
+                </button>
+                <button
+                  class="btn btn--ghost btn--sm"
+                  type="button"
+                  :title="`登记 ${item.label || item.key} 到变量表`"
+                  @click="registerReferenceVariable(item)"
+                >
+                  ＋登记
+                </button>
+              </span>
+            </div>
+          </div>
+          <p v-else class="tpl-refvars__empty">当前没有可用变量。可在上方切换事件，或先在下方变量表里声明变量。</p>
+        </section>
+
+        <!-- 变量表：横跨编辑台，给每列留够空间 -->
+        <section class="tpl-editor__vars">
+          <header class="tpl-editor__vars-head">
+            <span>变量表<span class="field__hint"> · 正文里用到的变量都要在这里登记</span></span>
+            <button class="btn btn--ghost btn--sm" type="button" @click="addVariable">
+              <Plus :size="14" /> 添加变量
+            </button>
+          </header>
+
+          <div class="tpl-vars">
+            <div class="tpl-vars__row tpl-vars__row--head">
+              <span>变量名</span>
+              <span>显示名</span>
+              <span>说明</span>
+              <span>默认值</span>
+              <span>示例值</span>
+              <span>必填</span>
+              <span></span>
+            </div>
+            <div v-for="(row, index) in form.variableDefs" :key="row.uid" class="tpl-vars__row">
+              <label class="tpl-vars__field">
+                <span class="tpl-vars__mobile-label">变量名</span>
+                <input v-model="row.key" class="input mono" type="text" placeholder="name" aria-label="变量名" />
+              </label>
+              <label class="tpl-vars__field">
+                <span class="tpl-vars__mobile-label">显示名</span>
+                <input v-model="row.label" class="input" type="text" placeholder="用户名" aria-label="显示名" />
+              </label>
+              <label class="tpl-vars__field">
+                <span class="tpl-vars__mobile-label">说明</span>
+                <input v-model="row.description" class="input" type="text" placeholder="这个变量用来做什么" aria-label="说明" />
+              </label>
+              <label class="tpl-vars__field">
+                <span class="tpl-vars__mobile-label">默认值</span>
+                <input v-model="row.defaultValue" class="input" type="text" placeholder="留空则取示例值" aria-label="默认值" />
+              </label>
+              <label class="tpl-vars__field">
+                <span class="tpl-vars__mobile-label">示例值</span>
+                <input v-model="row.example" class="input" type="text" placeholder="预览里显示的值" aria-label="示例值" />
+              </label>
+              <div class="tpl-vars__field">
+                <span class="tpl-vars__mobile-label">必填</span>
+                <label class="tpl-vars__check">
+                  <input v-model="row.required" type="checkbox" :aria-label="`${row.label || row.key} 必填`" />
+                  必填
+                </label>
+              </div>
+              <div class="tpl-vars__field">
+                <span class="tpl-vars__mobile-label">操作</span>
+                <button
+                  class="btn btn--ghost btn--sm btn--icon notice-tpl-danger"
+                  type="button"
+                  :title="`删除 ${row.label || row.key || '变量'}`"
+                  :aria-label="`删除 ${row.label || row.key || '变量'}`"
+                  @click="removeVariable(index)"
+                >
+                  <Trash2 :size="14" />
+                </button>
+              </div>
+            </div>
+            <p v-if="form.variableDefs.length === 0" class="tpl-vars__empty">
+              还没有变量。正文里需要替换的位置用双花括号包住变量名，再在这里添加同名的一行。
+            </p>
+          </div>
+
+          <p v-if="duplicateKeys.length" class="tpl-editor__error">变量名重复：{{ duplicateKeys.join('、') }}，请改成不同的名字。</p>
+          <p v-if="hasBlankRow" class="tpl-editor__error">有变量行填了内容却没写变量名，请补上或删掉这一行。</p>
+        </section>
+      </div>
+
+      <footer class="modal__foot">
+        <button class="btn btn--ghost" type="button" @click="emit('close')">取消</button>
+        <template v-if="props.template">
+          <button v-if="canSubmitReview" class="btn btn--sm" type="button" @click="doReview('submit')">
+            {{ form.status === 'rejected' ? '重新提交' : '提交审批' }}
+          </button>
+          <template v-if="canDecideReview">
+            <button class="btn btn--sm" type="button" @click="doReview('reject')">驳回</button>
+            <button class="btn btn--primary btn--sm" type="button" @click="doReview('publish')">发布</button>
+          </template>
+        </template>
+        <button class="btn btn--primary" type="button" @click="submit">保存</button>
+      </footer>
+
+      <!-- 版本历史：看得到改了什么，也能一键回滚 -->
+      <div v-if="versionsOpen" class="modal-mask" @mousedown.stop @click.stop>
+        <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="模板版本历史">
+          <header class="modal__head">
+            <span class="modal__title">版本历史</span>
+            <span class="notice-note">回滚后会回到待审批，需重新发布才生效</span>
+          </header>
+          <div class="modal__body">
+            <p v-if="versionsLoading" class="notice-state">正在加载版本…</p>
+            <div v-else class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr><th>版本</th><th>状态</th><th>标题</th><th>保存时间</th><th>操作</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="item in versions" :key="item.id">
+                    <td>v{{ item.version }}</td>
+                    <td>{{ STATUS_LABELS[item.status] || item.status }}</td>
+                    <td :title="item.body">{{ item.subject || '（无标题）' }}</td>
+                    <td>{{ item.createdAt }}</td>
+                    <td>
+                      <button class="btn btn--sm" type="button" @click="doRollback(item.version)">回滚</button>
+                    </td>
+                  </tr>
+                  <tr v-if="versions.length === 0">
+                    <td :colspan="5" class="table-empty-cell">暂无版本记录</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <footer class="modal__foot">
+            <button class="btn" type="button" @click="versionsOpen = false">关闭</button>
+          </footer>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.tpl-editor__head-note {
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+}
+.tpl-status--published {
+  color: var(--mauth-success, #16a34a);
+}
+.tpl-status--pending {
+  color: var(--mauth-warning, #d97706);
+}
+.tpl-status--rejected {
+  color: var(--mauth-danger, #dc2626);
+}
+
+.tpl-editor__split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.tpl-editor__form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.tpl-editor__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.tpl-editor__grid > .field {
+  margin: 0;
+}
+
+.tpl-editor__switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tpl-editor__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tpl-editor__presets .btn {
+  padding: 2px 6px;
+  font-family: var(--mauth-font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+}
+
+.tpl-format {
+  display: inline-flex;
+  width: fit-content;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2, rgba(15, 23, 42, 0.04));
+}
+
+.tpl-format button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: calc(var(--mauth-radius-sm) - 2px);
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tpl-format button.is-on {
+  background: var(--mauth-surface);
+  color: var(--mauth-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* 工具栏紧贴正文框上沿；换行也不影响按钮对齐 */
+.tpl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid var(--mauth-border);
+  border-bottom: 0;
+  border-radius: var(--mauth-radius-sm) var(--mauth-radius-sm) 0 0;
+  background: color-mix(in srgb, var(--mauth-surface-2) 45%, var(--mauth-surface));
+}
+
+.tpl-tool {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border: 0;
+  border-radius: calc(var(--mauth-radius-sm) - 2px);
+  background: transparent;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+}
+
+.tpl-tool:hover {
+  background: var(--mauth-hover);
+  color: var(--mauth-primary);
+}
+
+.tpl-tool__var {
+  height: 27px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--mauth-border);
+  border-radius: calc(var(--mauth-radius-sm) - 2px);
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tpl-editor__textarea {
+  height: 220px;
+  padding: 8px 10px;
+  border-radius: 0 0 var(--mauth-radius-sm) var(--mauth-radius-sm);
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.tpl-editor__error {
+  margin: 0;
+  color: var(--mauth-danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tpl-editor__preview {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface);
+  overflow: hidden;
+}
+
+.tpl-editor__preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--mauth-border);
+  color: var(--mauth-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tpl-editor__preview-head > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tpl-editor__preview-head svg {
+  color: var(--mauth-primary);
+}
+
+.tpl-editor__preview-card {
+  margin: 0 12px;
+  padding: 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mauth-surface-2) 30%, var(--mauth-surface));
+}
+
+.tpl-editor__preview-card > strong {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--mauth-text);
+  font-size: 13px;
+}
+
+.tpl-editor__rendered {
+  max-height: 320px;
+  overflow: auto;
+  color: var(--mauth-text-mid);
+  font-size: 12.5px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+
+.tpl-editor__preview-note {
+  margin: 0 12px 12px;
+  color: var(--mauth-text-soft);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* 预览里的 markdown 标签：用 :deep 穿过 v-html（那些节点不带 scoped 属性） */
+.tpl-editor__rendered :deep(.nmd-h) {
+  margin: 10px 0 4px;
+  color: var(--mauth-text);
+  font-weight: 650;
+}
+
+.tpl-editor__rendered :deep(.nmd-p) {
+  margin: 6px 0;
+}
+
+.tpl-editor__rendered :deep(.nmd-list) {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.tpl-editor__rendered :deep(.nmd-quote) {
+  margin: 8px 0;
+  padding: 4px 10px;
+  border-left: 3px solid var(--mauth-primary);
+  background: var(--mauth-primary-soft);
+}
+
+.tpl-editor__rendered :deep(.nmd-pre) {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2, rgba(15, 23, 42, 0.04));
+  overflow: auto;
+}
+
+.tpl-editor__rendered :deep(.nmd-code) {
+  font-family: var(--mauth-font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+
+.tpl-editor__rendered :deep(.nmd-link) {
+  color: var(--mauth-primary);
+  text-decoration: underline;
+}
+
+/* ── 可用变量参考区 ─────────────────────────────────────── */
+.tpl-editor__refvars {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: color-mix(in srgb, var(--mauth-surface-2) 22%, var(--mauth-surface));
+}
+
+.tpl-editor__refvars-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--mauth-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tpl-editor__refvars-head .field__hint {
+  font-weight: 400;
+}
+
+.tpl-editor__refvars-select {
+  flex: none;
+  width: 180px;
+  height: 30px;
+}
+
+.tpl-editor__refvars-example {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-text-mid);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.tpl-refvars {
+  display: grid;
+  gap: 4px;
+}
+
+.tpl-refvars__row {
+  display: grid;
+  grid-template-columns: minmax(70px, 0.8fr) minmax(80px, 0.9fr) minmax(0, 1.8fr) minmax(70px, 0.9fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface);
+  font-size: 11.5px;
+}
+
+.tpl-refvars__row--head {
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--mauth-text-soft);
+  font-size: 11px;
+}
+
+.tpl-refvars__label {
+  color: var(--mauth-text);
+  font-weight: 600;
+}
+
+.tpl-refvars__key {
+  overflow: hidden;
+  color: var(--mauth-primary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tpl-refvars__desc {
+  color: var(--mauth-text-soft);
+  line-height: 1.5;
+}
+
+.tpl-refvars__example {
+  overflow: hidden;
+  color: var(--mauth-text-mid);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tpl-refvars__actions {
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.tpl-refvars__empty {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ── 变量表 ─────────────────────────────────────────────── */
+.tpl-editor__vars {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.tpl-editor__vars-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--mauth-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tpl-editor__vars-head .field__hint {
+  font-weight: 400;
+}
+
+.tpl-vars {
+  display: grid;
+  gap: 6px;
+}
+
+.tpl-vars__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr 1fr 1fr 52px 32px;
+  gap: 6px;
+  align-items: center;
+}
+
+.tpl-vars__row--head {
+  color: var(--mauth-text-soft);
+  font-size: 11px;
+}
+
+.tpl-vars__row .input {
+  width: 100%;
+  min-width: 0;
+}
+
+/* 桌面：字段容器不参与布局，输入直接落进父 grid，列宽与表头保持一致 */
+.tpl-vars__field {
+  display: contents;
+}
+
+.tpl-vars__mobile-label {
+  display: none;
+}
+
+.tpl-vars__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--mauth-text-soft);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tpl-vars__empty {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+  text-align: center;
+}
+
+.notice-tpl-danger {
+  color: var(--mauth-danger);
+}
+
+@media (max-width: 820px) {
+  .tpl-editor__split,
+  .tpl-editor__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tpl-editor__refvars-head {
+    flex-wrap: wrap;
+  }
+
+  .tpl-refvars__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tpl-refvars__row--head {
+    display: none;
+  }
+
+  .tpl-vars__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tpl-vars__row--head {
+    display: none;
+  }
+
+  /* 窄屏没有表头：每个字段改成上下排列并补可见标签，输入框不再含义不明 */
+  .tpl-vars__field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .tpl-vars__mobile-label {
+    display: block;
+    color: var(--mauth-text-soft);
+    font-size: 11px;
+  }
+}
+</style>
