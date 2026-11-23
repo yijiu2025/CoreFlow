@@ -1201,8 +1201,11 @@ watch(
                 <div class="table-wrap flat-list">
                   <table class="table">
                     <colgroup>
-                      <!-- 时间列要放得下 `2026-11-20 20:44`（16 字），132px 时会截成 `2026-11-20 2…` -->
-                      <col style="width: 152px" />
+                      <!--
+                        时间列要放得下 `2026-11-20 20:44`（16 个等宽字符 ≈ 125px + 两侧 32px 内边距）。
+                        132px 时截成 `2026-11-20 2…`，152px 仍差几个像素，取 164。
+                      -->
+                      <col style="width: 164px" />
                       <col />
                       <col style="width: 150px" />
                     </colgroup>
@@ -1246,8 +1249,8 @@ watch(
                 <div class="table-wrap flat-list">
                   <table class="table">
                     <colgroup>
-                      <!-- 时间列要放得下 `2026-11-20 20:44`（16 字），132px 时会截成 `2026-11-20 2…` -->
-                      <col style="width: 152px" />
+                      <!-- 时间列 164px：16 个等宽字符 ≈ 125px + 两侧 32px 内边距 -->
+                      <col style="width: 164px" />
                       <col />
                       <col style="width: 150px" />
                     </colgroup>
