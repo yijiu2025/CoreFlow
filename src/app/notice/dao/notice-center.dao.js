@@ -21,6 +21,13 @@ import userChannelDao from './user-channel.dao.js';
 /** 日志分页上限：超过 200 的页大小只会拖慢面板，没有业务价值 */
 const MAX_PAGE_SIZE = 200;
 
+/** channel 数组列匹配单渠道：兼容 JSON 数组 `["email"]` 与存量单值 `email` */
+function channelContains(channel) {
+  return {
+    [Op.or]: [{ channel }, { channel: { [Op.like]: `%"${channel}"%` } }]
+  };
+}
+
 /** 强弹稍后提醒次数上限：超过后必须确认，防止无限延后等于永不出现 */
 const MAX_POPUP_SNOOZES = 3;
 
@@ -37,7 +44,7 @@ class NoticeCenterDao {
   async listTemplates({ channel, language, status } = {}) {
     const NoticeTemplate = getModel('notice.NoticeTemplate');
     const where = {};
-    if (channel) where.channel = channel;
+    if (channel) Object.assign(where, channelContains(channel));
     if (language) where.language = language;
     if (status) where.status = status;
     return NoticeTemplate.findAll({ where, order: [['id', 'ASC']] });
@@ -55,7 +62,11 @@ class NoticeCenterDao {
   }
 
   /**
-   * 按编码取模板（用于唯一性预检）
+   * 按编码取模板（唯一性预检）
+   *
+   * 🔴 唯一键已改为 (code, language)：一个编码+语言只有一封模板（可绑多渠道）。
+   *    channel 参数保留仅为兼容旧调用，不再参与 where —— 否则同 code 不同 channel
+   *    会被误判为两条，破坏 (code,language) 唯一约束。
    *
    * @param {string} code 模板编码
    * @returns {Promise<object|null>}
@@ -63,7 +74,6 @@ class NoticeCenterDao {
   async findTemplateByCode(code, channel = '', language = '') {
     const NoticeTemplate = getModel('notice.NoticeTemplate');
     const where = { code };
-    if (channel) where.channel = channel;
     if (language) where.language = language;
     return NoticeTemplate.findOne({ where });
   }
@@ -84,11 +94,12 @@ class NoticeCenterDao {
     const exactCode = String(eventCode);
     const suffixedCode = `${eventCode}.${channel}`;
     const where = {
-      channel,
       enabled: true,
       // 🔴 审批语义：未发布（草稿/待审/驳回）的模板绝不参与自动投递
       status: 'published',
-      code: { [Op.in]: [exactCode, suffixedCode] }
+      code: { [Op.in]: [exactCode, suffixedCode] },
+      // 🔴 策略 A：单行 channel 存 JSON 数组，按「数组包含该渠道」匹配
+      ...channelContains(channel)
     };
     // 精确编码优先：`user.created` 比 `user.created.email` 更"专属这个事件"
     const order = [
@@ -151,7 +162,10 @@ class NoticeCenterDao {
     if (!NoticeTemplateVersion) return [];
     return NoticeTemplateVersion.findAll({
       where: { templateId: Number(templateId) },
-      order: [['version', 'DESC'], ['id', 'DESC']]
+      order: [
+        ['version', 'DESC'],
+        ['id', 'DESC']
+      ]
     });
   }
 
@@ -273,7 +287,17 @@ class NoticeCenterDao {
    * @param {number} [query.pageSize] 页大小
    * @returns {Promise<{rows: Array, total: number}>}
    */
-  async pageDeliveryLogs({ status, channel = '', eventCode = '', dateFrom = '', dateTo = '', sortBy = 'createdAt', sortOrder = 'desc', pageNum = 1, pageSize = 20 } = {}) {
+  async pageDeliveryLogs({
+    status,
+    channel = '',
+    eventCode = '',
+    dateFrom = '',
+    dateTo = '',
+    sortBy = 'createdAt',
+    sortOrder = 'desc',
+    pageNum = 1,
+    pageSize = 20
+  } = {}) {
     const NoticeDeliveryLog = getModel('notice.NoticeDeliveryLog');
     const where = {};
     if (status) where.status = status;
@@ -413,7 +437,9 @@ class NoticeCenterDao {
     // 分类是事件定义上的文字，不是消息列：先换成事件码集合再筛，避免消息表冗余一列。
     // 分类与事件码同时给时取交集，交不上就直接返回空页。
     if (category) {
-      const codes = listAllEvents().filter(item => item.category === String(category)).map(item => item.code);
+      const codes = listAllEvents()
+        .filter(item => item.category === String(category))
+        .map(item => item.code);
       if (eventCode) {
         if (!codes.includes(String(eventCode))) return { rows: [], total: 0 };
       } else {
@@ -472,7 +498,10 @@ class NoticeCenterDao {
    * @param {object} [options] 筛选
    * @returns {Promise<{rows: Array, total: number}>}
    */
-  async listConversations(userId, { pageNum = 1, pageSize = 20, unreadOnly = false, keyword = '', savedOnly = false } = {}) {
+  async listConversations(
+    userId,
+    { pageNum = 1, pageSize = 20, unreadOnly = false, keyword = '', savedOnly = false } = {}
+  ) {
     await ensureLoaded();
     const NoticeMessage = getModel('NoticeMessage');
     const where = { userId: Number(userId), deletedAt: null };
@@ -483,7 +512,10 @@ class NoticeCenterDao {
 
     const rows = await NoticeMessage.findAll({
       where,
-      order: [['createdAt', 'DESC'], ['id', 'DESC']],
+      order: [
+        ['createdAt', 'DESC'],
+        ['id', 'DESC']
+      ],
       limit: 500
     });
     const groups = new Map();

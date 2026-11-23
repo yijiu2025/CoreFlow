@@ -139,6 +139,31 @@ describe('手选模板：内容由模板决定，编码不参与准入', () => {
     expect(state.logs).toHaveLength(0);
   });
 
+  it('手选多渠道模板：一封模板同时投递到数组里的每个渠道', async () => {
+    addTemplate({
+      id: 11,
+      code: 'multi',
+      name: '多渠道公告',
+      channel: ['email', 'inapp'],
+      subject: '公告 {{title}}',
+      body: '<p>{{title}}</p>'
+    });
+
+    const summary = await send({
+      eventCode: 'admin.announcement',
+      userIds: [1],
+      payload: { title: '系统维护' },
+      templateId: 11
+    });
+
+    expect(summary).toMatchObject({ total: 2, sent: 2, failed: 0 });
+    expect(state.emails).toHaveLength(1);
+    expect(state.emails[0].subject).toBe('公告 系统维护');
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].body).toContain('系统维护');
+    expect(state.logs.map(row => row.channel).sort()).toEqual(['email', 'inapp']);
+  });
+
   it('强弹 + 非站内模板明确报错，不静默丢掉弹窗', async () => {
     addTemplate({ id: 8, code: 'test', name: '测试邮件', channel: 'email', body: '<p>x</p>' });
 

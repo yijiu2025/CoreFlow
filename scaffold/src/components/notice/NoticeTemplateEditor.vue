@@ -143,10 +143,13 @@ function normalizeVars(value: unknown): string[] {
     .filter(Boolean);
 }
 
+/** 渠道数组归一：复用 normalizeVars 的数组 / JSON 串 / 逗号串兼容逻辑 */
+const normalizeChannels = normalizeVars;
+
 const form = reactive({
   code: '',
   name: '',
-  channel: 'email',
+  channel: [] as string[],
   subject: '',
   body: '',
   enabled: true,
@@ -161,7 +164,8 @@ function initForm(): void {
   const template = props.template;
   form.code = template?.code || '';
   form.name = template?.name || '';
-  form.channel = template?.channel || props.defaultChannel || props.channels[0]?.id || 'email';
+  // 策略 A：channel 是数组；兼容存量单值字符串 / JSON 串
+  form.channel = normalizeChannels(template?.channel ?? props.defaultChannel ?? props.channels[0]?.id ?? 'email');
   form.subject = template?.subject || '';
   form.body = template?.body || '';
   form.enabled = template?.enabled ?? true;
@@ -181,6 +185,17 @@ function initForm(): void {
 }
 
 initForm();
+
+/** 渠道多选：勾选时按常量表顺序追加，避免勾选顺序影响数据处理与日志排序 */
+function toggleChannel(id: string, checked: boolean): void {
+  if (checked) {
+    if (!form.channel.includes(id)) {
+      form.channel = props.channels.filter(item => form.channel.includes(item.id) || item.id === id).map(item => item.id);
+    }
+  } else {
+    form.channel = form.channel.filter(item => item !== id);
+  }
+}
 
 /* ── 可用变量参考区 ─────────────────────────────────────── */
 /** '' = 看当前模板自己声明的变量 */
@@ -418,6 +433,10 @@ function submit(): void {
     toast.push('正文不能为空');
     return;
   }
+  if (!form.channel.length) {
+    toast.push('至少选择一个渠道');
+    return;
+  }
   if (undeclaredKeys.value.length) {
     toast.push(`还有变量没登记：${undeclaredKeys.value.join('、')}`);
     return;
@@ -511,7 +530,7 @@ async function doRollback(version: number): Promise<void> {
     const updated = await rollbackNoticeTemplate(id, version);
     form.code = updated.code;
     form.name = updated.name;
-    form.channel = updated.channel;
+    form.channel = normalizeChannels(updated.channel);
     form.subject = updated.subject || '';
     form.body = updated.body;
     form.format = updated.format === 'markdown' ? 'markdown' : 'text';
@@ -571,18 +590,29 @@ async function doRollback(version: number): Promise<void> {
               </div>
 
               <div class="field">
-                <span class="field__label">渠道</span>
-                <select v-model="form.channel" class="select">
-                  <option v-for="channel in props.channels" :key="channel.id" :value="channel.id">
-                    {{ channel.label }}{{ channel.implemented ? '' : '（待接入）' }}
-                  </option>
-                </select>
+                <span class="field__label">渠道<span class="field__hint"> · 可多选，一封模板发往多个渠道</span></span>
+                <div class="tpl-editor__channels">
+                  <label
+                    v-for="channel in props.channels"
+                    :key="channel.id"
+                    class="tpl-editor__channel"
+                    :class="{ 'is-checked': form.channel.includes(channel.id) }"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="form.channel.includes(channel.id)"
+                      @change="toggleChannel(channel.id, ($event.target as HTMLInputElement).checked)"
+                    />
+                    <span>{{ channel.label }}</span>
+                    <small v-if="!channel.implemented">待接入</small>
+                  </label>
+                </div>
               </div>
 
               <div class="field">
                 <span class="field__label">语言</span>
                 <input v-model="form.language" class="input" type="text" placeholder="zh-CN" />
-                <span class="field__hint">同编码同渠道可存多种语言；用户语言没有对应模板时回落 zh-CN</span>
+                <span class="field__hint">同编码可存多种语言；用户语言没有对应模板时回落 zh-CN</span>
               </div>
 
               <div class="field">
@@ -921,6 +951,40 @@ async function doRollback(version: number): Promise<void> {
   padding: 2px 6px;
   font-family: var(--mauth-font-mono, ui-monospace, monospace);
   font-size: 10.5px;
+}
+
+.tpl-editor__channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tpl-editor__channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--mauth-border, #d9d9d9);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  user-select: none;
+}
+
+.tpl-editor__channel.is-checked {
+  border-color: var(--mauth-primary, #4096ff);
+  background: var(--mauth-primary-bg, #e6f4ff);
+  color: var(--mauth-primary, #4096ff);
+}
+
+.tpl-editor__channel input {
+  margin: 0;
+  accent-color: var(--mauth-primary, #4096ff);
+}
+
+.tpl-editor__channel small {
+  font-size: 10px;
+  opacity: 0.6;
 }
 
 .tpl-format {

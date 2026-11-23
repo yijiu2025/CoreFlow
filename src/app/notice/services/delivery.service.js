@@ -81,9 +81,10 @@ function normalizeCardActions(list) {
  * @param {string[]} [options.allowedChannels] 管理员显式指定的渠道：与手选模板同口径，
  *       绕过订阅/用户开关（选了就是发了），但免打扰仍按该渠道偏好判定；
  *       空数组 = 不限制，走原有偏好回落链路。
- * @param {string} [options.overrideChannel] 手选模板的渠道：**仅当未显式指定 channels 时**
- *        才收窄为单一渠道；显式给了渠道就以 channels 为准，手选模板只负责它自己那一路的渲染，
- *        其它渠道各自按事件码匹配模板（这样"邮件模板 + 站内渠道 + 强弹"才能落地）。
+ * @param {string|string[]} [options.overrideChannel] 手选模板的渠道（策略 A 下为数组）：
+ *        仅当未显式指定 channels 时才收窄为模板渠道；显式给了渠道就以 channels 为准，
+ *        手选模板只负责它自己那一路的渲染，其它渠道各自按事件码匹配模板
+ *        （这样"邮件模板 + 站内渠道 + 强弹"才能落地）
  * @param {Array<{userId:number,channel:string,enabled?:boolean}>|Map} [options.personalBindings]
  *        一次查出的全部收件人个人绑定（已解密）；有启用中的绑定时替代默认渠道
  * @param {string|string[]} [options.personalFallback] 用户什么都没配置时的兜底渠道，默认站内
@@ -102,6 +103,9 @@ function buildDeliveries({
   requireInapp = false,
   now = new Date()
 }) {
+  // overrideChannel 兼容单值（存量测试/调用）与多渠道数组（策略 A：模板 channel 存数组）
+  const overrideChannels = Array.isArray(overrideChannel) ? overrideChannel : overrideChannel ? [overrideChannel] : [];
+
   const preferencesByUser = new Map();
   for (const row of preferences) {
     const bucket = preferencesByUser.get(row.userId) || [];
@@ -153,8 +157,8 @@ function buildDeliveries({
     let channels;
     if (allowedChannels.length > 0) {
       channels = allowedChannels;
-    } else if (overrideChannel) {
-      channels = [overrideChannel];
+    } else if (overrideChannels.length > 0) {
+      channels = overrideChannels;
     } else if (locked) {
       channels = event.defaultChannels || [];
     } else if (event.personalChannelsAllowed === true && bindings.length > 0) {
@@ -633,14 +637,15 @@ async function send({
    * 仍然校验存在与启用：停用的模板不能被手选发出去。
    */
   let overrideTemplate = null;
-  let overrideChannel = null;
+  let overrideChannels = [];
   if (templateId !== undefined && templateId !== null) {
     const row = await noticeCenterDao.findTemplate(Number(templateId));
     if (!row) return { ...summary, error: `模板不存在: ${templateId}` };
     const plain = row.get ? row.get({ plain: true }) : row;
     if (!plain.enabled) return { ...summary, error: `模板「${plain.name}」已停用，请先启用或换一封` };
     overrideTemplate = plain;
-    overrideChannel = plain.channel;
+    // 策略 A：模板 channel 存数组；兼容存量单值（测试桩/未迁移数据）
+    overrideChannels = Array.isArray(plain.channel) ? plain.channel : plain.channel ? [plain.channel] : [];
     /*
      * 模板与渠道正交：手选模板决定"发哪一封内容"，channels 决定"发到哪些渠道"。
      * 不再校验模板渠道是否落在所选渠道里 —— 用户勾了邮件+站内却选了站内模板时，
@@ -655,14 +660,14 @@ async function send({
    *   · 显式渠道不含站内 → 弹窗没有载体，明确报错；
    *   · 未显式给渠道 → 只发模板渠道时，模板非站内同样没有载体。
    */
-  const effectiveChannels = allowedChannels.length > 0 ? allowedChannels : overrideChannel ? [overrideChannel] : [];
+  const effectiveChannels = allowedChannels.length > 0 ? allowedChannels : overrideChannels;
   if (popup && effectiveChannels.length > 0 && !effectiveChannels.includes(IN_APP_CHANNEL)) {
     return {
       ...summary,
       error:
         allowedChannels.length > 0
           ? '强制弹窗只支持站内渠道，所选渠道未包含站内'
-          : `强制弹窗只支持站内渠道；模板「${overrideTemplate.name}」是${overrideChannel}渠道`
+          : `强制弹窗只支持站内渠道；模板「${overrideTemplate.name}」的渠道（${overrideChannels.join('、')}）未包含站内`
     };
   }
 
@@ -775,7 +780,7 @@ async function send({
               preferences,
               subscriptions: subscriptionPlain,
               allowedChannels,
-              overrideChannel,
+              overrideChannel: overrideChannels,
               personalBindings,
               requireInapp: popup
             });

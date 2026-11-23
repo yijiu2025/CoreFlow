@@ -301,6 +301,44 @@ function analyzeTemplate({ subject, body, variables, variableDefs } = {}) {
 }
 
 /**
+ * 归一并校验渠道数组（策略 A：一个模板可绑多渠道，存 JSON 数组字符串）
+ *
+ * 兼容：
+ *   · 新请求 `channel: ['email','inapp']`
+ *   · 旧请求 `channel: 'email'`（单值）
+ *   · 存量数据读出为 JSON 串 `'["email"]'`（模型 getter 已归一，这里兜底）
+ *
+ * @param {string|string[]} value 渠道值
+ * @returns {string[]} 合法的渠道 id 数组（去重、去空）
+ * @throws {Error} 渠道非法
+ */
+function normalizeChannels(value) {
+  let channels = value;
+  if (typeof channels === 'string') {
+    const trimmed = channels.trim();
+    if (/^\[/.test(trimmed)) {
+      try {
+        channels = JSON.parse(trimmed);
+      } catch {
+        channels = [trimmed];
+      }
+    } else {
+      channels = [trimmed];
+    }
+  }
+  if (!Array.isArray(channels)) throw new Error('channel 必须是渠道数组');
+  const result = [];
+  for (const item of channels) {
+    const channel = String(item ?? '').trim();
+    if (!channel) continue;
+    if (!getChannel(channel)) throw new Error(`未知渠道: ${channel}`);
+    if (!result.includes(channel)) result.push(channel);
+  }
+  if (!result.length) throw new Error('模板至少要绑定一个渠道');
+  return result;
+}
+
+/**
  * 校验并规范化模板写入字段
  *
  * @param {object} payload 请求体
@@ -328,9 +366,7 @@ function normalizeTemplatePayload(payload, { requireCode = false, strictVariable
   }
 
   if (requireCode || payload.channel !== undefined) {
-    const channel = String(payload.channel || '').trim();
-    if (!getChannel(channel)) throw new Error(`未知渠道: ${channel}`);
-    result.channel = channel;
+    result.channel = normalizeChannels(payload.channel);
   }
 
   if (requireCode || payload.body !== undefined) {
@@ -434,8 +470,9 @@ async function list({ channel, language, status } = {}) {
 async function create(payload = {}) {
   const fields = normalizeTemplatePayload(payload, { requireCode: true });
   const language = fields.language || 'zh-CN';
-  if (await noticeCenterDao.findTemplateByCode(fields.code, fields.channel, language)) {
-    throw new Error(`模板编码已存在: ${fields.code}（${fields.channel} / ${language}）`);
+  // 唯一键是 (code, language)：channel 参数兼容旧签名传空，不参与判重
+  if (await noticeCenterDao.findTemplateByCode(fields.code, '', language)) {
+    throw new Error(`模板编码已存在: ${fields.code}（${language}）`);
   }
   const created = await noticeCenterDao.createTemplate({
     subject: null,
@@ -487,11 +524,13 @@ async function update(id, payload = {}) {
     if (undeclared.length > 0) throw new Error(`正文使用了未声明的变量: ${undeclared.join(', ')}`);
   }
 
-  if (fields.code && fields.code !== template.code) {
-    const channel = fields.channel || template.channel;
-    const language = fields.language || template.language || 'zh-CN';
-    if (await noticeCenterDao.findTemplateByCode(fields.code, channel, language)) {
-      throw new Error(`模板编码已存在: ${fields.code}（${channel} / ${language}）`);
+  // 唯一键是 (code, language)：改编码或改语言都要预判重，否则 DB 唯一约束抛 500
+  const nextCode = fields.code || template.code;
+  const nextLanguage = fields.language || template.language || 'zh-CN';
+  if (nextCode !== template.code || nextLanguage !== (template.language || 'zh-CN')) {
+    const existing = await noticeCenterDao.findTemplateByCode(nextCode, '', nextLanguage);
+    if (existing && Number(existing.id) !== Number(template.id)) {
+      throw new Error(`模板编码已存在: ${nextCode}（${nextLanguage}）`);
     }
   }
 

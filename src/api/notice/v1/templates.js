@@ -23,7 +23,15 @@ const templateBodySchema = {
   properties: {
     code: { type: 'string', minLength: 1, maxLength: 64 },
     name: { type: 'string', minLength: 1, maxLength: 64 },
-    channel: { type: 'string', minLength: 1, maxLength: 32 },
+    // 策略 A：一个模板绑多渠道，channel 存 JSON 数组字符串；兼容旧的单值字符串
+    channel: {
+      type: ['string', 'array'],
+      minLength: 1,
+      maxLength: 255,
+      items: { type: 'string', minLength: 1, maxLength: 32 },
+      maxItems: 10,
+      uniqueItems: true
+    },
     subject: { type: ['string', 'null'], maxLength: 200 },
     body: { type: 'string', minLength: 1 },
     format: { type: 'string', enum: ['text', 'markdown'] },

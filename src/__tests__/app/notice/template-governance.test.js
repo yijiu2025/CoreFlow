@@ -148,6 +148,44 @@ describe('模板版本与审批', () => {
   });
 });
 
+describe('模板多渠道（策略 A：code+language 唯一，channel 存数组）', () => {
+  it('创建时可绑多个渠道，存的是数组而非单值', async () => {
+    const created = await service.create(payload({ channel: ['email', 'inapp'] }));
+    expect(created.channel).toEqual(['email', 'inapp']);
+    // 版本快照也要带上完整渠道数组，回滚才不会丢渠道
+    expect(state.versions[0].channel).toEqual(['email', 'inapp']);
+  });
+
+  it('兼容旧的单值字符串，归一成单元素数组', async () => {
+    const created = await service.create(payload({ channel: 'email' }));
+    expect(created.channel).toEqual(['email']);
+  });
+
+  it('渠道数组里有未知渠道时拒绝整次写入', async () => {
+    await expect(service.create(payload({ channel: ['email', 'carrier-pigeon'] }))).rejects.toThrow('未知渠道');
+    expect(state.templates).toHaveLength(0);
+  });
+
+  it('重复渠道去重，且保留常量表顺序', async () => {
+    const created = await service.create(payload({ channel: ['inapp', 'email', 'inapp'] }));
+    expect(created.channel).toEqual(['inapp', 'email']);
+  });
+
+  it('唯一性按 (code, language) 判定，与渠道数组无关', async () => {
+    await service.create(payload({ channel: ['email'] }));
+    await expect(service.create(payload({ channel: ['inapp'] }))).rejects.toThrow('模板编码已存在');
+  });
+
+  it('回滚能写回多渠道快照', async () => {
+    const created = await service.create(payload({ channel: ['email', 'inapp'] }));
+    await service.update(created.id, { channel: ['webhook'], body: '第二版 {{username}}' });
+    expect(created.channel).toEqual(['webhook']);
+
+    await service.rollback(created.id, 1);
+    expect(created.channel).toEqual(['email', 'inapp']);
+  });
+});
+
 describe('多语言自动匹配', () => {
   it('目标语言命中就直接用它', async () => {
     const localized = makeRow({

@@ -21,6 +21,21 @@ function normalizeDefs(value) {
   return Array.isArray(cur) ? cur : [];
 }
 
+/** channel 快照归一：JSON 数组字符串 → string[]，兼容存量单值 */
+function normalizeChannels(value) {
+  let cur = value;
+  for (let i = 0; i < 3 && typeof cur === 'string'; i++) {
+    const first = cur.trimStart().charAt(0);
+    if (first !== '[' && first !== '{') return cur.trim() ? [cur.trim()] : [];
+    try {
+      cur = JSON.parse(cur);
+    } catch {
+      return String(cur).trim() ? [String(cur).trim()] : [];
+    }
+  }
+  return Array.isArray(cur) ? cur.filter(item => typeof item === 'string' && item.trim()) : [];
+}
+
 const defineNoticeTemplateVersion = (sequelize, DataTypes) => {
   const NoticeTemplateVersion = sequelize.define(
     'NoticeTemplateVersion',
@@ -44,7 +59,17 @@ const defineNoticeTemplateVersion = (sequelize, DataTypes) => {
       },
       code: { type: DataTypes.STRING(64), allowNull: false, comment: '模板编码快照' },
       name: { type: DataTypes.STRING(64), allowNull: false, comment: '模板名称快照' },
-      channel: { type: DataTypes.STRING(32), allowNull: false, comment: '渠道快照' },
+      channel: {
+        type: DataTypes.TEXT,
+        allowNull: false,
+        comment: '渠道快照（JSON 数组字符串）',
+        get() {
+          return normalizeChannels(this.getDataValue('channel'));
+        },
+        set(value) {
+          this.setDataValue('channel', JSON.stringify(normalizeChannels(value)));
+        }
+      },
       language: { type: DataTypes.STRING(16), allowNull: true, comment: '语言快照' },
       subject: { type: DataTypes.STRING(200), allowNull: true, comment: '标题快照' },
       body: { type: DataTypes.TEXT, allowNull: false, comment: '正文快照' },

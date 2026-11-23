@@ -160,6 +160,11 @@ function channelLabel(id: string): string {
   return channels.value.find(channel => channel.id === id)?.label || id;
 }
 
+/** 多渠道名：策略 A 下一封模板可绑多个渠道，展示时拼成一串 */
+function channelLabels(ids: string[]): string {
+  return (ids || []).map(channelLabel).join('、') || '—';
+}
+
 /* ── 模板 ─────────────────────────────────────────────────── */
 
 const templates = ref<NoticeTemplate[]>([]);
@@ -538,13 +543,15 @@ const sendEvent = computed(() => events.value.find(event => event.code === sendE
 const sendForceAllowed = computed(() => Boolean(sendEvent.value?.forcePopup));
 
 /**
- * 编码约定只服务于「自动」投递：code = 事件码 或 事件码.渠道。
+ * 编码约定只服务于「自动」投递：code = 事件码（策略 A 下一封模板绑多渠道），
+ * 兼容存量 `事件码.渠道` 形式的模板编码。
  * 手选模板时不校验编码 —— 命名成 test / user.create 的模板也必须能发出去，
  * 否则发送页会出现"有模板却选不到"的死胡同。
  */
 function isRecommendedTemplate(template: NoticeTemplate): boolean {
   const code = sendEventCode.value;
-  return Boolean(code) && (template.code === code || template.code === `${code}.${template.channel}`);
+  // 策略 A：一封模板的 channel 是数组，推荐匹配只看编码，不再拼 `.渠道`
+  return Boolean(code) && (template.code === code || template.code.startsWith(`${code}.`));
 }
 
 /** 可选渠道：只列已接入的，未接入渠道选了也只会记 failed，没必要让人误选 */
@@ -601,10 +608,10 @@ function chooseSendTemplate(template: NoticeTemplate): void {
  */
 const popupBlockedByTemplate = computed(() => {
   if (sendChannels.value.length > 0) return !sendChannels.value.includes('inapp');
-  if (sendTemplateChosen.value) return sendTemplateChosen.value.channel !== 'inapp';
+  if (sendTemplateChosen.value) return !sendTemplateChosen.value.channel.includes('inapp');
   if (sendTemplateMode.value === 'auto') {
     const channels = sendEvent.value?.defaultChannels || [];
-    return !channels.includes('inapp') && !recommendedTemplates.value.some(template => template.channel === 'inapp');
+    return !channels.includes('inapp') && !recommendedTemplates.value.some(template => template.channel.includes('inapp'));
   }
   return false;
 });
@@ -719,8 +726,8 @@ const previewBody = computed(() => {
 });
 const previewChannel = computed(
   () =>
-    sendTemplateChosen.value?.channel ||
-    previewTemplate.value?.channel ||
+    sendTemplateChosen.value?.channel?.[0] ||
+    previewTemplate.value?.channel?.[0] ||
     sendChannels.value[0] ||
     sendEvent.value?.defaultChannels?.[0] ||
     'inapp'
@@ -740,12 +747,12 @@ const activePreviewChannel = computed(() => {
 /** 图片提示按实际会投递的渠道生成：提到哪些渠道由渠道本身决定 */
 const imageChannelIds = computed(() => {
   if (sendChannels.value.length) return sendChannels.value;
-  if (sendTemplateChosen.value) return [sendTemplateChosen.value.channel];
+  if (sendTemplateChosen.value) return [...sendTemplateChosen.value.channel];
   if (sendTemplateMode.value === 'auto') {
     return [
       ...new Set([
         ...(sendEvent.value?.defaultChannels || []),
-        ...recommendedTemplates.value.map(template => template.channel)
+        ...recommendedTemplates.value.flatMap(template => template.channel)
       ])
     ];
   }
@@ -1419,7 +1426,7 @@ function buildSendConfig(): { config: NoticeSendConfig; event: NoticeEvent; useA
 /** 确认框正文：发给谁、发哪封、走哪些渠道，一次摊开 */
 function describeSend(event: NoticeEvent): string {
   const templateText = sendTemplateChosen.value
-    ? `指定模板「${sendTemplateChosen.value.name}」（${channelLabel(sendTemplateChosen.value.channel)}）`
+    ? `指定模板「${sendTemplateChosen.value.name}」（${channelLabels(sendTemplateChosen.value.channel)}）`
     : '按事件自动匹配模板';
   return (
     `事件：${event.label}（${event.code}）；接收人：${recipientSummary.value}；` +
@@ -2033,7 +2040,7 @@ onMounted(async () => {
                 <span class="tag tag--off notice-tpl-lang">{{ template.language || 'zh-CN' }}</span>
                 <span class="mono notice-tpl-version">v{{ template.version || 1 }}</span>
               </td>
-              <td>{{ channelLabel(template.channel) }}</td>
+              <td>{{ channelLabels(template.channel) }}</td>
               <td>
                 <span :class="['tag', TEMPLATE_STATUS_META[template.status || 'draft'].tag]">
                   {{ TEMPLATE_STATUS_META[template.status || 'draft'].label }}
@@ -2361,7 +2368,7 @@ onMounted(async () => {
                         <span class="send-tpl__name">{{ tpl.name }}</span>
                         <span v-if="isRecommendedTemplate(tpl)" class="tag tag--info">推荐</span>
                       </span>
-                      <span class="send-tpl__meta mono">{{ tpl.code }} · {{ channelLabel(tpl.channel) }}</span>
+                      <span class="send-tpl__meta mono">{{ tpl.code }} · {{ channelLabels(tpl.channel) }}</span>
                       <span v-if="tpl.subject" class="send-tpl__subject">{{ tpl.subject }}</span>
                     </span>
                   </button>
@@ -2683,7 +2690,7 @@ onMounted(async () => {
                     sendChannels.length
                       ? '强弹只写站内消息；当前所选渠道未包含站内，已自动取消勾选。'
                       : sendTemplateChosen
-                        ? `强弹只写站内消息；未选渠道时只发模板渠道（当前是${channelLabel(sendTemplateChosen.channel)}），已自动取消勾选。`
+                        ? `强弹只写站内消息；未选渠道时只发模板渠道（当前是${channelLabels(sendTemplateChosen.channel)}），已自动取消勾选。`
                         : '强弹只写站内消息；当前事件默认渠道没有站内消息，已自动取消勾选。'
                   }}
                 </p>
@@ -2760,7 +2767,7 @@ onMounted(async () => {
                     sendChannels.length
                       ? sendChannelText
                       : sendTemplateChosen
-                        ? channelLabel(sendTemplateChosen.channel)
+                        ? channelLabels(sendTemplateChosen.channel)
                         : sendEvent
                           ? (sendEvent.defaultChannels || []).map(channelLabel).join(' / ') || '—'
                           : '—'

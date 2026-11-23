@@ -120,7 +120,8 @@ export interface NoticeTemplate {
   id: number;
   code: string;
   name: string;
-  channel: string;
+  /** 渠道 id 数组（策略 A：一个模板绑多渠道） */
+  channel: string[];
   subject: string | null;
   body: string;
   format: NoticeTemplateFormat;
@@ -149,7 +150,8 @@ export interface NoticeTemplateVersion {
   version: number;
   code: string;
   name: string;
-  channel: string;
+  /** 渠道快照数组 */
+  channel: string[];
   language: string;
   subject: string | null;
   body: string;
@@ -164,7 +166,8 @@ export interface NoticeTemplateVersion {
 export interface NoticeTemplateInput {
   code?: string;
   name?: string;
-  channel?: string;
+  /** 支持单值（兼容存量）与多渠道数组 */
+  channel?: string | string[];
   subject?: string | null;
   body?: string;
   format?: NoticeTemplateFormat;
