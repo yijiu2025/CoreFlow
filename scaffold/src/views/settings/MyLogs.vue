@@ -15,7 +15,7 @@ import { computed, onMounted, ref } from 'vue';
 import { History, RefreshCw, Search } from 'lucide-vue-next';
 import { myLogs } from '@/api/session';
 import type { MyLogRow } from '@/api/session';
-import { describeAudit } from '@/utils/audit-describe';
+import { summarizeOperEvent } from '@/utils/operLogSummary';
 import PersonalPage from '@/components/business/PersonalPage.vue';
 
 /** 时间档：value 是"往前多少小时"，null = 不限 */
@@ -128,14 +128,15 @@ function actionLabel(action: string): string {
 /**
  * 一行的人话描述
  *
- * 映射表在 `utils/audit-describe.ts`（管理端日志页也用它，两边措辞才不会分叉）。
- * 只在渲染时算：一条记录只算一次，没必要在 `load()` 里多存一份派生字段。
+ * 话术唯一来源是 `utils/operLogSummary`（管理端操作日志、用户详情、这里共用一份）——
+ * 曾经这里另有一份 `audit-describe`，两套模板必然在措辞与字段上分叉，已合并掉。
+ * 认不出的事件码由它兜底成「事件码：键=值」，比空白有用。
  *
  * @param row 日志行
- * @returns 中文描述；认不出的事件码为空串
+ * @returns 中文描述
  */
 function detailText(row: MyLogRow): string {
-  return describeAudit(row.action, row.detail);
+  return summarizeOperEvent({ action: row.action, detail: row.detail });
 }
 
 onMounted(() => {
@@ -184,9 +185,11 @@ onMounted(() => {
             <!--
               列宽写死在 colgroup 里：`.table` 是 `table-layout: fixed`，不给宽度时每列
               均分，「说明」这种长文本会被切得只剩几个字。说明列不写宽度 = 吃掉剩余空间。
+              时间列要放得下 `2026-11-20 20:44:33`（19 个等宽字符 + 内边距 ≈ 184px）：
+              秒不能省，审计里同一分钟多条操作很常见，没有秒就排不出先后。
             -->
             <colgroup>
-              <col style="width: 164px" />
+              <col style="width: 184px" />
               <col style="width: 90px" />
               <col style="width: 150px" />
               <col />

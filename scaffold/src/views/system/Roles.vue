@@ -797,6 +797,11 @@ async function load(): Promise<void> {
     const result = await listRoles({ pageNum: 1, pageSize: 100, keyword: keyword.value || undefined });
     rows.value = result.rows;
     total.value = result.total;
+    /*
+     * 应用分档由后端返回的可见应用现算：角色权限变更后某个应用可能整个消失，
+     * 停留在旧 appFilter 上会显示"共 0 个角色"却没有任何分档可切回。
+     */
+    if (appFilter.value && !appTabs.value.some(tab => tab.id === appFilter.value)) appFilter.value = '';
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '加载失败';
   } finally {

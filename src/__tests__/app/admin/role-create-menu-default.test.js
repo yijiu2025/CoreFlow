@@ -48,6 +48,7 @@ jest.unstable_mockModule('../../../app/admin/dao/menu.dao.js', () => ({
 jest.unstable_mockModule('../../../app/admin/services/access-scope.service.js', () => ({
   appLabel: () => '管理后台',
   canWriteApp: () => true,
+  visibleRoleAppIds: (_actor, ids) => ['GLOBAL', ...ids],
   getActorScope: async () => ({ maxRank: 99, apps: ['admin'] }),
   assertCanManageRole: () => undefined,
   roleManageBlock: () => null,

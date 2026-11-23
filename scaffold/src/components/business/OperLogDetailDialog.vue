@@ -285,8 +285,12 @@ watch(
         <span class="tag" :class="row.status === 1 ? 'tag--ok' : 'tag--off'">
           {{ row.status === 1 ? '成功' : '失败' }}
         </span>
-        <!-- 单号是索引不是正文：右推 + 弱化，别夹在标题和状态之间 -->
-        <span class="oper-id mono">#{{ row.id }}</span>
+        <!--
+          单号是索引不是正文：右推 + 弱化，别夹在标题和状态之间。
+          `id` 为 0 说明这行不是从 audit_logs 直接读的（例如用户详情「最近动态」把
+          概览数据补成同一形状来复用本弹窗）—— 没有真实单号就不显示，别摆个 `#0`。
+        -->
+        <span v-if="row.id" class="oper-id mono">#{{ row.id }}</span>
         <button class="oper-detail__close" type="button" aria-label="关闭" @click="emit('close')">
           <X :size="16" />
         </button>
@@ -431,29 +435,29 @@ watch(
             之前 `changes` 横幅写在判定之外，切到"原文"时它还挂着，于是屏幕上同时有摘要条 + JSON，看着就乱。
           -->
           <template v-if="!showRaw">
-          <!-- 变更明细：把 `changes` 数组渲染成「字段：旧 → 新」，这是排查时第一眼要看的 -->
-          <ul v-if="changes.length" class="oper-changes">
-            <li v-for="(item, i) in changes" :key="`${item.field || item.label || i}`">
-              <span class="oper-changes__field">{{ item.label || item.field || `变更 ${i + 1}` }}</span>
-              <span class="mono oper-changes__from">{{ textOf(item.from) }}</span>
-              <span class="oper-changes__arrow" aria-hidden="true">→</span>
-              <span class="mono oper-changes__to">{{ textOf(item.to) }}</span>
-            </li>
-          </ul>
+            <!-- 变更明细：把 `changes` 数组渲染成「字段：旧 → 新」，这是排查时第一眼要看的 -->
+            <ul v-if="changes.length" class="oper-changes">
+              <li v-for="(item, i) in changes" :key="`${item.field || item.label || i}`">
+                <span class="oper-changes__field">{{ item.label || item.field || `变更 ${i + 1}` }}</span>
+                <span class="mono oper-changes__from">{{ textOf(item.from) }}</span>
+                <span class="oper-changes__arrow" aria-hidden="true">→</span>
+                <span class="mono oper-changes__to">{{ textOf(item.to) }}</span>
+              </li>
+            </ul>
 
-          <dl v-if="entries.length" class="oper-kv oper-kv--payload">
-            <div v-for="item in entries" :key="item.key" :class="{ 'is-wide': item.multiline }">
-              <dt>
-                <span v-if="payloadLabelOf(item.key)">{{ payloadLabelOf(item.key) }}</span>
-                <code class="oper-kv__en">{{ item.key }}</code>
-              </dt>
-              <dd :class="{ mono: true, 'is-block': item.multiline }">{{ item.text }}</dd>
-            </div>
-          </dl>
+            <dl v-if="entries.length" class="oper-kv oper-kv--payload">
+              <div v-for="item in entries" :key="item.key" :class="{ 'is-wide': item.multiline }">
+                <dt>
+                  <span v-if="payloadLabelOf(item.key)">{{ payloadLabelOf(item.key) }}</span>
+                  <code class="oper-kv__en">{{ item.key }}</code>
+                </dt>
+                <dd :class="{ mono: true, 'is-block': item.multiline }">{{ item.text }}</dd>
+              </div>
+            </dl>
 
-          <p v-if="!entries.length && !changes.length" class="oper-empty">
-            这条记录没有附带载荷（只有由业务显式写入 details 的操作才有，例如新建、改配、授权）
-          </p>
+            <p v-if="!entries.length && !changes.length" class="oper-empty">
+              这条记录没有附带载荷（只有由业务显式写入 details 的操作才有，例如新建、改配、授权）
+            </p>
           </template>
 
           <!-- 原文视图 -->

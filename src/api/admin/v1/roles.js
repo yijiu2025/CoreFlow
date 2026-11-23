@@ -39,6 +39,7 @@ import { assertScopeConfigurable } from '../../../app/admin/services/data-scope.
 import {
   appLabel,
   canWriteApp,
+  visibleRoleAppIds,
   getActorScope,
   assertCanManageRole,
   roleManageBlock,
@@ -108,28 +109,24 @@ async function registerRoleRoutes(fastify) {
     handler: withFail(async (request, reply) => {
       const { pageNum = 1, pageSize = 20, keyword = '', appId = '' } = request.query;
       /*
-       * 应用可见性（2026-11-21）：角色天生按应用分家，而 `iam_role` 里会留着
-       * **已卸载应用**的历史行（应用目录删掉后，它的权限码 / 路由 / 页面都不存在了）。
-       * 这些角色不该再出现在管理界面上，也不该被继续分配 —— 但**不删库**：
-       * 白名单由 `listAppIds()` 按当前注册的应用现算，应用重新装回来时角色会自动复现。
+       * 应用可见性：先按「当前管理员能管角色」收窄，再查库 —— 与应用管理页同一套
+       * 行为（无权应用在数据源侧就不返回，而不是列出来再置灰）。
        *
-       * `GLOBAL` 不是业务应用（只有全局角色的账号），永远放行。
+       * 白名单 = 已注册应用 ∩ canWriteApp（角色写接口同一判据）+ 永远放行的 GLOBAL。
+       * 已卸载应用的历史角色因此也不再出现（不删库，应用装回来会自动复现）。
+       * 🔴 不能用应用管理页的 canManageApp：那是应用配置权限，不是角色归属域。
        */
-      const allowedAppIds = ['GLOBAL', ...listAppIds()];
+      const actor = await getActorScope(request.state.user?.userId);
+      const allowedAppIds = visibleRoleAppIds(actor, listAppIds());
       if (appId && !allowedAppIds.includes(appId)) {
         return reply.result.success('获取成功', { rows: [], total: 0, pageNum, pageSize });
       }
 
       const { rows, total } = await roleDao.page({ pageNum, pageSize, keyword, appId, appIds: allowedAppIds });
       /*
-       * 逐行标 `manageable`：前端据此把编辑/删除按钮置灰，而不是让人填完表单再吃 403。
-       * 判据与写接口完全一致（`roleManageBlock`）：超管角色固定不可改、自己所属的角色不可改，
-       * 再叠加应用域与职级 —— 界面上灰掉的按钮，接口也确实调不通。
-       */
-      const actor = await getActorScope(request.state.user?.userId);
-      /*
        * `manageable` 与写接口同一份判据（`roleManageBlock`）：
-       * 超管角色谁都不可编辑、自己所属的角色不可编辑，再叠加应用域与职级。
+       * 前端据此把编辑/删除按钮置灰，超管角色固定不可改、自己所属的角色不可改，
+       * 再叠加应用域与职级 —— 界面上灰掉的按钮，接口也确实调不通。
        * `manage_reason` 直接给前端做 tooltip，避免"按钮灰了但不知道为什么"。
        */
       const marked = rows.map(role => {

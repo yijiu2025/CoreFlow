@@ -206,6 +206,27 @@ function canWriteApp(actor, appId) {
 }
 
 /**
+ * 角色列表的可见应用白名单
+ *
+ * 应用管理页在**数据源侧**按管理码过滤掉无权应用（而不是列出来再置灰）。角色列表
+ * 对齐这个行为：只保留当前账号**能管角色**的应用，判据就是写接口用的 `canWriteApp`，
+ * 否则会出现"看得见但改不了"的整列灰角色。
+ *
+ * 🔴 这里刻意不用 `canManageApp`（`admin:app:<id>:manage`）：那是**应用配置**权限，
+ *    角色归属域由角色本身决定；一个只有 `notice_admin` 角色、没有应用管理码的账号
+ *    照样该看见并维护 notice 的角色。用错判据会把他的角色整批隐藏。
+ *
+ * `GLOBAL` 不归属任何应用，永远可见；重复 id 去重。
+ *
+ * @param {object} actor 操作者画像（`getActorScope` 结果）
+ * @param {string[]} registeredAppIds 当前已注册的应用 id（含或不含 GLOBAL 均可）
+ * @returns {string[]} 可见应用白名单（GLOBAL 在前）
+ */
+function visibleRoleAppIds(actor, registeredAppIds = []) {
+  return [...new Set([GLOBAL_APP, ...registeredAppIds])].filter(appId => canWriteApp(actor, appId));
+}
+
+/**
  * 校验「能不能对这个用户动手」
  *
  * 用于一切改动他人账号的动作（改资料 / 改角色 / 改状态 / 重置密码 / 删除）：
@@ -645,6 +666,7 @@ export {
   getActorScope,
   getTargetScope,
   canWriteApp,
+  visibleRoleAppIds,
   assertCanManageUser,
   assertCanSetRank,
   planRoleChange,
