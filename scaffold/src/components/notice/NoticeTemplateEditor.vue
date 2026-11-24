@@ -53,7 +53,8 @@ import type {
   NoticeTemplateFormat,
   NoticeTemplateInput,
   NoticeTemplateStatus,
-  NoticeTemplateVersion
+  NoticeTemplateVersion,
+  NoticeVariableCatalog
 } from '@/api/notice-center';
 
 /** 保存时必须带上格式与变量表（接口里这两个字段是可选的） */
@@ -67,12 +68,15 @@ interface VariableRow extends NoticeVariableDef {
   uid: number;
 }
 
-/** 事件里的变量：后端目录新增字段，本地按结构描述，避免依赖尚未落地的新类型 */
+/** 变量参考项：事件变量与全局自动变量共用（来源字段决定要不要手填） */
 interface EventVariableRef {
   key: string;
   label: string;
   description: string;
   example: string;
+  /** true = 后端按收件人资料自动补齐，管理员不用填 */
+  autoFilled?: boolean;
+  source?: string;
 }
 
 /** 事件目录项（只取变量参考区需要的字段） */
@@ -89,6 +93,8 @@ const props = defineProps<{
   events: NoticeEvent[];
   /** 与 events 同源的事件目录，单独一份本地类型，变量清单可缺省 */
   eventCatalog?: EventCatalogItem[];
+  /** 后端可用变量表（全局自动补齐 + 事件参数），缺省时退回事件目录 */
+  variableCatalog?: NoticeVariableCatalog | null;
   defaultChannel?: string;
 }>();
 const emit = defineEmits<{
@@ -188,19 +194,33 @@ initForm();
  */
 const referenceSource = ref('');
 
-/** 预置了变量的事件，供管理员切换查看（自动事件通常带变量） */
-const variableSources = computed(() =>
-  (props.eventCatalog || [])
+/** 预置了变量的事件，供管理员切换查看；优先用后端变量表（含来源/自动补齐标记） */
+const variableSources = computed(() => {
+  const fromCatalog = (props.variableCatalog?.events || []).filter(event => event.variables.length > 0);
+  if (fromCatalog.length) {
+    return fromCatalog.map(event => ({ code: event.code, label: event.label, variables: event.variables as EventVariableRef[] }));
+  }
+  return (props.eventCatalog || [])
     .filter(event => Array.isArray(event.variables) && event.variables.length > 0)
-    .map(event => ({ code: event.code, label: event.label, variables: event.variables as EventVariableRef[] }))
-);
+    .map(event => ({ code: event.code, label: event.label, variables: event.variables as EventVariableRef[] }));
+});
 
 const referenceEvent = computed(
   () => variableSources.value.find(source => source.code === referenceSource.value) || null
 );
 
-/** 当前列出的变量：选中事件用它的预置变量，否则用模板自己声明的 */
+/** 当前列出的变量：全局表 / 选中事件 / 模板自己声明 */
 const referenceVariables = computed<EventVariableRef[]>(() => {
+  if (referenceSource.value === '__global__') {
+    return (props.variableCatalog?.global || []).map(item => ({
+      key: item.key,
+      label: item.label,
+      description: item.description,
+      example: item.example,
+      autoFilled: item.autoFilled,
+      source: item.source
+    }));
+  }
   if (referenceEvent.value) return referenceEvent.value.variables;
   return form.variableDefs
     .filter(row => row.key.trim())
@@ -651,10 +671,11 @@ async function doRollback(version: number): Promise<void> {
           <header class="tpl-editor__refvars-head">
             <span>
               可用变量
-              <span class="field__hint">· 自动事件按用户资料填入，手动发送可在发送页覆盖</span>
+              <span class="field__hint">· 「自动补齐」变量由系统按收件人填入，不用手填</span>
             </span>
             <select v-model="referenceSource" class="select tpl-editor__refvars-select" aria-label="选择变量来源">
               <option value="">本模板声明的变量</option>
+              <option value="__global__">全局变量（自动补齐）</option>
               <option v-for="source in variableSources" :key="source.code" :value="source.code" :title="source.code">
                 {{ source.label }}
               </option>
@@ -667,6 +688,7 @@ async function doRollback(version: number): Promise<void> {
             <div class="tpl-refvars__row tpl-refvars__row--head">
               <span>显示名</span>
               <span>变量名</span>
+              <span>来源</span>
               <span>说明</span>
               <span>示例值</span>
               <span>操作</span>
@@ -674,6 +696,7 @@ async function doRollback(version: number): Promise<void> {
             <div v-for="item in referenceVariables" :key="item.key" class="tpl-refvars__row">
               <span class="tpl-refvars__label">{{ item.label || item.key }}</span>
               <code class="tpl-refvars__key mono" :title="item.key">{{ item.key }}</code>
+              <span class="tpl-refvars__source">{{ item.autoFilled ? '自动补齐' : '发送时填' }}</span>
               <span class="tpl-refvars__desc">{{ item.description || '—' }}</span>
               <span class="tpl-refvars__example mono">{{ item.example || '—' }}</span>
               <span class="tpl-refvars__actions">
@@ -696,7 +719,7 @@ async function doRollback(version: number): Promise<void> {
               </span>
             </div>
           </div>
-          <p v-else class="tpl-refvars__empty">当前没有可用变量。可在上方切换事件，或先在下方变量表里声明变量。</p>
+          <p v-else class="tpl-refvars__empty">当前没有可用变量。可在上方切换到「全局变量」或某个事件，也可以先在下方变量表里声明。</p>
         </section>
 
         <!-- 变量表：横跨编辑台，给每列留够空间 -->
@@ -1105,13 +1128,19 @@ async function doRollback(version: number): Promise<void> {
 
 .tpl-refvars__row {
   display: grid;
-  grid-template-columns: minmax(70px, 0.8fr) minmax(80px, 0.9fr) minmax(0, 1.8fr) minmax(70px, 0.9fr) auto;
+  grid-template-columns: minmax(70px, 0.8fr) minmax(80px, 0.9fr) minmax(66px, 0.75fr) minmax(0, 1.8fr) minmax(70px, 0.9fr) auto;
   gap: 8px;
   align-items: center;
   padding: 6px 8px;
   border-radius: var(--mauth-radius-sm);
   background: var(--mauth-surface);
   font-size: 11.5px;
+}
+
+.tpl-refvars__source {
+  color: var(--mauth-text-soft);
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .tpl-refvars__row--head {

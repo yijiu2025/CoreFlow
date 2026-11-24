@@ -128,6 +128,26 @@ export interface NoticeVariableDef {
   example: string;
 }
 
+/** 可用变量表中的一项：全局自动补齐 / 事件参数手填 */
+export interface NoticeVariableCatalogItem {
+  key: string;
+  label: string;
+  description: string;
+  example: string;
+  defaultValue?: string;
+  required?: boolean;
+  source: 'user' | 'event';
+  autoFilled: boolean;
+}
+
+/** 可用变量表：模板编辑器与发送页共用的字典（后端 constants 单一来源） */
+export interface NoticeVariableCatalog {
+  global: NoticeVariableCatalogItem[];
+  sources: Array<{ id: string; label: string }>;
+  events: Array<{ code: string; label: string; variables: NoticeVariableCatalogItem[] }>;
+  note: string;
+}
+
 /** 正文格式（markdown 在站内以纯文本回退展示，不注入 HTML） */
 export type NoticeTemplateFormat = 'text' | 'markdown';
 
@@ -292,6 +312,11 @@ export function rollbackNoticeTemplate(id: number, version: number): Promise<Not
 /** 事件清单 + 全局默认渠道 */
 export function getNoticeEvents(): Promise<NoticeEventCatalog> {
   return get(`${BASE}/events`);
+}
+
+/** 可用变量表（模板编辑器「可用变量」与发送页变量说明共用） */
+export function getNoticeVariables(): Promise<NoticeVariableCatalog> {
+  return get(`${BASE}/variables`);
 }
 
 /** 保存某事件的路由表（全量替换；旧 subscriptions 映射仍兼容） */

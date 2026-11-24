@@ -68,6 +68,7 @@ import {
   getNoticeChannelConfig,
   getNoticeChannels,
   getNoticeEvents,
+  getNoticeVariables,
   createNoticeEventDef,
   listNoticeEventDefs,
   removeNoticeEventDef,
@@ -106,7 +107,8 @@ import type {
   NoticeTier,
   NoticeTemplate,
   NoticeTemplateFormat,
-  NoticeTemplateInput
+  NoticeTemplateInput,
+  NoticeVariableCatalog
 } from '@/api/notice-center';
 
 type TabKey = 'channels' | 'templates' | 'events' | 'governance' | 'send' | 'logs';
@@ -167,6 +169,9 @@ function channelLabels(ids: string[]): string {
 }
 
 /* ── 模板 ─────────────────────────────────────────────────── */
+
+/** 可用变量字典：模板编辑器参考区与发送页变量说明共用，后端常量单一来源 */
+const variableCatalog = ref<NoticeVariableCatalog | null>(null);
 
 const templates = ref<NoticeTemplate[]>([]);
 const templateFilter = ref('');
@@ -716,6 +721,15 @@ const sendVarFields = computed<SendVarField[]>(() => {
 });
 const sendVariables = computed(() => sendVarFields.value.map(item => item.key));
 
+/** 明确告诉管理员：用户资料类变量系统会自动补，不用在这里手填 */
+const autoVariableHint = computed(() => {
+  const all = variableCatalog.value?.global || [];
+  const auto = all.filter(item => item.autoFilled);
+  if (!auto.length) return '';
+  const keys = auto.slice(0, 5).map(item => item.key).join(' / ');
+  return `${keys} 等 ${auto.length} 个用户资料变量由系统按收件人自动补齐，不用手填；这里只填事件参数。`;
+});
+
 /** 已填写的变量（供预览替换）；payload 非法时不渲染成脏数据 */
 const parsedPayload = computed<Record<string, unknown>>(() => {
   try {
@@ -1189,6 +1203,15 @@ async function loadTemplates(channel?: string): Promise<void> {
     templates.value = res.rows;
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '模板加载失败');
+  }
+}
+
+/** 可用变量表：失败不影响主流程，编辑器退回「本模板声明的变量」 */
+async function loadVariables(): Promise<void> {
+  try {
+    variableCatalog.value = await getNoticeVariables();
+  } catch {
+    /* 字典只是辅助信息，加载失败不打断通知配置 */
   }
 }
 
@@ -1899,6 +1922,7 @@ watch(sendEventCode, code => {
 
 onMounted(async () => {
   try {
+    await loadVariables();
     await loadChannels();
     await loadConfig(activeChannel.value);
   } catch (err) {
@@ -2698,6 +2722,7 @@ onMounted(async () => {
                     </button>
                   </div>
                 </div>
+                <p v-if="autoVariableHint" class="send-hint send-hint--auto">{{ autoVariableHint }}</p>
                 <div v-if="payloadMode === 'form'" class="send-vars">
                   <div v-for="field in sendVarFields" :key="field.key" class="field send-var">
                     <span class="field__label send-var__label">
@@ -3469,6 +3494,7 @@ onMounted(async () => {
       :channels="channels"
       :events="events"
       :event-catalog="events"
+      :variable-catalog="variableCatalog"
       :default-channel="activeChannel"
       @close="templateDialog = false"
       @saved="onTemplateSaved"
