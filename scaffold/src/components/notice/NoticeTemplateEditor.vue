@@ -192,7 +192,7 @@ initForm();
  * '' = 看当前模板自己声明的变量；选某个事件 = 看它的预置变量契约。
  * 🔴 模板已不绑定事件码，所以不再随 code 自动切换；管理员用下拉自主选择参考哪组变量。
  */
-const referenceSource = ref('');
+const referenceSource = ref('__global__');
 
 /** 预置了变量的事件，供管理员切换查看；优先用后端变量表（含来源/自动补齐标记） */
 const variableSources = computed(() => {
@@ -247,26 +247,22 @@ function insertReferenceVariable(item: EventVariableRef): void {
   if (key) insertAtCursor(`{{${key}}}`);
 }
 
-/** 一键登记到变量表：默认值取示例值，省得管理员手敲 */
-function registerReferenceVariable(item: EventVariableRef): void {
-  const key = item.key.trim();
-  if (!key) return;
-  if (form.variableDefs.some(row => row.key.trim() === key)) {
-    toast.push(`变量「${item.label || key}」已经在表里了`);
-    return;
+/** 识别用户资料 / 事件变量，正文里一旦插入就用目录补齐变量表说明。 */
+function catalogVariable(key: string): EventVariableRef | null {
+  const global = (props.variableCatalog?.global || []).find(item => item.key === key);
+  if (global) return global;
+  for (const event of props.variableCatalog?.events || []) {
+    const match = event.variables.find(item => item.key === key);
+    if (match) return match;
   }
-  const example = item.example.trim();
-  form.variableDefs.push(
-    makeRow({
-      key,
-      label: item.label || key,
-      description: item.description || '',
-      defaultValue: example,
-      required: false,
-      example
-    })
-  );
-  toast.push(`已添加变量「${item.label || key}」`);
+  return null;
+}
+
+function variableOrigin(key: string): string {
+  const variable = catalogVariable(key);
+  if (variable?.autoFilled) return '系统自动填充';
+  if (variable?.source === 'event') return '事件数据';
+  return '自定义';
 }
 
 /* ── 正文排版工具栏 ─────────────────────────────────────── */
@@ -364,8 +360,16 @@ watch(
   keys => {
     for (const key of keys) {
       if (form.variableDefs.some(row => row.key.trim() === key)) continue;
+      const source = catalogVariable(key);
       form.variableDefs.push(
-        makeRow({ key, label: key, description: '', defaultValue: '', required: false, example: '' })
+        makeRow({
+          key,
+          label: source?.label || key,
+          description: source?.description || '',
+          defaultValue: '',
+          required: false,
+          example: source?.example || ''
+        })
       );
     }
   },
@@ -671,7 +675,7 @@ async function doRollback(version: number): Promise<void> {
           <header class="tpl-editor__refvars-head">
             <span>
               可用变量
-              <span class="field__hint">· 「自动补齐」变量由系统按收件人填入，不用手填</span>
+              <span class="field__hint">· 系统资料按收件人填充；业务变量由事件或本次发送提供</span>
             </span>
             <select v-model="referenceSource" class="select tpl-editor__refvars-select" aria-label="选择变量来源">
               <option value="">本模板声明的变量</option>
@@ -682,7 +686,7 @@ async function doRollback(version: number): Promise<void> {
             </select>
           </header>
 
-          <p class="tpl-editor__refvars-example">用法示例：{{ usageExample }}</p>
+          <p class="tpl-editor__refvars-example">{{ referenceSource === '__global__' ? '系统资料变量会按每位收件人自动填入；模板里只需写占位符，不用填写真实值。' : referenceEvent ? '事件变量由自动钩子的业务数据提供；手动发送时由操作人填写本次的值。' : '写入正文的占位符会自动登记到下面的变量表。' }}<span> 示例：{{ usageExample }}</span></p>
 
           <div v-if="referenceVariables.length" class="tpl-refvars">
             <div class="tpl-refvars__row tpl-refvars__row--head">
@@ -696,7 +700,7 @@ async function doRollback(version: number): Promise<void> {
             <div v-for="item in referenceVariables" :key="item.key" class="tpl-refvars__row">
               <span class="tpl-refvars__label">{{ item.label || item.key }}</span>
               <code class="tpl-refvars__key mono" :title="item.key">{{ item.key }}</code>
-              <span class="tpl-refvars__source">{{ item.autoFilled ? '自动补齐' : '发送时填' }}</span>
+              <span class="tpl-refvars__source">{{ item.autoFilled ? '系统自动填充' : '事件/发送参数' }}</span>
               <span class="tpl-refvars__desc">{{ item.description || '—' }}</span>
               <span class="tpl-refvars__example mono">{{ item.example || '—' }}</span>
               <span class="tpl-refvars__actions">
@@ -708,24 +712,16 @@ async function doRollback(version: number): Promise<void> {
                 >
                   插入
                 </button>
-                <button
-                  class="btn btn--ghost btn--sm"
-                  type="button"
-                  :title="`登记 ${item.label || item.key} 到变量表`"
-                  @click="registerReferenceVariable(item)"
-                >
-                  ＋登记
-                </button>
               </span>
             </div>
           </div>
-          <p v-else class="tpl-refvars__empty">当前没有可用变量。可在上方切换到「全局变量」或某个事件，也可以先在下方变量表里声明。</p>
+          <p v-else class="tpl-refvars__empty">当前来源没有变量；可切换来源查看，或在正文中写 <code v-text="'{{key}}'" />，系统会自动登记。</p>
         </section>
 
         <!-- 变量表：横跨编辑台，给每列留够空间 -->
         <section class="tpl-editor__vars">
           <header class="tpl-editor__vars-head">
-            <span>变量表<span class="field__hint"> · 正文里用到的变量都要在这里登记</span></span>
+            <span>模板变量<span class="field__hint"> · 正文占位符会自动登记；系统与事件变量会带入目录说明</span></span>
             <button class="btn btn--ghost btn--sm" type="button" @click="addVariable">
               <Plus :size="14" /> 添加变量
             </button>
@@ -745,6 +741,7 @@ async function doRollback(version: number): Promise<void> {
               <label class="tpl-vars__field">
                 <span class="tpl-vars__mobile-label">变量名</span>
                 <input v-model="row.key" class="input mono" type="text" placeholder="name" aria-label="变量名" />
+                <small :class="['tpl-vars__origin', { 'is-auto': variableOrigin(row.key) === '系统自动填充' }]">{{ row.key ? variableOrigin(row.key) : '填写变量名' }}</small>
               </label>
               <label class="tpl-vars__field">
                 <span class="tpl-vars__mobile-label">显示名</span>
@@ -783,7 +780,7 @@ async function doRollback(version: number): Promise<void> {
               </div>
             </div>
             <p v-if="form.variableDefs.length === 0" class="tpl-vars__empty">
-              还没有变量。正文里需要替换的位置用双花括号包住变量名，再在这里添加同名的一行。
+              还没有模板变量。正文里写 <code v-text="'{{key}}'" /> 后会自动登记；系统资料变量不需要手工添加。
             </p>
           </div>
 
@@ -1238,6 +1235,26 @@ async function doRollback(version: number): Promise<void> {
 /* 桌面：字段容器不参与布局，输入直接落进父 grid，列宽与表头保持一致 */
 .tpl-vars__field {
   display: contents;
+}
+
+.tpl-vars__field:first-child {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tpl-vars__origin {
+  overflow: hidden;
+  color: var(--mauth-text-soft);
+  font-size: 10px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tpl-vars__origin.is-auto {
+  color: var(--mauth-success, #18875b);
 }
 
 .tpl-vars__mobile-label {

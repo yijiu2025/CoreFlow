@@ -8,7 +8,7 @@
  * @author yijiu2025
  * @since 2026-11-23
  */
-import { get, post } from './http';
+import { get, post, put } from './http';
 import type { NoticeCardAction } from './notice-center';
 
 const BASE = '/notice/v1/send';
@@ -94,6 +94,11 @@ export function saveNoticeDraft(config: NoticeSendConfig): Promise<{ batch: Noti
   return post(`${BASE}/drafts`, { config });
 }
 
+/** 更新尚未提交审批或发送的草稿 */
+export function updateNoticeDraft(id: number, config: NoticeSendConfig): Promise<{ batch: NoticeBatchRow }> {
+  return put(`${BASE}/batches/${id}`, { config });
+}
+
 /** 定时发送：scheduledAt 为 ISO 时间串，后端只接受未来时间 */
 export function scheduleNoticeSend(
   config: NoticeSendConfig,
@@ -142,6 +147,80 @@ export function listBatchReceipts(
   id: number
 ): Promise<{ rows: NoticeReceiptRow[]; total: number; readCount: number }> {
   return get(`${BASE}/batches/${id}/receipts`);
+}
+
+/** 审批结论 */
+export type NoticeApprovalStatus = 'pending' | 'approved' | 'rejected';
+
+/** 批次审批记录行（事件码与来源由后端关联批次返回） */
+export interface NoticeBatchApprovalRow {
+  id: number;
+  batchId: number;
+  status: NoticeApprovalStatus;
+  reason: string | null;
+  reviewNote: string | null;
+  requestedBy: number | null;
+  reviewedBy: number | null;
+  eventCode: string;
+  source: string;
+  batch: {
+    id: number;
+    status: NoticeBatchStatus;
+    scheduledAt: string | null;
+    createdBy: number | null;
+    config: NoticeSendConfig;
+    templatePreview: Pick<NoticeTemplateApprovalRow, 'id' | 'name' | 'subject' | 'body' | 'format'> | null;
+    summary: NoticeBatchSummary;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 模板审批记录行（只含真正提交过的模板） */
+export interface NoticeTemplateApprovalRow {
+  id: number;
+  name: string;
+  subject: string | null;
+  body: string;
+  format: 'text' | 'markdown';
+  language: string;
+  version: number;
+  status: 'draft' | 'pending' | 'published' | 'rejected';
+  reviewNote: string | null;
+  reviewedBy: number | null;
+  submittedAt: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 审批记录分页 */
+export interface NoticeApprovalPage<T> {
+  rows: T[];
+  total: number;
+  pageNum: number;
+  pageSize: number;
+}
+
+/** 审批记录查询参数（批次与模板各自分页） */
+export interface NoticeApprovalQuery {
+  status?: NoticeApprovalStatus;
+  eventCode?: string;
+  from?: string;
+  to?: string;
+  templateStatus?: NoticeTemplateApprovalRow['status'];
+  pageNum?: number;
+  pageSize?: number;
+  templatePageNum?: number;
+  templatePageSize?: number;
+}
+
+/** 审批记录：批次审批单 + 模板审批，两块各自分页 */
+export function listNoticeApprovals(query: NoticeApprovalQuery = {}): Promise<{
+  batchApprovals: NoticeApprovalPage<NoticeBatchApprovalRow>;
+  templateApprovals: NoticeApprovalPage<NoticeTemplateApprovalRow>;
+}> {
+  return get(`${BASE}/approvals`, query as Record<string, unknown>);
 }
 
 /** 送达统计（可按时间窗过滤，ISO 时间串） */

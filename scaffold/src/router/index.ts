@@ -137,7 +137,19 @@ const routes: RouteRecordRaw[] = [
         path: 'system/notice',
         name: 'system-notice',
         component: () => import('@/views/system/NoticeConfig.vue'),
-        meta: { title: '通知配置', permission: 'notice:config:read' }
+        meta: {
+          title: '通知中心',
+          anyPermission: ['notice:config:read', 'notice:config:update', 'notice:template:read', 'notice:template:write', 'notice:send', 'notice:approve']
+        }
+      },
+      {
+        path: 'system/notice-approvals',
+        name: 'system-notice-approvals',
+        component: () => import('@/views/system/NoticeApprovals.vue'),
+        meta: {
+          title: '通知审批',
+          anyPermission: ['notice:approve', 'notice:send', 'notice:config:read', 'notice:template:read', 'notice:template:write']
+        }
       },
       {
         path: 'system/dept',
@@ -334,7 +346,11 @@ router.beforeEach(async to => {
   }
 
   const permission = to.meta?.permission as string | undefined;
-  if (permission && !auth.hasPermission(permission)) {
+  const anyPermissions = to.meta?.anyPermission as string[] | undefined;
+  const hasPageAccess = anyPermissions?.length
+    ? anyPermissions.some(code => auth.hasPermission(code))
+    : !permission || auth.hasPermission(permission);
+  if (!hasPageAccess) {
     /*
      * 带上页面名：权限被撤销后，用户刷新旧链接/点收藏都会落到这里。
      * 只说"没有权限"会让人以为是系统坏了 —— 点明是哪个页面才知道该找谁开。
