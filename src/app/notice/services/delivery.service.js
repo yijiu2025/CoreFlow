@@ -313,7 +313,8 @@ async function writeInAppMessage({
   images = [],
   batchId = null,
   rawText = false,
-  cardActions = []
+  cardActions = [],
+  expiresAt = null
 }) {
   try {
     await noticeCenterDao.createMessage({
@@ -325,7 +326,8 @@ async function writeInAppMessage({
       forcePopup,
       images,
       batchId,
-      cardActions
+      cardActions,
+      expiresAt
     });
     return { ok: true };
   } catch (err) {
@@ -350,7 +352,8 @@ async function writeLog(entry) {
       error: entry.error ? String(entry.error).slice(0, 500) : null,
       eventCode: entry.eventCode,
       channel: entry.channel,
-      batchId: entry.batchId ?? null
+      batchId: entry.batchId ?? null,
+      source: entry.source || 'manual'
     });
     return log?.id ?? null;
   } catch (err) {
@@ -541,10 +544,17 @@ async function send({
   language = '',
   batchId = null,
   retryPairs = null,
-  cardActions = []
+  cardActions = [],
+  ttlMinutes = null,
+  source = 'manual'
 } = {}) {
   // 自定义事件在库里，getEvent 是同步 Map：发送前先把注册表对齐到库
   await ensureLoaded();
+  // 通知有效期：ttlMinutes 为正时算出过期时刻；不传/非正数 = 永不过期
+  const ttl = Number(ttlMinutes);
+  const expiresAt = Number.isFinite(ttl) && ttl > 0 ? new Date(Date.now() + ttl * 60 * 1000) : null;
+  // 本批次所有日志统一打来源标记，避免每处调用重复传参
+  const logDelivery = entry => writeLog({ ...entry, source });
   const safeCardActions = normalizeCardActions(cardActions);
   const summary = {
     eventCode,
@@ -803,7 +813,7 @@ async function send({
 
         if (!delivery.implemented) {
           summary.failed += 1;
-          await writeLog({
+          await logDelivery({
             eventCode,
             channel: delivery.channel,
             userId,
@@ -817,7 +827,7 @@ async function send({
 
         if (!user) {
           summary.failed += 1;
-          await writeLog({
+          await logDelivery({
             eventCode,
             channel: delivery.channel,
             userId,
@@ -837,7 +847,7 @@ async function send({
           delivery.channel !== 'feishu'
         ) {
           summary.failed += 1;
-          await writeLog({
+          await logDelivery({
             eventCode,
             channel: delivery.channel,
             userId,
@@ -880,7 +890,7 @@ async function send({
             delivery.channel === IN_APP_CHANNEL ? message.body : appendImagesToHtml(renderedBody, mailImageUrls);
         } catch (err) {
           summary.failed += 1;
-          await writeLog({
+          await logDelivery({
             eventCode,
             channel: delivery.channel,
             userId,
@@ -898,7 +908,7 @@ async function send({
          */
         const pendingLogId =
           delivery.channel === 'email'
-            ? await writeLog({
+            ? await logDelivery({
                 eventCode,
                 channel: delivery.channel,
                 userId,
@@ -919,7 +929,8 @@ async function send({
                 images: safeImages,
                 batchId: summary.batchId,
                 rawText: isMarkdown,
-                cardActions: safeCardActions
+                cardActions: safeCardActions,
+                expiresAt
               })
             : await sendViaChannel(delivery.channel, {
                 target: deliveryTarget,
@@ -944,7 +955,8 @@ async function send({
             userId,
             target: deliveryTarget,
             batchId: summary.batchId,
-            status: 'sent'
+            status: 'sent',
+            source
           });
         } else {
           summary.failed += 1;
@@ -955,7 +967,8 @@ async function send({
             target: deliveryTarget,
             batchId: summary.batchId,
             status: 'failed',
-            error: result.error
+            error: result.error,
+            source
           });
         }
       }

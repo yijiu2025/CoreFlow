@@ -41,6 +41,7 @@ async function registerLogRoutes(fastify) {
         type: 'object',
         properties: {
           status: { type: 'string', enum: LOG_STATUSES },
+          source: { type: 'string', enum: ['manual', 'auto', 'module'] },
           channel: { type: 'string', maxLength: 32 },
           eventCode: { type: 'string', maxLength: 64 },
           dateFrom: { type: 'string', maxLength: 40 },
@@ -56,6 +57,7 @@ async function registerLogRoutes(fastify) {
       await ensureLoaded();
       const {
         status,
+        source = '',
         channel = '',
         eventCode = '',
         dateFrom = '',
@@ -67,6 +69,7 @@ async function registerLogRoutes(fastify) {
       } = request.query;
       const { rows, total } = await noticeCenterDao.pageDeliveryLogs({
         status,
+        source,
         channel,
         eventCode,
         dateFrom,
@@ -85,6 +88,7 @@ async function registerLogRoutes(fastify) {
           eventLabel: getEvent(plain.eventCode)?.label || plain.eventCode,
           channel: plain.channel,
           channelLabel: getChannel(plain.channel)?.label || plain.channel,
+          source: plain.source || 'manual',
           userId: plain.userId,
           target: plain.target,
           status: plain.status,

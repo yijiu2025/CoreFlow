@@ -41,7 +41,7 @@ async function triggerWelcomeNotice(user) {
     const template = await findForEvent('user.created', 'email');
     if (!template) return;
     const { send } = await import('../../../app/notice/services/delivery.service.js');
-    await send({ eventCode: 'user.created', userIds: [user.id], payload: {} });
+    await send({ eventCode: 'user.created', userIds: [user.id], payload: {}, source: 'auto' });
   } catch (err) {
     // 通知是注册后的附加动作，任何异常都只记日志
     log.warn('[WelcomeNotice] 注册欢迎通知发送失败:', err);

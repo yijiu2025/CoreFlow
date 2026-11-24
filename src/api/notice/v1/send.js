@@ -85,7 +85,11 @@ async function registerSendRoutes(fastify) {
           },
           origin: { type: 'string', maxLength: 200 },
           /** 模板语言：未命中时由 DAO 回落 zh-CN */
-          language: { type: 'string', minLength: 1, maxLength: 32 }
+          language: { type: 'string', minLength: 1, maxLength: 32 },
+          /** 通知有效期（分钟）：正数=到期后各查询入口不再返回；不传=永不过期 */
+          ttlMinutes: { type: 'integer', minimum: 1, maximum: 525600 },
+          /** 发送来源：manual=手动 / auto=自动事件 / module=业务模块 */
+          source: { type: 'string', enum: ['manual', 'auto', 'module'] }
         }
       }
     },
@@ -101,7 +105,9 @@ async function registerSendRoutes(fastify) {
         channels = null,
         images = [],
         cardActions = [],
-        language = ''
+        language = '',
+        ttlMinutes = null,
+        source = 'manual'
       } = request.body;
       /*
        * 邮件正文里的图片要绝对地址。优先用请求头推导 origin（部署在反代后能拿到外网域名），
@@ -136,7 +142,9 @@ async function registerSendRoutes(fastify) {
         images,
         cardActions,
         origin,
-        language
+        language,
+        ttlMinutes,
+        source
       });
       if (summary.error && summary.total === 0) {
         return reply.result.fail(summary.error, summary);

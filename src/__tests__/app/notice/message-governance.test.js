@@ -63,7 +63,8 @@ class FakeModel {
 
 /** 模拟 Sequelize 的 where 条件 */
 function matchValue(value, cond) {
-  if (cond === null || cond === undefined) return value === cond;
+  if (cond === null) return value === null || value === undefined; // 数据库 NULL 在内存行里可能是 undefined
+  if (cond === undefined) return true;
   if (typeof cond === 'object' && !Array.isArray(cond) && cond instanceof Date === false) {
     const symbols = Object.getOwnPropertySymbols(cond);
     if (symbols.length > 0) {
@@ -72,6 +73,7 @@ function matchValue(value, cond) {
         if (symbol === Op.in) return operand.map(String).includes(String(value));
         if (symbol === Op.lte) return value != null && new Date(value) <= new Date(operand);
         if (symbol === Op.gte) return value != null && new Date(value) >= new Date(operand);
+        if (symbol === Op.gt) return value != null && new Date(value) > new Date(operand);
         if (symbol === Op.ne) return value !== operand && String(value) !== String(operand);
         if (symbol === Op.or) return operand.some(sub => matchValue(value, sub));
         if (symbol === Op.between) return value >= operand[0] && value <= operand[1];
@@ -93,6 +95,7 @@ function match(row, where = {}) {
     const cond = where[key];
     if (typeof key === 'symbol') {
       if (key === Op.or && !cond.some(sub => match(row, sub))) return false;
+      if (key === Op.and && !cond.every(sub => match(row, sub))) return false;
       continue;
     }
     if (!matchValue(row[key], cond)) return false;
@@ -100,10 +103,13 @@ function match(row, where = {}) {
   return true;
 }
 
+const deliveryLogModel = new FakeModel('NoticeDeliveryLog');
 const models = {
   NoticeMessage: new FakeModel('NoticeMessage'),
   NoticeSendBatch: new FakeModel('NoticeSendBatch'),
-  NoticeDeliveryLog: new FakeModel('NoticeDeliveryLog'),
+  NoticeDeliveryLog: deliveryLogModel,
+  // DAO 用带命名空间的名字取投递日志模型；两者必须指向同一实例
+  'notice.NoticeDeliveryLog': deliveryLogModel,
   User: new FakeModel('User')
 };
 
@@ -293,5 +299,99 @@ describe('强弹延后', () => {
 
     models.NoticeMessage.rows[0].popupSnoozedUntil = new Date(Date.now() - 1000);
     expect((await dao.listPopupMessages(1)).map(row => row.id)).toEqual([1]);
+  });
+});
+
+describe('消息有效期：过期消息各入口都拉不到', () => {
+  function seedExpiry() {
+    models.NoticeMessage.rows = [
+      {
+        id: 1,
+        userId: 1,
+        eventCode: 'system.alert',
+        title: '未过期',
+        body: '',
+        readAt: null,
+        forcePopup: true,
+        popupConfirmedAt: null,
+        popupSnoozedUntil: null,
+        deletedAt: null,
+        expiresAt: new Date(Date.now() + 60 * 1000),
+        images: [],
+        conversationId: '',
+        savedAt: null,
+        cardActions: [],
+        createdAt: new Date()
+      },
+      {
+        id: 2,
+        userId: 1,
+        eventCode: 'system.alert',
+        title: '已过期',
+        body: '',
+        readAt: null,
+        forcePopup: true,
+        popupConfirmedAt: null,
+        popupSnoozedUntil: null,
+        deletedAt: null,
+        expiresAt: new Date(Date.now() - 60 * 1000),
+        images: [],
+        conversationId: '',
+        savedAt: null,
+        cardActions: [],
+        createdAt: new Date()
+      }
+    ];
+  }
+
+  it('listMessages / countUnreadMessages / listPopupMessages / listConversations 都排除过期消息', async () => {
+    seedExpiry();
+    expect((await dao.listMessages(1)).rows.map(row => row.id)).toEqual([1]);
+    expect(await dao.countUnreadMessages(1)).toBe(1);
+    expect((await dao.listPopupMessages(1)).map(row => row.id)).toEqual([1]);
+    expect((await dao.listConversations(1)).total).toBe(1);
+  });
+
+  it('expiresAt 为 null 的消息永不过期', async () => {
+    models.NoticeMessage.rows = [
+      {
+        id: 3,
+        userId: 1,
+        eventCode: 'system.alert',
+        title: '永久',
+        body: '',
+        readAt: null,
+        forcePopup: false,
+        popupConfirmedAt: null,
+        popupSnoozedUntil: null,
+        deletedAt: null,
+        expiresAt: null,
+        images: [],
+        conversationId: '',
+        savedAt: null,
+        cardActions: [],
+        createdAt: new Date()
+      }
+    ];
+    expect((await dao.listMessages(1)).rows.map(row => row.id)).toEqual([3]);
+  });
+
+  it('pageDeliveryLogs 按 source 精确筛选，不传则全部', async () => {
+    models.NoticeDeliveryLog.rows = [
+      { id: 1, eventCode: 'user.created', channel: 'email', source: 'auto', status: 'sent', createdAt: new Date() },
+      {
+        id: 2,
+        eventCode: 'admin.announcement',
+        channel: 'email',
+        source: 'manual',
+        status: 'sent',
+        createdAt: new Date()
+      },
+      { id: 3, eventCode: 'system.alert', channel: 'inapp', source: 'module', status: 'sent', createdAt: new Date() }
+    ];
+    const auto = await dao.pageDeliveryLogs({ source: 'auto', pageSize: 20 });
+    expect(auto.rows.map(row => row.id)).toEqual([1]);
+    expect(auto.total).toBe(1);
+    expect((await dao.pageDeliveryLogs({ pageSize: 20 })).total).toBe(3);
   });
 });

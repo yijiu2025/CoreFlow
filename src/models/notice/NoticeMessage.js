@@ -88,6 +88,12 @@ const defineNoticeMessage = (sequelize, DataTypes) => {
         field: 'deleted_at',
         comment: '软删时间；null = 未删除。不启用 paranoid，避免覆盖既有查询语义'
       },
+      expiresAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'expires_at',
+        comment: '消息过期时间；null = 永不过期，过期后各查询入口不再返回'
+      },
       images: {
         type: DataTypes.TEXT,
         allowNull: true,

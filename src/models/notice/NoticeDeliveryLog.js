@@ -23,6 +23,12 @@ const defineNoticeDeliveryLog = (sequelize, DataTypes) => {
         field: 'event_code',
         comment: '事件 code'
       },
+      source: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: 'manual',
+        comment: '发送来源：manual=手动 / auto=自动事件 / module=业务模块'
+      },
       channel: {
         type: DataTypes.STRING(32),
         allowNull: false,

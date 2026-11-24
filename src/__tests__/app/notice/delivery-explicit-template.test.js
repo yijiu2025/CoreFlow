@@ -213,3 +213,34 @@ describe('自动模式：路由命中模板才用它渲染', () => {
     expect(state.messages[0].body).toContain('管理员手动下发的通知');
   });
 });
+
+describe('通知有效期与发送来源', () => {
+  it('ttlMinutes 正数：站内消息带过期时刻，日志带 source', async () => {
+    const before = Date.now();
+    const summary = await send({
+      eventCode: 'admin.announcement',
+      userIds: [1],
+      channels: ['inapp'],
+      ttlMinutes: 60,
+      source: 'module'
+    });
+
+    expect(summary.sent).toBe(1);
+    const expires = new Date(state.messages[0].expiresAt).getTime();
+    expect(expires).toBeGreaterThanOrEqual(before + 60 * 60 * 1000 - 5000);
+    expect(expires).toBeLessThanOrEqual(Date.now() + 60 * 60 * 1000 + 5000);
+    expect(state.logs[0].source).toBe('module');
+  });
+
+  it('不传 ttlMinutes / source：消息永不过期，日志来源默认 manual', async () => {
+    const summary = await send({ eventCode: 'admin.announcement', userIds: [1], channels: ['inapp'] });
+    expect(summary.sent).toBe(1);
+    expect(state.messages[0].expiresAt).toBe(null);
+    expect(state.logs[0].source).toBe('manual');
+  });
+
+  it('ttlMinutes 非正数按永不过期处理', async () => {
+    await send({ eventCode: 'admin.announcement', userIds: [1], channels: ['inapp'], ttlMinutes: 0 });
+    expect(state.messages[0].expiresAt).toBe(null);
+  });
+});

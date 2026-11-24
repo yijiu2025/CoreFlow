@@ -24,6 +24,18 @@ const MAX_PAGE_SIZE = 200;
 /** 强弹稍后提醒次数上限：超过后必须确认，防止无限延后等于永不出现 */
 const MAX_POPUP_SNOOZES = 3;
 
+/**
+ * 消息未过期的查询条件：expires_at 为 null 表示永不过期
+ *
+ * 🔴 返回 Op.or 条件，调用处必须用 Op.and 包一层再挂到 where 上 ——
+ *    各列表自己还有 Op.or（关键词搜索 / 强弹延后），直接挂会互相覆盖。
+ */
+function notExpiredCondition() {
+  return {
+    [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gt]: new Date() } }]
+  };
+}
+
 class NoticeCenterDao {
   /* ── 模板 ────────────────────────────────────────────────── */
 
@@ -305,6 +317,7 @@ class NoticeCenterDao {
    */
   async pageDeliveryLogs({
     status,
+    source = '',
     channel = '',
     eventCode = '',
     dateFrom = '',
@@ -317,6 +330,7 @@ class NoticeCenterDao {
     const NoticeDeliveryLog = getModel('notice.NoticeDeliveryLog');
     const where = {};
     if (status) where.status = status;
+    if (source) where.source = String(source).slice(0, 16);
     if (channel) where.channel = String(channel).slice(0, 32);
     if (eventCode) where.eventCode = String(eventCode).slice(0, 64);
     // 与统计卡共用的时间窗：明细和统计必须同一口径，否则"近 7 天 95%"点进去对不上账
@@ -388,7 +402,8 @@ class NoticeCenterDao {
     images = [],
     batchId = null,
     conversationId = '',
-    cardActions = []
+    cardActions = [],
+    expiresAt = null
   }) {
     const NoticeMessage = getModel('NoticeMessage');
     const code = String(eventCode).slice(0, 64);
@@ -402,7 +417,8 @@ class NoticeCenterDao {
       batchId: batchId === null || batchId === undefined ? null : Number(batchId),
       // 同事件同批次聚成一个会话；直接发送没有批次就用事件码兜底
       conversationId: String(conversationId || `${code}|${batchId || 'direct'}`).slice(0, 80),
-      cardActions: Array.isArray(cardActions) ? cardActions.slice(0, 8) : []
+      cardActions: Array.isArray(cardActions) ? cardActions.slice(0, 8) : [],
+      expiresAt: expiresAt == null ? null : expiresAt
     });
   }
 
@@ -466,9 +482,11 @@ class NoticeCenterDao {
     if (conversationId) where.conversationId = String(conversationId).slice(0, 80);
 
     const kw = String(keyword || '').trim();
+    const andConditions = [notExpiredCondition()];
     if (kw) {
-      where[Op.or] = [{ title: { [Op.like]: `%${kw}%` } }, { body: { [Op.like]: `%${kw}%` } }];
+      andConditions.push({ [Op.or]: [{ title: { [Op.like]: `%${kw}%` } }, { body: { [Op.like]: `%${kw}%` } }] });
     }
+    where[Op.and] = andConditions;
 
     const { rows, count } = await NoticeMessage.findAndCountAll({
       where,
@@ -524,10 +542,13 @@ class NoticeCenterDao {
     if (unreadOnly) where.readAt = null;
     if (savedOnly) where.savedAt = { [Op.ne]: null };
     const kw = String(keyword || '').trim();
-    if (kw) where[Op.or] = [{ title: { [Op.like]: `%${kw}%` } }, { body: { [Op.like]: `%${kw}%` } }];
+    const andConditions = [notExpiredCondition()];
+    if (kw) {
+      andConditions.push({ [Op.or]: [{ title: { [Op.like]: `%${kw}%` } }, { body: { [Op.like]: `%${kw}%` } }] });
+    }
 
     const rows = await NoticeMessage.findAll({
-      where,
+      where: { ...where, [Op.and]: andConditions },
       order: [
         ['createdAt', 'DESC'],
         ['id', 'DESC']
@@ -590,7 +611,11 @@ class NoticeCenterDao {
    */
   async countUnreadMessages(userId) {
     const NoticeMessage = getModel('NoticeMessage');
-    return NoticeMessage.count({ where: { userId: Number(userId), readAt: null, deletedAt: null } });
+    return NoticeMessage.count({
+      where: {
+        [Op.and]: [{ userId: Number(userId), readAt: null, deletedAt: null }, notExpiredCondition()]
+      }
+    });
   }
 
   /**
@@ -631,8 +656,11 @@ class NoticeCenterDao {
         forcePopup: true,
         popupConfirmedAt: null,
         deletedAt: null,
-        // 未延后，或延后时间已到；未到期的 snooze 不能弹，否则"稍后再说"没有意义
-        [Op.or]: [{ popupSnoozedUntil: null }, { popupSnoozedUntil: { [Op.lte]: new Date() } }]
+        [Op.and]: [
+          notExpiredCondition(),
+          // 未延后，或延后时间已到；未到期的 snooze 不能弹，否则"稍后再说"没有意义
+          { [Op.or]: [{ popupSnoozedUntil: null }, { popupSnoozedUntil: { [Op.lte]: new Date() } }] }
+        ]
       },
       order: [['id', 'DESC']],
       limit: 3
