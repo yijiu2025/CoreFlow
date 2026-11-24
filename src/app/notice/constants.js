@@ -429,8 +429,110 @@ function getChannelSecretKeys(id) {
   return channel.fields.filter(field => field.secret).map(field => field.key);
 }
 
+/**
+ * 全局可用变量表（所有模板 / 所有事件通用）
+ *
+ * 🔴 这是前端「可用变量」的唯一来源：模板编辑器的变量参考区、发送页的变量说明
+ * 都读 `GET /notice/v1/variables`。这里列出的 autoFilled 变量必须与
+ * `variable-resolver.service.js` 实际补齐的字段一一对应 —— 新增一个自动补齐字段，
+ * 必须同步本表和 resolver，否则前端会展示一个永远为空的变量。
+ *
+ * autoFilled=true：投递层按收件人 userId 查库补齐，管理员不用手填；
+ * 手动发送时显式 payload 仍可覆盖（业务知道的特殊值优先）。
+ */
+const NOTICE_GLOBAL_VARIABLES = [
+  {
+    key: 'userId',
+    label: '用户 ID',
+    description: '收件人的数字主键',
+    example: '1024',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'uid',
+    label: '用户 UID',
+    description: '业务侧用户标识',
+    example: 'u_8f3a1b',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'username',
+    label: '用户名',
+    description: '收件人的用户名（网名）',
+    example: '张三',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'email',
+    label: '邮箱',
+    description: '收件人的邮箱地址',
+    example: 'zhangsan@example.com',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'phone',
+    label: '手机号',
+    description: '收件人绑定的手机号',
+    example: '13800138000',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'createdAt',
+    label: '注册时间',
+    description: '账号创建时间',
+    example: '2026-11-23 10:00:00',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'deptId',
+    label: '部门 ID',
+    description: '收件人所属部门 ID',
+    example: '12',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'dept',
+    label: '部门名称',
+    description: '收件人所属部门名称',
+    example: '研发部',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'appId',
+    label: '应用 ID',
+    description: '收件人注册来源应用 ID（当前统一为 GLOBAL）',
+    example: 'GLOBAL',
+    source: 'user',
+    autoFilled: true
+  },
+  {
+    key: 'app',
+    label: '应用名称',
+    description: '应用 ID 对应的展示名',
+    example: '全局',
+    source: 'user',
+    autoFilled: true
+  }
+];
+
+/** 变量来源：前端按此分组展示，避免把「自动补齐」和「要手填的」混在一起 */
+const NOTICE_VARIABLE_SOURCES = [
+  { id: 'user', label: '用户资料 · 自动补齐' },
+  { id: 'event', label: '事件参数 · 发送时填写' }
+];
+
 export {
   NOTICE_CHANNELS,
+  NOTICE_GLOBAL_VARIABLES,
+  NOTICE_VARIABLE_SOURCES,
   NOTICE_EVENTS,
   NOTICE_CHANNEL_IDS,
   NOTICE_EVENT_CODES,

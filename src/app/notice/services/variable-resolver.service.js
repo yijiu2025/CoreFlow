@@ -68,6 +68,7 @@ async function resolveUserVariables(userId, userRow = null) {
   const result = {
     username: plain.username ?? '',
     email: plain.email ?? '',
+    phone: plain.phone ?? '',
     uid: plain.uid ?? '',
     userId: plain.id ?? id,
     createdAt: formatDate(plain.createdAt)

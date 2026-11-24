@@ -35,6 +35,7 @@ const baseRow = {
   uid: 'uid-abc',
   username: '张三',
   email: 'zhangsan@example.com',
+  phone: '13800138000',
   dept_id: 3,
   createdAt: new Date('2026-11-23T10:00:00Z')
 };
@@ -50,6 +51,7 @@ describe('resolveUserVariables', () => {
     expect(vars).toMatchObject({
       username: '张三',
       email: 'zhangsan@example.com',
+      phone: '13800138000',
       uid: 'uid-abc',
       userId: 7,
       dept: '研发部',
