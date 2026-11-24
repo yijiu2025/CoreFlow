@@ -569,19 +569,18 @@ async function doRollback(version: number): Promise<void> {
               <div class="field">
                 <span class="field__label">编码<span class="field__required">*</span></span>
                 <input v-model="form.code" class="input mono" type="text" placeholder="例如 user.created" />
+                <select
+                  class="select tpl-editor__code-pick"
+                  :value="matchedEvent()?.code || ''"
+                  aria-label="从事件列表选择编码"
+                  @change="form.code = ($event.target as HTMLSelectElement).value || form.code"
+                >
+                  <option value="">自定义（手动输入）</option>
+                  <option v-for="event in props.events" :key="event.code" :value="event.code">
+                    {{ event.label }} · {{ event.code }}
+                  </option>
+                </select>
                 <span class="field__hint">自动发送时按此编码匹配事件；手动发送可以任意命名。</span>
-                <div class="tpl-editor__presets">
-                  <button
-                    v-for="event in props.events"
-                    :key="event.code"
-                    class="btn btn--ghost btn--sm"
-                    type="button"
-                    :title="`填入「${event.label}」（${event.code}）`"
-                    @click="form.code = event.code"
-                  >
-                    {{ event.label }}
-                  </button>
-                </div>
               </div>
 
               <div class="field">
@@ -720,12 +719,12 @@ async function doRollback(version: number): Promise<void> {
           </aside>
         </div>
 
-        <!-- 可用变量：按模板绑定的事件（与渠道）给出可直接用的变量 -->
+        <!-- 可用变量：按事件契约列出，自动发送时由变量引擎按用户资料补齐 -->
         <section class="tpl-editor__refvars">
           <header class="tpl-editor__refvars-head">
             <span>
               可用变量
-              <span class="field__hint">· 变量由触发事件自动填入，发送时不用手填；按当前渠道与事件列出</span>
+              <span class="field__hint">· 自动事件按用户资料填入，手动发送可在发送页覆盖</span>
             </span>
             <select v-model="referenceSource" class="select tpl-editor__refvars-select" aria-label="选择变量来源">
               <option value="">本模板声明的变量</option>
@@ -941,16 +940,8 @@ async function doRollback(version: number): Promise<void> {
   gap: 10px;
 }
 
-.tpl-editor__presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.tpl-editor__presets .btn {
-  padding: 2px 6px;
-  font-family: var(--mauth-font-mono, ui-monospace, monospace);
-  font-size: 10.5px;
+.tpl-editor__code-pick {
+  margin-top: 6px;
 }
 
 .tpl-editor__channels {
