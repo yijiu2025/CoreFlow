@@ -73,6 +73,11 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
         autoIncrement: true,
         comment: '主键自增 ID'
       },
+      name: {
+        type: DataTypes.STRING(64),
+        allowNull: false,
+        comment: '模板名称（管理页展示与版本快照引用）'
+      },
       subject: {
         type: DataTypes.STRING(200),
         allowNull: true,

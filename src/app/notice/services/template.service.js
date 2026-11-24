@@ -390,7 +390,8 @@ async function writeVersionSnapshot(template, createdBy = null) {
   await noticeCenterDao.createTemplateVersion({
     templateId: Number(plain.id),
     version: Number(plain.version || 1),
-    name: plain.name,
+    // 历史行可能在解耦期间没写入 name；快照表 name 非空，兜底避免整次保存失败
+    name: plain.name || plain.subject || '未命名模板',
     language: plain.language || 'zh-CN',
     subject: plain.subject ?? null,
     body: plain.body || '',
