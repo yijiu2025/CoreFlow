@@ -75,9 +75,7 @@ const service = await import('../../../app/notice/services/template.service.js')
 /** 构造一份合法模板输入 */
 function payload(overrides = {}) {
   return {
-    code: 'user.created',
     name: '欢迎邮件',
-    channel: 'email',
     subject: '欢迎 {{username}}',
     body: '你好，{{username}}！',
     variableDefs: [{ key: 'username', label: '用户名', example: '张三' }],
@@ -97,7 +95,7 @@ describe('模板版本与审批', () => {
     const created = await service.create(payload());
     expect(created).toMatchObject({ status: 'draft', version: 1, language: 'zh-CN' });
     expect(state.versions).toHaveLength(1);
-    expect(state.versions[0]).toMatchObject({ version: 1, status: 'draft', code: 'user.created' });
+    expect(state.versions[0]).toMatchObject({ version: 1, status: 'draft', name: '欢迎邮件' });
   });
 
   it('内容变更升版并回到草稿；只改 enabled 不升版', async () => {
@@ -148,41 +146,40 @@ describe('模板版本与审批', () => {
   });
 });
 
-describe('模板多渠道（策略 A：code+language 唯一，channel 存数组）', () => {
-  it('创建时可绑多个渠道，存的是数组而非单值', async () => {
-    const created = await service.create(payload({ channel: ['email', 'inapp'] }));
-    expect(created.channel).toEqual(['email', 'inapp']);
-    // 版本快照也要带上完整渠道数组，回滚才不会丢渠道
-    expect(state.versions[0].channel).toEqual(['email', 'inapp']);
+describe('纯内容模板：不绑定编码与渠道', () => {
+  it('新建不需要 code / channel，内容字段照常落库', async () => {
+    const created = await service.create(payload());
+    expect(created).toMatchObject({ name: '欢迎邮件', body: '你好，{{username}}！' });
+    expect(created.code).toBeUndefined();
+    expect(created.channel).toBeUndefined();
   });
 
-  it('兼容旧的单值字符串，归一成单元素数组', async () => {
-    const created = await service.create(payload({ channel: 'email' }));
-    expect(created.channel).toEqual(['email']);
+  it('重名模板允许（靠 id 区分，不再有 code+language 唯一键）', async () => {
+    const first = await service.create(payload());
+    const second = await service.create(payload());
+    expect(second.id).not.toBe(first.id);
+    expect(state.templates).toHaveLength(2);
   });
 
-  it('渠道数组里有未知渠道时拒绝整次写入', async () => {
-    await expect(service.create(payload({ channel: ['email', 'carrier-pigeon'] }))).rejects.toThrow('未知渠道');
-    expect(state.templates).toHaveLength(0);
+  it('相同内容不同语言是不同模板行', async () => {
+    await service.create(payload());
+    const en = await service.create(payload({ language: 'en-US', name: 'Welcome' }));
+    expect(en.language).toBe('en-US');
+    expect(state.templates).toHaveLength(2);
   });
 
-  it('重复渠道去重，且保留常量表顺序', async () => {
-    const created = await service.create(payload({ channel: ['inapp', 'email', 'inapp'] }));
-    expect(created.channel).toEqual(['inapp', 'email']);
-  });
-
-  it('唯一性按 (code, language) 判定，与渠道数组无关', async () => {
-    await service.create(payload({ channel: ['email'] }));
-    await expect(service.create(payload({ channel: ['inapp'] }))).rejects.toThrow('模板编码已存在');
-  });
-
-  it('回滚能写回多渠道快照', async () => {
-    const created = await service.create(payload({ channel: ['email', 'inapp'] }));
-    await service.update(created.id, { channel: ['webhook'], body: '第二版 {{username}}' });
-    expect(created.channel).toEqual(['webhook']);
-
+  it('回滚写回内容快照，且不依赖 code/channel', async () => {
+    const created = await service.create(payload());
+    await service.update(created.id, { body: '第二版 {{username}}', name: '改名' });
+    expect(created.name).toBe('改名');
     await service.rollback(created.id, 1);
-    expect(created.channel).toEqual(['email', 'inapp']);
+    expect(created).toMatchObject({ body: '你好，{{username}}！', name: '欢迎邮件', status: 'pending', version: 3 });
+  });
+
+  it('版本快照不含 code/channel（纯内容）', async () => {
+    await service.create(payload());
+    expect(state.versions[0].code).toBeUndefined();
+    expect(state.versions[0].channel).toBeUndefined();
   });
 });
 

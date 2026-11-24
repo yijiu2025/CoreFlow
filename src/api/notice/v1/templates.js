@@ -21,17 +21,8 @@ import * as templateService from '../../../app/notice/services/template.service.
 const templateBodySchema = {
   type: 'object',
   properties: {
-    code: { type: 'string', minLength: 1, maxLength: 64 },
+    // 模板是纯内容：无 code / 无 channel。事件→渠道→模板的映射在订阅路由表
     name: { type: 'string', minLength: 1, maxLength: 64 },
-    // 策略 A：一个模板绑多渠道，channel 存 JSON 数组字符串；兼容旧的单值字符串
-    channel: {
-      type: ['string', 'array'],
-      minLength: 1,
-      maxLength: 255,
-      items: { type: 'string', minLength: 1, maxLength: 32 },
-      maxItems: 10,
-      uniqueItems: true
-    },
     subject: { type: ['string', 'null'], maxLength: 200 },
     body: { type: 'string', minLength: 1 },
     format: { type: 'string', enum: ['text', 'markdown'] },
@@ -72,7 +63,7 @@ async function registerTemplateRoutes(fastify) {
   registerGroupMetadata({
     name: 'noticeTemplates',
     alias: '通知模板',
-    description: '通知内容模板（按事件 × 渠道）',
+    description: '通知内容模板（纯内容；事件/渠道映射见订阅路由表）',
     prefix: '/v1',
     enabled: true,
     requireLogin: true
@@ -89,7 +80,6 @@ async function registerTemplateRoutes(fastify) {
       querystring: {
         type: 'object',
         properties: {
-          channel: { type: 'string', maxLength: 32 },
           language: { type: 'string', maxLength: 16 },
           status: { type: 'string', enum: ['draft', 'pending', 'published', 'rejected'] }
         }
@@ -97,7 +87,6 @@ async function registerTemplateRoutes(fastify) {
     },
     handler: async (request, reply) => {
       const rows = await templateService.list({
-        channel: request.query.channel,
         language: request.query.language,
         status: request.query.status
       });
@@ -112,7 +101,7 @@ async function registerTemplateRoutes(fastify) {
     url: '/templates',
     requireLogin: true,
     requirePermission: NOTICE_PERMISSIONS.TEMPLATE.WRITE,
-    schema: { body: { ...templateBodySchema, required: ['code', 'name', 'channel', 'body'] } },
+    schema: { body: { ...templateBodySchema, required: ['name', 'body'] } },
     handler: async (request, reply) => {
       try {
         // 版本快照的 createdBy 由服务端注入，不能信客户端 —— 审计链记录真实操作人

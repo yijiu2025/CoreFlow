@@ -16,6 +16,7 @@ jest.unstable_mockModule('../../../app/notice/dao/notice-center.dao.js', () => (
   default: {
     listPreferences: async () => [],
     listSubscriptions: async () => [],
+    listTemplates: async () => [],
     savePreferences: async rows => rows.length
   }
 }));
@@ -114,10 +115,12 @@ describe('/events 序列化', () => {
     await route.handler({}, { result: { success: (_message, data) => (payload = data) } });
 
     expect(payload.events).toHaveLength(NOTICE_EVENTS.length);
+    expect(payload.templates).toEqual([]);
     for (const event of payload.events) {
       expect(event).toHaveProperty('userConfigurable');
       expect(event).toHaveProperty('personalChannelsAllowed');
       expect(Array.isArray(event.variables)).toBe(true);
+      expect(Array.isArray(event.routes)).toBe(true);
     }
     expect(payload.events.find(item => item.code === 'user.deactivated').userConfigurable).toBe(false);
   });

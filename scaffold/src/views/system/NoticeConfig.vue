@@ -100,6 +100,7 @@ import type {
   NoticeEvent,
   NoticeEventDef,
   NoticeEventDefInput,
+  NoticeEventRoute,
   NoticeLogRow,
   NoticeRecipient,
   NoticeTier,
@@ -193,6 +194,15 @@ const editingTemplate = ref<NoticeTemplate | null>(null);
 const events = ref<NoticeEvent[]>([]);
 /** 后端下发的当前分类：管理员新增分类后自动出现在分组与下拉里 */
 const eventCategories = ref<string[]>([]);
+/** 路由表格的模板下拉源：只含已发布且启用的模板（由 /events 一并返回） */
+const routeTemplates = ref<Array<{ id: number; name: string; language: string; format: string }>>([]);
+/** 路由语言：常见语种打底，行里已有的自定义语言会自动并入 */
+const ROUTE_LANGUAGES = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR'];
+function routeLanguageOptions(current: string): string[] {
+  const set = new Set(ROUTE_LANGUAGES);
+  if (current) set.add(current);
+  return [...set];
+}
 /**
  * 折叠分组（不是合并数据）：同一性质的个人通知仍是一条条独立记录、独立订阅，
  * 只是在矩阵里收进同一个分组。默认收起"用户个人类"——管理员日常关注手动发送的事件。
@@ -542,22 +552,23 @@ const recipientPages = computed(() => Math.max(1, Math.ceil(recipientTotal.value
 const sendEvent = computed(() => events.value.find(event => event.code === sendEventCode.value) || null);
 const sendForceAllowed = computed(() => Boolean(sendEvent.value?.forcePopup));
 
-/**
- * 编码约定只服务于「自动」投递：code = 事件码（策略 A 下一封模板绑多渠道），
- * 兼容存量 `事件码.渠道` 形式的模板编码。
- * 手选模板时不校验编码 —— 命名成 test / user.create 的模板也必须能发出去，
- * 否则发送页会出现"有模板却选不到"的死胡同。
- */
+/** 当前事件路由表里启用的模板 id：路由表决定「哪个事件的哪一路用哪封模板」 */
+const recommendedTemplateIds = computed<Set<number>>(() => {
+  const ids = (sendEvent.value?.routes || [])
+    .filter(route => route.enabled && route.autoExecute && route.templateId)
+    .map(route => route.templateId as number);
+  return new Set(ids);
+});
+
+/** 被当前事件路由引用的模板排在候选前面；模板本身不绑定事件，仅由路由决定推荐关系 */
 function isRecommendedTemplate(template: NoticeTemplate): boolean {
-  const code = sendEventCode.value;
-  // 策略 A：一封模板的 channel 是数组，推荐匹配只看编码，不再拼 `.渠道`
-  return Boolean(code) && (template.code === code || template.code.startsWith(`${code}.`));
+  return recommendedTemplateIds.value.has(template.id);
 }
 
 /** 可选渠道：只列已接入的，未接入渠道选了也只会记 failed，没必要让人误选 */
 const selectableChannels = computed(() => channels.value.filter(channel => channel.implemented));
 
-/** 「发哪一封」候选：全部启用模板（渠道只决定发到哪、不限制选哪封），匹配当前事件的排前面 */
+/** 「发哪一封」候选：全部启用模板（模板只决定内容，渠道由路由/显式选择决定），被当前事件路由引用的排前面 */
 const sendTemplates = computed(() =>
   templates.value
     .filter(template => template.enabled)
@@ -575,7 +586,7 @@ const sendTemplateChosen = computed(() =>
 
 /** 已选渠道的中文摘要（确认弹窗与投递摘要共用） */
 const sendChannelText = computed(() =>
-  sendChannels.value.length ? sendChannels.value.map(channelLabel).join('、') : '自动（按订阅 / 模板）'
+  sendChannels.value.length ? sendChannels.value.map(channelLabel).join('、') : '自动（按事件路由 / 偏好）'
 );
 
 /**
@@ -600,20 +611,20 @@ function chooseSendTemplate(template: NoticeTemplate): void {
 
 /**
  * 强弹写入的是站内消息，判据按「本次实际投递有没有站内那一路」来定：
- *   · 显式渠道 → 只要包含站内就能开，跟手选的是邮件还是站内模板无关
- *     （邮件模板发邮件那一路，站内那一路另配站内模板/兜底正文承载强弹）；
- *   · 未选渠道 + 手选模板 → 只发模板渠道，模板非站内就没有载体；
- *   · 自动模式 → 事件默认渠道必须含站内（或有匹配的站内模板），否则后端会明确拒绝。
- * 在开关上提前拦掉，避免"以为弹了其实没弹"。
+ *   · 显式渠道 → 必须包含站内，否则后端明确拒绝；
+ *   · 未选渠道 → 看事件默认渠道与路由表里启用的渠道，都没有站内就没有载体。
+ * 模板只决定内容、不决定渠道，手选模板不再影响这个判断。
  */
+const effectiveRouteChannels = computed<string[]>(() => {
+  const routes = (sendEvent.value?.routes || [])
+    .filter(route => route.enabled && route.autoExecute)
+    .map(route => route.channel);
+  return [...new Set([...(sendEvent.value?.defaultChannels || []), ...routes])];
+});
+
 const popupBlockedByTemplate = computed(() => {
   if (sendChannels.value.length > 0) return !sendChannels.value.includes('inapp');
-  if (sendTemplateChosen.value) return !sendTemplateChosen.value.channel.includes('inapp');
-  if (sendTemplateMode.value === 'auto') {
-    const channels = sendEvent.value?.defaultChannels || [];
-    return !channels.includes('inapp') && !recommendedTemplates.value.some(template => template.channel.includes('inapp'));
-  }
-  return false;
+  return !effectiveRouteChannels.value.includes('inapp');
 });
 
 /* ── 发送预览与摘要 ───────────────────────────────────────── */
@@ -725,12 +736,7 @@ const previewBody = computed(() => {
   return toPreviewText(renderTemplateText(previewTemplate.value.body, parsedPayload.value)) || '（正文为空）';
 });
 const previewChannel = computed(
-  () =>
-    sendTemplateChosen.value?.channel?.[0] ||
-    previewTemplate.value?.channel?.[0] ||
-    sendChannels.value[0] ||
-    sendEvent.value?.defaultChannels?.[0] ||
-    'inapp'
+  () => sendChannels.value[0] || effectiveRouteChannels.value[0] || 'inapp'
 );
 /** 多选渠道时预览顶部出现切换标签；内容共用一份，只换渠道名 */
 const previewChannels = computed<string[]>(() =>
@@ -745,19 +751,9 @@ const activePreviewChannel = computed(() => {
 });
 
 /** 图片提示按实际会投递的渠道生成：提到哪些渠道由渠道本身决定 */
-const imageChannelIds = computed(() => {
-  if (sendChannels.value.length) return sendChannels.value;
-  if (sendTemplateChosen.value) return [...sendTemplateChosen.value.channel];
-  if (sendTemplateMode.value === 'auto') {
-    return [
-      ...new Set([
-        ...(sendEvent.value?.defaultChannels || []),
-        ...recommendedTemplates.value.flatMap(template => template.channel)
-      ])
-    ];
-  }
-  return [];
-});
+const imageChannelIds = computed(() =>
+  sendChannels.value.length ? sendChannels.value : effectiveRouteChannels.value
+);
 const imageHint = computed(() => {
   const ids = imageChannelIds.value;
   const inapp = ids.includes('inapp');
@@ -1203,6 +1199,7 @@ async function loadEvents(): Promise<void> {
     events.value = res.events;
     eventCategories.value = res.categories || [];
     eventChannels.value = (res.channels || []).filter(channel => channel.implemented);
+    routeTemplates.value = res.templates || [];
     dirtyEvents.value = new Set();
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '事件加载失败');
@@ -1426,8 +1423,8 @@ function buildSendConfig(): { config: NoticeSendConfig; event: NoticeEvent; useA
 /** 确认框正文：发给谁、发哪封、走哪些渠道，一次摊开 */
 function describeSend(event: NoticeEvent): string {
   const templateText = sendTemplateChosen.value
-    ? `指定模板「${sendTemplateChosen.value.name}」（${channelLabels(sendTemplateChosen.value.channel)}）`
-    : '按事件自动匹配模板';
+    ? `指定模板「${sendTemplateChosen.value.name}」（#${sendTemplateChosen.value.id} · ${sendTemplateChosen.value.language || 'zh-CN'}）`
+    : '按事件路由自动匹配模板';
   return (
     `事件：${event.label}（${event.code}）；接收人：${recipientSummary.value}；` +
     `渠道：${sendChannelText.value}；内容：${templateText}；图片：${sendImages.value.length} 张；` +
@@ -1672,12 +1669,64 @@ async function removeTemplate(template: NoticeTemplate): Promise<void> {
 
 /* ── 事件订阅 ─────────────────────────────────────────────── */
 
-/** 切换某事件的渠道默认值（只标脏，点保存才落库） */
-function toggleEvent(event: NoticeEvent, channel: string, value: boolean): void {
-  event.subscriptions[channel] = value;
+/** 只标脏，点保存才落库 */
+function markEventDirty(code: string): void {
   const next = new Set(dirtyEvents.value);
-  next.add(event.code);
+  next.add(code);
   dirtyEvents.value = next;
+}
+
+/** 新增一条路由：默认挑一个还没用过的渠道，锁定事件固定 email */
+function addRoute(event: NoticeEvent): void {
+  if (!event.routes) event.routes = [];
+  if (event.routes.length >= 50) {
+    toast.push('单个事件最多 50 条路由', 'danger');
+    return;
+  }
+  const locked = isEmailOnlyEvent(event);
+  const used = new Set(event.routes.map(route => route.channel));
+  const channel = locked
+    ? 'email'
+    : eventChannels.value.find(item => !used.has(item.id))?.id || eventChannels.value[0]?.id;
+  if (!channel) {
+    toast.push('还没有可用渠道，请先在「渠道配置」里接入', 'danger');
+    return;
+  }
+  const route: NoticeEventRoute = {
+    eventCode: event.code,
+    channel,
+    templateId: null,
+    language: 'zh-CN',
+    enabled: true,
+    autoExecute: true,
+    priority: 0,
+    conditions: null
+  };
+  event.routes.push(route);
+  markEventDirty(event.code);
+}
+
+function removeRoute(event: NoticeEvent, index: number): void {
+  if (!event.routes) return;
+  event.routes.splice(index, 1);
+  markEventDirty(event.code);
+}
+
+function updateRoute(event: NoticeEvent, index: number, patch: Partial<NoticeEventRoute>): void {
+  if (!event.routes || !event.routes[index]) return;
+  event.routes[index] = { ...event.routes[index], ...patch };
+  markEventDirty(event.code);
+}
+
+/** 模板下拉的 value 是字符串，空串代表「不选模板、走兜底正文」 */
+function onRouteTemplate(event: NoticeEvent, index: number, raw: Event): void {
+  const value = (raw.target as HTMLSelectElement).value;
+  updateRoute(event, index, { templateId: value ? Number(value) : null });
+}
+
+function onRoutePriority(event: NoticeEvent, index: number, raw: Event): void {
+  const value = Number((raw.target as HTMLInputElement).value);
+  updateRoute(event, index, { priority: Number.isFinite(value) ? value : 0 });
 }
 
 /**
@@ -1702,9 +1751,15 @@ async function saveEvents(): Promise<void> {
     for (const code of codes) {
       const event = events.value.find(item => item.code === code);
       if (!event) continue;
-      const updated = await saveNoticeEventSubscriptions(code, { ...event.subscriptions });
+      const updated = await saveNoticeEventSubscriptions(code, { routes: event.routes || [] });
       const index = events.value.findIndex(item => item.code === code);
-      if (index >= 0) events.value[index] = { ...events.value[index], subscriptions: updated.subscriptions };
+      if (index >= 0) {
+        events.value[index] = {
+          ...events.value[index],
+          routes: updated.routes || [],
+          subscriptions: updated.subscriptions
+        };
+      }
       dirtyEvents.value.delete(code);
     }
     dirtyEvents.value = new Set(dirtyEvents.value);
@@ -2012,35 +2067,32 @@ onMounted(async () => {
       <div class="table-wrap">
         <table class="table table--plain-head">
           <colgroup>
-            <col style="width: 22%" />
-            <col style="width: 18%" />
-            <col style="width: 12%" />
+            <col style="width: 30%" />
             <col style="width: 10%" />
-            <col style="width: 24%" />
             <col style="width: 14%" />
+            <col style="width: 10%" />
+            <col style="width: 20%" />
+            <col style="width: 16%" />
           </colgroup>
           <thead>
             <tr>
-              <th>编码</th>
               <th>名称</th>
-              <th>渠道</th>
+              <th>语言</th>
               <th>状态</th>
+              <th>版本</th>
               <th>变量</th>
               <th class="col-actions">操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="template in templates" :key="template.id">
-              <td class="mono" :title="template.code">{{ template.code }}</td>
               <td :title="template.name">
                 <span class="notice-tpl-name">{{ template.name }}</span>
                 <span :class="['tag', templateFormat(template) === 'markdown' ? 'tag--info' : 'tag--off', 'notice-tpl-format']">
                   {{ templateFormat(template) === 'markdown' ? 'Markdown' : '纯文本' }}
                 </span>
-                <span class="tag tag--off notice-tpl-lang">{{ template.language || 'zh-CN' }}</span>
-                <span class="mono notice-tpl-version">v{{ template.version || 1 }}</span>
               </td>
-              <td>{{ channelLabels(template.channel) }}</td>
+              <td><span class="tag tag--off notice-tpl-lang">{{ template.language || 'zh-CN' }}</span></td>
               <td>
                 <span :class="['tag', TEMPLATE_STATUS_META[template.status || 'draft'].tag]">
                   {{ TEMPLATE_STATUS_META[template.status || 'draft'].label }}
@@ -2049,6 +2101,7 @@ onMounted(async () => {
                   {{ template.enabled ? '启用' : '停用' }}
                 </span>
               </td>
+              <td class="mono notice-tpl-version">v{{ template.version || 1 }}</td>
               <td :title="(template.variables || []).join(', ')">
                 {{ (template.variables || []).length ? `${(template.variables || []).length} 个` : '—' }}
               </td>
@@ -2078,7 +2131,7 @@ onMounted(async () => {
                 <div class="table-empty">
                   <FileText :size="24" aria-hidden="true" />
                   <p class="table-empty__title">还没有模板</p>
-                  <span class="table-empty__sub">自动发送按事件匹配模板；手动发送可以直接选任意已启用的模板</span>
+                  <span class="table-empty__sub">自动发送按事件路由匹配模板；手动发送可以直接选任意已启用的模板</span>
                 </div>
               </td>
             </tr>
@@ -2110,22 +2163,28 @@ onMounted(async () => {
       <div class="table-wrap">
         <table class="table table--plain-head">
           <colgroup>
-            <col style="width: 22%" />
-            <col v-for="channel in eventChannels" :key="channel.id" style="width: 9%" />
-            <col />
+            <col style="width: 16%" />
+            <col style="width: 13%" />
+            <col style="width: 11%" />
+            <col style="width: 28%" />
+            <col style="width: 20%" />
+            <col style="width: 12%" />
           </colgroup>
           <thead>
             <tr>
               <th>事件</th>
-              <th v-for="channel in eventChannels" :key="channel.id">{{ channel.label }}</th>
-              <th>说明</th>
+              <th>渠道</th>
+              <th>语言</th>
+              <th>模板</th>
+              <th>执行</th>
+              <th class="col-actions">优先级 / 操作</th>
             </tr>
           </thead>
           <tbody>
             <template v-for="group in groupedEvents" :key="group.category">
-              <!-- 分类头可点折叠：只收起显示，不合并任何一条订阅数据 -->
+              <!-- 分类头只折叠显示；每个事件、每条路由仍是独立行，不合并数据 -->
               <tr class="notice-category notice-category--toggle" @click="toggleEventGroup(group.category)">
-                <td :colspan="eventChannels.length + 2">
+                <td colspan="6">
                   <ChevronDown v-if="!group.collapsed" :size="14" aria-hidden="true" />
                   <ChevronRight v-else :size="14" aria-hidden="true" />
                   {{ group.category }}
@@ -2134,34 +2193,97 @@ onMounted(async () => {
                 </td>
               </tr>
               <template v-if="!group.collapsed">
-                <tr v-for="event in group.events" :key="event.code">
-                  <td>
-                    <span class="notice-event__label">{{ event.label }}</span>
-                    <span class="mono notice-event__code">{{ event.code }}</span>
-                    <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
-                      {{ NOTICE_TIER_LABELS[event.tier] }}
-                    </span>
-                  </td>
-                  <td v-for="channel in eventChannels" :key="channel.id">
-                    <span
-                      v-if="isEmailOnlyEvent(event)"
-                      class="notice-event__locked"
-                      :title="channel.id === 'email' ? '该类事件仅邮件通知本人，由系统锁定、不可修改' : '该类事件不投递到此渠道，开关无效'"
-                    >{{ channel.id === 'email' ? '仅邮件 · 必达' : '—' }}</span>
-                    <AppSwitch
-                      v-else
-                      :model-value="Boolean(event.subscriptions[channel.id])"
-                      :title="event.tier !== 'normal' ? '必达 / 强制弹窗事件：这里的开关决定默认渠道，用户本人不可关闭' : undefined"
-                      :label="`${event.label} / ${channel.label}`"
-                      @update:model-value="value => toggleEvent(event, channel.id, value)"
-                    />
-                  </td>
-                  <td class="notice-event__desc" :title="event.description">{{ event.description }}</td>
-                </tr>
+                <template v-for="event in group.events" :key="event.code">
+                  <tr class="notice-route-event">
+                    <td colspan="6">
+                      <span class="notice-event__label">{{ event.label }}</span>
+                      <span class="mono notice-event__code">{{ event.code }}</span>
+                      <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
+                        {{ NOTICE_TIER_LABELS[event.tier] }}
+                      </span>
+                      <span class="notice-event__desc" :title="event.description">{{ event.description }}</span>
+                      <button class="btn btn--ghost btn--sm" type="button" @click="addRoute(event)">
+                        <Plus :size="13" aria-hidden="true" /> 新增路由
+                      </button>
+                    </td>
+                  </tr>
+                  <tr
+                    v-for="(route, index) in event.routes || []"
+                    :key="`${route.channel}|${route.language}|${index}`"
+                    class="notice-route-row"
+                  >
+                    <td class="mono notice-route-event-cell">{{ event.code }}</td>
+                    <td>
+                      <select
+                        v-model="route.channel"
+                        class="input"
+                        :disabled="isEmailOnlyEvent(event)"
+                        @change="markEventDirty(event.code)"
+                      >
+                        <option
+                          v-for="channel in (isEmailOnlyEvent(event) ? eventChannels.filter(item => item.id === 'email') : eventChannels)"
+                          :key="channel.id"
+                          :value="channel.id"
+                        >{{ channel.label }}</option>
+                      </select>
+                    </td>
+                    <td>
+                      <select v-model="route.language" class="input" @change="markEventDirty(event.code)">
+                        <option v-for="language in routeLanguageOptions(route.language)" :key="language" :value="language">{{ language }}</option>
+                      </select>
+                    </td>
+                    <td>
+                      <select class="input" :value="route.templateId ?? ''" @change="onRouteTemplate(event, index, $event)">
+                        <option value="">按内容兜底（不选模板）</option>
+                        <option v-for="tpl in routeTemplates.filter(item => item.language === route.language)" :key="tpl.id" :value="tpl.id">
+                          #{{ tpl.id }} {{ tpl.name }}
+                        </option>
+                        <option v-for="tpl in routeTemplates.filter(item => item.language !== route.language)" :key="tpl.id" :value="tpl.id">
+                          #{{ tpl.id }} {{ tpl.name }}（{{ tpl.language }}）
+                        </option>
+                      </select>
+                    </td>
+                    <td>
+                      <div class="notice-route-flags">
+                        <AppSwitch
+                          :model-value="route.autoExecute !== false"
+                          label="自动执行"
+                          @update:model-value="value => updateRoute(event, index, { autoExecute: value })"
+                        />
+                        <AppSwitch
+                          :model-value="route.enabled !== false"
+                          label="启用"
+                          @update:model-value="value => updateRoute(event, index, { enabled: value })"
+                        />
+                      </div>
+                    </td>
+                    <td class="notice-route-ops">
+                      <input
+                        class="input"
+                        type="number"
+                        :value="route.priority"
+                        title="优先级，数值大者优先"
+                        @change="onRoutePriority(event, index, $event)"
+                      />
+                      <button
+                        class="btn btn--ghost btn--sm btn--icon"
+                        type="button"
+                        title="删除路由"
+                        aria-label="删除路由"
+                        @click="removeRoute(event, index)"
+                      >
+                        <Trash2 :size="14" />
+                      </button>
+                    </td>
+                  </tr>
+                  <tr v-if="!(event.routes || []).length" class="notice-route-empty">
+                    <td colspan="6">该事件还没有路由行；不配置时自动发送只用兜底正文。点「新增路由」开始配置。</td>
+                  </tr>
+                </template>
               </template>
             </template>
             <tr v-if="events.length === 0">
-              <td :colspan="eventChannels.length + 2" class="table-empty-cell">
+              <td colspan="6" class="table-empty-cell">
                 <div class="table-empty">
                   <FileText :size="24" aria-hidden="true" />
                   <p class="table-empty__title">事件清单为空</p>
@@ -2348,8 +2470,8 @@ onMounted(async () => {
                 <p v-if="sendTemplateMode === 'auto'" class="send-hint">
                   {{
                     sendChannels.length
-                      ? '在所选渠道内挑选模板，没有合适的就用统一正文。'
-                      : '按每个接收人的有效渠道挑选模板，没有合适的就用统一正文。'
+                      ? '按所选渠道从事件路由里挑模板，没有匹配路由就用统一正文。'
+                      : '按事件路由（渠道 + 语言）挑选模板，没有匹配路由就用统一正文。'
                   }}
                 </p>
                 <div v-else class="send-tpl-list">
@@ -2368,7 +2490,7 @@ onMounted(async () => {
                         <span class="send-tpl__name">{{ tpl.name }}</span>
                         <span v-if="isRecommendedTemplate(tpl)" class="tag tag--info">推荐</span>
                       </span>
-                      <span class="send-tpl__meta mono">{{ tpl.code }} · {{ channelLabels(tpl.channel) }}</span>
+                      <span class="send-tpl__meta mono">#{{ tpl.id }} · {{ tpl.language || 'zh-CN' }}</span>
                       <span v-if="tpl.subject" class="send-tpl__subject">{{ tpl.subject }}</span>
                     </span>
                   </button>
@@ -2689,9 +2811,7 @@ onMounted(async () => {
                   {{
                     sendChannels.length
                       ? '强弹只写站内消息；当前所选渠道未包含站内，已自动取消勾选。'
-                      : sendTemplateChosen
-                        ? `强弹只写站内消息；未选渠道时只发模板渠道（当前是${channelLabels(sendTemplateChosen.channel)}），已自动取消勾选。`
-                        : '强弹只写站内消息；当前事件默认渠道没有站内消息，已自动取消勾选。'
+                      : '强弹只写站内消息；当前事件的默认渠道与路由都没有站内，已自动取消勾选。'
                   }}
                 </p>
               </div>
@@ -2766,11 +2886,9 @@ onMounted(async () => {
                   {{
                     sendChannels.length
                       ? sendChannelText
-                      : sendTemplateChosen
-                        ? channelLabels(sendTemplateChosen.channel)
-                        : sendEvent
-                          ? (sendEvent.defaultChannels || []).map(channelLabel).join(' / ') || '—'
-                          : '—'
+                      : sendEvent
+                        ? effectiveRouteChannels.map(channelLabel).join(' / ') || '—'
+                        : '—'
                   }}
                 </dd>
               </div>
@@ -3608,6 +3726,46 @@ onMounted(async () => {
 
 .notice-test__row .input {
   flex: 1 1 auto;
+}
+
+/* 事件路由表：一个事件下挂多条「渠道 × 语言 × 模板」路由 */
+.notice-route-event .notice-event__label,
+.notice-route-event .notice-event__code {
+  display: inline;
+}
+.notice-route-event .notice-event__code {
+  margin-left: 6px;
+}
+.notice-route-event .notice-event__desc {
+  margin-left: 8px;
+}
+.notice-route-event .btn {
+  float: right;
+}
+.notice-route-event-cell {
+  color: var(--mauth-text-faint);
+  font-size: 10.5px;
+}
+.notice-route-row .input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+.notice-route-flags,
+.notice-route-ops {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.notice-route-ops .input {
+  width: 52px;
+  flex: 0 0 52px;
+}
+.notice-route-empty > td {
+  padding-left: 26px;
+  color: var(--mauth-text-faint);
+  font-size: 12px;
 }
 
 /* 表格里的次要信息：事件名 + 编码两行 */

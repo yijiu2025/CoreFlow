@@ -631,44 +631,31 @@ async function send({
   }
 
   /*
-   * 指定模板（可选）：管理员在发送页选定某一封模板时，"发哪一封"由人决定，
-   * 只投该模板的渠道并用它渲染。编码约定（code = eventCode 或 eventCode.渠道）
-   * 只服务于**自动匹配**；手选时不再校验编码，否则把模板命名成 test / user.create
-   * 就会在发送页永远选不到（命名不是用户的错，界面也没拦过）。
+   * 指定模板（可选）：管理员在发送页选定某一封模板时，"发哪一封内容"由人决定。
+   * 🔴 模板是纯内容（无 code / 无 channel）：渠道不由模板决定，而是
+   *    ① 显式 channels（发送页勾选）优先；② 否则走事件订阅路由表 / 偏好 / 默认渠道。
    * 仍然校验存在与启用：停用的模板不能被手选发出去。
    */
   let overrideTemplate = null;
-  let overrideChannels = [];
   if (templateId !== undefined && templateId !== null) {
     const row = await noticeCenterDao.findTemplate(Number(templateId));
     if (!row) return { ...summary, error: `模板不存在: ${templateId}` };
     const plain = row.get ? row.get({ plain: true }) : row;
     if (!plain.enabled) return { ...summary, error: `模板「${plain.name}」已停用，请先启用或换一封` };
     overrideTemplate = plain;
-    // 策略 A：模板 channel 存数组；兼容存量单值（测试桩/未迁移数据）
-    overrideChannels = Array.isArray(plain.channel) ? plain.channel : plain.channel ? [plain.channel] : [];
-    /*
-     * 模板与渠道正交：手选模板决定"发哪一封内容"，channels 决定"发到哪些渠道"。
-     * 不再校验模板渠道是否落在所选渠道里 —— 用户勾了邮件+站内却选了站内模板时，
-     * 期望的是两路都收到这封模板的内容，而不是邮件那路静默换兜底正文。
-     * 无显式 channels 时才用模板自己的渠道收窄（见 buildDeliveries 的 overrideChannel）。
-     */
   }
 
   /*
-   * 强弹校验按**最终有效渠道**判定，不再看手选模板是哪一封：
-   *   · 显式渠道含站内 → 站内那一路另配站内模板/兜底正文写 forcePopup，邮件那一路仍用手选模板；
+   * 强弹校验按最终有效渠道判定，不再看手选模板（模板已无渠道）：
+   *   · 显式渠道含站内 → 站内那一路写 forcePopup；
    *   · 显式渠道不含站内 → 弹窗没有载体，明确报错；
-   *   · 未显式给渠道 → 只发模板渠道时，模板非站内同样没有载体。
+   *   · 未显式给渠道 → buildDeliveries 的 requireInapp 兜底补回站内，不走这里的硬报错。
    */
-  const effectiveChannels = allowedChannels.length > 0 ? allowedChannels : overrideChannels;
+  const effectiveChannels = allowedChannels;
   if (popup && effectiveChannels.length > 0 && !effectiveChannels.includes(IN_APP_CHANNEL)) {
     return {
       ...summary,
-      error:
-        allowedChannels.length > 0
-          ? '强制弹窗只支持站内渠道，所选渠道未包含站内'
-          : `强制弹窗只支持站内渠道；模板「${overrideTemplate.name}」的渠道（${overrideChannels.join('、')}）未包含站内`
+      error: '强制弹窗只支持站内渠道，所选渠道未包含站内'
     };
   }
 
@@ -781,7 +768,6 @@ async function send({
               preferences,
               subscriptions: subscriptionPlain,
               allowedChannels,
-              overrideChannel: overrideChannels,
               personalBindings,
               requireInapp: popup
             });

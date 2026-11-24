@@ -1,11 +1,15 @@
 /**
- * 通知事件与全局订阅接口
+ * 通知事件与全局路由接口
  *
- * GET /notice/v1/events         —— 事件清单 + 每个事件的渠道默认开关
- * PUT /notice/v1/events/:code   —— 保存某事件的全局默认渠道
+ * GET /notice/v1/events         —— 事件清单 + 每个事件的渠道默认开关 + 路由表
+ * PUT /notice/v1/events/:code   —— 保存某事件的路由表（渠道/模板/语言/自动执行/优先级）
  *
- * 全局订阅是「用户没设置过」时的默认值，不是强制值：用户在个人偏好里显式关闭
- * 仍然优先。接口同时返回渠道清单（id / 名称 / 是否接入），前端不需要再维护一份。
+ * 路由表（notice_event_subscriptions）现在是「事件 → 渠道 → 模板」的唯一桥梁：
+ * 一行 = 某事件 × 某渠道 × 某语言 用哪封模板、是否自动执行、开关与优先级。
+ * 模板是纯内容（无 code / 无 channel），由 template_id 引用。
+ *
+ * 全局路由是「用户没设置过」时的默认值，不是强制值：用户在个人偏好里显式关闭
+ * 仍然优先。接口同时返回渠道清单与可选模板，前端不需要再拼一份。
  *
  * @author yijiu2025
  * @since 2026-11-22
@@ -36,9 +40,10 @@ import {
  *
  * @param {object} event 事件定义
  * @param {Map<string, boolean>} subscriptionMap `eventCode|channel` → 是否开启
- * @returns {object} 事件 + subscriptions 映射
+ * @param {Map<string, object>} routeMap `eventCode|channel|language` → 完整路由行
+ * @returns {object} 事件 + subscriptions 映射 + routes 路由表
  */
-function serializeEvent(event, subscriptionMap) {
+function serializeEvent(event, subscriptionMap, routeMap = new Map()) {
   const subscriptions = {};
   for (const channel of NOTICE_CHANNELS) {
     const key = `${event.code}|${channel.id}`;
@@ -46,6 +51,8 @@ function serializeEvent(event, subscriptionMap) {
       ? subscriptionMap.get(key)
       : event.defaultChannels.includes(channel.id);
   }
+  // 该事件的完整路由行：前端表格逐行渲染（渠道 / 模板 / 语言 / 自动执行 / 优先级）
+  const routes = [...routeMap.values()].filter(route => route.eventCode === event.code);
   return {
     code: event.code,
     label: event.label,
@@ -63,23 +70,51 @@ function serializeEvent(event, subscriptionMap) {
     variables: Array.isArray(event.variables) ? event.variables : [],
     // 发送页签的「强制弹窗」勾选框是否出现，以此为准（白名单在前端不写死）
     forcePopup: isForcePopupEvent(event.code),
-    subscriptions
+    subscriptions,
+    routes
   };
 }
 
 /**
- * 读取全部全局订阅（`eventCode|channel` → enabled）
+ * 读取全部路由行 → 两个映射：
+ *   · boolean 映射 `eventCode|channel` → enabled（兼容老偏好页）
+ *   · 完整路由映射 `eventCode|channel|language` → 路由字段（表格化配置）
  *
- * @returns {Promise<Map<string, boolean>>}
+ * @returns {Promise<{booleanMap: Map, routeMap: Map}>}
  */
 async function loadSubscriptionMap() {
   const rows = await noticeCenterDao.listSubscriptions();
-  const map = new Map();
+  const booleanMap = new Map();
+  const routeMap = new Map();
   for (const row of rows) {
-    const plain = row.get({ plain: true });
-    map.set(`${plain.eventCode}|${plain.channel}`, Boolean(plain.enabled));
+    const plain = typeof row.get === 'function' ? row.get({ plain: true }) : row;
+    booleanMap.set(`${plain.eventCode}|${plain.channel}`, Boolean(plain.enabled));
+    routeMap.set(`${plain.eventCode}|${plain.channel}|${plain.language || 'zh-CN'}`, {
+      eventCode: plain.eventCode,
+      channel: plain.channel,
+      templateId: plain.templateId || null,
+      language: plain.language || 'zh-CN',
+      enabled: Boolean(plain.enabled),
+      autoExecute: plain.autoExecute !== false,
+      priority: Number(plain.priority || 0),
+      conditions: plain.conditions || null
+    });
   }
-  return map;
+  return { booleanMap, routeMap };
+}
+
+/** 可选模板（路由表格的下拉用）：只给已发布且启用的，避免选到草稿 */
+async function loadSelectableTemplates() {
+  const rows = await noticeCenterDao.listTemplates({ status: 'published' });
+  return rows
+    .map(row => (typeof row.get === 'function' ? row.get({ plain: true }) : row))
+    .filter(template => template.enabled !== false)
+    .map(template => ({
+      id: template.id,
+      name: template.name,
+      language: template.language || 'zh-CN',
+      format: template.format || 'text'
+    }));
 }
 
 async function registerEventRoutes(fastify) {
@@ -101,7 +136,8 @@ async function registerEventRoutes(fastify) {
     requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,
     handler: async (request, reply) => {
       await ensureLoaded();
-      const subscriptionMap = await loadSubscriptionMap();
+      const { booleanMap, routeMap } = await loadSubscriptionMap();
+      const templates = await loadSelectableTemplates();
       return reply.result.success('获取成功', {
         channels: NOTICE_CHANNELS.map(channel => ({
           id: channel.id,
@@ -110,14 +146,16 @@ async function registerEventRoutes(fastify) {
         })),
         // 分类来自"当前生效的事件"，管理员新建分类后前端下拉自动出现
         categories: listEventCategories(),
-        events: listVisibleEvents().map(event => serializeEvent(event, subscriptionMap))
+        // 纯内容模板清单，路由表格据此选 template_id
+        templates,
+        events: listVisibleEvents().map(event => serializeEvent(event, booleanMap, routeMap))
       });
     }
   });
 
   registerSecureRoute(fastify, {
     name: 'noticeSaveEventSubscriptions',
-    alias: '保存事件默认渠道',
+    alias: '保存事件路由表',
     method: 'PUT',
     url: '/events/:code',
     requireLogin: true,
@@ -126,8 +164,26 @@ async function registerEventRoutes(fastify) {
       params: { type: 'object', required: ['code'], properties: { code: { type: 'string', maxLength: 64 } } },
       body: {
         type: 'object',
-        required: ['subscriptions'],
         properties: {
+          // 新：完整路由行数组（表格化配置）
+          routes: {
+            type: 'array',
+            maxItems: 50,
+            items: {
+              type: 'object',
+              required: ['channel'],
+              properties: {
+                channel: { type: 'string', minLength: 1, maxLength: 32 },
+                templateId: { type: ['integer', 'null'], minimum: 1 },
+                language: { type: 'string', minLength: 1, maxLength: 16 },
+                enabled: { type: 'boolean' },
+                autoExecute: { type: 'boolean' },
+                priority: { type: 'number' },
+                conditions: { type: ['string', 'null'], maxLength: 2000 }
+              }
+            }
+          },
+          // 兼容旧：{ channel: boolean } 开关映射
           subscriptions: {
             type: 'object',
             additionalProperties: { type: 'boolean' }
@@ -140,23 +196,60 @@ async function registerEventRoutes(fastify) {
       const event = getEvent(request.params.code);
       if (!event) return reply.result.fail(`未知事件: ${request.params.code}`);
 
-      const entries = Object.entries(request.body.subscriptions || {});
-      if (entries.length === 0) return reply.result.fail('没有需要保存的渠道');
+      const routes = Array.isArray(request.body.routes) ? request.body.routes : null;
+      const legacy = request.body.subscriptions;
 
-      for (const [channel, enabled] of entries) {
-        if (!getChannel(channel)) return reply.result.fail(`未知渠道: ${channel}`);
-        // 锁定事件（如用户个人类：仅邮件必达）按 defaultChannels 系统统一投递，
-        // 订阅开关对它无效。拒绝保存非默认渠道，避免前端/接口写入永不生效的假配置。
-        if (isEventLocked(event) && !event.defaultChannels.includes(channel)) {
-          return reply.result.fail(
-            `事件「${event.label}」仅支持 ${event.defaultChannels.join('、')}，渠道由系统锁定不可修改`
-          );
-        }
-        await noticeCenterDao.saveSubscription(event.code, channel, enabled);
+      if (!routes && (!legacy || Object.keys(legacy).length === 0)) {
+        return reply.result.fail('没有需要保存的渠道');
       }
 
-      const subscriptionMap = await loadSubscriptionMap();
-      return reply.result.success('已保存', serializeEvent(event, subscriptionMap));
+      const validateChannel = channel => {
+        if (!getChannel(channel)) throw new Error(`未知渠道: ${channel}`);
+        // 锁定事件（如用户个人类：仅邮件必达）按 defaultChannels 系统统一投递，
+        // 路由开关对它无效。拒绝非默认渠道，避免写入永不生效的假配置。
+        if (isEventLocked(event) && !event.defaultChannels.includes(channel)) {
+          throw new Error(`事件「${event.label}」仅支持 ${event.defaultChannels.join('、')}，渠道由系统锁定不可修改`);
+        }
+      };
+
+      try {
+        if (routes) {
+          // 全量替换该事件的路由表：先校验全部，再写入，避免半途失败留下半成品
+          for (const route of routes) validateChannel(route.channel);
+          const existing = (await noticeCenterDao.listSubscriptions(event.code)).map(row =>
+            typeof row.get === 'function' ? row.get({ plain: true }) : row
+          );
+          const incomingKeys = new Set(routes.map(route => `${route.channel}|${String(route.language || 'zh-CN')}`));
+          // 删除本次没提交的旧行（前端是全量表格）
+          for (const row of existing) {
+            const key = `${row.channel}|${row.language || 'zh-CN'}`;
+            if (!incomingKeys.has(key)) {
+              await noticeCenterDao.removeSubscription(event.code, row.channel, row.language || 'zh-CN');
+            }
+          }
+          for (const route of routes) {
+            await noticeCenterDao.saveSubscription(event.code, route.channel, {
+              templateId: route.templateId,
+              language: route.language || 'zh-CN',
+              enabled: route.enabled !== false,
+              autoExecute: route.autoExecute !== false,
+              priority: Number(route.priority || 0),
+              conditions: route.conditions || null
+            });
+          }
+        } else {
+          // 旧路径：只改开关
+          for (const [channel, enabled] of Object.entries(legacy)) {
+            validateChannel(channel);
+            await noticeCenterDao.saveSubscription(event.code, channel, enabled);
+          }
+        }
+      } catch (err) {
+        return reply.result.fail(err.message);
+      }
+
+      const { booleanMap, routeMap } = await loadSubscriptionMap();
+      return reply.result.success('已保存', serializeEvent(event, booleanMap, routeMap));
     }
   });
 

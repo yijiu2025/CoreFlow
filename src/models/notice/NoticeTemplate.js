@@ -1,10 +1,9 @@
 /**
- * 通知模板模型
+ * 通知模板模型（纯内容）
  *
- * 一行 = 一个「模板编码 × 语言」的模板，可绑多个渠道（channel 存 JSON 数组）。
- * 约定 `code` 直接复用事件 code（如 `user.created`）。唯一键是 (code, language)：
- * 同一模板编码+语言只有一行，多渠道靠 channel 数组表达 —— 审批/版本/回滚因此
- * 都能按单行 id 操作，不会出现"部分渠道已发布、部分还是草稿"的不一致。
+ * 一行 = 一封内容模板，只有 name/language/正文/变量/审批字段。
+ * 🔴 模板不再绑定事件码与渠道：事件 → 渠道 → 模板的映射由 notice_event_subscriptions
+ *    路由表负责（template_id 外键）。同一封模板可被任意事件/渠道引用，改正文不用动配置。
  *
  * @author yijiu2025
  * @since 2026-11-22
@@ -26,28 +25,6 @@ function normalizeVariables(value) {
     }
   }
   return Array.isArray(cur) ? cur.filter(item => typeof item === 'string') : [];
-}
-
-/**
- * channel 列归一：列存 JSON 数组字符串（如 `["email","inapp"]`），读出层统一成 string[]，
- * 兼容存量单值（`"email"`）与双编码。与 variableDefs 同款做法：不改列类型，靠 getter/setter。
- * 空/脏值回落到空数组，避免一条脏数据让模板列表白屏。
- */
-function normalizeChannels(value) {
-  let cur = value;
-  for (let i = 0; i < 3 && typeof cur === 'string'; i++) {
-    // 存量单值 `email` 不是 JSON：包成数组
-    const first = cur.trimStart().charAt(0);
-    if (first !== '[' && first !== '{') return cur.trim() ? [cur.trim()] : [];
-    try {
-      cur = JSON.parse(cur);
-    } catch {
-      return String(cur).trim() ? [String(cur).trim()] : [];
-    }
-  }
-  if (Array.isArray(cur)) return cur.filter(item => typeof item === 'string' && item.trim());
-  if (typeof cur === 'string' && cur.trim()) return [cur.trim()];
-  return [];
 }
 
 /**
@@ -95,27 +72,6 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
         primaryKey: true,
         autoIncrement: true,
         comment: '主键自增 ID'
-      },
-      code: {
-        type: DataTypes.STRING(64),
-        allowNull: false,
-        comment: '模板编码（约定与事件 code 一致）'
-      },
-      name: {
-        type: DataTypes.STRING(64),
-        allowNull: false,
-        comment: '模板名称（管理页展示）'
-      },
-      channel: {
-        type: DataTypes.STRING(255),
-        allowNull: false,
-        comment: '渠道 id 数组（JSON 字符串）；取值见 app/notice/constants.js',
-        get() {
-          return normalizeChannels(this.getDataValue('channel'));
-        },
-        set(value) {
-          this.setDataValue('channel', JSON.stringify(normalizeChannels(value)));
-        }
       },
       subject: {
         type: DataTypes.STRING(200),
@@ -172,7 +128,7 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
         type: DataTypes.STRING(16),
         allowNull: false,
         defaultValue: 'zh-CN',
-        comment: '模板语言；同一 code 可有多种语言，每种语言一行、可绑多渠道'
+        comment: '内容语言；同一内容的多语言版本是不同模板行，由路由表按语言引用'
       },
       version: {
         type: DataTypes.INTEGER,
@@ -208,11 +164,8 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
     {
       tableName: 'notice_templates',
       timestamps: true,
-      underscored: true,
-      indexes: [
-        { fields: ['code', 'language'], unique: true, name: 'uk_notice_templates_code_lang' },
-        { fields: ['channel'], name: 'idx_notice_templates_channel' }
-      ]
+      underscored: true
+      // 模板已是纯内容：无 code/channel，也就没有唯一键；重名允许（靠 id 区分）
     }
   );
 

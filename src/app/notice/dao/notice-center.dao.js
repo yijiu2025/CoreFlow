@@ -21,13 +21,6 @@ import userChannelDao from './user-channel.dao.js';
 /** 日志分页上限：超过 200 的页大小只会拖慢面板，没有业务价值 */
 const MAX_PAGE_SIZE = 200;
 
-/** channel 数组列匹配单渠道：兼容 JSON 数组 `["email"]` 与存量单值 `email` */
-function channelContains(channel) {
-  return {
-    [Op.or]: [{ channel }, { channel: { [Op.like]: `%"${channel}"%` } }]
-  };
-}
-
 /** 强弹稍后提醒次数上限：超过后必须确认，防止无限延后等于永不出现 */
 const MAX_POPUP_SNOOZES = 3;
 
@@ -35,16 +28,16 @@ class NoticeCenterDao {
   /* ── 模板 ────────────────────────────────────────────────── */
 
   /**
-   * 模板列表
+   * 模板列表（纯内容，已无渠道概念）
    *
    * @param {object} [options] 过滤条件
-   * @param {string} [options.channel] 渠道 id
+   * @param {string} [options.language] 语言
+   * @param {string} [options.status] 审批状态
    * @returns {Promise<Array>} 模板行（按 id 升序，先建的在上面）
    */
-  async listTemplates({ channel, language, status } = {}) {
+  async listTemplates({ language, status } = {}) {
     const NoticeTemplate = getModel('notice.NoticeTemplate');
     const where = {};
-    if (channel) Object.assign(where, channelContains(channel));
     if (language) where.language = language;
     if (status) where.status = status;
     return NoticeTemplate.findAll({ where, order: [['id', 'ASC']] });
@@ -62,57 +55,52 @@ class NoticeCenterDao {
   }
 
   /**
-   * 按编码取模板（唯一性预检）
+   * 取某事件在某渠道下启用中的模板（路由表驱动）
    *
-   * 🔴 唯一键已改为 (code, language)：一个编码+语言只有一封模板（可绑多渠道）。
-   *    channel 参数保留仅为兼容旧调用，不再参与 where —— 否则同 code 不同 channel
-   *    会被误判为两条，破坏 (code,language) 唯一约束。
+   * 🔴 模板已与事件/渠道解耦：不再按 code 反查。链路是
+   *    订阅路由行(event_code, channel, enabled, auto_execute, template_id) → template_id → 模板。
+   *    只有「enabled 且 autoExecute 且 template_id 非空且模板 published」才算命中。
    *
-   * @param {string} code 模板编码
-   * @returns {Promise<object|null>}
-   */
-  async findTemplateByCode(code, channel = '', language = '') {
-    const NoticeTemplate = getModel('notice.NoticeTemplate');
-    const where = { code };
-    if (language) where.language = language;
-    return NoticeTemplate.findOne({ where });
-  }
-
-  /**
-   * 取某事件在某渠道下启用中的模板
-   *
-   * 允许两种编码：`<eventCode>`（最常用）与 `<eventCode>.<channel>`（多渠道并存时）。
-   * 用集合查询而不是 LIKE：模板编码是管理员输入，LIKE 前缀匹配会把
-   * `user.created_v2` 这种无关模板也捞进来。
+   * 语言回落：先找目标语言的路由行，没有回落 zh-CN；同一语言多行按 priority 降序取最高。
+   * 方法签名保持不变（delivery.service 与 20+ 测试桩都依赖它）。
    *
    * @param {string} eventCode 事件 code
    * @param {string} channel 渠道 id
-   * @returns {Promise<object|null>}
+   * @param {string} [language] 目标语言
+   * @returns {Promise<object|null>} 模板行（含 .get）或 null
    */
   async findEnabledTemplate(eventCode, channel, language = 'zh-CN') {
+    const Subscription = getModel('notice.NoticeEventSubscription');
     const NoticeTemplate = getModel('notice.NoticeTemplate');
-    const exactCode = String(eventCode);
-    const suffixedCode = `${eventCode}.${channel}`;
-    const where = {
-      enabled: true,
-      // 🔴 审批语义：未发布（草稿/待审/驳回）的模板绝不参与自动投递
-      status: 'published',
-      code: { [Op.in]: [exactCode, suffixedCode] },
-      // 🔴 策略 A：单行 channel 存 JSON 数组，按「数组包含该渠道」匹配
-      ...channelContains(channel)
-    };
-    // 精确编码优先：`user.created` 比 `user.created.email` 更"专属这个事件"
-    const order = [
-      ['code', 'ASC'],
-      ['id', 'ASC']
-    ];
+    if (!Subscription || !NoticeTemplate) return null;
+
     const wanted = String(language || 'zh-CN');
-    if (wanted !== 'zh-CN') {
-      const localized = await NoticeTemplate.findOne({ where: { ...where, language: wanted }, order });
-      if (localized) return localized;
-    }
-    // 目标语言没有就回落中文：升级前的存量模板全是 zh-CN，不能因为多语言改造而失效
-    return NoticeTemplate.findOne({ where: { ...where, language: 'zh-CN' }, order });
+    // 只取开启自动执行的路由；priority 高的优先，id 兜底稳定排序
+    const routes = await Subscription.findAll({
+      where: { eventCode: String(eventCode), channel: String(channel), enabled: true, autoExecute: true },
+      order: [
+        ['priority', 'DESC'],
+        ['id', 'ASC']
+      ]
+    });
+    const plain = routes
+      .map(row => (typeof row.get === 'function' ? row.get({ plain: true }) : row))
+      .filter(row => row.templateId);
+    if (!plain.length) return null;
+
+    // 目标语言 → zh-CN → 任意（都按 priority 已排序）
+    const pick =
+      plain.find(row => (row.language || 'zh-CN') === wanted) ||
+      (wanted !== 'zh-CN' ? plain.find(row => (row.language || 'zh-CN') === 'zh-CN') : null) ||
+      plain[0];
+    if (!pick || !pick.templateId) return null;
+
+    const template = await NoticeTemplate.findByPk(Number(pick.templateId));
+    if (!template) return null;
+    const tpl = typeof template.get === 'function' ? template.get({ plain: true }) : template;
+    // 🔴 审批语义：草稿/待审/驳回落兜底正文；停用模板同样不参与
+    if (tpl.status !== 'published' || tpl.enabled === false) return null;
+    return template;
   }
 
   /**
@@ -186,9 +174,9 @@ class NoticeCenterDao {
   /* ── 全局订阅 ────────────────────────────────────────────── */
 
   /**
-   * 全局订阅行（可按事件过滤）
+   * 全局路由行（可按事件过滤）
    *
-   * @param {string} [eventCode] 事件 code
+   * @param {string} [eventCode] 事件 code；不传 = 全部
    * @returns {Promise<Array>}
    */
   async listSubscriptions(eventCode) {
@@ -199,16 +187,44 @@ class NoticeCenterDao {
   }
 
   /**
-   * 写入一条全局订阅（存在则更新）
+   * 写入一条全局路由（存在则按 (event_code, channel, language) 更新）
+   *
+   * 兼容旧签名 saveSubscription(eventCode, channel, enabled)：
+   * 第三个参数是布尔时只改 enabled；是对象时按路由字段整体 upsert。
    *
    * @param {string} eventCode 事件 code
    * @param {string} channel 渠道 id
-   * @param {boolean} enabled 是否开启
+   * @param {boolean|object} fields enabled 布尔值，或 { enabled, templateId, language, autoExecute, priority, conditions }
    * @returns {Promise<Array>} upsert 返回值
    */
-  async saveSubscription(eventCode, channel, enabled) {
+  async saveSubscription(eventCode, channel, fields) {
     const NoticeEventSubscription = getModel('notice.NoticeEventSubscription');
-    return NoticeEventSubscription.upsert({ eventCode, channel, enabled });
+    const patch =
+      typeof fields === 'boolean'
+        ? { enabled: fields }
+        : fields && typeof fields === 'object'
+          ? fields
+          : { enabled: true };
+    const language = String(patch.language || 'zh-CN');
+    const row = {
+      eventCode: String(eventCode),
+      channel: String(channel),
+      language,
+      enabled: patch.enabled === undefined ? true : Boolean(patch.enabled),
+      autoExecute: patch.autoExecute === undefined ? true : Boolean(patch.autoExecute),
+      priority: Number.isFinite(Number(patch.priority)) ? Number(patch.priority) : 0,
+      templateId: patch.templateId === undefined || patch.templateId === null ? null : Number(patch.templateId),
+      conditions: patch.conditions === undefined || patch.conditions === null ? null : String(patch.conditions)
+    };
+    return NoticeEventSubscription.upsert(row);
+  }
+
+  /** 删除一条全局路由（按 event_code + channel + language） */
+  async removeSubscription(eventCode, channel, language = 'zh-CN') {
+    const NoticeEventSubscription = getModel('notice.NoticeEventSubscription');
+    return NoticeEventSubscription.destroy({
+      where: { eventCode: String(eventCode), channel: String(channel), language: String(language || 'zh-CN') }
+    });
   }
 
   /* ── 个人偏好 ────────────────────────────────────────────── */

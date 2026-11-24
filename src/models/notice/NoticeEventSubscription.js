@@ -1,8 +1,18 @@
 /**
- * 通知事件订阅模型（全局默认）
+ * 通知事件路由模型（全局默认）
  *
- * 语义是「没做过个人设置的人，默认收哪些」：投递时先看个人偏好，个人没配过才落到
- * 这里；这里也没有，才落到事件常量里的 `defaultChannels`。
+ * 一行 = 「某事件 × 某渠道 × 某语言」的完整投递规则：
+ *   - enabled      渠道是否启用（用户没个人设置时的默认值）
+ *   - auto_execute 事件触发时是否自动按本行发送
+ *   - template_id  引用哪封纯内容模板（notice_templates.id）
+ *   - priority     多条规则并存时的优先级
+ *   - conditions   触发条件（JSON 文本，预留）
+ *
+ * 语义是「没做过个人设置的人，默认走哪条路由」：投递时先看用户偏好，个人偏好没有
+ * 才落到这里的全局规则；这里也没有，事件就只剩常量里的 defaultChannels / 兜底站内。
+ *
+ * 🔴 模板已与事件/渠道解耦：本表是它们之间唯一的桥。唯一键 (event_code, channel, language)
+ *    让同一事件同一渠道可配多语言模板（如英文用户发 en-US 模板）。
  *
  * @author yijiu2025
  * @since 2026-11-22
@@ -28,11 +38,41 @@ const defineNoticeEventSubscription = (sequelize, DataTypes) => {
         allowNull: false,
         comment: '渠道 id'
       },
+      templateId: {
+        type: DataTypes.BIGINT,
+        allowNull: true,
+        field: 'template_id',
+        comment: '引用的模板 id（notice_templates.id）；null 表示只控制开关、内容走兜底'
+      },
+      language: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: 'zh-CN',
+        comment: '本条路由使用的模板语言'
+      },
       enabled: {
         type: DataTypes.BOOLEAN,
         allowNull: false,
         defaultValue: true,
         comment: '该事件的该渠道是否默认开启'
+      },
+      autoExecute: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true,
+        field: 'auto_execute',
+        comment: '事件触发时是否自动按本行投递'
+      },
+      priority: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+        comment: '路由优先级，数值大者优先'
+      },
+      conditions: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+        comment: '触发条件 JSON（预留）'
       }
     },
     {
@@ -41,11 +81,10 @@ const defineNoticeEventSubscription = (sequelize, DataTypes) => {
       underscored: true,
       indexes: [
         {
-          // 索引字段用**属性名**：Sequelize 会按 underscored 映射成 event_code，
-          // 直接写列名在 sync 时会被当成"不存在的属性"
-          fields: ['eventCode', 'channel'],
+          // 索引字段用**属性名**：Sequelize 会按 underscored 映射成 event_code
+          fields: ['eventCode', 'channel', 'language'],
           unique: true,
-          name: 'uk_notice_event_subscriptions_event_channel'
+          name: 'uk_notice_event_subscriptions_event_channel_lang'
         }
       ]
     }

@@ -1,13 +1,14 @@
 /**
- * 手动发送「指定模板」的投递回归
+ * 手动发送「指定模板」的投递回归（解耦后）
  *
- * 线上症状：模板页有 test / user.create 两封模板，发送页却一个都选不了。
- * 原因是把「自动匹配的编码约定」误当成「手选模板的准入条件」。
+ * 🔴 新模型：模板是纯内容（无 code / 无 channel）。手选模板只决定"发哪一封正文"，
+ *    渠道由调用方显式 channels 决定，没给就走事件订阅路由表 / 偏好 / 默认渠道。
  *
- * 本套件钉住拆开后的两条链路：
- * - 手选模板：模板决定内容 + 渠道，编码随意；渠道不被事件订阅/用户开关吃掉
- * - 自动模式：仍按事件码（code 或 code.渠道）匹配模板，缺失用兜底正文
- * 同时钉住强弹只走站内消息：手选邮件模板 + 强弹明确报错，不能静默"以为弹了"。
+ * 本套件钉住：
+ * - 手选模板：正文用所选模板渲染，渠道按显式 channels 投递（编码与模板命名无关）；
+ * - 无显式渠道：走事件默认渠道（路由表为空时），仍用手选模板正文；
+ * - 自动模式：由 route → template_id → 模板渲染，缺失用兜底正文；
+ * - 强弹只走站内：显式渠道不含站内明确报错；含站内则写 forcePopup。
  *
  * @author yijiu2025
  * @since 2026-11-22
@@ -41,7 +42,6 @@ jest.unstable_mockModule('../../../framework/support/notice/services/email.js', 
 jest.unstable_mockModule('../../../app/notice/dao/notice-center.dao.js', () => ({
   default: {
     findTemplate: async id => state.templates.get(Number(id)) || null,
-    findTemplateByCode: async () => null,
     findEnabledTemplate: async () => state.autoTemplate,
     findUserContacts: async () => state.users,
     listSubscriptions: async () => state.subscriptions,
@@ -60,9 +60,9 @@ jest.unstable_mockModule('../../../app/notice/dao/notice-center.dao.js', () => (
 
 const { send } = await import('../../../app/notice/services/delivery.service.js');
 
-/** 造一行 Sequelize 形状的模板（投递层读 .get({ plain: true })） */
-function addTemplate({ id, code, name, channel, subject = '', body = '<p>正文</p>', enabled = true }) {
-  const plain = { id, code, name, channel, subject, body, variables: [], enabled };
+/** 造一行 Sequelize 形状的纯内容模板 */
+function addTemplate({ id, name, subject = '', body = '<p>正文</p>', enabled = true }) {
+  const plain = { id, name, subject, body, variables: [], enabled };
   state.templates.set(id, { ...plain, get: () => plain });
 }
 
@@ -77,22 +77,16 @@ beforeEach(() => {
   state.emails = [];
 });
 
-describe('手选模板：内容由模板决定，编码不参与准入', () => {
-  it('模板编码 user.create 与事件 user.created 不一致，仍能按站内模板投递', async () => {
-    addTemplate({
-      id: 7,
-      code: 'user.create',
-      name: '用户创建站内信',
-      channel: 'inapp',
-      subject: '欢迎',
-      body: '<p>你好 {{name}}</p>'
-    });
+describe('手选模板：只决定正文，渠道由显式 channels 决定', () => {
+  it('手选模板配显式站内渠道：正文用模板，走站内', async () => {
+    addTemplate({ id: 7, name: '用户创建站内信', subject: '欢迎', body: '<p>你好 {{name}}</p>' });
 
     const summary = await send({
       eventCode: 'user.created',
       userIds: [1],
       payload: { name: '张三' },
-      templateId: 7
+      templateId: 7,
+      channels: ['inapp']
     });
 
     expect(summary).toMatchObject({ total: 1, sent: 1, failed: 0 });
@@ -102,22 +96,15 @@ describe('手选模板：内容由模板决定，编码不参与准入', () => {
     expect(state.logs[0].channel).toBe('inapp');
   });
 
-  it('手选邮件模板会覆盖事件默认渠道，即使编码叫 test', async () => {
-    addTemplate({
-      id: 8,
-      code: 'test',
-      name: '测试邮件',
-      channel: 'email',
-      subject: '【公告】{{title}}',
-      body: '<p>{{title}}</p>'
-    });
+  it('手选模板配显式邮件渠道：即使事件默认只有站内也照发邮件', async () => {
+    addTemplate({ id: 8, name: '测试邮件', subject: '【公告】{{title}}', body: '<p>{{title}}</p>' });
 
-    // admin.announcement 的默认渠道只有站内；手选邮件模板就该改走邮件
     const summary = await send({
       eventCode: 'admin.announcement',
       userIds: [1],
       payload: { title: '系统维护' },
-      templateId: 8
+      templateId: 8,
+      channels: ['email']
     });
 
     expect(summary).toMatchObject({ total: 1, sent: 1, failed: 0 });
@@ -128,32 +115,15 @@ describe('手选模板：内容由模板决定，编码不参与准入', () => {
     expect(state.logs[0].channel).toBe('email');
   });
 
-  it('停用的模板仍拒绝手选，不静默回落自动匹配', async () => {
-    addTemplate({ id: 9, code: 'user.created', name: '停用模板', channel: 'inapp', enabled: false });
-
-    const summary = await send({ eventCode: 'user.created', userIds: [1], templateId: 9 });
-
-    expect(summary.total).toBe(0);
-    expect(summary.error).toContain('已停用');
-    expect(state.messages).toHaveLength(0);
-    expect(state.logs).toHaveLength(0);
-  });
-
-  it('手选多渠道模板：一封模板同时投递到数组里的每个渠道', async () => {
-    addTemplate({
-      id: 11,
-      code: 'multi',
-      name: '多渠道公告',
-      channel: ['email', 'inapp'],
-      subject: '公告 {{title}}',
-      body: '<p>{{title}}</p>'
-    });
+  it('手选模板可一次投多个显式渠道，各路都用同一封正文', async () => {
+    addTemplate({ id: 11, name: '多渠道公告', subject: '公告 {{title}}', body: '<p>{{title}}</p>' });
 
     const summary = await send({
       eventCode: 'admin.announcement',
       userIds: [1],
       payload: { title: '系统维护' },
-      templateId: 11
+      templateId: 11,
+      channels: ['email', 'inapp']
     });
 
     expect(summary).toMatchObject({ total: 2, sent: 2, failed: 0 });
@@ -164,13 +134,41 @@ describe('手选模板：内容由模板决定，编码不参与准入', () => {
     expect(state.logs.map(row => row.channel).sort()).toEqual(['email', 'inapp']);
   });
 
-  it('强弹 + 非站内模板明确报错，不静默丢掉弹窗', async () => {
-    addTemplate({ id: 8, code: 'test', name: '测试邮件', channel: 'email', body: '<p>x</p>' });
+  it('无显式渠道时走事件默认渠道（站内），正文仍用手选模板', async () => {
+    addTemplate({ id: 9, name: '公告', subject: '默认渠道公告', body: '<p>正文 {{name}}</p>' });
 
     const summary = await send({
       eventCode: 'admin.announcement',
       userIds: [1],
-      templateId: 8,
+      payload: { name: '张三' },
+      templateId: 9
+    });
+
+    // admin.announcement 默认渠道是站内，路由表为空时回落到它
+    expect(summary.sent).toBe(1);
+    expect(state.messages[0].title).toBe('默认渠道公告');
+    expect(state.logs[0].channel).toBe('inapp');
+  });
+
+  it('停用的模板仍拒绝手选，不静默回落自动匹配', async () => {
+    addTemplate({ id: 12, name: '停用模板', enabled: false });
+
+    const summary = await send({ eventCode: 'user.created', userIds: [1], templateId: 12, channels: ['inapp'] });
+
+    expect(summary.total).toBe(0);
+    expect(summary.error).toContain('已停用');
+    expect(state.messages).toHaveLength(0);
+    expect(state.logs).toHaveLength(0);
+  });
+
+  it('强弹 + 显式非站内渠道明确报错，不静默丢掉弹窗', async () => {
+    addTemplate({ id: 13, name: '测试邮件', body: '<p>x</p>' });
+
+    const summary = await send({
+      eventCode: 'admin.announcement',
+      userIds: [1],
+      templateId: 13,
+      channels: ['email'],
       forcePopup: true
     });
 
@@ -180,13 +178,14 @@ describe('手选模板：内容由模板决定，编码不参与准入', () => {
     expect(state.messages).toHaveLength(0);
   });
 
-  it('强弹 + 站内模板会写入 forcePopup 标记，前端才能弹出遮罩', async () => {
-    addTemplate({ id: 10, code: 'anything', name: '公告', channel: 'inapp', subject: '公告', body: '<p>x</p>' });
+  it('强弹 + 站内渠道会写入 forcePopup 标记', async () => {
+    addTemplate({ id: 14, name: '公告', subject: '公告', body: '<p>x</p>' });
 
     const summary = await send({
       eventCode: 'admin.announcement',
       userIds: [1],
-      templateId: 10,
+      templateId: 14,
+      channels: ['inapp'],
       forcePopup: true
     });
 
@@ -195,7 +194,7 @@ describe('手选模板：内容由模板决定，编码不参与准入', () => {
   });
 });
 
-describe('自动模式不变：仍按事件码 + 渠道匹配', () => {
+describe('自动模式：路由命中模板才用它渲染', () => {
   it('findEnabledTemplate 返回模板时用它渲染，不传 templateId 不走手选分支', async () => {
     state.autoTemplate = { subject: '自动标题', body: '<p>自动正文</p>', variables: [] };
 
@@ -206,7 +205,7 @@ describe('自动模式不变：仍按事件码 + 渠道匹配', () => {
     expect(state.messages[0].body).toContain('自动正文');
   });
 
-  it('没有匹配模板时用兜底正文，不静默失败', async () => {
+  it('没有匹配路由时用兜底正文，不静默失败', async () => {
     const summary = await send({ eventCode: 'admin.announcement', userIds: [1] });
 
     expect(summary.sent).toBe(1);

@@ -5,21 +5,20 @@
  * 这里是**新表新规则**：双花括号不会被正文里常见的 JSON / CSS 花括号误伤，
  * 也让"渲染"与"模板"的边界一眼可辨。
  *
- * 投递时按「事件编码」或「事件编码.渠道」找启用中的模板；找不到就用兜底正文，
- * 保证闭环可用（否则管理员没建模板时所有通知都静默失败，像功能没上线）。
+ * 投递时按「事件 → 订阅路由表 → template_id」取模板渲染；找不到路由/模板就用兜底正文，
+ * 保证闭环可用（否则管理员没配路由时所有通知都静默失败，像功能没上线）。
+ *
+ * 🔴 模板是纯内容：不绑定事件码、不绑定渠道。事件与渠道的映射在
+ *    notice_event_subscriptions 路由表里（template_id 指向本表 id）。
  *
  * @author yijiu2025
  * @since 2026-11-22
  */
 import noticeCenterDao from '../dao/notice-center.dao.js';
-import { getChannel } from '../constants.js';
 import { isSafeLinkUrl } from './url-safety.js';
 
 /** 占位符：字母/数字开头，允许点、下划线、短横线（如 {{user.name}}） */
 const PLACEHOLDER_PATTERN = /\{\{\s*([a-zA-Z0-9_][a-zA-Z0-9_.-]*)\s*\}\}/g;
-
-/** 编码格式：与事件 code 同形，便于把两者对齐 */
-const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** 变量名格式：与占位符一致（不含花括号） */
 const VAR_KEY_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
@@ -301,75 +300,25 @@ function analyzeTemplate({ subject, body, variables, variableDefs } = {}) {
 }
 
 /**
- * 归一并校验渠道数组（策略 A：一个模板可绑多渠道，存 JSON 数组字符串）
- *
- * 兼容：
- *   · 新请求 `channel: ['email','inapp']`
- *   · 旧请求 `channel: 'email'`（单值）
- *   · 存量数据读出为 JSON 串 `'["email"]'`（模型 getter 已归一，这里兜底）
- *
- * @param {string|string[]} value 渠道值
- * @returns {string[]} 合法的渠道 id 数组（去重、去空）
- * @throws {Error} 渠道非法
- */
-function normalizeChannels(value) {
-  let channels = value;
-  if (typeof channels === 'string') {
-    const trimmed = channels.trim();
-    if (/^\[/.test(trimmed)) {
-      try {
-        channels = JSON.parse(trimmed);
-      } catch {
-        channels = [trimmed];
-      }
-    } else {
-      channels = [trimmed];
-    }
-  }
-  if (!Array.isArray(channels)) throw new Error('channel 必须是渠道数组');
-  const result = [];
-  for (const item of channels) {
-    const channel = String(item ?? '').trim();
-    if (!channel) continue;
-    if (!getChannel(channel)) throw new Error(`未知渠道: ${channel}`);
-    if (!result.includes(channel)) result.push(channel);
-  }
-  if (!result.length) throw new Error('模板至少要绑定一个渠道');
-  return result;
-}
-
-/**
  * 校验并规范化模板写入字段
  *
  * @param {object} payload 请求体
  * @param {object} [options] 选项
- * @param {boolean} [options.requireCode] 是否要求 code（新建时 true）
+ * @param {boolean} [options.isCreate] 新建模式（name/body 必填）
  * @param {boolean} [options.strictVariables] 是否在此处判定未声明变量（部分更新时交给合并后判定）
  * @returns {object} 可直接写库的字段
  */
-function normalizeTemplatePayload(payload, { requireCode = false, strictVariables = true } = {}) {
+function normalizeTemplatePayload(payload, { isCreate = false, strictVariables = true } = {}) {
   const result = {};
 
-  if (requireCode || payload.code !== undefined) {
-    const code = String(payload.code || '').trim();
-    if (!code) throw new Error('模板编码不能为空');
-    if (code.length > 64) throw new Error('模板编码不能超过 64 个字符');
-    if (!CODE_PATTERN.test(code)) throw new Error('模板编码只能包含字母、数字、点、下划线与短横线');
-    result.code = code;
-  }
-
-  if (requireCode || payload.name !== undefined) {
+  if (isCreate || payload.name !== undefined) {
     const name = String(payload.name || '').trim();
     if (!name) throw new Error('模板名称不能为空');
     if (name.length > 64) throw new Error('模板名称不能超过 64 个字符');
     result.name = name;
   }
 
-  if (requireCode || payload.channel !== undefined) {
-    result.channel = normalizeChannels(payload.channel);
-  }
-
-  if (requireCode || payload.body !== undefined) {
+  if (isCreate || payload.body !== undefined) {
     const body = String(payload.body ?? '');
     if (!body.trim()) throw new Error('模板正文不能为空');
     result.body = body;
@@ -429,7 +378,8 @@ function normalizeTemplatePayload(payload, { requireCode = false, strictVariable
  * 模板列表
  *
  * @param {object} [params] 过滤
- * @param {string} [params.channel] 渠道 id
+ * @param {string} [params.language] 语言
+ * @param {string} [params.status] 审批状态
  * @returns {Promise<Array<object>>} plain object 列表
  */
 /** 写一条版本快照；老测试桩没这个方法时跳过，行为与改造前一致 */
@@ -440,9 +390,7 @@ async function writeVersionSnapshot(template, createdBy = null) {
   await noticeCenterDao.createTemplateVersion({
     templateId: Number(plain.id),
     version: Number(plain.version || 1),
-    code: plain.code,
     name: plain.name,
-    channel: plain.channel,
     language: plain.language || 'zh-CN',
     subject: plain.subject ?? null,
     body: plain.body || '',
@@ -454,10 +402,10 @@ async function writeVersionSnapshot(template, createdBy = null) {
 }
 
 /** 内容字段：只有这些字段变化才进草稿并写新版本；改 enabled 不算改内容 */
-const CONTENT_KEYS = ['code', 'name', 'channel', 'subject', 'body', 'format', 'variableDefs', 'variables', 'language'];
+const CONTENT_KEYS = ['name', 'subject', 'body', 'format', 'variableDefs', 'variables', 'language'];
 
-async function list({ channel, language, status } = {}) {
-  const rows = await noticeCenterDao.listTemplates({ channel, language, status });
+async function list({ language, status } = {}) {
+  const rows = await noticeCenterDao.listTemplates({ language, status });
   return rows.map(row => row.get({ plain: true }));
 }
 
@@ -468,12 +416,9 @@ async function list({ channel, language, status } = {}) {
  * @returns {Promise<object>} 新模板（plain object）
  */
 async function create(payload = {}) {
-  const fields = normalizeTemplatePayload(payload, { requireCode: true });
+  const fields = normalizeTemplatePayload(payload, { isCreate: true });
   const language = fields.language || 'zh-CN';
-  // 唯一键是 (code, language)：channel 参数兼容旧签名传空，不参与判重
-  if (await noticeCenterDao.findTemplateByCode(fields.code, '', language)) {
-    throw new Error(`模板编码已存在: ${fields.code}（${language}）`);
-  }
+  // 模板是纯内容：无唯一键，重名也允许（靠 id 区分），不再按编码预检
   const created = await noticeCenterDao.createTemplate({
     subject: null,
     format: 'text',
@@ -522,16 +467,6 @@ async function update(id, payload = {}) {
       variableDefs: mergedDefs
     });
     if (undeclared.length > 0) throw new Error(`正文使用了未声明的变量: ${undeclared.join(', ')}`);
-  }
-
-  // 唯一键是 (code, language)：改编码或改语言都要预判重，否则 DB 唯一约束抛 500
-  const nextCode = fields.code || template.code;
-  const nextLanguage = fields.language || template.language || 'zh-CN';
-  if (nextCode !== template.code || nextLanguage !== (template.language || 'zh-CN')) {
-    const existing = await noticeCenterDao.findTemplateByCode(nextCode, '', nextLanguage);
-    if (existing && Number(existing.id) !== Number(template.id)) {
-      throw new Error(`模板编码已存在: ${nextCode}（${nextLanguage}）`);
-    }
   }
 
   /*
@@ -635,9 +570,7 @@ async function rollback(id, version, { createdBy = null } = {}) {
   if (!snapshot) throw new Error(`版本 ${version} 不存在`);
   const defs = Array.isArray(snapshot.variableDefs) ? snapshot.variableDefs : [];
   const updated = await noticeCenterDao.updateTemplate(template, {
-    code: snapshot.code,
     name: snapshot.name,
-    channel: snapshot.channel,
     language: snapshot.language || 'zh-CN',
     subject: snapshot.subject ?? null,
     body: snapshot.body,
