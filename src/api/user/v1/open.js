@@ -26,6 +26,29 @@ import { createLogger } from '../../../framework/support/log/index.js';
 const log = createLogger('api.user.v1.open');
 
 /**
+ * 注册成功后触发欢迎通知（user.created）
+ *
+ * 🔴 三条硬约束：
+ *   1. 通知失败绝不影响注册结果 —— 账号已经建好了，不能因为 SMTP 抖动回滚响应；
+ *   2. 只在该事件有「已发布」模板时才发 —— 没配模板就别给每个注册人发兜底空话；
+ *   3. 变量不用手填 —— 投递层的变量引擎按 userId 查库补 username/email/app 等。
+ *
+ * @param {object} user 刚创建的 User 实例
+ */
+async function triggerWelcomeNotice(user) {
+  try {
+    const { findForEvent } = await import('../../../app/notice/services/template.service.js');
+    const template = await findForEvent('user.created', 'email');
+    if (!template) return;
+    const { send } = await import('../../../app/notice/services/delivery.service.js');
+    await send({ eventCode: 'user.created', userIds: [user.id], payload: {} });
+  } catch (err) {
+    // 通知是注册后的附加动作，任何异常都只记日志
+    log.warn('[WelcomeNotice] 注册欢迎通知发送失败:', err);
+  }
+}
+
+/**
  * 计算客户端指纹（IP + UA hash，前 32 hex）
  * 用于 reset token 绑定客户端，防异地冒用
  */
@@ -115,6 +138,8 @@ async function registerOpenRoutes(fastify) {
           userId: user?.id,
           success: true
         });
+        // 欢迎邮件：变量由投递层按 userId 自动查库补齐，调用方不用知道模板里写了哪些 {{key}}
+        await triggerWelcomeNotice(user);
         // L5：字段最小化，注册只返回成功标识，uid/email 等登录后从 user 信息接口取
         return reply.result.success('注册成功', {
           username: user?.username

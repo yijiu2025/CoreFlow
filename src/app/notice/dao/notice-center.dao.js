@@ -802,7 +802,48 @@ class NoticeCenterDao {
     if (!Array.isArray(userIds) || userIds.length === 0) return [];
     const User = getModel('User');
     // 与候选列表 / 全员发送同口径：冻结、注销、软删用户不能被显式 userIds 悄悄带进来
-    return User.findAll({ where: { id: userIds, status: 1 }, attributes: ['id', 'email', 'username'] });
+    return User.findAll({
+      where: { id: userIds, status: 1 },
+      attributes: ['id', 'uid', 'email', 'username', 'createdAt', 'dept_id']
+    });
+  }
+
+  /**
+   * 为变量引擎取用户补充资料（邮箱/用户名以外的 dept/app）
+   *
+   * 🔴 故意做成 DAO 的可选能力：老测试桩没这个方法时变量引擎自动降级，
+   *    只靠 findUserContacts 已查到的行填基础变量，不会把既有投递链路搞崩。
+   *
+   * @param {number|string} userId 用户数字主键
+   * @param {object} [userRow] 调用方已查到的用户行，传入则复用不再 findByPk
+   */
+  async findUserForVariables(userId, userRow = null) {
+    const id = Number(userId);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    const User = getModel('User');
+    // 投递层已查到用户行时直接复用，避免群发时每人多一次 findByPk
+    const user = userRow || (await User.findByPk(id));
+    if (!user) return null;
+    const plain = typeof user.get === 'function' ? user.get({ plain: true }) : user;
+    try {
+      const SysDept = getModel('SysDept');
+      if (SysDept && plain.dept_id) {
+        const dept = await SysDept.findByPk(plain.dept_id);
+        const deptPlain = dept && typeof dept.get === 'function' ? dept.get({ plain: true }) : dept;
+        if (deptPlain) plain.dept = deptPlain.name || '';
+      }
+      const UserRole = getModel('UserRole');
+      if (UserRole) {
+        const link = await UserRole.findOne({ where: { user_id: id } });
+        if (link) {
+          const linkPlain = typeof link.get === 'function' ? link.get({ plain: true }) : link;
+          plain.appId = String(linkPlain?.app_id || 'GLOBAL');
+        }
+      }
+    } catch {
+      /* 部门/角色查询失败不影响基础变量（用户名/邮箱/uid） */
+    }
+    return plain;
   }
 }
 

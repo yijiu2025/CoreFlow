@@ -29,6 +29,7 @@ import { ensureLoaded } from './event-registry.service.js';
 import { filterRecipients as filterByRateLimit } from './rate-limit.service.js';
 import { injectTracking } from './tracking.service.js';
 import { escapeHtml, findForEvent, renderHtml, renderMarkdown, renderTemplate } from './template.service.js';
+import { resolveVariablesForUser } from './variable-resolver.service.js';
 import { sendWebhook } from './webhook.service.js';
 import { sendFeishu } from './feishu.service.js';
 import { decryptSecret, maskSecret } from '../../../framework/security/crypto/symmetric.js';
@@ -787,6 +788,13 @@ async function send({
       const user = userMap.get(userId);
       const emailTarget = user?.email || '';
 
+      /*
+       * 变量自动补齐：按 userId 查库（用户名/邮箱/部门/来源应用），显式 payload 优先。
+       * 🔴 必须放在逐人循环里而不是循环外 —— 群发时 {{username}} 要各人渲染各人的，
+       *    放在外面会变成所有人收到同一个名字。
+       */
+      const renderPayload = await resolveVariablesForUser(userId, payload, user);
+
       for (const delivery of deliveries) {
         summary.total += 1;
         const binding = bindingsByUserChannel.get(`${userId}|${delivery.channel}`);
@@ -872,13 +880,15 @@ async function send({
           isMarkdown = Boolean(template && template.format === 'markdown');
           message = template
             ? {
-                subject: renderTemplate(template.subject || '', payload) || `[${event.label}]`,
+                subject: renderTemplate(template.subject || '', renderPayload) || `[${event.label}]`,
                 // 站内正文永远是纯文本：markdown 模板也只做变量替换，不生成任何标签
-                body: isMarkdown ? renderTemplate(template.body, payload) : renderHtml(template.body, payload)
+                body: isMarkdown
+                  ? renderTemplate(template.body, renderPayload)
+                  : renderHtml(template.body, renderPayload)
               }
-            : fallbackMessage(event, payload);
+            : fallbackMessage(event, renderPayload);
           // 邮件正文走安全渲染（markdown 模板 → HTML；普通模板沿用 renderHtml）
-          const renderedBody = isMarkdown && template ? renderMarkdown(template.body, payload) : message.body;
+          const renderedBody = isMarkdown && template ? renderMarkdown(template.body, renderPayload) : message.body;
           // 邮件客户端不认相对路径，只有非站内渠道才把图片拼成绝对地址内嵌到正文
           sendBody =
             delivery.channel === IN_APP_CHANNEL ? message.body : appendImagesToHtml(renderedBody, mailImageUrls);
