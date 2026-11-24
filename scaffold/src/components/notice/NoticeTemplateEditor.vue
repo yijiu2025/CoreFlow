@@ -143,13 +143,10 @@ function normalizeVars(value: unknown): string[] {
     .filter(Boolean);
 }
 
-/** 渠道数组归一：复用 normalizeVars 的数组 / JSON 串 / 逗号串兼容逻辑 */
-const normalizeChannels = normalizeVars;
+/** 渠道数组归一：保留给存量数据兼容（模板本身已无渠道，仅历史展示用） */
 
 const form = reactive({
-  code: '',
   name: '',
-  channel: [] as string[],
   subject: '',
   body: '',
   enabled: true,
@@ -162,10 +159,7 @@ const form = reactive({
 
 function initForm(): void {
   const template = props.template;
-  form.code = template?.code || '';
   form.name = template?.name || '';
-  // 策略 A：channel 是数组；兼容存量单值字符串 / JSON 串
-  form.channel = normalizeChannels(template?.channel ?? props.defaultChannel ?? props.channels[0]?.id ?? 'email');
   form.subject = template?.subject || '';
   form.body = template?.body || '';
   form.enabled = template?.enabled ?? true;
@@ -187,18 +181,11 @@ function initForm(): void {
 initForm();
 
 /** 渠道多选：勾选时按常量表顺序追加，避免勾选顺序影响数据处理与日志排序 */
-function toggleChannel(id: string, checked: boolean): void {
-  if (checked) {
-    if (!form.channel.includes(id)) {
-      form.channel = props.channels.filter(item => form.channel.includes(item.id) || item.id === id).map(item => item.id);
-    }
-  } else {
-    form.channel = form.channel.filter(item => item !== id);
-  }
-}
-
 /* ── 可用变量参考区 ─────────────────────────────────────── */
-/** '' = 看当前模板自己声明的变量 */
+/**
+ * '' = 看当前模板自己声明的变量；选某个事件 = 看它的预置变量契约。
+ * 🔴 模板已不绑定事件码，所以不再随 code 自动切换；管理员用下拉自主选择参考哪组变量。
+ */
 const referenceSource = ref('');
 
 /** 预置了变量的事件，供管理员切换查看（自动事件通常带变量） */
@@ -207,22 +194,6 @@ const variableSources = computed(() =>
     .filter(event => Array.isArray(event.variables) && event.variables.length > 0)
     .map(event => ({ code: event.code, label: event.label, variables: event.variables as EventVariableRef[] }))
 );
-
-/** 模板编码可能是事件码，也可能是「事件码.渠道」 */
-function matchedEvent(): EventCatalogItem | null {
-  const code = form.code.trim();
-  if (!code) return null;
-  return (props.eventCatalog || []).find(event => event.code === code || code.startsWith(`${event.code}.`)) || null;
-}
-
-/** 模板绑定的事件变了，就自动切到它的变量；手动事件没有预置变量时退回模板自己的声明 */
-function syncReferenceToTemplate(): void {
-  const event = matchedEvent();
-  referenceSource.value = event && Array.isArray(event.variables) && event.variables.length ? event.code : '';
-}
-syncReferenceToTemplate();
-watch(() => props.eventCatalog, syncReferenceToTemplate);
-watch(() => form.code, syncReferenceToTemplate);
 
 const referenceEvent = computed(
   () => variableSources.value.find(source => source.code === referenceSource.value) || null
@@ -425,16 +396,12 @@ const previewHtml = computed(() => {
 
 /* ── 保存 ───────────────────────────────────────────────── */
 function submit(): void {
-  if (!form.code.trim() || !form.name.trim()) {
-    toast.push('编码与名称都要填');
+  if (!form.name.trim()) {
+    toast.push('名称要填');
     return;
   }
   if (!form.body.trim()) {
     toast.push('正文不能为空');
-    return;
-  }
-  if (!form.channel.length) {
-    toast.push('至少选择一个渠道');
     return;
   }
   if (undeclaredKeys.value.length) {
@@ -455,9 +422,7 @@ function submit(): void {
     .filter(def => def.key);
 
   emit('saved', {
-    code: form.code.trim(),
     name: form.name.trim(),
-    channel: form.channel,
     subject: form.subject.trim() || null,
     body: form.body,
     enabled: form.enabled,
@@ -528,9 +493,7 @@ async function doRollback(version: number): Promise<void> {
   if (!id) return;
   try {
     const updated = await rollbackNoticeTemplate(id, version);
-    form.code = updated.code;
     form.name = updated.name;
-    form.channel = normalizeChannels(updated.channel);
     form.subject = updated.subject || '';
     form.body = updated.body;
     form.format = updated.format === 'markdown' ? 'markdown' : 'text';
@@ -567,51 +530,15 @@ async function doRollback(version: number): Promise<void> {
           <div class="tpl-editor__form">
             <div class="tpl-editor__grid">
               <div class="field">
-                <span class="field__label">编码<span class="field__required">*</span></span>
-                <input v-model="form.code" class="input mono" type="text" placeholder="例如 user.created" />
-                <select
-                  class="select tpl-editor__code-pick"
-                  :value="matchedEvent()?.code || ''"
-                  aria-label="从事件列表选择编码"
-                  @change="form.code = ($event.target as HTMLSelectElement).value || form.code"
-                >
-                  <option value="">自定义（手动输入）</option>
-                  <option v-for="event in props.events" :key="event.code" :value="event.code">
-                    {{ event.label }} · {{ event.code }}
-                  </option>
-                </select>
-                <span class="field__hint">自动发送时按此编码匹配事件；手动发送可以任意命名。</span>
-              </div>
-
-              <div class="field">
                 <span class="field__label">名称<span class="field__required">*</span></span>
                 <input v-model="form.name" class="input" type="text" placeholder="例如 用户创建通知" />
-              </div>
-
-              <div class="field">
-                <span class="field__label">渠道<span class="field__hint"> · 可多选，一封模板发往多个渠道</span></span>
-                <div class="tpl-editor__channels">
-                  <label
-                    v-for="channel in props.channels"
-                    :key="channel.id"
-                    class="tpl-editor__channel"
-                    :class="{ 'is-checked': form.channel.includes(channel.id) }"
-                  >
-                    <input
-                      type="checkbox"
-                      :checked="form.channel.includes(channel.id)"
-                      @change="toggleChannel(channel.id, ($event.target as HTMLInputElement).checked)"
-                    />
-                    <span>{{ channel.label }}</span>
-                    <small v-if="!channel.implemented">待接入</small>
-                  </label>
-                </div>
+                <span class="field__hint">模板是纯内容：用哪个事件、走哪个渠道在「事件订阅」里配置。</span>
               </div>
 
               <div class="field">
                 <span class="field__label">语言</span>
                 <input v-model="form.language" class="input" type="text" placeholder="zh-CN" />
-                <span class="field__hint">同编码可存多种语言；用户语言没有对应模板时回落 zh-CN</span>
+                <span class="field__hint">同一内容的不同语言是不同模板；事件订阅按语言引用。</span>
               </div>
 
               <div class="field">
@@ -938,44 +865,6 @@ async function doRollback(version: number): Promise<void> {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.tpl-editor__code-pick {
-  margin-top: 6px;
-}
-
-.tpl-editor__channels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tpl-editor__channel {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
-  border: 1px solid var(--mauth-border, #d9d9d9);
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 12px;
-  user-select: none;
-}
-
-.tpl-editor__channel.is-checked {
-  border-color: var(--mauth-primary, #4096ff);
-  background: var(--mauth-primary-bg, #e6f4ff);
-  color: var(--mauth-primary, #4096ff);
-}
-
-.tpl-editor__channel input {
-  margin: 0;
-  accent-color: var(--mauth-primary, #4096ff);
-}
-
-.tpl-editor__channel small {
-  font-size: 10px;
-  opacity: 0.6;
 }
 
 .tpl-format {

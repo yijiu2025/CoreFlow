@@ -38,10 +38,22 @@ export interface NoticeChannel {
 /** 渠道配置值（数字/布尔由后端按字段声明还原） */
 export type NoticeChannelConfig = Record<string, string | number | boolean | null>;
 
-/** 事件默认订阅：channelId → 是否开启 */
+/** 事件默认订阅：channelId → 是否开启（兼容老偏好页） */
 export type NoticeEventSubscriptions = Record<string, boolean>;
 
-/** 事件（含全局默认渠道） */
+/** 事件路由行：某事件 × 某渠道 × 某语言 用哪封模板 */
+export interface NoticeEventRoute {
+  eventCode: string;
+  channel: string;
+  templateId: number | null;
+  language: string;
+  enabled: boolean;
+  autoExecute: boolean;
+  priority: number;
+  conditions: string | null;
+}
+
+/** 事件（含全局默认渠道与路由表） */
 export interface NoticeEvent {
   code: string;
   label: string;
@@ -54,6 +66,8 @@ export interface NoticeEvent {
   tier: NoticeTier;
   defaultChannels: string[];
   subscriptions: NoticeEventSubscriptions;
+  /** 该事件的路由表（渠道 / 模板 / 语言 / 自动执行 / 优先级） */
+  routes?: NoticeEventRoute[];
   /** 该事件是否允许强制弹窗（白名单见后端 FORCE_POPUP_EVENT_CODES） */
   forcePopup?: boolean;
   /** false = 系统统一发送，用户不能改偏好（个人类事件都是 false） */
@@ -74,12 +88,14 @@ export const NOTICE_TIER_LABELS: Record<NoticeTier, string> = {
   popup: '强制弹窗'
 };
 
-/** 事件目录（页面渲染矩阵用） */
+/** 事件目录（页面渲染矩阵与路由表格用） */
 export interface NoticeEventCatalog {
   channels: Array<{ id: string; label: string; implemented: boolean }>;
   events: NoticeEvent[];
   /** 当前生效的分类（管理员新增分类后自动出现） */
   categories?: string[];
+  /** 可选模板（已发布且启用），路由表格据此选 template_id */
+  templates?: Array<{ id: number; name: string; language: string; format: NoticeTemplateFormat }>;
 }
 
 /** 事件定义（管理页可增删改；内置事件也有行，builtin=true） */
@@ -115,20 +131,17 @@ export interface NoticeVariableDef {
 /** 正文格式（markdown 在站内以纯文本回退展示，不注入 HTML） */
 export type NoticeTemplateFormat = 'text' | 'markdown';
 
-/** 通知模板 */
+/** 通知模板（纯内容：不绑定事件码、不绑定渠道；映射见 NoticeEventRoute） */
 export interface NoticeTemplate {
   id: number;
-  code: string;
   name: string;
-  /** 渠道 id 数组（策略 A：一个模板绑多渠道） */
-  channel: string[];
   subject: string | null;
   body: string;
   format: NoticeTemplateFormat;
   variables: string[];
   variableDefs: NoticeVariableDef[];
   enabled: boolean;
-  /** 审批状态：只有 published 参与自动匹配 */
+  /** 审批状态：只有 published 可被路由引用 */
   status?: NoticeTemplateStatus;
   language?: string;
   version?: number;
@@ -143,15 +156,12 @@ export interface NoticeTemplate {
 /** 模板审批状态 */
 export type NoticeTemplateStatus = 'draft' | 'pending' | 'published' | 'rejected';
 
-/** 模板版本快照 */
+/** 模板版本快照（纯内容） */
 export interface NoticeTemplateVersion {
   id: number;
   templateId: number;
   version: number;
-  code: string;
   name: string;
-  /** 渠道快照数组 */
-  channel: string[];
   language: string;
   subject: string | null;
   body: string;
@@ -162,12 +172,9 @@ export interface NoticeTemplateVersion {
   createdAt: string;
 }
 
-/** 模板写入字段 */
+/** 模板写入字段（纯内容） */
 export interface NoticeTemplateInput {
-  code?: string;
   name?: string;
-  /** 支持单值（兼容存量）与多渠道数组 */
-  channel?: string | string[];
   subject?: string | null;
   body?: string;
   format?: NoticeTemplateFormat;
@@ -240,9 +247,8 @@ export function testNoticeEmail(email: string): Promise<null> {
   return post(`${BASE}/test-email`, { email });
 }
 
-/** 模板列表 */
+/** 模板列表（纯内容，无渠道过滤） */
 export function listNoticeTemplates(query?: {
-  channel?: string;
   language?: string;
   status?: NoticeTemplateStatus;
 }): Promise<{ rows: NoticeTemplate[] }> {
@@ -288,12 +294,17 @@ export function getNoticeEvents(): Promise<NoticeEventCatalog> {
   return get(`${BASE}/events`);
 }
 
-/** 保存某事件的全局默认渠道 */
+/** 保存某事件的路由表（全量替换；旧 subscriptions 映射仍兼容） */
 export function saveNoticeEventSubscriptions(
   code: string,
-  subscriptions: NoticeEventSubscriptions
+  payload: { routes: NoticeEventRoute[] } | NoticeEventSubscriptions
 ): Promise<NoticeEvent> {
-  return put(`${BASE}/events/${encodeURIComponent(code)}`, { subscriptions });
+  // 兼容旧调用：传的是 { routes: [...] } 走新路径，否则当作 boolean 映射
+  const hasRoutes = payload != null && !Array.isArray(payload) && 'routes' in payload;
+  const body = hasRoutes
+    ? { routes: (payload as { routes: NoticeEventRoute[] }).routes }
+    : { subscriptions: payload as NoticeEventSubscriptions };
+  return put(`${BASE}/events/${encodeURIComponent(code)}`, body);
 }
 
 /** 事件定义清单（管理页"事件类型"用，含已删除可恢复项） */
