@@ -84,7 +84,8 @@ import {
   testNoticeEmail,
   updateNoticeTemplate,
   uploadNoticeImage,
-  NOTICE_TIER_LABELS
+  NOTICE_TIER_LABELS,
+  reviewNoticeTemplate
 } from '@/api/notice-center';
 import {
   listNoticeAudiences,
@@ -111,7 +112,7 @@ import type {
   NoticeVariableCatalog
 } from '@/api/notice-center';
 
-type TabKey = 'channels' | 'templates' | 'events' | 'governance' | 'send' | 'logs';
+type TabKey = 'channels' | 'notices' | 'events' | 'approvals' | 'logs';
 
 /** 编辑台提交的数据：格式与变量表必带（接口里是可选项） */
 type TemplateSavePayload = NoticeTemplateInput & {
@@ -125,13 +126,16 @@ const confirm = useConfirmStore();
 /** 页签：顺序即配置顺序 */
 const tabs: Array<{ key: TabKey; label: string }> = [
   { key: 'channels', label: '渠道配置' },
-  { key: 'templates', label: '模板' },
-  { key: 'events', label: '事件订阅' },
-  { key: 'governance', label: '发送治理' },
-  { key: 'send', label: '发送' },
+  { key: 'notices', label: '通知管理' },
+  { key: 'events', label: '事件与治理' },
+  { key: 'approvals', label: '审批中心' },
   { key: 'logs', label: '发送记录' }
 ];
 const tab = ref<TabKey>('channels');
+/** 通知管理二级导航：模板 / 草稿箱 / 新建通知 */
+const noticeSubTab = ref<'templates' | 'drafts' | 'send'>('templates');
+/** 事件与治理二级导航：事件路由 / 发送治理 */
+const eventSubTab = ref<'routes' | 'governance'>('routes');
 const refreshing = ref(false);
 
 /* ── 渠道 ─────────────────────────────────────────────────── */
@@ -345,7 +349,8 @@ async function applyAudience(row: NoticeAudience): Promise<void> {
   try {
     const res = await resolveNoticeAudience(row.id);
     audienceUserIds.value = res.userIds;
-    tab.value = 'send';
+    tab.value = 'notices';
+    noticeSubTab.value = 'send';
     toast.push(`「${row.name}」已解析出 ${res.total} 人，已带入发送页`);
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '解析失败', 'danger');
@@ -387,6 +392,24 @@ async function toggleRateRule(eventCode: string): Promise<void> {
     await loadGovernance();
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '操作失败', 'danger');
+  }
+}
+
+/** 审批中心：模板发布 / 驳回 */
+async function reviewTemplateRow(tpl: NoticeTemplate, action: 'publish' | 'reject'): Promise<void> {
+  const ok = await confirm.ask({
+    title: action === 'publish' ? '发布模板' : '驳回模板',
+    message: `确认${action === 'publish' ? '发布' : '驳回'}模板「${tpl.name}」？`,
+    confirmText: action === 'publish' ? '发布' : '驳回',
+    danger: action === 'reject'
+  });
+  if (!ok) return;
+  try {
+    await reviewNoticeTemplate(tpl.id, action);
+    toast.push(action === 'publish' ? '模板已发布' : '模板已驳回');
+    await loadTemplates();
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '审批失败', 'danger');
   }
 }
 
@@ -1081,6 +1104,8 @@ type LogRowWithBatch = NoticeLogRow & { batchId?: number | null };
 const logs = ref<LogRowWithBatch[]>([]);
 const logTotal = ref(0);
 const logStatus = ref<'' | 'sent' | 'failed'>('');
+/** 发送记录来源筛选：手动（默认）/ 自动 / 相关模块 / 全部 */
+const logSource = ref<'' | 'manual' | 'auto' | 'module'>('manual');
 /** 列筛选：渠道 / 事件；排序：白名单列 + 方向 */
 const logChannel = ref('');
 const logEventCode = ref('');
@@ -1194,8 +1219,8 @@ async function loadTemplates(channel?: string): Promise<void> {
   try {
     const query: { channel?: string; status?: NoticeTemplate['status']; language?: string } = {};
     if (channel) query.channel = channel;
-    // 只有模板页签用筛选；发送页拉模板是为了预览，不能被这里的筛选状态影响
-    if (tab.value === 'templates') {
+    // 只有模板子页签用筛选；新建通知页拉模板是为了预览，不能被这里的筛选状态影响
+    if (tab.value === 'notices' && noticeSubTab.value === 'templates') {
       if (templateStatusFilter.value) query.status = templateStatusFilter.value as NoticeTemplate['status'];
       if (templateLanguageFilter.value) query.language = templateLanguageFilter.value;
     }
@@ -1237,6 +1262,7 @@ async function loadLogs(): Promise<void> {
     const from = new Date(now.getTime() - statsDays.value * 24 * 60 * 60 * 1000);
     const res = await listNoticeLogs({
       status: logStatus.value === '' ? undefined : logStatus.value,
+      source: logSource.value || undefined,
       channel: logChannel.value || undefined,
       eventCode: logEventCode.value || undefined,
       // 统计卡说"近 N 天"，明细就必须同窗，否则点进去的条数和统计对不上
@@ -1576,17 +1602,11 @@ async function refreshCurrent(): Promise<void> {
   refreshing.value = true;
   try {
     if (tab.value === 'channels') await Promise.all([loadChannels(true), loadConfig(activeChannel.value)]);
-    else if (tab.value === 'templates') await loadTemplates(templateFilter.value);
-    else if (tab.value === 'events') await loadEvents();
-    else if (tab.value === 'send')
-      await Promise.all([
-        loadEvents(),
-        loadTemplates(),
-        loadRecipients(),
-        loadRecipientFilters(),
-        loadNormalUserTotal()
-      ]);
-    else if (tab.value === 'governance') await loadGovernance();
+    else if (tab.value === 'notices') {
+      await loadTemplates(templateFilter.value);
+      await Promise.all([loadEvents(), loadBatches(), loadRecipients(), loadRecipientFilters(), loadNormalUserTotal()]);
+    } else if (tab.value === 'events') await Promise.all([loadEvents(), loadGovernance()]);
+    else if (tab.value === 'approvals') await Promise.all([loadBatches(), loadTemplates()]);
     else await Promise.all([loadLogs(), loadBatches(), loadStats()]);
   } finally {
     refreshing.value = false;
@@ -1884,20 +1904,20 @@ function exportLogsCsv(): void {
 /* ── 生命周期 ─────────────────────────────────────────────── */
 
 watch(tab, key => {
-  if (key === 'templates') {
+  if (key === 'notices') {
     void loadTemplates(templateFilter.value);
+    void loadBatches();
     if (events.value.length === 0) void loadEvents();
-  } else if (key === 'events') void loadEvents();
-  else if (key === 'governance') {
-    if (events.value.length === 0) void loadEvents();
-    void loadGovernance();
-  }
-  else if (key === 'send') {
-    if (events.value.length === 0) void loadEvents();
-    void loadTemplates();
     if (recipientRows.value.length === 0) void loadRecipients();
     if (deptOptions.value.length === 0) void loadRecipientFilters();
     if (normalUserTotal.value === 0) void loadNormalUserTotal();
+  } else if (key === 'events') {
+    if (events.value.length === 0) void loadEvents();
+    void loadGovernance();
+  } else if (key === 'approvals') {
+    if (events.value.length === 0) void loadEvents();
+    void loadBatches();
+    void loadTemplates();
   } else if (key === 'logs') {
     if (events.value.length === 0) void loadEvents();
     void loadLogs();
@@ -2059,8 +2079,15 @@ onMounted(async () => {
       </div>
     </section>
 
+    <!-- 通知管理：模板 / 草稿箱 / 新建通知 -->
+    <nav v-if="tab === 'notices'" class="subtabbar" aria-label="通知管理子导航">
+      <button type="button" :class="{ 'is-on': noticeSubTab === 'templates' }" @click="noticeSubTab = 'templates'">模板管理</button>
+      <button type="button" :class="{ 'is-on': noticeSubTab === 'drafts' }" @click="noticeSubTab = 'drafts'">草稿箱</button>
+      <button type="button" :class="{ 'is-on': noticeSubTab === 'send' }" @click="noticeSubTab = 'send'">新建通知</button>
+    </nav>
+
     <!-- 模板 -->
-    <section v-else-if="tab === 'templates'" class="panel">
+    <section v-if="tab === 'notices' && noticeSubTab === 'templates'" class="panel">
       <header class="panel__head">
         <span class="panel__title">模板</span>
         <span class="notice-note">
@@ -2164,8 +2191,14 @@ onMounted(async () => {
       </div>
     </section>
 
+    <!-- 事件与治理：事件路由 / 发送治理 -->
+    <nav v-if="tab === 'events'" class="subtabbar" aria-label="事件与治理子导航">
+      <button type="button" :class="{ 'is-on': eventSubTab === 'routes' }" @click="eventSubTab = 'routes'">事件订阅</button>
+      <button type="button" :class="{ 'is-on': eventSubTab === 'governance' }" @click="eventSubTab = 'governance'">发送治理</button>
+    </nav>
+
     <!-- 事件订阅 -->
-    <section v-else-if="tab === 'events'" class="panel">
+    <section v-if="tab === 'events' && eventSubTab === 'routes'" class="panel">
       <header class="panel__head">
         <span class="panel__title">事件默认订阅</span>
         <span class="notice-note">这里是「用户没设置过」时的默认值；同类通知按分类折叠，但每条仍各自独立配置</span>
@@ -2321,7 +2354,7 @@ onMounted(async () => {
     </section>
 
     <!-- 发送治理：人群包 / 频率上限 / 审批说明 -->
-    <section v-else-if="tab === 'governance'" class="panel">
+    <section v-if="tab === 'events' && eventSubTab === 'governance'" class="panel">
       <header class="panel__head">
         <span class="panel__title">发送治理</span>
         <span class="notice-note">人群包保存筛选条件而非名单快照；全员与强弹发送需先存草稿再审批</span>
@@ -2402,8 +2435,64 @@ onMounted(async () => {
       </div>
     </section>
 
-    <!-- 手动发送 -->
-    <section v-else-if="tab === 'send'" class="panel notice-send">
+    <!-- 草稿箱 -->
+    <section v-if="tab === 'notices' && noticeSubTab === 'drafts'" class="panel">
+      <header class="panel__head">
+        <span class="panel__title">草稿箱</span>
+        <span class="notice-note">存为草稿的通知，确认后点「立即发送」</span>
+        <div class="filterbar__actions">
+          <button class="btn btn--primary btn--sm" type="button" @click="noticeSubTab = 'send'">
+            <Plus :size="14" /> 新建通知
+          </button>
+        </div>
+      </header>
+      <div class="table-wrap">
+        <table class="table table--plain-head">
+          <colgroup>
+            <col style="width: 10%" />
+            <col style="width: 20%" />
+            <col style="width: 18%" />
+            <col style="width: 18%" />
+            <col style="width: 16%" />
+            <col style="width: 18%" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>批次</th>
+              <th>事件</th>
+              <th>计划时间</th>
+              <th>成功 / 失败 / 跳过</th>
+              <th>创建人</th>
+              <th class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="batch in batches.filter(item => item.status === 'draft')" :key="batch.id">
+              <td class="mono">#{{ batch.id }}</td>
+              <td>{{ eventLabel(batch.eventCode) }}</td>
+              <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '—' }}</td>
+              <td>{{ batch.summary.sent }} / {{ batch.summary.failed }} / {{ batch.summary.skipped }}</td>
+              <td>{{ batch.createdBy || '—' }}</td>
+              <td class="col-actions">
+                <button class="btn btn--primary btn--sm" type="button" @click="doSendDraftBatch(batch)">立即发送</button>
+              </td>
+            </tr>
+            <tr v-if="!batchesLoading && batches.filter(item => item.status === 'draft').length === 0">
+              <td colspan="6" class="table-empty-cell">
+                <div class="table-empty">
+                  <FileText :size="24" aria-hidden="true" />
+                  <p class="table-empty__title">草稿箱是空的</p>
+                  <span class="table-empty__sub">在「新建通知」里选好接收人与模板，点「存为草稿」即可保存</span>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 手动发送 / 新建通知 -->
+    <section v-if="tab === 'notices' && noticeSubTab === 'send'" class="panel notice-send">
       <header class="panel__head">
         <div class="send-heading">
           <span class="panel__title">发送通知</span>
@@ -2974,8 +3063,108 @@ onMounted(async () => {
       </footer>
     </section>
 
+    <!-- 审批中心 -->
+    <section v-if="tab === 'approvals'" class="panel">
+      <header class="panel__head">
+        <span class="panel__title">审批中心</span>
+        <span class="notice-note">全员与强弹发送、模板发布都需审批；审批与发送权限已分离</span>
+      </header>
+      <div class="panel__head notice-batch__head">
+        <span class="panel__title">待审批批次</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table table--plain-head">
+          <colgroup>
+            <col style="width: 10%" />
+            <col style="width: 20%" />
+            <col style="width: 18%" />
+            <col style="width: 18%" />
+            <col style="width: 16%" />
+            <col style="width: 18%" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>批次</th>
+              <th>事件</th>
+              <th>计划时间</th>
+              <th>成功 / 失败 / 跳过</th>
+              <th>接收人数</th>
+              <th class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="batch in batches.filter(item => item.status === 'pending_approval')" :key="batch.id">
+              <td class="mono">#{{ batch.id }}</td>
+              <td>{{ eventLabel(batch.eventCode) }}</td>
+              <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '—' }}</td>
+              <td>{{ batch.summary.sent }} / {{ batch.summary.failed }} / {{ batch.summary.skipped }}</td>
+              <td>{{ batch.summary.total }}</td>
+              <td class="col-actions">
+                <button class="btn btn--primary btn--sm" type="button" @click="approveBatchRow(batch, true)">通过</button>
+                <button class="btn btn--sm" type="button" @click="approveBatchRow(batch, false)">驳回</button>
+              </td>
+            </tr>
+            <tr v-if="!batchesLoading && batches.filter(item => item.status === 'pending_approval').length === 0">
+              <td colspan="6" class="table-empty-cell">
+                <div class="table-empty">
+                  <FileText :size="24" aria-hidden="true" />
+                  <p class="table-empty__title">没有待审批的批次</p>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel__head notice-batch__head">
+        <span class="panel__title">待审批模板</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table table--plain-head">
+          <colgroup>
+            <col style="width: 12%" />
+            <col style="width: 28%" />
+            <col style="width: 14%" />
+            <col style="width: 12%" />
+            <col style="width: 16%" />
+            <col style="width: 18%" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>名称</th>
+              <th>语言</th>
+              <th>版本</th>
+              <th>状态</th>
+              <th class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="tpl in templates.filter(item => item.status === 'pending')" :key="tpl.id">
+              <td class="mono">#{{ tpl.id }}</td>
+              <td>{{ tpl.name }}</td>
+              <td>{{ tpl.language }}</td>
+              <td>v{{ tpl.version }}</td>
+              <td><span class="tag tag--info">待审批</span></td>
+              <td class="col-actions">
+                <button class="btn btn--primary btn--sm" type="button" @click="reviewTemplateRow(tpl, 'publish')">发布</button>
+                <button class="btn btn--sm" type="button" @click="reviewTemplateRow(tpl, 'reject')">驳回</button>
+              </td>
+            </tr>
+            <tr v-if="templates.filter(item => item.status === 'pending').length === 0">
+              <td colspan="6" class="table-empty-cell">
+                <div class="table-empty">
+                  <FileText :size="24" aria-hidden="true" />
+                  <p class="table-empty__title">没有待审批的模板</p>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- 发送记录 -->
-    <section v-else-if="tab === 'logs'" class="panel">
+    <section v-if="tab === 'logs'" class="panel">
       <header class="panel__head">
         <span class="panel__title">发送记录</span>
         <span class="notice-note">共 {{ logTotal }} 条；失败原因见「错误」列</span>
@@ -2984,6 +3173,12 @@ onMounted(async () => {
             <option value="">全部状态</option>
             <option value="sent">成功</option>
             <option value="failed">失败</option>
+          </select>
+          <select v-model="logSource" class="select notice-filter" aria-label="按来源筛选" @change="resetLogPage">
+            <option value="manual">手动发送（默认）</option>
+            <option value="auto">自动发送</option>
+            <option value="module">相关模块</option>
+            <option value="">全部</option>
           </select>
           <select v-model="logChannel" class="select notice-filter" aria-label="按渠道筛选" @change="resetLogPage">
             <option value="">全部渠道</option>
@@ -4821,5 +5016,30 @@ onMounted(async () => {
   .send-footer__right {
     justify-content: flex-end;
   }
+}
+
+/* 页签内二级导航：通知管理 / 事件治理 */
+.subtabbar {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--mauth-border);
+}
+.subtabbar button {
+  padding: 9px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--mauth-text-soft);
+  font-size: 13px;
+  cursor: pointer;
+}
+.subtabbar button:hover {
+  color: var(--mauth-text-mid);
+}
+.subtabbar button.is-on {
+  color: var(--mauth-primary);
+  border-bottom-color: var(--mauth-primary);
+  font-weight: 600;
 }
 </style>

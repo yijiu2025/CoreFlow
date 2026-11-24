@@ -228,12 +228,16 @@ export interface NoticeLogRow {
   error: string | null;
   /** 批次号；历史记录（迁移前）可能为 null */
   batchId?: number | null;
+  /** 发送来源：manual=手动 / auto=自动事件 / module=业务模块 */
+  source: 'manual' | 'auto' | 'module';
   createdAt: string;
 }
 
 /** 日志查询参数 */
 export interface NoticeLogQuery {
   status?: 'sent' | 'failed';
+  /** 按发送来源筛选：手动（默认）/ 自动 / 相关模块 */
+  source?: 'manual' | 'auto' | 'module';
   /** 按渠道 / 事件精确筛选（列筛选） */
   channel?: string;
   eventCode?: string;
@@ -717,6 +721,10 @@ export function sendNotice(body: {
   cardActions?: NoticeCardAction[];
   /** 模板语言：命中该语言的模板才渲染，未命中回落 zh-CN */
   language?: string;
+  /** 通知有效期（分钟）：正数=到期后用户拉不到该通知；不传=永不过期 */
+  ttlMinutes?: number | null;
+  /** 发送来源：manual=手动 / auto=自动事件 / module=业务模块（默认 manual） */
+  source?: 'manual' | 'auto' | 'module';
 }): Promise<NoticeSendSummary> {
   return post(`${BASE}/send`, body as Record<string, unknown>);
 }
