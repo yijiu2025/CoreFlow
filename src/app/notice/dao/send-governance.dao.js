@@ -113,6 +113,211 @@ class SendGovernanceDao {
   }
 
   /**
+   * 审批单行 → 接口结构
+   *
+   * @param {object} row Sequelize 实例或 plain
+   * @returns {object}
+   */
+  serializeApproval(row) {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    return {
+      id: Number(plain.id),
+      batchId: Number(plain.batchId),
+      status: String(plain.status || 'pending'),
+      reason: plain.reason || null,
+      reviewNote: plain.reviewNote || null,
+      requestedBy: plain.requestedBy == null ? null : Number(plain.requestedBy),
+      reviewedBy: plain.reviewedBy == null ? null : Number(plain.reviewedBy),
+      createdAt: plain.createdAt || null,
+      updatedAt: plain.updatedAt || null
+    };
+  }
+
+  /**
+   * 批次审批记录分页（审计视图：谁申请、谁批、结论是什么）
+   *
+   * eventCode / source 在批次表上：先按事件码反查 batchId 再进审批单 WHERE，
+   * 保证分页与计数口径一致（不能在分页后 filter）。
+   *
+   * @param {object} query status / eventCode / from / to / pageNum / pageSize
+   * @returns {Promise<{rows: object[], total: number, pageNum: number, pageSize: number}>}
+   */
+  async pageApprovals({ status = '', eventCode = '', from = null, to = null, pageNum = 1, pageSize = 20 } = {}) {
+    const Approval = getModel('notice.NoticeSendApproval');
+    const Batch = getModel('notice.NoticeSendBatch');
+    const size = Math.min(Math.max(Number(pageSize) || 20, 1), MAX_PAGE_SIZE);
+    const page = Math.max(Number(pageNum) || 1, 1);
+
+    const where = {};
+    if (status) where.status = String(status).slice(0, 16);
+    if (from || to) {
+      const range = {};
+      if (from) range[Op.gte] = new Date(from);
+      if (to) range[Op.lte] = new Date(to);
+      // ⚠️ 范围键是 Symbol（Op.gte/Op.lte），Object.keys 看不见，不能用它判空
+      where.createdAt = range;
+    }
+    if (eventCode) {
+      const matched = await Batch.findAll({
+        where: { eventCode: String(eventCode).slice(0, 64) },
+        attributes: ['id'],
+        raw: true
+      });
+      const ids = matched.map(row => Number(row.id)).filter(id => Number.isInteger(id) && id > 0);
+      if (ids.length === 0) return { rows: [], total: 0, pageNum: page, pageSize: size };
+      where.batchId = { [Op.in]: ids };
+    }
+
+    const { rows, count } = await Approval.findAndCountAll({
+      where,
+      limit: size,
+      offset: (page - 1) * size,
+      order: [
+        ['createdAt', 'DESC'],
+        ['id', 'DESC']
+      ]
+    });
+    const approvals = rows.map(row => this.serializeApproval(row));
+    const ids = [...new Set(approvals.map(item => item.batchId).filter(id => Number.isInteger(id) && id > 0))];
+    const batches = ids.length
+      ? await Batch.findAll({
+          where: { id: ids },
+          attributes: [
+            'id',
+            'eventCode',
+            'source',
+            'status',
+            'scheduledAt',
+            'createdBy',
+            'config',
+            'total',
+            'sent',
+            'failed',
+            'skipped'
+          ]
+        })
+      : [];
+    const batchMap = new Map(
+      batches.map(row => {
+        const plain = row.get ? row.get({ plain: true }) : row;
+        return [Number(plain.id), plain];
+      })
+    );
+    const templateIds = [
+      ...new Set(
+        [...batchMap.values()]
+          .map(batch => Number(batch.config?.templateId))
+          .filter(id => Number.isInteger(id) && id > 0)
+      )
+    ];
+    const Template = getModel('notice.NoticeTemplate');
+    const templates =
+      templateIds.length && Template
+        ? await Template.findAll({
+            where: { id: templateIds },
+            attributes: ['id', 'name', 'subject', 'body', 'format']
+          })
+        : [];
+    const templateMap = new Map(
+      templates.map(row => {
+        const plain = row.get ? row.get({ plain: true }) : row;
+        return [Number(plain.id), plain];
+      })
+    );
+    return {
+      rows: approvals.map(item => {
+        const batch = batchMap.get(item.batchId) || {};
+        return {
+          ...item,
+          eventCode: String(batch.eventCode || ''),
+          source: String(batch.source || 'draft'),
+          batch: batch.id
+            ? {
+                id: Number(batch.id),
+                status: String(batch.status || ''),
+                scheduledAt: batch.scheduledAt || null,
+                createdBy: batch.createdBy == null ? null : Number(batch.createdBy),
+                config: batch.config || {},
+                templatePreview: templateMap.get(Number(batch.config?.templateId)) || null,
+                summary: {
+                  total: Number(batch.total) || 0,
+                  sent: Number(batch.sent) || 0,
+                  failed: Number(batch.failed) || 0,
+                  skipped: Number(batch.skipped) || 0
+                }
+              }
+            : null
+        };
+      }),
+      total: Number(count || 0),
+      pageNum: page,
+      pageSize: size
+    };
+  }
+
+  /**
+   * 模板审批记录分页（只列真正提交过的模板：submittedAt 非空）
+   *
+   * @param {object} query status / pageNum / pageSize
+   * @returns {Promise<{rows: object[], total: number, pageNum: number, pageSize: number}>}
+   */
+  async listTemplateApprovals({ status = '', pageNum = 1, pageSize = 20 } = {}) {
+    const Template = getModel('notice.NoticeTemplate');
+    const size = Math.min(Math.max(Number(pageSize) || 20, 1), MAX_PAGE_SIZE);
+    const page = Math.max(Number(pageNum) || 1, 1);
+    const where = { submittedAt: { [Op.ne]: null } };
+    if (status) where.status = String(status).slice(0, 16);
+    const { rows, count } = await Template.findAndCountAll({
+      where,
+      attributes: [
+        'id',
+        'name',
+        'subject',
+        'body',
+        'format',
+        'language',
+        'version',
+        'status',
+        'reviewNote',
+        'reviewedBy',
+        'submittedAt',
+        'publishedAt',
+        'createdAt',
+        'updatedAt'
+      ],
+      limit: size,
+      offset: (page - 1) * size,
+      order: [
+        ['submittedAt', 'DESC'],
+        ['id', 'DESC']
+      ]
+    });
+    return {
+      rows: rows.map(row => {
+        const plain = row.get ? row.get({ plain: true }) : row;
+        return {
+          id: Number(plain.id),
+          name: String(plain.name || ''),
+          subject: plain.subject || null,
+          body: String(plain.body || ''),
+          format: String(plain.format || 'text'),
+          language: String(plain.language || ''),
+          version: Number(plain.version) || 1,
+          status: String(plain.status || 'draft'),
+          reviewNote: plain.reviewNote || null,
+          reviewedBy: plain.reviewedBy == null ? null : Number(plain.reviewedBy),
+          submittedAt: plain.submittedAt || null,
+          publishedAt: plain.publishedAt || null,
+          createdAt: plain.createdAt || null
+        };
+      }),
+      total: Number(count || 0),
+      pageNum: page,
+      pageSize: size
+    };
+  }
+
+  /**
    * 条件状态流转（多实例互斥的核心）
    *
    * @param {number} id 批次 id

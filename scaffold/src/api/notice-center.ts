@@ -94,8 +94,8 @@ export interface NoticeEventCatalog {
   events: NoticeEvent[];
   /** 当前生效的分类（管理员新增分类后自动出现） */
   categories?: string[];
-  /** 可选模板（已发布且启用），路由表格据此选 template_id */
-  templates?: Array<{ id: number; name: string; language: string; format: NoticeTemplateFormat }>;
+  /** 可选模板（已发布且启用），用于路由选择和内容预览 */
+  templates?: Array<{ id: number; name: string; language: string; format: NoticeTemplateFormat; subject: string | null; body: string; variables: NoticeVariableDef[] }>;
 }
 
 /** 事件定义（管理页可增删改；内置事件也有行，builtin=true） */
@@ -241,6 +241,8 @@ export interface NoticeLogQuery {
   /** 按渠道 / 事件精确筛选（列筛选） */
   channel?: string;
   eventCode?: string;
+  /** 只看某个发送批次的投递明细（从批次行下钻） */
+  batchId?: number;
   /** 与统计卡共用的时间窗（ISO 字符串），明细与统计保持同一口径 */
   dateFrom?: string;
   dateTo?: string;
@@ -305,7 +307,8 @@ export function reviewNoticeTemplate(
   action: 'submit' | 'publish' | 'reject',
   note = ''
 ): Promise<NoticeTemplate> {
-  return post(`${BASE}/templates/${id}/${action}`, { note });
+  const path = action === 'submit' ? `${BASE}/templates/${id}/submit` : `${BASE}/templates/${id}/${action}`;
+  return post(path, { note });
 }
 
 /** 回滚到历史版本（回滚后重新进入待审批） */

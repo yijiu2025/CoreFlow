@@ -9,13 +9,9 @@
  */
 import noticeCenterDao from '../dao/notice-center.dao.js';
 
-async function getModel() {
-  try {
-    const { getModel: resolve } = await import('../../../framework/persistence/db/index.js');
-    return resolve('notice.NoticeAudience') || null;
-  } catch {
-    return null;
-  }
+async function getAudienceModel() {
+  const { getNoticeModel } = await import('../dao/notice-model.dao.js');
+  return getNoticeModel('notice.NoticeAudience');
 }
 
 /** 过滤条件归一（读出层兼容 JSON 字符串） */
@@ -33,7 +29,7 @@ function normalizeFilter(value) {
 
 /** 全部人群包 */
 async function list() {
-  const Model = await getModel();
+  const Model = await getAudienceModel();
   if (!Model) return [];
   const rows = await Model.findAll({ order: [['id', 'ASC']] });
   return rows.map(row => (row.get ? row.get({ plain: true }) : row));
@@ -44,7 +40,7 @@ async function save(payload = {}) {
   const name = String(payload.name || '').trim();
   if (!name) throw new Error('人群包名称不能为空');
   if (name.length > 64) throw new Error('人群包名称不能超过 64 字');
-  const Model = await getModel();
+  const Model = await getAudienceModel();
   if (!Model) throw new Error('当前环境不支持人群包');
   const filter = normalizeFilter(payload.filter);
   const existing = payload.id ? await Model.findByPk(Number(payload.id)) : await Model.findOne({ where: { name } });
@@ -68,7 +64,7 @@ async function save(payload = {}) {
 
 /** 删除人群包 */
 async function remove(id) {
-  const Model = await getModel();
+  const Model = await getAudienceModel();
   if (!Model) return false;
   return (await Model.destroy({ where: { id: Number(id) } })) > 0;
 }

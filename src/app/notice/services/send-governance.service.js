@@ -108,18 +108,18 @@ function approvalReason(config = {}) {
 }
 
 /** 写审批单；老环境没这张表时静默跳过（批次本身仍停在 pending_approval，不会误发） */
-async function createApprovalRecord(batchId, config, createdBy) {
+async function createApprovalRecord(batchId, config, createdBy, { status = 'pending', note = '' } = {}) {
   try {
-    const { getModel } = await import('../../../framework/persistence/db/index.js');
-    const Model = getModel('notice.NoticeSendApproval');
+    const { getNoticeModel } = await import('../dao/notice-model.dao.js');
+    const Model = await getNoticeModel('notice.NoticeSendApproval');
     if (!Model || !batchId) return;
     await Model.upsert({
       batchId: Number(batchId),
-      status: 'pending',
+      status,
       reason: approvalReason(config),
       requestedBy: createdBy ?? null,
-      reviewedBy: null,
-      reviewNote: null
+      reviewedBy: status === 'approved' ? (createdBy ?? null) : null,
+      reviewNote: note || null
     });
   } catch {
     /* 审批表未迁移：批次状态仍拦着，只是没有审计行 */
@@ -129,8 +129,8 @@ async function createApprovalRecord(batchId, config, createdBy) {
 /** 更新审批单结论 */
 async function updateApprovalRecord(batchId, { status, note, reviewedBy }) {
   try {
-    const { getModel } = await import('../../../framework/persistence/db/index.js');
-    const Model = getModel('notice.NoticeSendApproval');
+    const { getNoticeModel } = await import('../dao/notice-model.dao.js');
+    const Model = await getNoticeModel('notice.NoticeSendApproval');
     if (!Model || !batchId) return;
     await Model.update(
       { status, reviewNote: note || null, reviewedBy: reviewedBy ?? null },
@@ -148,10 +148,10 @@ async function updateApprovalRecord(batchId, { status, note, reviewedBy }) {
  * @param {number|null} createdBy 创建人用户主键
  * @returns {Promise<object>} 批次
  */
-async function createDraft(config, createdBy = null) {
+async function createDraft(config, createdBy = null, { bypassApproval = false } = {}) {
   await ensureLoaded();
   const normalized = normalizeBatchConfig(config);
-  const requiresApproval = needsApproval(normalized);
+  const requiresApproval = needsApproval(normalized) && !bypassApproval;
   const batch = await sendGovernanceDao.createBatch({
     eventCode: normalized.eventCode,
     status: requiresApproval ? 'pending_approval' : 'draft',
@@ -161,7 +161,31 @@ async function createDraft(config, createdBy = null) {
     config: normalized
   });
   if (requiresApproval) await createApprovalRecord(batch.id, normalized, createdBy);
+  else if (bypassApproval && needsApproval(normalized)) {
+    await createApprovalRecord(batch.id, normalized, createdBy, { status: 'approved', note: '全局超管免审批直接发送' });
+  }
   return batch;
+}
+
+/** 更新仍处于草稿状态的批次；高影响内容变更时重新进入审批。 */
+async function updateDraft(id, config, { bypassApproval = false } = {}) {
+  await ensureLoaded();
+  const batch = await sendGovernanceDao.findBatch(id);
+  if (!batch) throw new Error('批次不存在');
+  if (batch.status !== 'draft') throw new Error('只有草稿状态的批次可以编辑');
+  const normalized = normalizeBatchConfig(config);
+  const requiresApproval = needsApproval(normalized) && !bypassApproval;
+  const nextStatus = requiresApproval ? 'pending_approval' : 'draft';
+  const changed = await sendGovernanceDao.transitionStatus(id, 'draft', nextStatus, {
+    eventCode: normalized.eventCode,
+    config: normalized
+  });
+  if (!changed) throw new Error('草稿状态已改变，请刷新后重试');
+  if (requiresApproval) await createApprovalRecord(id, normalized, batch.createdBy);
+  else if (bypassApproval && needsApproval(normalized)) {
+    await createApprovalRecord(id, normalized, batch.createdBy, { status: 'approved', note: '全局超管免审批直接发送' });
+  }
+  return sendGovernanceDao.findBatch(id);
 }
 
 /**
@@ -172,7 +196,7 @@ async function createDraft(config, createdBy = null) {
  * @param {number|null} createdBy 创建人用户主键
  * @returns {Promise<object>} 批次
  */
-async function createSchedule(config, scheduledAt, createdBy = null) {
+async function createSchedule(config, scheduledAt, createdBy = null, { bypassApproval = false } = {}) {
   await ensureLoaded();
   const normalized = normalizeBatchConfig(config);
   const at = scheduledAt instanceof Date ? scheduledAt : new Date(String(scheduledAt || ''));
@@ -181,7 +205,7 @@ async function createSchedule(config, scheduledAt, createdBy = null) {
   if (delta <= 0) throw new Error('scheduledAt 必须是未来时间');
   if (delta > MAX_SCHEDULE_MS) throw new Error('定时发送最多提前 1 年');
 
-  const requiresApproval = needsApproval(normalized);
+  const requiresApproval = needsApproval(normalized) && !bypassApproval;
   const batch = await sendGovernanceDao.createBatch({
     eventCode: normalized.eventCode,
     status: requiresApproval ? 'pending_approval' : 'scheduled',
@@ -191,6 +215,9 @@ async function createSchedule(config, scheduledAt, createdBy = null) {
     config: normalized
   });
   if (requiresApproval) await createApprovalRecord(batch.id, normalized, createdBy);
+  else if (bypassApproval && needsApproval(normalized)) {
+    await createApprovalRecord(batch.id, normalized, createdBy, { status: 'approved', note: '全局超管免审批定时发送' });
+  }
   return batch;
 }
 
@@ -198,13 +225,18 @@ async function createSchedule(config, scheduledAt, createdBy = null) {
  * 审批批次：通过后按是否有定时时间回到 draft / scheduled，驳回置 rejected
  *
  * @param {number} id 批次 id
- * @param {{approved?:boolean, note?:string, reviewedBy?:number|null}} options 审批结论
+ * @param {{approved?:boolean, note?:string, reviewedBy?:number|null, allowSelfApproval?:boolean}} options 审批结论
  * @returns {Promise<object>} 最新批次
  */
-async function approveBatch(id, { approved = true, note = '', reviewedBy = null } = {}) {
+async function approveBatch(id, { approved = true, note = '', reviewedBy = null, allowSelfApproval = false } = {}) {
   const batch = await sendGovernanceDao.findBatch(id);
   if (!batch) throw new Error('批次不存在');
   if (batch.status !== 'pending_approval') throw new Error(`批次状态 ${batch.status} 不需要审批`);
+  const reviewerId = Number(reviewedBy);
+  const requesterId = Number(batch.createdBy);
+  if (!allowSelfApproval && Number.isInteger(reviewerId) && reviewerId > 0 && reviewerId === requesterId) {
+    throw new Error('不能审批自己提交的发送批次');
+  }
   const next = approved ? (batch.scheduledAt ? 'scheduled' : 'draft') : 'rejected';
   const changed = await sendGovernanceDao.transitionStatus(id, 'pending_approval', next);
   if (!changed) throw new Error('批次已被其他实例处理');
@@ -220,6 +252,24 @@ async function approveBatch(id, { approved = true, note = '', reviewedBy = null 
  */
 async function listBatches(query = {}) {
   return sendGovernanceDao.pageBatches(query);
+}
+
+/**
+ * 审批记录列表：批次审批单 + 模板审批，两块各自分页
+ *
+ * @param {object} query status / eventCode / from / to / templateStatus / pageNum / pageSize
+ * @returns {Promise<{batchApprovals: object, templateApprovals: object}>}
+ */
+async function listApprovals(query = {}) {
+  const [batchApprovals, templateApprovals] = await Promise.all([
+    sendGovernanceDao.pageApprovals(query),
+    sendGovernanceDao.listTemplateApprovals({
+      status: query.templateStatus || '',
+      pageNum: query.templatePageNum || query.pageNum || 1,
+      pageSize: query.templatePageSize || query.pageSize || 20
+    })
+  ]);
+  return { batchApprovals, templateApprovals };
 }
 
 /**
@@ -458,9 +508,11 @@ export {
   normalizeBatchConfig,
   needsApproval,
   createDraft,
+  updateDraft,
   createSchedule,
   approveBatch,
   listBatches,
+  listApprovals,
   sendBatch,
   retryBatch,
   recallBatch,

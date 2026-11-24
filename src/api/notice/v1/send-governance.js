@@ -8,6 +8,7 @@
  * POST /send/batches/:id/retry       —— 只重发该批次失败的 (用户, 渠道)
  * POST /send/batches/:id/recall      —— 软删站内消息 + 取消未发的定时批次
  * GET  /send/batches/:id/receipts    —— 批次回执
+ * GET  /send/approvals               —— 审批记录（批次审批单 + 模板审批）
  * GET  /send/stats                   —— 汇总统计
  *
  * 权限复用 `notice:send`：能发通知的人才能编排发送。所有 service 异常在这里转成
@@ -67,6 +68,11 @@ function operatorId(request) {
   return Number.isInteger(value) && value > 0 ? value : null;
 }
 
+/** 只有会话内服务端加载出的全局角色可绕过高影响通知审批。 */
+function isSuperadmin(request) {
+  return Array.isArray(request.state?.user?.roles) && request.state.user.roles.includes('superadmin');
+}
+
 /**
  * 把 service 异常转成接口错误响应
  *
@@ -98,8 +104,33 @@ async function registerSendGovernanceRoutes(fastify) {
     schema: { body: { type: 'object', required: ['config'], properties: { config: batchConfigSchema } } },
     handler: async (request, reply) => {
       try {
-        const batch = await sendGovernanceService.createDraft(request.body.config, operatorId(request));
+        const batch = await sendGovernanceService.createDraft(request.body.config, operatorId(request), {
+          bypassApproval: isSuperadmin(request)
+        });
         return reply.result.success('已保存草稿', { batch });
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeUpdateDraft',
+    alias: '更新发送草稿',
+    method: 'PUT',
+    url: '/send/batches/:id',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } },
+      body: { type: 'object', required: ['config'], properties: { config: batchConfigSchema } }
+    },
+    handler: async (request, reply) => {
+      try {
+        const batch = await sendGovernanceService.updateDraft(request.params.id, request.body.config, {
+          bypassApproval: isSuperadmin(request)
+        });
+        return reply.result.success('草稿已更新', { batch });
       } catch (err) {
         return fail(reply, err);
       }
@@ -128,7 +159,8 @@ async function registerSendGovernanceRoutes(fastify) {
         const batch = await sendGovernanceService.createSchedule(
           request.body.config,
           request.body.scheduledAt,
-          operatorId(request)
+          operatorId(request),
+          { bypassApproval: isSuperadmin(request) }
         );
         return reply.result.success('已创建定时任务', { batch });
       } catch (err) {
@@ -261,9 +293,44 @@ async function registerSendGovernanceRoutes(fastify) {
         const batch = await sendGovernanceService.approveBatch(request.params.id, {
           approved: request.body?.approved !== false,
           note: request.body?.note || '',
-          reviewedBy: operatorId(request)
+          reviewedBy: operatorId(request),
+          allowSelfApproval: isSuperadmin(request)
         });
         return reply.result.success(request.body?.approved === false ? '已驳回' : '已审批通过', { batch });
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeListApprovals',
+    alias: '审批记录',
+    method: 'GET',
+    url: '/send/approvals',
+    requireLogin: true,
+    // 审计视图与审批动作同权：有 notice:approve 才能看全量审批结论
+    requirePermission: NOTICE_PERMISSIONS.APPROVE.EXECUTE,
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
+          templateStatus: { type: 'string', enum: ['draft', 'pending', 'published', 'rejected'] },
+          eventCode: { type: 'string', minLength: 1, maxLength: 64 },
+          from: { type: 'string', maxLength: 40 },
+          to: { type: 'string', maxLength: 40 },
+          pageNum: { type: 'integer', minimum: 1, default: 1 },
+          pageSize: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+          templatePageNum: { type: 'integer', minimum: 1, default: 1 },
+          templatePageSize: { type: 'integer', minimum: 1, maximum: 200, default: 20 }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      try {
+        const data = await sendGovernanceService.listApprovals(request.query);
+        return reply.result.success('获取成功', data);
       } catch (err) {
         return fail(reply, err);
       }

@@ -2,8 +2,7 @@
 /**
  * 通知中心（管理页）
  *
- * 四个页签是同一份配置的四个切面，不拆成四个路由：渠道 → 模板 → 事件订阅 → 记录
- * 是一条"配好之后怎么发、发没发出去"的直线，拆开会让运维在菜单里来回跳。
+ * 通知工作台负责渠道、模板、事件订阅、草稿和发送记录；审批由独立的审批工作台负责。
  *
  * 页面不写死宽度，交给外层 `.page`；表格列的宽度用 `<colgroup>` 钉住，
  * 内容长了省略号收口（与 `views/system/Apps.vue` 同一套规则）。
@@ -14,12 +13,16 @@
  * @author yijiu2025
  * @since 2026-11-22
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import {
   AlertTriangle,
+  ArrowRight,
+  Activity,
   Bell,
   CalendarClock,
   Check,
+  ClipboardCheck,
   ChevronDown,
   ChevronRight,
   Download,
@@ -33,26 +36,31 @@ import {
   RotateCcw,
   Search,
   Send,
+  Settings,
   Trash2,
   Undo2,
   Users,
   X
 } from 'lucide-vue-next';
 import AppSwitch from '@/components/ui/AppSwitch.vue';
+import ChannelConfig from '@/components/notice/ChannelConfig.vue';
+import TemplateManager from '@/components/notice/TemplateManager.vue';
 import NoticeTemplateEditor from '@/components/notice/NoticeTemplateEditor.vue';
 import { useToastStore } from '@/stores/toast';
-import type { NoticeVariableDef } from '@/utils/notice-markdown';
+import { useAuthStore } from '@/stores/auth';
+import { renderNoticeMarkdown, renderNoticePlainText, substituteNoticeVariables, type NoticeVariableDef } from '@/utils/notice-markdown';
 import { useConfirmStore } from '@/stores/confirm';
 import { deptTree, listRoles } from '@/api/system';
 import type { DeptNode, RoleRow } from '@/api/types';
 import {
-  approveNoticeBatch,
   getNoticeStats,
   listBatchReceipts,
   listNoticeBatches,
+  listNoticeApprovals,
   recallNoticeBatch,
   retryNoticeBatch,
   saveNoticeDraft,
+  updateNoticeDraft,
   scheduleNoticeSend,
   sendDraftBatch
 } from '@/api/notice-batches';
@@ -64,7 +72,6 @@ import type {
   NoticeStats
 } from '@/api/notice-batches';
 import {
-  createNoticeTemplate,
   getNoticeChannelConfig,
   getNoticeChannels,
   getNoticeEvents,
@@ -78,14 +85,12 @@ import {
   listNoticeSendRecipients,
   sendNotice,
   listNoticeTemplates,
-  removeNoticeTemplate,
+  createNoticeTemplate,
   saveNoticeChannelConfig,
   saveNoticeEventSubscriptions,
   testNoticeEmail,
-  updateNoticeTemplate,
   uploadNoticeImage,
   NOTICE_TIER_LABELS,
-  reviewNoticeTemplate
 } from '@/api/notice-center';
 import {
   listNoticeAudiences,
@@ -107,36 +112,56 @@ import type {
   NoticeRecipient,
   NoticeTier,
   NoticeTemplate,
-  NoticeTemplateFormat,
   NoticeTemplateInput,
   NoticeVariableCatalog
 } from '@/api/notice-center';
 
-type TabKey = 'channels' | 'notices' | 'events' | 'approvals' | 'logs';
-
-/** 编辑台提交的数据：格式与变量表必带（接口里是可选项） */
-type TemplateSavePayload = NoticeTemplateInput & {
-  format: NoticeTemplateFormat;
-  variableDefs: NoticeVariableDef[];
-};
+type TabKey = 'overview' | 'create' | 'management' | 'templates' | 'settings';
 
 const toast = useToastStore();
 const confirm = useConfirmStore();
+const auth = useAuthStore();
+const router = useRouter();
 
-/** 页签：顺序即配置顺序 */
-const tabs: Array<{ key: TabKey; label: string }> = [
-  { key: 'channels', label: '渠道配置' },
-  { key: 'notices', label: '通知管理' },
-  { key: 'events', label: '事件与治理' },
-  { key: 'approvals', label: '审批中心' },
-  { key: 'logs', label: '发送记录' }
-];
-const tab = ref<TabKey>('channels');
-/** 通知管理二级导航：模板 / 草稿箱 / 新建通知 */
-const noticeSubTab = ref<'templates' | 'drafts' | 'send'>('templates');
-/** 事件与治理二级导航：事件路由 / 发送治理 */
-const eventSubTab = ref<'routes' | 'governance'>('routes');
+const canConfigRead = computed(() => auth.hasPermission('notice:config:read'));
+const canConfigUpdate = computed(() => auth.hasPermission('notice:config:update'));
+const canManageConfig = computed(() => canConfigRead.value || canConfigUpdate.value);
+const canTemplateRead = computed(() => auth.hasPermission('notice:template:read'));
+const canTemplateWrite = computed(() => auth.hasPermission('notice:template:write'));
+const canSend = computed(() => auth.hasPermission('notice:send'));
+const isSuperadmin = computed(() => auth.me?.roles?.includes('superadmin') === true);
+const canApprove = computed(() => auth.hasPermission('notice:approve') || isSuperadmin.value);
+const approvalCount = ref(0);
+
+/** 主导航按用户任务组织；审批仍在独立审批页面。 */
+const tabs = computed(() => [
+  ...(canSend.value || canConfigRead.value || canApprove.value ? [{ key: 'overview' as const, label: '工作台' }] : []),
+  ...(canSend.value ? [{ key: 'create' as const, label: '新建通知' }] : []),
+  ...(canSend.value || canConfigRead.value ? [{ key: 'management' as const, label: '发送管理' }] : []),
+  ...(canTemplateRead.value || canTemplateWrite.value || canSend.value ? [{ key: 'templates' as const, label: '模板管理' }] : []),
+  ...(canManageConfig.value ? [{ key: 'settings' as const, label: '设置' }] : [])
+]);
+const tab = ref<TabKey>('overview');
+const channelConfigRef = ref<InstanceType<typeof ChannelConfig> | null>(null);
+const templateManagerRef = ref<InstanceType<typeof TemplateManager> | null>(null);
+const pageMeta = computed(() => ({
+  overview: ['通知工作台', '先看待处理事项，再进入发送、模板或设置任务。'],
+  create: ['新建通知', '按步骤确定内容、受众和发送方式；高影响通知会进入审批队列。'],
+  management: ['发送管理', '统一处理草稿、待审批、定时任务、发送结果和失败重试。'],
+  templates: ['模板管理', '维护版本与审批状态；模板提交和审批发布分别处理。'],
+  settings: ['通知设置', '渠道、事件路由、人群包和频率规则等低频配置。']
+}[tab.value]));
+/** 低频设置分组：渠道、事件路由、人群与频率规则。 */
+const settingsSubTab = ref<'channels' | 'routes' | 'governance'>('channels');
 const refreshing = ref(false);
+
+watch(tabs, available => {
+  if (!available.some(item => item.key === tab.value)) tab.value = available[0]?.key || 'overview';
+}, { immediate: true });
+
+watch(canSend, allowed => {
+  if (!allowed && tab.value === 'create') tab.value = 'overview';
+}, { immediate: true });
 
 /* ── 渠道 ─────────────────────────────────────────────────── */
 
@@ -178,33 +203,29 @@ function channelLabels(ids: string[]): string {
 const variableCatalog = ref<NoticeVariableCatalog | null>(null);
 
 const templates = ref<NoticeTemplate[]>([]);
-const templateFilter = ref('');
-const templateStatusFilter = ref('');
-const templateLanguageFilter = ref('');
-/** 语言筛选项：常见语言打底，再并入当前列表里出现过的语言 */
-const templateLanguageOptions = computed(() => {
-  const set = new Set(['zh-CN', 'en-US']);
-  for (const item of templates.value) if (item.language) set.add(item.language);
-  return [...set].sort();
-});
-/** 模板审批状态展示（与 NoticeTemplateEditor 的状态文案同源） */
-const TEMPLATE_STATUS_META: Record<string, { label: string; tag: string }> = {
-  draft: { label: '草稿', tag: 'tag--off' },
-  pending: { label: '待审批', tag: 'tag--info' },
-  published: { label: '已发布', tag: 'tag--ok' },
-  rejected: { label: '已驳回', tag: '' }
-};
-const templateDialog = ref(false);
-/** 编辑台拿整封模板做初值；null = 新建 */
-const editingTemplate = ref<NoticeTemplate | null>(null);
 
 /* ── 事件订阅 ─────────────────────────────────────────────── */
 
 const events = ref<NoticeEvent[]>([]);
 /** 后端下发的当前分类：管理员新增分类后自动出现在分组与下拉里 */
 const eventCategories = ref<string[]>([]);
-/** 路由表格的模板下拉源：只含已发布且启用的模板（由 /events 一并返回） */
-const routeTemplates = ref<Array<{ id: number; name: string; language: string; format: string }>>([]);
+/** 路由弹窗可选模板：只含已发布且启用的模板，并带安全预览所需内容 */
+const routeTemplates = ref<Array<{ id: number; name: string; language: string; format: string; subject: string | null; body: string; variables: NoticeVariableDef[] }>>([]);
+const routeDialogOpen = ref(false);
+const routeEditing = ref<{ eventCode: string; index: number } | null>(null);
+const routeForm = reactive({ eventCode: '', channel: 'inapp', language: 'zh-CN', templateId: '' as string | number, enabled: true, autoExecute: true, priority: 0 });
+const routeDialogEvent = computed(() => events.value.find(event => event.code === routeForm.eventCode) || null);
+const routeDialogChannels = computed(() => {
+  const options = eventChannels.value.filter(channel => channel.implemented);
+  return routeDialogEvent.value?.userConfigurable === false ? options.filter(channel => channel.id === 'email') : options;
+});
+const routeDialogTemplates = computed(() => routeTemplates.value.filter(template => template.language === routeForm.language));
+const routeDialogTemplate = computed(() => routeTemplates.value.find(template => template.id === Number(routeForm.templateId)) || null);
+const routeDialogTemplateHtml = computed(() => {
+  if (!routeDialogTemplate.value) return '';
+  const body = substituteNoticeVariables(routeDialogTemplate.value.body, routeDialogTemplate.value.variables);
+  return routeDialogTemplate.value.format === 'markdown' ? renderNoticeMarkdown(body) : renderNoticePlainText(body);
+});
 /** 路由语言：常见语种打底，行里已有的自定义语言会自动并入 */
 const ROUTE_LANGUAGES = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR'];
 function routeLanguageOptions(current: string): string[] {
@@ -256,6 +277,10 @@ const manualEventGroups = computed(() =>
     .map(group => ({ category: group.category, events: group.events.filter(event => event.trigger === 'manual') }))
     .filter(group => group.events.length > 0)
 );
+const defaultManualEvent = computed(() => {
+  const manualEvents = manualEventGroups.value.flatMap(group => group.events);
+  return manualEvents.find(event => event.code === 'admin.announcement') || manualEvents[0] || null;
+});
 
 /* ── 发送治理：人群包 / 频率规则 / 审批 ───────────────────── */
 
@@ -312,6 +337,12 @@ function openAudienceDialog(row?: NoticeAudience): void {
   audienceDialog.value = true;
 }
 
+/** 从任意设置子页直接开始创建人群包，避免用户先找「人群与频率」。 */
+function startAudienceCreate(): void {
+  settingsSubTab.value = 'governance';
+  openAudienceDialog();
+}
+
 async function saveAudience(): Promise<void> {
   if (!audienceForm.name.trim()) {
     toast.push('请填写人群包名称', 'danger');
@@ -349,8 +380,7 @@ async function applyAudience(row: NoticeAudience): Promise<void> {
   try {
     const res = await resolveNoticeAudience(row.id);
     audienceUserIds.value = res.userIds;
-    tab.value = 'notices';
-    noticeSubTab.value = 'send';
+    tab.value = 'create';
     toast.push(`「${row.name}」已解析出 ${res.total} 人，已带入发送页`);
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '解析失败', 'danger');
@@ -395,46 +425,20 @@ async function toggleRateRule(eventCode: string): Promise<void> {
   }
 }
 
-/** 审批中心：模板发布 / 驳回 */
-async function reviewTemplateRow(tpl: NoticeTemplate, action: 'publish' | 'reject'): Promise<void> {
-  const ok = await confirm.ask({
-    title: action === 'publish' ? '发布模板' : '驳回模板',
-    message: `确认${action === 'publish' ? '发布' : '驳回'}模板「${tpl.name}」？`,
-    confirmText: action === 'publish' ? '发布' : '驳回',
-    danger: action === 'reject'
-  });
-  if (!ok) return;
-  try {
-    await reviewNoticeTemplate(tpl.id, action);
-    toast.push(action === 'publish' ? '模板已发布' : '模板已驳回');
-    await loadTemplates();
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '审批失败', 'danger');
-  }
-}
-
-/** 记录页的批次审批 */
-async function approveBatchRow(batch: NoticeBatchRow, approved: boolean): Promise<void> {
-  try {
-    await approveNoticeBatch(batch.id, approved);
-    toast.push(approved ? '已审批通过，可继续发送或等待定时执行' : '已驳回');
-    await Promise.all([loadBatches(), loadLogs()]);
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '审批失败', 'danger');
-  }
-}
-
 /* ── 手动发送 ─────────────────────────────────────────────── */
 const sendEventCode = ref('');
 /** 接收人范围：all = 全员（状态正常用户）/ pick = 指定用户 */
 const sendScope = ref<'all' | 'pick'>('pick');
+const sendStep = ref<1 | 2 | 3>(1);
 const sendPayloadText = ref('{}');
 const sendForcePopup = ref(false);
 const sending = ref(false);
 /** 指定模板：'' = 自动按事件码 + 渠道匹配；数字 = 手选任一启用模板（编码无硬性要求） */
 const sendTemplateId = ref<number | ''>('');
 /** 模板选择方式：auto = 由事件码匹配；specific = 从卡片列表手选 */
-const sendTemplateMode = ref<'auto' | 'specific'>('auto');
+const sendTemplateMode = ref<'auto' | 'specific'>('specific');
+const inlineTemplateEditorOpen = ref(false);
+const advancedEventOpen = ref(false);
 /** 显式发送渠道：空 = 不限制（自动按订阅 / 手选模板的渠道）；非空 = 只发这些渠道 */
 const sendChannels = ref<string[]>([]);
 /** 变量填写方式：form = 按模板声明的变量逐项填；json = 高级原始 JSON */
@@ -453,6 +457,7 @@ const scheduleOpen = ref(false);
 const scheduleAt = ref('');
 const scheduling = ref(false);
 const savingDraft = ref(false);
+const draftBatchId = ref<number | null>(null);
 
 /* ── 用户选择器（对接用户列表，支持搜索、部门/角色筛选、翻页、多选） ── */
 const recipientKeyword = ref('');
@@ -596,13 +601,22 @@ function isRecommendedTemplate(template: NoticeTemplate): boolean {
 /** 可选渠道：只列已接入的，未接入渠道选了也只会记 failed，没必要让人误选 */
 const selectableChannels = computed(() => channels.value.filter(channel => channel.implemented));
 
-/** 「发哪一封」候选：全部启用模板（模板只决定内容，渠道由路由/显式选择决定），被当前事件路由引用的排前面 */
+/** 手动发送可选已发布模板，也可由模板管理员临时使用草稿；草稿始终不进入自动路由。 */
 const sendTemplates = computed(() =>
   templates.value
-    .filter(template => template.enabled)
+    .filter(template => template.enabled && (template.status === 'published' || (canTemplateWrite.value && template.status === 'draft')))
     .slice()
     .sort((a, b) => Number(isRecommendedTemplate(b)) - Number(isRecommendedTemplate(a)))
 );
+const sendTemplateKeyword = ref('');
+const visibleSendTemplates = computed(() => {
+  const keyword = sendTemplateKeyword.value.trim().toLocaleLowerCase();
+  if (!keyword) return sendTemplates.value;
+  return sendTemplates.value.filter(template =>
+    [template.name, template.subject, template.language, String(template.id)]
+      .some(value => String(value || '').toLocaleLowerCase().includes(keyword))
+  );
+});
 const recommendedTemplates = computed(() => sendTemplates.value.filter(isRecommendedTemplate));
 const otherTemplates = computed(() => sendTemplates.value.filter(template => !isRecommendedTemplate(template)));
 
@@ -717,6 +731,7 @@ interface SendVarField {
   label: string;
   description: string;
   example: string;
+  required: boolean;
 }
 
 /**
@@ -724,40 +739,61 @@ interface SendVarField {
  * 有 defs 时用中文名 / 说明 / 示例，老模板只有变量名时按 key 兜底。
  */
 const sendVarFields = computed<SendVarField[]>(() => {
+  const autoFilledKeys = new Set((variableCatalog.value?.global || []).filter(item => item.autoFilled).map(item => item.key));
+  const eventVariables = variableCatalog.value?.events.find(item => item.code === sendEventCode.value)?.variables || [];
+  const eventByKey = new Map(eventVariables.map(item => [item.key, item]));
   const defs = previewTemplate.value?.variableDefs;
+  let fields: SendVarField[];
   if (Array.isArray(defs) && defs.length) {
-    return defs
+    fields = defs
       .map(def => ({
         key: String(def.key || '').trim(),
-        label: String(def.label || '').trim(),
-        description: String(def.description || '').trim(),
-        example: String(def.example || '').trim()
+        label: String(def.label || eventByKey.get(def.key)?.label || '').trim(),
+        description: String(def.description || eventByKey.get(def.key)?.description || '').trim(),
+        example: String(def.example || eventByKey.get(def.key)?.example || '').trim(),
+        required: Boolean(def.required || eventByKey.get(def.key)?.required)
       }))
       .filter(item => item.key);
+  } else {
+    fields = normalizeTemplateVars(previewTemplate.value?.variables).map(key => {
+      const eventVariable = eventByKey.get(key);
+      return {
+        key,
+        label: eventVariable?.label || key,
+        description: eventVariable?.description || '',
+        example: eventVariable?.example || '',
+        required: Boolean(eventVariable?.required)
+      };
+    });
   }
-  return normalizeTemplateVars(previewTemplate.value?.variables).map(key => ({
-    key,
-    label: key,
-    description: '',
-    example: ''
-  }));
+  // 用户资料由投递服务按每个收件人自动注入，不进入手填表单或缺失校验。
+  return fields.filter(item => !autoFilledKeys.has(item.key));
 });
 const sendVariables = computed(() => sendVarFields.value.map(item => item.key));
+const systemAutoVariables = computed(() => {
+  const usedKeys = new Set([
+    ...(previewTemplate.value?.variableDefs || []).map(item => item.key),
+    ...normalizeTemplateVars(previewTemplate.value?.variables)
+  ]);
+  return (variableCatalog.value?.global || []).filter(item => item.autoFilled && usedKeys.has(item.key));
+});
 
 /** 明确告诉管理员：用户资料类变量系统会自动补，不用在这里手填 */
 const autoVariableHint = computed(() => {
-  const all = variableCatalog.value?.global || [];
-  const auto = all.filter(item => item.autoFilled);
+  const auto = systemAutoVariables.value;
   if (!auto.length) return '';
-  const keys = auto.slice(0, 5).map(item => item.key).join(' / ');
-  return `${keys} 等 ${auto.length} 个用户资料变量由系统按收件人自动补齐，不用手填；这里只填事件参数。`;
+  const labels = auto.slice(0, 4).map(item => item.label || item.key).join('、');
+  return `${labels}${auto.length > 4 ? `等 ${auto.length} 项` : ''}由系统按每位接收人自动填充，无需填写。`;
 });
 
 /** 已填写的变量（供预览替换）；payload 非法时不渲染成脏数据 */
 const parsedPayload = computed<Record<string, unknown>>(() => {
   try {
     const value = JSON.parse(sendPayloadText.value || '{}');
-    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    const safePayload = { ...(value as Record<string, unknown>) };
+    for (const variable of systemAutoVariables.value) delete safePayload[variable.key];
+    return safePayload;
   } catch {
     return {};
   }
@@ -811,7 +847,9 @@ const recipientSummary = computed(() =>
       : '全员 · 所有正常用户'
     : `指定用户 · 手选 ${selectedUsers.value.length} 人${audienceUserIds.value.length ? ` + 人群包 ${audienceUserIds.value.length} 人` : ''}`
 );
-const missingVariables = computed(() => sendVariables.value.filter(key => {
+const isHighImpactNotice = computed(() => sendScope.value === 'all' || sendForcePopup.value);
+const requiresApproval = computed(() => isHighImpactNotice.value && !isSuperadmin.value);
+const missingVariables = computed(() => sendVarFields.value.filter(field => field.required).map(field => field.key).filter(key => {
   const value = parsedPayload.value[key];
   return value === undefined || value === null || value === '';
 }));
@@ -819,9 +857,10 @@ const missingVariables = computed(() => sendVariables.value.filter(key => {
 const explicitRecipientCount = computed(() =>
   new Set([...selectedUsers.value.map(user => user.id), ...audienceUserIds.value]).size
 );
+const estimatedReach = computed(() => sendScope.value === 'all' ? normalUserTotal.value : explicitRecipientCount.value);
 const sendWarnings = computed<string[]>(() => {
   const list: string[] = [];
-  if (!sendEventCode.value) list.push('还没选事件');
+  if (!sendEventCode.value) list.push('还没选通知场景');
   if (sendScope.value === 'pick' && explicitRecipientCount.value === 0) list.push('还没选接收人：手选用户或带入人群包');
   if (missingVariables.value.length) list.push(`变量未填：${missingVariables.value.join('、')}`);
   if (sendForcePopup.value && popupBlockedByTemplate.value) list.push('强弹需要站内渠道，已自动取消');
@@ -846,6 +885,10 @@ function selectTemplateMode(mode: 'auto' | 'specific'): void {
 /** 渠道/模板变化导致强弹没有站内载体时，自动取消勾选 */
 watch(popupBlockedByTemplate, blocked => {
   if (blocked) sendForcePopup.value = false;
+});
+
+watch(manualEventGroups, () => {
+  if (!sendEventCode.value && defaultManualEvent.value) sendEventCode.value = defaultManualEvent.value.code;
 });
 
 /** 变量声明变化时补齐 / 清掉表单字段，保留已填内容 */
@@ -980,8 +1023,8 @@ const eventDefVariables = ref<NoticeVariableDef[]>([]);
 
 /** 打开事件类型管理列表 */
 async function openEventDefList(): Promise<void> {
-  await loadEventDefs();
   eventDefListDialog.value = true;
+  await loadEventDefs();
 }
 
 /** 新增事件类型 */
@@ -1109,6 +1152,8 @@ const logSource = ref<'' | 'manual' | 'auto' | 'module'>('manual');
 /** 列筛选：渠道 / 事件；排序：白名单列 + 方向 */
 const logChannel = ref('');
 const logEventCode = ref('');
+/** 批次下钻：从发送任务行点进来只看该批次的投递明细 */
+const logBatchId = ref<number | null>(null);
 const logSortBy = ref<'createdAt' | 'eventCode' | 'channel' | 'status'>('createdAt');
 const logSortOrder = ref<'asc' | 'desc'>('desc');
 const logPage = ref(1);
@@ -1119,6 +1164,50 @@ const logColumns = 7;
 
 /** 日志总页数（空集时仍是 1，避免"第 0 / 0 页"） */
 const logPages = computed(() => Math.max(1, Math.ceil(logTotal.value / LOG_PAGE_SIZE)));
+
+const LOG_SOURCE_LABELS: Record<string, string> = {
+  manual: '手动发送',
+  auto: '自动发送',
+  module: '相关模块'
+};
+
+/** 当前筛选条件摘要：让用户和导出范围看到同一份口径 */
+const logFilterSummary = computed(() => {
+  const parts = [
+    LOG_SOURCE_LABELS[logSource.value] || '全部来源',
+    logStatus.value === 'sent' ? '仅成功' : logStatus.value === 'failed' ? '仅失败' : '全部状态',
+    logChannel.value ? channelLabel(logChannel.value) : '全部渠道',
+    logEventCode.value ? eventLabel(logEventCode.value) : '全部事件',
+    logBatchId.value ? `批次 #${logBatchId.value}` : '全部批次',
+    `近 ${statsDays.value} 天`
+  ];
+  return parts.join(' · ');
+});
+
+const hasLogFilters = computed(() => Boolean(
+  logStatus.value || logChannel.value || logEventCode.value || logBatchId.value || logSource.value === 'manual'
+));
+
+/** 一键回到默认口径（手动 · 近 7 天 · 全部渠道/事件/批次） */
+function resetLogFilters(): void {
+  logStatus.value = '';
+  logSource.value = 'manual';
+  logChannel.value = '';
+  logEventCode.value = '';
+  logBatchId.value = null;
+  resetLogPage();
+}
+
+/** 从批次行下钻到投递明细 */
+function filterLogsByBatch(batchId: number): void {
+  logBatchId.value = batchId;
+  logSource.value = '';
+  logStatus.value = '';
+  resetLogPage();
+  void nextTick(() => {
+    document.getElementById('notice-delivery-logs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
 
 /** 时间显示（后端给 ISO，转本地格式；解析失败原样返回） */
 function formatTime(value: string): string {
@@ -1212,22 +1301,35 @@ async function loadConfig(type: string): Promise<void> {
 }
 
 /**
- * 模板列表：不传 channel = 全部（发送页用）；传 channel = 模板页签的筛选结果。
- * 发送页不能用带筛选的列表，否则模板页筛成「邮件」后站内模板就从发送页消失了。
+ * 发送页只加载可用模板；模板管理页由独立组件管理筛选和审批状态。
  */
-async function loadTemplates(channel?: string): Promise<void> {
+async function loadTemplates(): Promise<void> {
   try {
     const query: { channel?: string; status?: NoticeTemplate['status']; language?: string } = {};
-    if (channel) query.channel = channel;
-    // 只有模板子页签用筛选；新建通知页拉模板是为了预览，不能被这里的筛选状态影响
-    if (tab.value === 'notices' && noticeSubTab.value === 'templates') {
-      if (templateStatusFilter.value) query.status = templateStatusFilter.value as NoticeTemplate['status'];
-      if (templateLanguageFilter.value) query.language = templateLanguageFilter.value;
-    }
+    if (!canTemplateRead.value && !canTemplateWrite.value) query.status = 'published';
     const res = await listNoticeTemplates(query);
     templates.value = res.rows;
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '模板加载失败');
+  }
+}
+
+function openInlineTemplateEditor(): void {
+  if (!canTemplateWrite.value) return;
+  if (channels.value.length === 0) void loadChannels();
+  if (events.value.length === 0) void loadEvents();
+  if (variableCatalog.value === null) void loadVariables();
+  inlineTemplateEditorOpen.value = true;
+}
+
+async function onInlineTemplateSaved(payload: NoticeTemplateInput): Promise<void> {
+  try {
+    const created = await createNoticeTemplate(payload);
+    await loadTemplates();
+    inlineTemplateEditorOpen.value = false;
+    toast.push('草稿模板已保存，可在本次手动发送中使用；如需共享或自动匹配，请提交发布审批');
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '模板创建失败', 'danger');
   }
 }
 
@@ -1265,6 +1367,7 @@ async function loadLogs(): Promise<void> {
       source: logSource.value || undefined,
       channel: logChannel.value || undefined,
       eventCode: logEventCode.value || undefined,
+      batchId: logBatchId.value || undefined,
       // 统计卡说"近 N 天"，明细就必须同窗，否则点进去的条数和统计对不上
       dateFrom: from.toISOString(),
       dateTo: now.toISOString(),
@@ -1302,6 +1405,17 @@ async function loadBatches(): Promise<void> {
   }
 }
 
+/** 工作台审批角标只对审批人显示；审批动作在独立工作台完成。 */
+async function loadApprovalCount(): Promise<void> {
+  if (!canApprove.value) return;
+  try {
+    const result = await listNoticeApprovals({ status: 'pending', templateStatus: 'pending', pageSize: 1, templatePageSize: 1 });
+    approvalCount.value = result.batchApprovals.total + result.templateApprovals.total;
+  } catch {
+    approvalCount.value = 0;
+  }
+}
+
 /** 统计卡片：近 7 / 30 天，时间窗由前端算好后传给后端 */
 async function loadStats(): Promise<void> {
   statsLoading.value = true;
@@ -1321,7 +1435,7 @@ function setStatsDays(days: 7 | 30): void {
   statsDays.value = days;
   void loadStats();
   // 统计卡切换 7/30 天后，明细列表必须跟着换窗并回到第一页，否则条数对不上
-  if (tab.value === 'logs') {
+  if (tab.value === 'management') {
     logPage.value = 1;
     void loadLogs();
   }
@@ -1378,6 +1492,87 @@ async function doSendDraftBatch(batch: NoticeBatchRow): Promise<void> {
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '发送失败', 'danger');
   }
+}
+
+/** 将草稿内容恢复到发送编辑台；用户 ID 暂以 ID 标识，继续编辑时仍保持原收件范围。 */
+async function continueDraft(batch: NoticeBatchRow): Promise<void> {
+  if (batch.status !== 'draft') return;
+  const config = batch.config;
+  draftBatchId.value = batch.id;
+  tab.value = 'create';
+  sendStep.value = 1;
+  sendEventCode.value = config.eventCode;
+  advancedEventOpen.value = config.eventCode !== 'admin.announcement';
+  await nextTick();
+
+  sendScope.value = config.allUsers ? 'all' : 'pick';
+  selectedUsers.value = (config.userIds || []).map(id => ({ id, username: `用户 #${id}`, email: '' }));
+  audienceUserIds.value = [];
+  sendTemplateMode.value = config.templateId ? 'specific' : 'auto';
+  sendTemplateId.value = config.templateId || '';
+  sendChannels.value = [...(config.channels || [])];
+  sendForcePopup.value = Boolean(config.forcePopup);
+  sendImages.value = [...(config.images || [])];
+  sendCardActions.value = (config.cardActions || []).map(action => ({
+    label: action.label,
+    action: action.action || '',
+    url: action.url || ''
+  }));
+  sendPayloadText.value = JSON.stringify(config.payload || {}, null, 2);
+  payloadMode.value = 'json';
+  for (const key of Object.keys(payloadFields)) delete payloadFields[key];
+  toast.push(`已打开草稿 #${batch.id}，保存后更新原草稿`);
+}
+
+/** 开始一份全新的通知，避免沿用正在编辑的草稿内容。 */
+async function startNewNotice(): Promise<void> {
+  if (draftBatchId.value) {
+    const ok = await confirm.ask({
+      title: '离开草稿编辑',
+      message: `批次 #${draftBatchId.value} 尚未保存的修改会丢失，已保存的原草稿不受影响。`,
+      confirmText: '离开编辑'
+    });
+    if (!ok) return;
+  }
+  draftBatchId.value = null;
+  sendStep.value = 1;
+  if (events.value.length === 0) await loadEvents();
+  sendEventCode.value = defaultManualEvent.value?.code || '';
+  advancedEventOpen.value = false;
+  sendScope.value = 'pick';
+  selectedUsers.value = [];
+  audienceUserIds.value = [];
+  sendTemplateMode.value = 'specific';
+  sendTemplateKeyword.value = '';
+  sendTemplateId.value = '';
+  sendChannels.value = [];
+  sendForcePopup.value = false;
+  sendImages.value = [];
+  sendCardActions.value = [];
+  sendPayloadText.value = '{}';
+  payloadMode.value = 'form';
+  for (const key of Object.keys(payloadFields)) delete payloadFields[key];
+  tab.value = 'create';
+}
+
+function nextSendStep(): void {
+  if (sendStep.value === 1 && !sendEventCode.value) {
+    toast.push('先选择一个通知场景', 'danger');
+    return;
+  }
+  if (sendStep.value === 2 && sendScope.value === 'pick' && explicitRecipientCount.value === 0) {
+    toast.push('先选择接收人或应用人群包', 'danger');
+    return;
+  }
+  if (sendStep.value < 3) sendStep.value = (sendStep.value + 1) as 2 | 3;
+}
+
+function previousSendStep(): void {
+  if (sendStep.value > 1) sendStep.value = (sendStep.value - 1) as 1 | 2;
+}
+
+function setSendStep(step: number): void {
+  if (step >= 1 && step < sendStep.value) sendStep.value = step as 1 | 2 | 3;
 }
 
 async function doRetryBatch(batch: NoticeBatchRow): Promise<void> {
@@ -1449,6 +1644,9 @@ function buildSendConfig(): { config: NoticeSendConfig; event: NoticeEvent; useA
       return null;
     }
   }
+  // 系统资料变量统一由后端按接收人注入；高级 JSON 也不能覆盖个人资料字段。
+  const reservedAutoKeys = new Set((variableCatalog.value?.global || []).filter(item => item.autoFilled).map(item => item.key));
+  for (const key of reservedAutoKeys) delete payload[key];
 
   return {
     event: sendEvent.value!,
@@ -1484,6 +1682,7 @@ function describeSend(event: NoticeEvent): string {
 }
 
 async function submitSend(): Promise<void> {
+  if (requiresApproval.value) return submitDraft();
   const prepared = buildSendConfig();
   if (!prepared) return;
   const { config, event, useAllUsers } = prepared;
@@ -1519,20 +1718,30 @@ async function submitDraft(): Promise<void> {
   const prepared = buildSendConfig();
   if (!prepared) return;
   const { config, event } = prepared;
+  const editingId = draftBatchId.value;
   const ok = await confirm.ask({
-    title: '确认保存草稿',
-    message: `${describeSend(event)}。保存草稿不会发送，之后可以在发送记录里继续发送。`,
-    confirmText: '确认保存'
+    title: editingId ? '保存草稿修改' : requiresApproval.value ? '提交审批' : '确认保存草稿',
+    message: requiresApproval.value
+      ? `${describeSend(event)}。此类通知需要审批；保存后不会立即发送，并会进入审批待办。`
+      : `${describeSend(event)}。保存后不会发送，可回到草稿箱继续处理。`,
+    confirmText: requiresApproval.value ? '提交审批' : editingId ? '保存修改' : '确认保存'
   });
   if (!ok) return;
 
   savingDraft.value = true;
   try {
-    const { batch } = await saveNoticeDraft(config);
-    const text = `草稿已保存，批次 ${batch.id}；保存草稿不会发送`;
+    const { batch } = editingId
+      ? await updateNoticeDraft(editingId, config)
+      : await saveNoticeDraft(config);
+    const text = batch.status === 'pending_approval'
+      ? `已提交审批，批次 ${batch.id}；审批通过后才会发送`
+      : `草稿已保存，批次 ${batch.id}；保存草稿不会发送`;
     lastSendResult.value = { tone: 'ok', text, batchId: batch.id };
     toast.push(text);
+    draftBatchId.value = null;
     await loadBatches();
+    if (batch.status === 'pending_approval' && canApprove.value) void router.push({ name: 'system-notice-approvals' });
+    else tab.value = 'management';
   } catch (err) {
     const text = err instanceof Error ? err.message : '保存草稿失败';
     lastSendResult.value = { tone: 'danger', text };
@@ -1558,7 +1767,7 @@ async function submitSchedule(): Promise<void> {
   const { config, event, useAllUsers } = prepared;
   const ok = await confirm.ask({
     title: '确认定时发送',
-    message: `${describeSend(event)}。将按指定时间发送（${formatTime(when.toISOString())}）；到点前可以在发送记录里撤回。`,
+    message: `${describeSend(event)}。${requiresApproval.value ? '该通知会先进入审批待办，审批通过后再按指定时间发送。' : `将按指定时间发送（${formatTime(when.toISOString())}）；到点前可以在发送记录里撤回。`}`,
     confirmText: '确认定时',
     danger: useAllUsers || (sendForceAllowed.value && sendForcePopup.value)
   });
@@ -1584,7 +1793,7 @@ async function submitSchedule(): Promise<void> {
 
 /** 从发送页跳到记录页核对本次投递结果 */
 function goSendLogs(): void {
-  tab.value = 'logs';
+  tab.value = 'management';
   void loadLogs();
 }
 
@@ -1592,7 +1801,7 @@ function goSendLogs(): void {
 function viewLastReceipt(): void {
   const id = lastSendResult.value?.batchId;
   if (!id) return;
-  tab.value = 'logs';
+  tab.value = 'management';
   void loadLogs();
   void openReceipt(id);
 }
@@ -1601,16 +1810,28 @@ function viewLastReceipt(): void {
 async function refreshCurrent(): Promise<void> {
   refreshing.value = true;
   try {
-    if (tab.value === 'channels') await Promise.all([loadChannels(true), loadConfig(activeChannel.value)]);
-    else if (tab.value === 'notices') {
-      await loadTemplates(templateFilter.value);
-      await Promise.all([loadEvents(), loadBatches(), loadRecipients(), loadRecipientFilters(), loadNormalUserTotal()]);
-    } else if (tab.value === 'events') await Promise.all([loadEvents(), loadGovernance()]);
-    else if (tab.value === 'approvals') await Promise.all([loadBatches(), loadTemplates()]);
-    else await Promise.all([loadLogs(), loadBatches(), loadStats()]);
+    if (tab.value === 'settings') {
+      if (settingsSubTab.value === 'channels') await channelConfigRef.value?.refresh();
+      else if (settingsSubTab.value === 'routes') await Promise.all([loadEvents(), loadEventDefs()]);
+      else await loadGovernance();
+    } else if (tab.value === 'create') {
+      const jobs: Promise<unknown>[] = [];
+      if (canSend.value) jobs.push(loadEvents(), loadBatches(), loadRecipients(), loadRecipientFilters(), loadNormalUserTotal());
+      await Promise.all(jobs);
+    } else if (tab.value === 'templates') await templateManagerRef.value?.refresh();
+    else if (tab.value === 'management') {
+      await Promise.all([...(canConfigRead.value ? [loadLogs(), loadStats()] : []), ...(canSend.value ? [loadBatches()] : [])]);
+    } else {
+      await Promise.all([...(canConfigRead.value ? [loadStats(), loadLogs()] : []), ...(canSend.value ? [loadBatches()] : []), ...(canManageConfig.value || canSend.value ? [loadChannels(true)] : []), ...(canApprove.value ? [loadApprovalCount()] : [])]);
+    }
   } finally {
     refreshing.value = false;
   }
+}
+
+function openApprovals(): void {
+  if (!canApprove.value) return;
+  void router.push({ name: 'system-notice-approvals' });
 }
 
 /* ── 渠道操作 ─────────────────────────────────────────────── */
@@ -1654,62 +1875,6 @@ async function sendTest(): Promise<void> {
   }
 }
 
-/* ── 模板操作 ─────────────────────────────────────────────── */
-
-/** 老模板没有格式字段，一律按纯文本展示 */
-function templateFormat(template: NoticeTemplate): NoticeTemplateFormat {
-  return template.format === 'markdown' ? 'markdown' : 'text';
-}
-
-/** 打开新建 */
-function openCreateTemplate(): void {
-  if (events.value.length === 0) void loadEvents();
-  editingTemplate.value = null;
-  templateDialog.value = true;
-}
-
-/** 打开编辑（历史模板只有变量列表，由编辑台补齐成变量表） */
-function openEditTemplate(template: NoticeTemplate): void {
-  editingTemplate.value = template;
-  templateDialog.value = true;
-}
-
-/** 编辑台校验通过后提交；后端仍可能返回错误，沿用原来的中文提示 */
-async function onTemplateSaved(payload: TemplateSavePayload): Promise<void> {
-  const id = editingTemplate.value?.id;
-  try {
-    if (id) {
-      await updateNoticeTemplate(id, payload);
-      toast.push('模板已保存');
-    } else {
-      await createNoticeTemplate(payload);
-      toast.push('模板已创建');
-    }
-    templateDialog.value = false;
-    await loadTemplates(templateFilter.value);
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败');
-  }
-}
-
-/** 删除模板 */
-async function removeTemplate(template: NoticeTemplate): Promise<void> {
-  const ok = await confirm.ask({
-    title: '删除模板',
-    message: `确认删除模板「${template.name}」？删除后该事件会回落到兜底正文。`,
-    confirmText: '删除',
-    danger: true
-  });
-  if (!ok) return;
-  try {
-    await removeNoticeTemplate(template.id);
-    toast.push('已删除');
-    await loadTemplates(templateFilter.value);
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '删除失败');
-  }
-}
-
 /* ── 事件订阅 ─────────────────────────────────────────────── */
 
 /** 只标脏，点保存才落库 */
@@ -1719,57 +1884,96 @@ function markEventDirty(code: string): void {
   dirtyEvents.value = next;
 }
 
-/** 新增一条路由：默认挑一个还没用过的渠道，锁定事件固定 email */
-function addRoute(event: NoticeEvent): void {
-  if (!event.routes) event.routes = [];
-  if (event.routes.length >= 50) {
+/** 打开新增路由；从事件分组点击时预选事件，也可从总入口自行选择。 */
+function addRoute(event?: NoticeEvent): void {
+  if (!eventChannels.value.some(channel => channel.implemented)) {
+    toast.push('还没有已接入的渠道，请先在「渠道配置」里完成接入', 'danger');
+    return;
+  }
+  if (event && (event.routes || []).length >= 50) {
     toast.push('单个事件最多 50 条路由', 'danger');
     return;
   }
-  const locked = isEmailOnlyEvent(event);
-  const used = new Set(event.routes.map(route => route.channel));
-  const channel = locked
-    ? 'email'
-    : eventChannels.value.find(item => !used.has(item.id))?.id || eventChannels.value[0]?.id;
-  if (!channel) {
-    toast.push('还没有可用渠道，请先在「渠道配置」里接入', 'danger');
-    return;
-  }
-  const route: NoticeEventRoute = {
-    eventCode: event.code,
-    channel,
-    templateId: null,
+  routeEditing.value = null;
+  Object.assign(routeForm, {
+    eventCode: event?.code || events.value[0]?.code || '',
+    channel: event?.userConfigurable === false ? 'email' : event?.defaultChannels?.find(id => eventChannels.value.some(channel => channel.id === id)) || eventChannels.value[0]?.id || 'inapp',
     language: 'zh-CN',
+    templateId: '',
     enabled: true,
     autoExecute: true,
-    priority: 0,
-    conditions: null
+    priority: 0
+  });
+  routeDialogOpen.value = true;
+}
+
+function editRoute(event: NoticeEvent, route: NoticeEventRoute, index: number): void {
+  routeEditing.value = { eventCode: event.code, index };
+  Object.assign(routeForm, {
+    eventCode: event.code,
+    channel: route.channel,
+    language: route.language || 'zh-CN',
+    templateId: route.templateId ?? '',
+    enabled: route.enabled !== false,
+    autoExecute: route.autoExecute !== false,
+    priority: Number(route.priority || 0)
+  });
+  routeDialogOpen.value = true;
+}
+
+function onRouteEventChange(): void {
+  const event = routeDialogEvent.value;
+  routeForm.channel = event?.userConfigurable === false
+    ? 'email'
+    : event?.defaultChannels?.find(id => routeDialogChannels.value.some(channel => channel.id === id)) || routeDialogChannels.value[0]?.id || '';
+  routeForm.templateId = '';
+}
+
+function saveRouteDialog(): void {
+  const event = routeDialogEvent.value;
+  if (!event) {
+    toast.push('请选择事件类型', 'danger');
+    return;
+  }
+  if (!routeForm.channel) {
+    toast.push('请选择已接入的发送渠道', 'danger');
+    return;
+  }
+  const routes = event.routes || (event.routes = []);
+  if (!routeEditing.value && routes.length >= 50) {
+    toast.push('单个事件最多 50 条路由', 'danger');
+    return;
+  }
+  const duplicateIndex = routes.findIndex((route, index) =>
+    route.channel === routeForm.channel && (route.language || 'zh-CN') === routeForm.language &&
+    !(routeEditing.value?.eventCode === event.code && routeEditing.value.index === index)
+  );
+  if (duplicateIndex >= 0) {
+    toast.push('该事件的渠道和语言组合已存在，请编辑原有路由', 'danger');
+    return;
+  }
+  const old = routeEditing.value?.eventCode === event.code ? routes[routeEditing.value.index] : null;
+  const route: NoticeEventRoute = {
+    ...(old || {}),
+    eventCode: event.code,
+    channel: routeForm.channel,
+    language: routeForm.language,
+    templateId: routeForm.templateId === '' ? null : Number(routeForm.templateId),
+    enabled: routeForm.enabled,
+    autoExecute: routeForm.autoExecute,
+    priority: Number(routeForm.priority) || 0,
+    conditions: old?.conditions ?? null
   };
-  event.routes.push(route);
+  if (routeEditing.value?.eventCode === event.code) routes.splice(routeEditing.value.index, 1, route);
+  else routes.push(route);
   markEventDirty(event.code);
+  routeDialogOpen.value = false;
 }
 
 function removeRoute(event: NoticeEvent, index: number): void {
   if (!event.routes) return;
   event.routes.splice(index, 1);
   markEventDirty(event.code);
-}
-
-function updateRoute(event: NoticeEvent, index: number, patch: Partial<NoticeEventRoute>): void {
-  if (!event.routes || !event.routes[index]) return;
-  event.routes[index] = { ...event.routes[index], ...patch };
-  markEventDirty(event.code);
-}
-
-/** 模板下拉的 value 是字符串，空串代表「不选模板、走兜底正文」 */
-function onRouteTemplate(event: NoticeEvent, index: number, raw: Event): void {
-  const value = (raw.target as HTMLSelectElement).value;
-  updateRoute(event, index, { templateId: value ? Number(value) : null });
-}
-
-function onRoutePriority(event: NoticeEvent, index: number, raw: Event): void {
-  const value = Number((raw.target as HTMLInputElement).value);
-  updateRoute(event, index, { priority: Number.isFinite(value) ? value : 0 });
 }
 
 /**
@@ -1904,32 +2108,47 @@ function exportLogsCsv(): void {
 /* ── 生命周期 ─────────────────────────────────────────────── */
 
 watch(tab, key => {
-  if (key === 'notices') {
-    void loadTemplates(templateFilter.value);
-    void loadBatches();
-    if (events.value.length === 0) void loadEvents();
-    if (recipientRows.value.length === 0) void loadRecipients();
-    if (deptOptions.value.length === 0) void loadRecipientFilters();
-    if (normalUserTotal.value === 0) void loadNormalUserTotal();
-  } else if (key === 'events') {
-    if (events.value.length === 0) void loadEvents();
-    void loadGovernance();
-  } else if (key === 'approvals') {
-    if (events.value.length === 0) void loadEvents();
-    void loadBatches();
-    void loadTemplates();
-  } else if (key === 'logs') {
-    if (events.value.length === 0) void loadEvents();
-    void loadLogs();
-    void loadBatches();
-    void loadStats();
-  } else void loadConfig(activeChannel.value);
+  if (key === 'overview') {
+    if (canConfigRead.value) { void loadStats(); void loadLogs(); }
+    if (canSend.value) void loadBatches();
+    if (canApprove.value) void loadApprovalCount();
+    if (canManageConfig.value || canSend.value) void loadChannels();
+  } else if (key === 'create') {
+    if (canSend.value) {
+      void loadBatches();
+      if (events.value.length === 0) void loadEvents();
+      if (recipientRows.value.length === 0) void loadRecipients();
+      if (deptOptions.value.length === 0) void loadRecipientFilters();
+      if (normalUserTotal.value === 0) void loadNormalUserTotal();
+    }
+  } else if (key === 'templates') {
+    if (canTemplateRead.value || canTemplateWrite.value || canSend.value) void loadTemplates();
+  } else if (key === 'management') {
+    if (canManageConfig.value && events.value.length === 0) void loadEvents();
+    if (canConfigRead.value) {
+      void loadLogs();
+      if (canSend.value) void loadBatches();
+      void loadStats();
+    }
+  } else if (canManageConfig.value) {
+    if (settingsSubTab.value === 'channels') { void loadChannels(); void loadConfig(activeChannel.value); }
+    else if (settingsSubTab.value === 'routes') { void loadEvents(); void loadEventDefs(); }
+    else { void loadEvents(); void loadGovernance(); }
+  }
+});
+
+watch(settingsSubTab, key => {
+  if (!canManageConfig.value) return;
+  if (key === 'channels') { void loadChannels(); void loadConfig(activeChannel.value); }
+  else if (key === 'routes') { void loadEvents(); void loadEventDefs(); }
+  else { void loadEvents(); void loadGovernance(); }
 });
 
 /* 换事件 = 换一封全新的通知：模板、变量值、图片、卡片按钮、渠道全部重置 */
 watch(sendEventCode, code => {
   sendTemplateId.value = '';
-  sendTemplateMode.value = 'auto';
+  sendTemplateMode.value = 'specific';
+  sendTemplateKeyword.value = '';
   sendImages.value = [];
   sendCardActions.value = [];
   sendChannels.value = [];
@@ -1942,9 +2161,20 @@ watch(sendEventCode, code => {
 
 onMounted(async () => {
   try {
-    await loadVariables();
-    await loadChannels();
-    await loadConfig(activeChannel.value);
+    if (canManageConfig.value || canSend.value || canTemplateWrite.value) await loadChannels();
+    if (canManageConfig.value) {
+      await loadConfig(activeChannel.value);
+    }
+    if (canTemplateRead.value || canTemplateWrite.value || canSend.value) void loadTemplates();
+    if (canSend.value) {
+      void loadVariables();
+      void loadEvents();
+      void loadBatches();
+      void loadRecipients();
+      void loadRecipientFilters();
+      void loadNormalUserTotal();
+    }
+    if (canApprove.value) void loadApprovalCount();
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '通知配置加载失败');
   }
@@ -1953,266 +2183,122 @@ onMounted(async () => {
 
 <template>
   <div>
-    <div class="page__head">
-      <h2 class="page__title">通知中心</h2>
-      <span class="page__sub">渠道、模板、事件订阅与发送记录</span>
+    <div class="page__head notice-page-head">
+      <div>
+        <h2 class="page__title">{{ pageMeta[0] }}</h2>
+        <span class="page__sub">{{ pageMeta[1] }}</span>
+      </div>
+      <div class="notice-head-actions">
+        <button v-if="canApprove" class="btn" type="button" @click="openApprovals">
+          <ClipboardCheck :size="15" /> 审批待办 <span v-if="approvalCount" class="notice-nav-count">{{ approvalCount }}</span>
+        </button>
+        <button v-if="canSend && tab === 'management'" class="btn btn--primary" type="button" @click="startNewNotice">
+          <Plus :size="15" /> 新建通知
+        </button>
+      </div>
     </div>
 
-    <div class="filterbar">
-      <div class="tabbar">
+    <div class="notice-task-nav" role="tablist" aria-label="通知中心任务">
         <button
           v-for="item in tabs"
           :key="item.key"
-          class="tab"
+          class="notice-task-nav__item"
           :class="{ 'is-on': tab === item.key }"
           type="button"
           @click="tab = item.key"
         >
           {{ item.label }}
         </button>
-      </div>
-      <div class="filterbar__actions">
+        <span class="notice-task-nav__spacer"></span>
         <button class="btn btn--sm" type="button" :disabled="refreshing" @click="refreshCurrent">
           <RefreshCw :size="15" :class="{ 'is-spinning': refreshing }" /> 刷新
         </button>
-      </div>
     </div>
 
-    <!-- 渠道配置 -->
-    <section v-if="tab === 'channels'" class="panel notice-split">
-      <aside class="notice-channels">
-        <button
-          v-for="channel in channels"
-          :key="channel.id"
-          class="notice-channel"
-          :class="{ 'is-on': channel.id === activeChannel }"
-          type="button"
-          @click="selectChannel(channel.id)"
-        >
-          <span class="notice-channel__name">{{ channel.label }}</span>
-          <span :class="['tag', channel.implemented ? 'tag--ok' : 'tag--off']">
-            {{ channel.implemented ? '已接入' : '待接入' }}
-          </span>
+    <!-- 工作台：把待处理、失败、近期发送和渠道状态放在首屏 -->
+    <section v-if="tab === 'overview'" class="notice-overview">
+      <div class="notice-overview__welcome">
+        <div>
+          <span class="notice-overview__eyebrow"><Activity :size="14" /> 通知运营概览</span>
+          <h3>把通知送到正确的人手中</h3>
+          <p>从新建通知开始；发送后的草稿、定时任务和失败记录都可在发送管理中继续处理。</p>
+        </div>
+        <button v-if="canSend" class="btn btn--primary" type="button" @click="startNewNotice"><Plus :size="16" /> 发通知</button>
+      </div>
+
+      <div class="notice-overview__metrics">
+        <button v-if="canApprove" class="notice-metric notice-metric--approval" type="button" @click="openApprovals">
+          <span class="notice-metric__label">待审批</span><strong>{{ approvalCount }}</strong><span>进入审批工作台 <ArrowRight :size="14" /></span>
         </button>
-        <p v-if="channels.length === 0" class="notice-channels__empty">正在加载渠道…</p>
-      </aside>
+        <button v-if="canConfigRead" class="notice-metric notice-metric--failed" type="button" @click="tab = 'management'; logStatus = 'failed'; resetLogPage()">
+          <span class="notice-metric__label">近期发送失败</span><strong>{{ stats?.failed ?? '—' }}</strong><span>查看投递明细 <ArrowRight :size="14" /></span>
+        </button>
+        <button v-if="canSend || canConfigRead" class="notice-metric" type="button" @click="tab = 'management'">
+          <span class="notice-metric__label">发送批次</span><strong>{{ batchTotal }}</strong><span>管理全部状态 <ArrowRight :size="14" /></span>
+        </button>
+        <button v-if="canConfigRead || canConfigUpdate || canSend" class="notice-metric" type="button" :disabled="!canManageConfig" @click="tab = 'settings'; settingsSubTab = 'channels'">
+          <span class="notice-metric__label">渠道接入</span><strong>{{ channels.filter(channel => channel.implemented).length }} / {{ channels.length }}</strong><span>查看渠道配置 <ArrowRight :size="14" /></span>
+        </button>
+      </div>
 
-      <div class="notice-detail">
-        <header class="panel__head">
-          <span class="panel__title">{{ activeChannelMeta?.label || '渠道配置' }}</span>
-          <span class="notice-note">{{ activeChannelMeta?.description }}</span>
-        </header>
-
-        <div class="panel__body">
-          <p v-if="configLoading" class="notice-state">正在加载配置…</p>
-
-          <div v-else-if="!activeChannelMeta || (activeChannelMeta.fields || []).length === 0" class="notice-channel-empty">
-            <div class="table-empty">
-              <Info :size="26" aria-hidden="true" />
-              <p class="table-empty__title">这个渠道无需配置</p>
-              <span class="table-empty__sub">
-                {{ activeChannel === 'inapp'
-                  ? '站内消息直接写入用户的消息中心，不依赖外部账号或密钥，开箱即用。'
-                  : '该渠道目前没有可填写的配置项。' }}
-              </span>
-            </div>
+      <div class="notice-overview__grid">
+        <section class="notice-overview__panel">
+          <header><div><h3>近期批次</h3><p>查看最近的发送任务及当前状态</p></div><button class="linkbtn" @click="tab = 'management'">全部发送管理 <ArrowRight :size="14" /></button></header>
+          <div v-if="batchesLoading && !batches.length" class="notice-overview__empty">正在加载近期批次…</div>
+          <div v-else-if="!batches.length" class="notice-overview__empty"><FileText :size="20" /><span>还没有发送任务</span><button v-if="canSend" class="linkbtn" @click="startNewNotice">创建第一条通知</button></div>
+          <div v-else class="notice-overview__batch-list">
+            <button v-for="batch in batches.slice(0, 5)" :key="batch.id" class="notice-overview__batch" @click="tab = 'management'">
+              <span class="notice-overview__batch-icon"><Bell :size="16" /></span><span class="notice-overview__batch-title"><strong>{{ eventLabel(batch.eventCode) }}</strong><small>批次 #{{ batch.id }} · {{ formatTime(batch.createdAt || '') }}</small></span>
+              <span :class="['tag', batchStatusMeta(batch.status).tag]">{{ batchStatusMeta(batch.status).label }}</span><ArrowRight :size="15" />
+            </button>
           </div>
-
-          <form v-else class="notice-form" @submit.prevent="saveConfig">
-            <div v-for="field in activeChannelMeta?.fields || []" :key="field.key" class="field">
-              <span class="field__label">
-                {{ field.label }}<span v-if="field.required" class="field__required">*</span>
-              </span>
-
-              <AppSwitch
-                v-if="field.type === 'boolean'"
-                :model-value="Boolean(configForm[field.key])"
-                :label="field.label"
-                @update:model-value="value => setField(field.key, value)"
-              />
-
-              <select
-                v-else-if="field.type === 'select'"
-                class="select"
-                :value="fieldValue(field.key)"
-                :aria-label="field.label"
-                @change="setField(field.key, ($event.target as HTMLSelectElement).value)"
-              >
-                <option value="">请选择</option>
-                <option v-for="option in field.options || []" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </option>
-              </select>
-
-              <input
-                v-else
-                class="input"
-                :type="field.type === 'password' ? 'password' : field.type === 'number' ? 'number' : 'text'"
-                :value="fieldValue(field.key)"
-                :placeholder="field.placeholder || ''"
-                :aria-label="field.label"
-                @input="setField(field.key, ($event.target as HTMLInputElement).value)"
-              />
-
-              <span v-if="field.hint" class="field__hint">{{ field.hint }}</span>
-            </div>
-
-            <div class="notice-form__actions">
-              <button class="btn btn--primary" type="submit" :disabled="savingConfig">保存配置</button>
-              <span v-if="activeChannelMeta && !activeChannelMeta.implemented" class="notice-warn">
-                该渠道尚未接入：配置会保存，但发送时按「通道未接入」记失败
-              </span>
-            </div>
-          </form>
-
-          <div v-if="activeChannel === 'email'" class="notice-test">
-            <span class="notice-test__title">发送测试邮件</span>
-            <div class="notice-test__row">
-              <input v-model="testTarget" class="input" type="email" placeholder="接收测试邮件的邮箱" />
-              <button class="btn btn--sm" type="button" :disabled="testing" @click="sendTest">
-                <MailCheck :size="15" /> 发送
-              </button>
-            </div>
-            <span class="field__hint">使用当前已保存的 SMTP 配置；先保存再测试。</span>
-          </div>
-        </div>
+        </section>
+        <section class="notice-overview__panel notice-overview__quick">
+          <header><div><h3>常用入口</h3><p>按你的日常工作快速开始</p></div></header>
+          <button v-if="canSend" @click="startNewNotice"><span><Plus :size="16" /></span><strong>新建通知</strong><small>创建、预览并安排发送</small><ArrowRight :size="15" /></button>
+          <button v-if="canSend || canConfigRead" @click="tab = 'management'"><span><Send :size="16" /></span><strong>草稿与发送管理</strong><small>继续草稿、查看定时和发送结果</small><ArrowRight :size="15" /></button>
+          <button v-if="canApprove" @click="openApprovals"><span><ClipboardCheck :size="16" /></span><strong>审批待办</strong><small>{{ approvalCount }} 条通知等待处理</small><ArrowRight :size="15" /></button>
+          <button v-if="canTemplateRead || canTemplateWrite || canSend" @click="tab = 'templates'"><span><FileText :size="16" /></span><strong>管理模板</strong><small>维护正文、版本和审批状态</small><ArrowRight :size="15" /></button>
+          <button v-if="canManageConfig" @click="tab = 'settings'"><span><Settings :size="16" /></span><strong>通知设置</strong><small>渠道、路由和频率规则</small><ArrowRight :size="15" /></button>
+        </section>
       </div>
     </section>
 
-    <!-- 通知管理：模板 / 草稿箱 / 新建通知 -->
-    <nav v-if="tab === 'notices'" class="subtabbar" aria-label="通知管理子导航">
-      <button type="button" :class="{ 'is-on': noticeSubTab === 'templates' }" @click="noticeSubTab = 'templates'">模板管理</button>
-      <button type="button" :class="{ 'is-on': noticeSubTab === 'drafts' }" @click="noticeSubTab = 'drafts'">草稿箱</button>
-      <button type="button" :class="{ 'is-on': noticeSubTab === 'send' }" @click="noticeSubTab = 'send'">新建通知</button>
+    <nav v-if="tab === 'settings'" class="subtabbar notice-settings-nav" aria-label="通知设置分类">
+      <button :class="{ 'is-on': settingsSubTab === 'channels' }" @click="settingsSubTab = 'channels'">渠道配置</button>
+      <button :class="{ 'is-on': settingsSubTab === 'routes' }" @click="settingsSubTab = 'routes'">事件路由</button>
+      <button :class="{ 'is-on': settingsSubTab === 'governance' }" @click="settingsSubTab = 'governance'">人群与频率</button>
+      <span class="notice-settings-nav__spacer"></span>
+      <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="startAudienceCreate">
+        <Plus :size="13" aria-hidden="true" /> 新建人群包
+      </button>
     </nav>
 
-    <!-- 模板 -->
-    <section v-if="tab === 'notices' && noticeSubTab === 'templates'" class="panel">
-      <header class="panel__head">
-        <span class="panel__title">模板</span>
-        <span class="notice-note">
-          编码用于自动发送时匹配事件；手动发送可以直接选任意模板，不要求命名一致
-        </span>
-        <div class="filterbar__actions">
-          <select v-model="templateFilter" class="select notice-filter" @change="loadTemplates(templateFilter)">
-            <option value="">全部渠道</option>
-            <option v-for="channel in channels" :key="channel.id" :value="channel.id">{{ channel.label }}</option>
-          </select>
-          <select v-model="templateStatusFilter" class="select notice-filter" aria-label="按审批状态筛选" @change="loadTemplates(templateFilter)">
-            <option value="">全部状态</option>
-            <option value="draft">草稿</option>
-            <option value="pending">待审批</option>
-            <option value="published">已发布</option>
-            <option value="rejected">已驳回</option>
-          </select>
-          <select v-model="templateLanguageFilter" class="select notice-filter" aria-label="按语言筛选" @change="loadTemplates(templateFilter)">
-            <option value="">全部语言</option>
-            <option v-for="lang in templateLanguageOptions" :key="lang" :value="lang">{{ lang }}</option>
-          </select>
-          <button class="btn btn--primary btn--sm" type="button" @click="openCreateTemplate">
-            <Plus :size="15" /> 新建模板
-          </button>
-        </div>
-      </header>
+    <!-- 设置：渠道 -->
+    <ChannelConfig v-if="tab === 'settings' && settingsSubTab === 'channels' && canManageConfig" ref="channelConfigRef" />
 
-      <div class="table-wrap">
-        <table class="table table--plain-head">
-          <colgroup>
-            <col style="width: 30%" />
-            <col style="width: 10%" />
-            <col style="width: 14%" />
-            <col style="width: 10%" />
-            <col style="width: 20%" />
-            <col style="width: 16%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>名称</th>
-              <th>语言</th>
-              <th>状态</th>
-              <th>版本</th>
-              <th>变量</th>
-              <th class="col-actions">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="template in templates" :key="template.id">
-              <td :title="template.name">
-                <span class="notice-tpl-name">{{ template.name }}</span>
-                <span :class="['tag', templateFormat(template) === 'markdown' ? 'tag--info' : 'tag--off', 'notice-tpl-format']">
-                  {{ templateFormat(template) === 'markdown' ? 'Markdown' : '纯文本' }}
-                </span>
-              </td>
-              <td><span class="tag tag--off notice-tpl-lang">{{ template.language || 'zh-CN' }}</span></td>
-              <td>
-                <span :class="['tag', TEMPLATE_STATUS_META[template.status || 'draft'].tag]">
-                  {{ TEMPLATE_STATUS_META[template.status || 'draft'].label }}
-                </span>
-                <span :class="['tag', template.enabled ? 'tag--ok' : 'tag--off']">
-                  {{ template.enabled ? '启用' : '停用' }}
-                </span>
-              </td>
-              <td class="mono notice-tpl-version">v{{ template.version || 1 }}</td>
-              <td :title="(template.variables || []).join(', ')">
-                {{ (template.variables || []).length ? `${(template.variables || []).length} 个` : '—' }}
-              </td>
-              <td class="col-actions">
-                <button
-                  class="btn btn--ghost btn--sm btn--icon"
-                  type="button"
-                  title="编辑模板"
-                  aria-label="编辑模板"
-                  @click="openEditTemplate(template)"
-                >
-                  <Pencil :size="15" />
-                </button>
-                <button
-                  class="btn btn--ghost btn--sm btn--icon notice-danger"
-                  type="button"
-                  title="删除模板"
-                  aria-label="删除模板"
-                  @click="removeTemplate(template)"
-                >
-                  <Trash2 :size="15" />
-                </button>
-              </td>
-            </tr>
-            <tr v-if="templates.length === 0">
-              <td colspan="6" class="table-empty-cell">
-                <div class="table-empty">
-                  <FileText :size="24" aria-hidden="true" />
-                  <p class="table-empty__title">还没有模板</p>
-                  <span class="table-empty__sub">自动发送按事件路由匹配模板；手动发送可以直接选任意已启用的模板</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- 事件与治理：事件路由 / 发送治理 -->
-    <nav v-if="tab === 'events'" class="subtabbar" aria-label="事件与治理子导航">
-      <button type="button" :class="{ 'is-on': eventSubTab === 'routes' }" @click="eventSubTab = 'routes'">事件订阅</button>
-      <button type="button" :class="{ 'is-on': eventSubTab === 'governance' }" @click="eventSubTab = 'governance'">发送治理</button>
-    </nav>
+    <TemplateManager v-if="tab === 'templates' && (canTemplateRead || canTemplateWrite || canSend)" ref="templateManagerRef" />
 
     <!-- 事件订阅 -->
-    <section v-if="tab === 'events' && eventSubTab === 'routes'" class="panel">
+    <section v-if="tab === 'settings' && settingsSubTab === 'routes' && canManageConfig" class="panel">
       <header class="panel__head">
         <span class="panel__title">事件默认订阅</span>
         <span class="notice-note">这里是「用户没设置过」时的默认值；同类通知按分类折叠，但每条仍各自独立配置</span>
         <div class="filterbar__actions">
-          <button class="btn btn--sm" type="button" @click="openEventDefList">
+          <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="addRoute()">
+            <Plus :size="14" aria-hidden="true" /> 新增路由
+          </button>
+          <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="openEventDefList">
             <Pencil :size="14" aria-hidden="true" /> 管理事件类型
           </button>
           <button
+            v-if="canConfigUpdate"
             class="btn btn--primary btn--sm"
             type="button"
             :disabled="!hasDirtyEvents || savingEvents"
             @click="saveEvents"
           >
-            保存订阅
+            保存更改
           </button>
         </div>
       </header>
@@ -2220,12 +2306,12 @@ onMounted(async () => {
       <div class="table-wrap">
         <table class="table table--plain-head">
           <colgroup>
-            <col style="width: 16%" />
-            <col style="width: 13%" />
-            <col style="width: 11%" />
-            <col style="width: 28%" />
-            <col style="width: 20%" />
+            <col style="width: 25%" />
             <col style="width: 12%" />
+            <col style="width: 10%" />
+            <col style="width: 24%" />
+            <col style="width: 15%" />
+            <col style="width: 14%" />
           </colgroup>
           <thead>
             <tr>
@@ -2259,8 +2345,8 @@ onMounted(async () => {
                         {{ NOTICE_TIER_LABELS[event.tier] }}
                       </span>
                       <span class="notice-event__desc" :title="event.description">{{ event.description }}</span>
-                      <button class="btn btn--ghost btn--sm" type="button" @click="addRoute(event)">
-                        <Plus :size="13" aria-hidden="true" /> 新增路由
+                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm notice-event__add" type="button" @click="addRoute(event)">
+                        <Plus :size="13" aria-hidden="true" /> 添加路由
                       </button>
                     </td>
                   </tr>
@@ -2269,60 +2355,22 @@ onMounted(async () => {
                     :key="`${route.channel}|${route.language}|${index}`"
                     class="notice-route-row"
                   >
-                    <td class="mono notice-route-event-cell">{{ event.code }}</td>
+                    <td class="notice-route-event-cell"><span class="mono">{{ event.code }}</span></td>
+                    <td><span class="tag tag--off">{{ channelLabel(route.channel) }}</span></td>
+                    <td><span class="notice-route-language">{{ route.language || 'zh-CN' }}</span></td>
                     <td>
-                      <select
-                        v-model="route.channel"
-                        class="input"
-                        :disabled="isEmailOnlyEvent(event)"
-                        @change="markEventDirty(event.code)"
-                      >
-                        <option
-                          v-for="channel in (isEmailOnlyEvent(event) ? eventChannels.filter(item => item.id === 'email') : eventChannels)"
-                          :key="channel.id"
-                          :value="channel.id"
-                        >{{ channel.label }}</option>
-                      </select>
+                      <span v-if="route.templateId && routeTemplates.find(item => item.id === route.templateId)" class="notice-route-template">{{ routeTemplates.find(item => item.id === route.templateId)?.name }}</span>
+                      <span v-else class="notice-route-fallback">按内容兜底</span>
                     </td>
                     <td>
-                      <select v-model="route.language" class="input" @change="markEventDirty(event.code)">
-                        <option v-for="language in routeLanguageOptions(route.language)" :key="language" :value="language">{{ language }}</option>
-                      </select>
-                    </td>
-                    <td>
-                      <select class="input" :value="route.templateId ?? ''" @change="onRouteTemplate(event, index, $event)">
-                        <option value="">按内容兜底（不选模板）</option>
-                        <option v-for="tpl in routeTemplates.filter(item => item.language === route.language)" :key="tpl.id" :value="tpl.id">
-                          #{{ tpl.id }} {{ tpl.name }}
-                        </option>
-                        <option v-for="tpl in routeTemplates.filter(item => item.language !== route.language)" :key="tpl.id" :value="tpl.id">
-                          #{{ tpl.id }} {{ tpl.name }}（{{ tpl.language }}）
-                        </option>
-                      </select>
-                    </td>
-                    <td>
-                      <div class="notice-route-flags">
-                        <AppSwitch
-                          :model-value="route.autoExecute !== false"
-                          label="自动执行"
-                          @update:model-value="value => updateRoute(event, index, { autoExecute: value })"
-                        />
-                        <AppSwitch
-                          :model-value="route.enabled !== false"
-                          label="启用"
-                          @update:model-value="value => updateRoute(event, index, { enabled: value })"
-                        />
-                      </div>
+                      <span :class="['tag', route.enabled !== false ? 'tag--ok' : 'tag--off']">{{ route.enabled !== false ? '启用' : '停用' }}</span>
+                      <span :class="['tag', route.autoExecute !== false ? 'tag--info' : 'tag--off']">{{ route.autoExecute !== false ? '自动' : '手动' }}</span>
                     </td>
                     <td class="notice-route-ops">
-                      <input
-                        class="input"
-                        type="number"
-                        :value="route.priority"
-                        title="优先级，数值大者优先"
-                        @change="onRoutePriority(event, index, $event)"
-                      />
+                      <span class="notice-route-priority">优先级 {{ route.priority || 0 }}</span>
+                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm" type="button" @click="editRoute(event, route, index)"><Pencil :size="13" /> 编辑</button>
                       <button
+                        v-if="canConfigUpdate"
                         class="btn btn--ghost btn--sm btn--icon"
                         type="button"
                         title="删除路由"
@@ -2354,7 +2402,7 @@ onMounted(async () => {
     </section>
 
     <!-- 发送治理：人群包 / 频率上限 / 审批说明 -->
-    <section v-if="tab === 'events' && eventSubTab === 'governance'" class="panel">
+    <section v-if="tab === 'settings' && settingsSubTab === 'governance' && canManageConfig" class="panel">
       <header class="panel__head">
         <span class="panel__title">发送治理</span>
         <span class="notice-note">人群包保存筛选条件而非名单快照；全员与强弹发送需先存草稿再审批</span>
@@ -2363,7 +2411,7 @@ onMounted(async () => {
       <div class="panel__body">
         <div class="notice-subhead">
           人群包
-          <button class="btn btn--primary btn--sm" type="button" @click="openAudienceDialog()">
+          <button v-if="canConfigUpdate" class="btn btn--primary btn--sm" type="button" @click="openAudienceDialog()">
             <Plus :size="13" aria-hidden="true" /> 新建人群包
           </button>
         </div>
@@ -2377,9 +2425,9 @@ onMounted(async () => {
                 <td class="notice-event__desc">{{ audience.description }}</td>
                 <td>
                   <div class="notice-row__actions">
-                    <button class="btn btn--sm" type="button" @click="applyAudience(audience)">带入发送页</button>
-                    <button class="btn btn--sm" type="button" @click="openAudienceDialog(audience)">编辑</button>
-                    <button class="btn btn--sm" type="button" @click="deleteAudience(audience)">删除</button>
+                  <button v-if="canSend" class="btn btn--sm" type="button" @click="applyAudience(audience)">带入发送页</button>
+                  <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="openAudienceDialog(audience)">编辑</button>
+                  <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="deleteAudience(audience)">删除</button>
                   </div>
                 </td>
               </tr>
@@ -2409,6 +2457,7 @@ onMounted(async () => {
                     type="number"
                     min="0"
                     max="10000"
+                    :disabled="!canConfigUpdate"
                     :placeholder="`默认不限（0）`"
                   />
                 </td>
@@ -2418,11 +2467,11 @@ onMounted(async () => {
                 </td>
                 <td>
                   <div class="notice-row__actions">
-                    <button class="btn btn--sm" type="button" @click="saveRateRule(event.code)">保存</button>
-                    <button class="btn btn--sm" type="button" @click="toggleRateRule(event.code)">
+                  <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="saveRateRule(event.code)">保存</button>
+                  <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="toggleRateRule(event.code)">
                       {{ rateRules.find(rule => rule.eventCode === event.code)?.enabled === false ? '启用' : '停用' }}
                     </button>
-                    <button class="btn btn--sm" type="button" @click="deleteRateRule(event.code)">删除规则</button>
+                  <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="deleteRateRule(event.code)">删除规则</button>
                   </div>
                 </td>
               </tr>
@@ -2435,97 +2484,82 @@ onMounted(async () => {
       </div>
     </section>
 
-    <!-- 草稿箱 -->
-    <section v-if="tab === 'notices' && noticeSubTab === 'drafts'" class="panel">
-      <header class="panel__head">
-        <span class="panel__title">草稿箱</span>
-        <span class="notice-note">存为草稿的通知，确认后点「立即发送」</span>
-        <div class="filterbar__actions">
-          <button class="btn btn--primary btn--sm" type="button" @click="noticeSubTab = 'send'">
-            <Plus :size="14" /> 新建通知
-          </button>
-        </div>
-      </header>
-      <div class="table-wrap">
-        <table class="table table--plain-head">
-          <colgroup>
-            <col style="width: 10%" />
-            <col style="width: 20%" />
-            <col style="width: 18%" />
-            <col style="width: 18%" />
-            <col style="width: 16%" />
-            <col style="width: 18%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>批次</th>
-              <th>事件</th>
-              <th>计划时间</th>
-              <th>成功 / 失败 / 跳过</th>
-              <th>创建人</th>
-              <th class="col-actions">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="batch in batches.filter(item => item.status === 'draft')" :key="batch.id">
-              <td class="mono">#{{ batch.id }}</td>
-              <td>{{ eventLabel(batch.eventCode) }}</td>
-              <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '—' }}</td>
-              <td>{{ batch.summary.sent }} / {{ batch.summary.failed }} / {{ batch.summary.skipped }}</td>
-              <td>{{ batch.createdBy || '—' }}</td>
-              <td class="col-actions">
-                <button class="btn btn--primary btn--sm" type="button" @click="doSendDraftBatch(batch)">立即发送</button>
-              </td>
-            </tr>
-            <tr v-if="!batchesLoading && batches.filter(item => item.status === 'draft').length === 0">
-              <td colspan="6" class="table-empty-cell">
-                <div class="table-empty">
-                  <FileText :size="24" aria-hidden="true" />
-                  <p class="table-empty__title">草稿箱是空的</p>
-                  <span class="table-empty__sub">在「新建通知」里选好接收人与模板，点「存为草稿」即可保存</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <!-- 手动发送 / 新建通知 -->
-    <section v-if="tab === 'notices' && noticeSubTab === 'send'" class="panel notice-send">
+    <section v-if="tab === 'create' && canSend" class="panel notice-send">
       <header class="panel__head">
         <div class="send-heading">
-          <span class="panel__title">发送通知</span>
-          <span class="notice-note">选事件与接收人 → 看右侧预览 → 确认发送；结果可在「发送记录」核对</span>
+          <span class="panel__title">创建发送任务</span>
+          <span class="notice-note">按顺序完成内容、接收人和发送设置；右侧预览会持续更新</span>
         </div>
         <div class="filterbar__actions">
-          <span class="tag tag--info">事件定策略 · 模板定内容</span>
+          <span class="tag tag--info">场景定规则 · 模板定内容</span>
         </div>
       </header>
+
+      <div v-if="isHighImpactNotice" class="notice-approval-hint">
+        <AlertTriangle :size="17" />
+        <div>
+          <strong>{{ isSuperadmin ? '超管可直接发送高影响通知' : '这条通知需要审批' }}</strong>
+          <span v-if="isSuperadmin">当前全局超管可直接发送；已进入审批队列的本人通知也可以由超管审批。</span>
+          <span v-else>提交后保持“待审批”；系统不会因暂时没有审批人而自动发送。请管理员确保有人拥有 notice:approve 权限。</span>
+        </div>
+        <button v-if="canApprove" class="linkbtn" type="button" @click="openApprovals">查看审批队列 <ArrowRight :size="14" /></button>
+      </div>
+
+      <nav class="notice-send-stepper" aria-label="新建通知步骤">
+        <button v-for="step in [{ id: 1, title: '内容与渠道' }, { id: 2, title: '接收人' }, { id: 3, title: '变量与发送' }]" :key="step.id" type="button" :class="{ 'is-active': sendStep === step.id, 'is-done': sendStep > step.id }" :aria-current="sendStep === step.id ? 'step' : undefined" :disabled="step.id >= sendStep" @click="setSendStep(step.id)">
+          <span>{{ sendStep > step.id ? '✓' : step.id }}</span>{{ step.title }}
+        </button>
+      </nav>
 
       <div class="send-layout">
         <!-- 左：分三步配置 -->
         <div class="send-config">
           <!-- ① 发送内容 -->
-          <section class="send-card">
+          <section v-if="sendStep === 1" class="send-card">
             <header class="send-card__head">
               <span class="send-card__step">1</span>
               <div>
                 <h3>发送内容</h3>
-                <p>事件决定送达策略，模板决定正文与渠道</p>
+                <p>先写通知内容；场景会匹配发送规则和模板</p>
               </div>
             </header>
             <div class="send-card__body">
-              <div class="field">
-                <label class="field__label">事件<span class="field__required">*</span></label>
-                <select v-model="sendEventCode" class="input">
-                  <option value="" disabled>请选择要触发的事件</option>
-                  <optgroup v-for="group in manualEventGroups" :key="group.category" :label="group.category">
-                    <option v-for="event in group.events" :key="event.code" :value="event.code">
-                      {{ event.label }}
-                    </option>
-                  </optgroup>
-                </select>
+              <div class="field send-scene">
+                <div class="send-scene__head">
+                  <div>
+                    <span class="field__label">通知场景</span>
+                    <strong>{{ sendEvent?.label || defaultManualEvent?.label || '管理员公告' }}</strong>
+                  </div>
+                  <button
+                    class="linkbtn send-scene__advanced-toggle"
+                    type="button"
+                    :aria-expanded="advancedEventOpen"
+                    @click="advancedEventOpen = !advancedEventOpen"
+                  >
+                    {{ advancedEventOpen ? '收起高级设置' : '高级设置 · 更改场景' }}
+                    <ChevronDown :size="14" :class="{ 'is-rotated': advancedEventOpen }" />
+                  </button>
+                </div>
+                <p class="send-scene__description">场景决定发送规则和模板；接收人在下一步选择。</p>
+                <div v-if="advancedEventOpen" class="send-scene__advanced">
+                  <label class="field__label" for="notice-send-scene">选择其他通知场景</label>
+                  <select id="notice-send-scene" v-model="sendEventCode" class="input">
+                    <optgroup v-for="group in manualEventGroups" :key="group.category" :label="group.category">
+                      <option v-for="event in group.events" :key="event.code" :value="event.code">
+                        {{ event.label }}
+                      </option>
+                    </optgroup>
+                  </select>
+                  <span v-if="sendEvent?.description" class="field__hint">{{ sendEvent.description }}</span>
+                  <span class="field__hint">场景会影响渠道、模板匹配、频率限制和通知优先级。</span>
+                  <div class="send-scene__manage">
+                    <span>编辑路径：设置 → 事件路由 → 管理事件类型；修改需要通知配置权限。</span>
+                    <button v-if="canManageConfig" class="linkbtn" type="button" @click="tab = 'settings'; settingsSubTab = 'routes'">
+                      打开事件路由设置 <ArrowRight :size="13" />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div class="field">
@@ -2561,62 +2595,72 @@ onMounted(async () => {
               </div>
 
               <div class="field">
-                <span class="field__label">模板（发哪一封）</span>
-                <div class="send-segment" role="group" aria-label="模板选择方式">
-                  <button
-                    type="button"
-                    :class="{ 'is-on': sendTemplateMode === 'auto' }"
-                    :aria-pressed="sendTemplateMode === 'auto'"
-                    @click="selectTemplateMode('auto')"
-                  >
-                    自动匹配
-                  </button>
-                  <button
-                    type="button"
-                    :class="{ 'is-on': sendTemplateMode === 'specific' }"
-                    :aria-pressed="sendTemplateMode === 'specific'"
-                    @click="selectTemplateMode('specific')"
-                  >
-                    指定模板
-                  </button>
+                <div class="send-template-heading">
+                  <span class="field__label">发送模板</span>
+                  <div class="send-template-heading__actions">
+                    <button
+                      class="linkbtn send-template-mode-link"
+                      type="button"
+                      @click="selectTemplateMode(sendTemplateMode === 'auto' ? 'specific' : 'auto')"
+                    >
+                      {{ sendTemplateMode === 'auto' ? '改为指定模板' : '按场景自动匹配' }}
+                    </button>
+                    <button v-if="canTemplateWrite" class="btn btn--sm send-template-create" type="button" @click="openInlineTemplateEditor">
+                      <Plus :size="14" /> 新建模板
+                    </button>
+                  </div>
                 </div>
                 <p v-if="sendTemplateMode === 'auto'" class="send-hint">
                   {{
                     sendChannels.length
-                      ? '按所选渠道从事件路由里挑模板，没有匹配路由就用统一正文。'
-                      : '按事件路由（渠道 + 语言）挑选模板，没有匹配路由就用统一正文。'
+                      ? '按当前场景和所选渠道自动选择已发布模板；没有匹配时使用通知默认内容。'
+                      : '按当前场景、渠道和接收人的语言选择已发布模板；没有匹配时使用通知默认内容。'
                   }}
                 </p>
-                <div v-else class="send-tpl-list">
-                  <button
-                    v-for="tpl in sendTemplates"
-                    :key="tpl.id"
-                    type="button"
-                    class="send-tpl"
-                    :class="{ 'is-on': sendTemplateId === tpl.id }"
-                    :aria-pressed="sendTemplateId === tpl.id"
-                    @click="chooseSendTemplate(tpl)"
-                  >
-                    <span class="send-tpl__check"><Check v-if="sendTemplateId === tpl.id" :size="13" /></span>
-                    <span class="send-tpl__main">
-                      <span class="send-tpl__top">
-                        <span class="send-tpl__name">{{ tpl.name }}</span>
-                        <span v-if="isRecommendedTemplate(tpl)" class="tag tag--info">推荐</span>
+                <div v-else class="send-template-picker">
+                  <div class="send-template-search">
+                    <Search :size="15" aria-hidden="true" />
+                    <input v-model="sendTemplateKeyword" class="input" type="search" aria-label="搜索可用于手动发送的模板" placeholder="搜索模板名称、语言或编号" :disabled="sendTemplates.length === 0" />
+                    <span class="send-template-search__count">{{ visibleSendTemplates.length }} / {{ sendTemplates.length }}</span>
+                    <button v-if="sendTemplateKeyword" class="send-template-search__clear" type="button" aria-label="清空模板搜索" @click="sendTemplateKeyword = ''">
+                      <X :size="14" />
+                    </button>
+                  </div>
+                  <div class="send-tpl-list">
+                    <button
+                      v-for="tpl in visibleSendTemplates"
+                      :key="tpl.id"
+                      type="button"
+                      class="send-tpl"
+                      :class="{ 'is-on': sendTemplateId === tpl.id }"
+                      :aria-pressed="sendTemplateId === tpl.id"
+                      @click="chooseSendTemplate(tpl)"
+                    >
+                      <span class="send-tpl__check"><Check v-if="sendTemplateId === tpl.id" :size="13" /></span>
+                      <span class="send-tpl__main">
+                        <span class="send-tpl__top">
+                          <span class="send-tpl__name">{{ tpl.name }}</span>
+                          <span v-if="tpl.status === 'draft'" class="tag tag--off">草稿 · 仅手动</span>
+                          <span v-if="isRecommendedTemplate(tpl)" class="tag tag--info">推荐</span>
+                        </span>
+                        <span class="send-tpl__meta mono">#{{ tpl.id }} · {{ tpl.language || 'zh-CN' }}</span>
+                        <span v-if="tpl.subject" class="send-tpl__subject">{{ tpl.subject }}</span>
                       </span>
-                      <span class="send-tpl__meta mono">#{{ tpl.id }} · {{ tpl.language || 'zh-CN' }}</span>
-                      <span v-if="tpl.subject" class="send-tpl__subject">{{ tpl.subject }}</span>
-                    </span>
-                  </button>
-                  <p v-if="sendTemplates.length === 0" class="send-picker__empty">
-                    {{ sendChannels.length ? '所选渠道下还没有启用中的模板；保持「自动」会用兜底正文，或先去「模板」页签新建' : '还没有启用中的模板；保持「自动」会用兜底正文，或先去「模板」页签新建' }}
-                  </p>
+                    </button>
+                    <p v-if="sendTemplates.length > 0 && visibleSendTemplates.length === 0" class="send-picker__empty">
+                      没找到匹配的模板，试试其他名称或语言。
+                    </p>
+                    <p v-else-if="sendTemplates.length === 0" class="send-picker__empty">
+                      暂无可用于手动发送的模板。可先使用场景自动匹配，或新建草稿模板。
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
           </section>
 
           <!-- ② 接收人 -->
-          <section class="send-card">
+          <section v-if="sendStep === 2" class="send-card">
             <header class="send-card__head">
               <span class="send-card__step">2</span>
               <div>
@@ -2780,18 +2824,18 @@ onMounted(async () => {
           </section>
 
           <!-- ③ 变量与送达策略 -->
-          <section class="send-card">
+          <section v-if="sendStep === 3" class="send-card">
             <header class="send-card__head">
               <span class="send-card__step">3</span>
               <div>
                 <h3>变量与送达策略</h3>
-                <p>变量用于替换正文中的占位；强弹只有站内消息支持</p>
+                <p>系统自动填每位接收人的资料；这里只处理业务参数和送达策略</p>
               </div>
             </header>
             <div class="send-card__body">
               <div class="field">
                 <div class="send-field-head">
-                  <span class="field__label">模板变量</span>
+                  <span class="field__label">本次发送的业务参数</span>
                   <div class="send-segment send-segment--mini" role="group" aria-label="变量填写方式">
                     <button
                       type="button"
@@ -2812,10 +2856,13 @@ onMounted(async () => {
                   </div>
                 </div>
                 <p v-if="autoVariableHint" class="send-hint send-hint--auto">{{ autoVariableHint }}</p>
+                <p v-if="sendVarFields.length" class="field__hint">下面填写的值会用于本次发送的所有接收人；每个人各不相同的业务数据应由业务事件自动提供。</p>
                 <div v-if="payloadMode === 'form'" class="send-vars">
                   <div v-for="field in sendVarFields" :key="field.key" class="field send-var">
                     <span class="field__label send-var__label">
                       <span>{{ field.label || field.key }}</span>
+                      <span v-if="field.required" class="send-var__required">必填</span>
+                      <span v-else class="send-var__optional">选填</span>
                       <code
                         v-if="field.label && field.label !== field.key"
                         class="send-var__key mono"
@@ -2826,12 +2873,13 @@ onMounted(async () => {
                       v-model="payloadFields[field.key]"
                       class="input"
                       type="text"
+                      :required="field.required"
                       :placeholder="field.example ? `例如：${field.example}` : `填写 ${field.label || field.key}`"
                     />
                     <span v-if="field.description" class="field__hint">{{ field.description }}</span>
                   </div>
-                  <p v-if="sendVariables.length === 0" class="send-hint">
-                    {{ previewTemplate ? '这封模板没有变量，不用填。' : '当前没有匹配模板；可切到 JSON 高级模式手动填写。' }}
+                  <p v-if="sendVariables.length === 0" class="field__hint send-variable-empty">
+                    {{ previewTemplate ? '当前模板没有需要手动填写的业务参数；用户资料由系统自动注入。' : '当前没有匹配模板；如果需要发送业务参数，可切到 JSON 高级模式填写。' }}
                   </p>
                 </div>
                 <div v-else class="field">
@@ -2839,12 +2887,13 @@ onMounted(async () => {
                     v-model="sendPayloadText"
                     class="input mono"
                     rows="4"
-                    placeholder='例如：{ "username": "张三", "reason": "系统维护" }'
+                    placeholder='例如：{ "reason": "系统维护" }'
                   ></textarea>
-                  <span class="field__hint">用变量名作键、实际内容作值；表单里填的内容会自动写到这里，也可以直接改。</span>
+                  <span class="field__hint">只填事件/业务参数；用户资料变量由系统按接收人注入，JSON 中同名字段会被忽略。</span>
                 </div>
               </div>
 
+              <div class="send-optional-grid">
               <div class="field">
                 <span class="field__label">图片（可选）</span>
                 <div class="send-images">
@@ -2904,6 +2953,7 @@ onMounted(async () => {
                   + 添加按钮
                 </button>
                 <span class="field__hint">只在站内消息的卡片里显示；链接必须是 http 或 https，其余会被引擎丢弃。</span>
+              </div>
               </div>
 
               <div v-if="sendForceAllowed" class="field">
@@ -2983,8 +3033,11 @@ onMounted(async () => {
             <header class="send-summary__head"><Info :size="15" /> 投递摘要</header>
             <dl class="send-summary__list">
               <div>
-                <dt>事件</dt>
-                <dd>{{ sendEvent ? `${sendEvent.label}（${sendEvent.code}）` : '未选择' }}</dd>
+                <dt>场景</dt>
+                <dd>
+                  <span>{{ sendEvent?.label || '未选择' }}</span>
+                  <small v-if="sendEvent" class="send-summary__code">{{ sendEvent.code }}</small>
+                </dd>
               </div>
               <div>
                 <dt>接收人</dt>
@@ -3043,132 +3096,40 @@ onMounted(async () => {
             <button type="button" class="linkbtn" @click="goSendLogs">查看记录</button>
             <button v-if="lastSendResult.batchId" type="button" class="linkbtn" @click="viewLastReceipt">查看回执</button>
           </span>
-          <span v-else class="field__hint">发送前会再确认一次</span>
+          <span v-else class="field__hint">{{ sendStep < 3 ? `第 ${sendStep} 步 / 共 3 步` : '发送前会再确认一次' }}</span>
         </div>
         <div class="send-footer__right">
-          <span class="send-footer__count">{{ recipientSummary }}</span>
-          <button class="btn" type="button" :disabled="sendBlocked || savingDraft" @click="submitDraft">存为草稿</button>
-          <button class="btn" type="button" :disabled="sendBlocked" @click="scheduleOpen = !scheduleOpen">
-            <CalendarClock :size="15" /> 定时发送
-          </button>
-          <button
-            class="btn btn--primary"
-            type="button"
-            :disabled="sendBlocked || scheduling || savingDraft"
-            @click="submitSend"
-          >
-            <Send :size="15" /> {{ sending ? '发送中…' : '发送通知' }}
-          </button>
+          <span class="send-footer__count">预计触达 <strong>{{ estimatedReach }}</strong> 人</span>
+          <button v-if="sendStep > 1" class="btn" type="button" @click="previousSendStep">上一步</button>
+          <button v-if="sendStep < 3" class="btn btn--primary" type="button" @click="nextSendStep">下一步 <ArrowRight :size="15" /></button>
+          <template v-else>
+            <button v-if="!requiresApproval" class="btn" type="button" :disabled="sendBlocked || savingDraft" @click="submitDraft">{{ draftBatchId ? '保存草稿' : '存为草稿' }}</button>
+            <button class="btn" type="button" :disabled="sendBlocked" @click="scheduleOpen = !scheduleOpen"><CalendarClock :size="15" /> 定时发送</button>
+            <button class="btn btn--primary" type="button" :disabled="sendBlocked || scheduling || savingDraft" @click="submitSend">
+              <Send :size="15" /> {{ requiresApproval ? '提交审批' : sending ? '发送中…' : '确认发送' }}
+            </button>
+          </template>
         </div>
       </footer>
     </section>
 
-    <!-- 审批中心 -->
-    <section v-if="tab === 'approvals'" class="panel">
-      <header class="panel__head">
-        <span class="panel__title">审批中心</span>
-        <span class="notice-note">全员与强弹发送、模板发布都需审批；审批与发送权限已分离</span>
-      </header>
-      <div class="panel__head notice-batch__head">
-        <span class="panel__title">待审批批次</span>
-      </div>
-      <div class="table-wrap">
-        <table class="table table--plain-head">
-          <colgroup>
-            <col style="width: 10%" />
-            <col style="width: 20%" />
-            <col style="width: 18%" />
-            <col style="width: 18%" />
-            <col style="width: 16%" />
-            <col style="width: 18%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>批次</th>
-              <th>事件</th>
-              <th>计划时间</th>
-              <th>成功 / 失败 / 跳过</th>
-              <th>接收人数</th>
-              <th class="col-actions">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="batch in batches.filter(item => item.status === 'pending_approval')" :key="batch.id">
-              <td class="mono">#{{ batch.id }}</td>
-              <td>{{ eventLabel(batch.eventCode) }}</td>
-              <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '—' }}</td>
-              <td>{{ batch.summary.sent }} / {{ batch.summary.failed }} / {{ batch.summary.skipped }}</td>
-              <td>{{ batch.summary.total }}</td>
-              <td class="col-actions">
-                <button class="btn btn--primary btn--sm" type="button" @click="approveBatchRow(batch, true)">通过</button>
-                <button class="btn btn--sm" type="button" @click="approveBatchRow(batch, false)">驳回</button>
-              </td>
-            </tr>
-            <tr v-if="!batchesLoading && batches.filter(item => item.status === 'pending_approval').length === 0">
-              <td colspan="6" class="table-empty-cell">
-                <div class="table-empty">
-                  <FileText :size="24" aria-hidden="true" />
-                  <p class="table-empty__title">没有待审批的批次</p>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="panel__head notice-batch__head">
-        <span class="panel__title">待审批模板</span>
-      </div>
-      <div class="table-wrap">
-        <table class="table table--plain-head">
-          <colgroup>
-            <col style="width: 12%" />
-            <col style="width: 28%" />
-            <col style="width: 14%" />
-            <col style="width: 12%" />
-            <col style="width: 16%" />
-            <col style="width: 18%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>名称</th>
-              <th>语言</th>
-              <th>版本</th>
-              <th>状态</th>
-              <th class="col-actions">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="tpl in templates.filter(item => item.status === 'pending')" :key="tpl.id">
-              <td class="mono">#{{ tpl.id }}</td>
-              <td>{{ tpl.name }}</td>
-              <td>{{ tpl.language }}</td>
-              <td>v{{ tpl.version }}</td>
-              <td><span class="tag tag--info">待审批</span></td>
-              <td class="col-actions">
-                <button class="btn btn--primary btn--sm" type="button" @click="reviewTemplateRow(tpl, 'publish')">发布</button>
-                <button class="btn btn--sm" type="button" @click="reviewTemplateRow(tpl, 'reject')">驳回</button>
-              </td>
-            </tr>
-            <tr v-if="templates.filter(item => item.status === 'pending').length === 0">
-              <td colspan="6" class="table-empty-cell">
-                <div class="table-empty">
-                  <FileText :size="24" aria-hidden="true" />
-                  <p class="table-empty__title">没有待审批的模板</p>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- 发送记录 -->
-    <section v-if="tab === 'logs'" class="panel">
-      <header class="panel__head">
-        <span class="panel__title">发送记录</span>
+    <!-- 发送管理：批次按状态处理，投递明细仅对记录权限开放 -->
+    <section v-if="tab === 'management'" class="panel">
+      <template v-if="canConfigRead">
+      <header id="notice-delivery-logs" class="panel__head">
+        <span class="panel__title">投递明细</span>
         <span class="notice-note">共 {{ logTotal }} 条；失败原因见「错误」列</span>
         <div class="filterbar__actions">
+          <button
+            v-if="logBatchId"
+            class="btn btn--sm notice-batch-chip"
+            type="button"
+            title="清除批次筛选"
+            @click="logBatchId = null; resetLogPage()"
+          >
+            批次 #{{ logBatchId }} <X :size="13" />
+          </button>
+          <button v-if="hasLogFilters" class="btn btn--sm" type="button" @click="resetLogFilters">重置筛选</button>
           <select v-model="logStatus" class="select notice-filter" @change="resetLogPage">
             <option value="">全部状态</option>
             <option value="sent">成功</option>
@@ -3188,11 +3149,12 @@ onMounted(async () => {
             <option value="">全部事件</option>
             <option v-for="item in events" :key="item.code" :value="item.code">{{ item.label }}</option>
           </select>
-          <button class="btn btn--sm" type="button" @click="exportLogsCsv">
-            <Download :size="15" /> 导出 CSV
+          <button class="btn btn--sm" type="button" title="仅导出当前页，导出范围与上方筛选一致" @click="exportLogsCsv">
+            <Download :size="15" /> 导出当前页
           </button>
         </div>
       </header>
+      <p class="notice-log-scope">当前范围：{{ logFilterSummary }}；导出仅包含当前页 {{ logs.length }} 条</p>
 
       <div class="notice-stats">
         <div class="notice-stat">
@@ -3224,9 +3186,11 @@ onMounted(async () => {
           <button type="button" :class="{ 'is-on': statsDays === 30 }" @click="setStatsDays(30)">近 30 天</button>
         </div>
       </div>
+      </template>
 
+      <template v-if="canSend">
       <div class="panel__head notice-batch__head">
-        <span class="panel__title">发送批次</span>
+        <span class="panel__title">发送任务</span>
         <span class="notice-note">共 {{ batchTotal }} 个批次</span>
         <div class="filterbar__actions">
           <select v-model="batchStatus" class="select notice-filter" aria-label="按批次状态筛选" @change="resetBatchPage">
@@ -3279,6 +3243,7 @@ onMounted(async () => {
               <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '—' }}</td>
               <td>{{ batch.summary.sent }} / {{ batch.summary.failed }} / {{ batch.summary.skipped }}</td>
               <td class="col-actions">
+                <button v-if="batch.status === 'draft'" class="btn btn--ghost btn--sm" type="button" @click="continueDraft(batch)">继续编辑</button>
                 <button
                   v-if="batch.status === 'draft'"
                   class="btn btn--ghost btn--sm"
@@ -3287,6 +3252,8 @@ onMounted(async () => {
                 >
                   立即发送
                 </button>
+                <button v-if="batch.status === 'pending_approval' && canApprove" class="btn btn--ghost btn--sm" type="button" @click="openApprovals">去审批</button>
+                <span v-else-if="batch.status === 'pending_approval'" class="notice-pending-label">等待审批</span>
                 <button
                   v-if="batch.status === 'failed' || batch.summary.failed > 0"
                   class="btn btn--ghost btn--sm"
@@ -3295,12 +3262,6 @@ onMounted(async () => {
                 >
                   <RotateCcw :size="14" /> 重发
                 </button>
-                <template v-if="batch.status === 'pending_approval'">
-                  <button class="btn btn--primary btn--sm" type="button" @click="approveBatchRow(batch, true)">
-                    通过
-                  </button>
-                  <button class="btn btn--sm" type="button" @click="approveBatchRow(batch, false)">驳回</button>
-                </template>
                 <button
                   v-if="!['cancelled', 'recalled'].includes(batch.status)"
                   class="btn btn--ghost btn--sm notice-danger"
@@ -3309,6 +3270,7 @@ onMounted(async () => {
                 >
                   <Undo2 :size="14" /> 撤回
                 </button>
+                <button v-if="canConfigRead" class="btn btn--ghost btn--sm" type="button" @click="filterLogsByBatch(batch.id)">查看明细</button>
                 <button class="btn btn--ghost btn--sm" type="button" @click="openReceipt(batch.id)">回执</button>
               </td>
             </tr>
@@ -3346,7 +3308,9 @@ onMounted(async () => {
           </button>
         </div>
       </footer>
+      </template>
 
+      <template v-if="canConfigRead">
       <div class="panel__head notice-batch__head">
         <span class="panel__title">投递明细</span>
       </div>
@@ -3394,7 +3358,16 @@ onMounted(async () => {
               <td>{{ log.eventLabel }}</td>
               <td>{{ log.channelLabel }}</td>
               <td :title="log.target || ''">{{ log.target || '—' }}</td>
-              <td :title="log.batchId ? `批次 ${log.batchId}` : ''">{{ log.batchId ? `#${log.batchId}` : '—' }}</td>
+              <td>
+                <button
+                  v-if="log.batchId && canSend"
+                  class="linkbtn linkbtn--cell"
+                  type="button"
+                  :title="`只看批次 ${log.batchId} 的投递明细`"
+                  @click="filterLogsByBatch(log.batchId!)"
+                >#{{ log.batchId }}</button>
+                <span v-else>{{ log.batchId ? `#${log.batchId}` : '—' }}</span>
+              </td>
               <td>
                 <span :class="['tag', log.status === 'sent' ? 'tag--ok' : 'tag--off']">
                   {{ log.status === 'sent' ? '成功' : '失败' }}
@@ -3436,10 +3409,85 @@ onMounted(async () => {
           </button>
         </div>
       </footer>
+      </template>
     </section>
 
+    <!-- 路由配置：集中选择事件、渠道、语言与模板；加入后由页面级保存一次提交 -->
+    <div v-if="routeDialogOpen" class="modal-mask" v-mask-close="() => (routeDialogOpen = false)">
+      <div class="modal modal--lg notice-route-dialog" role="dialog" aria-modal="true" aria-label="路由配置">
+        <header class="modal__head">
+          <div><span class="modal__title">{{ routeEditing ? '编辑发送路由' : '新增发送路由' }}</span><p class="notice-route-dialog__sub">为一个通知场景配置渠道、语言与内容模板</p></div>
+          <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="routeDialogOpen = false"><X :size="17" /></button>
+        </header>
+        <div class="modal__body notice-route-dialog__body">
+          <div class="notice-route-form-grid">
+            <label class="field">
+              <span class="field__label">通知场景 <b>*</b></span>
+              <select v-model="routeForm.eventCode" class="input" :disabled="Boolean(routeEditing)" @change="onRouteEventChange">
+                <option value="" disabled>选择事件类型</option>
+                <option v-for="event in events" :key="event.code" :value="event.code">{{ event.category }} · {{ event.label }}（{{ event.code }}）</option>
+              </select>
+              <span v-if="routeDialogEvent" class="field__hint">{{ routeDialogEvent.description || '无事件说明' }} · {{ routeDialogEvent.trigger === 'auto' ? '业务自动触发' : '管理员手动发送' }} · {{ NOTICE_TIER_LABELS[routeDialogEvent.tier] }}</span>
+            </label>
+            <label class="field">
+              <span class="field__label">发送渠道 <b>*</b></span>
+              <select v-model="routeForm.channel" class="input" :disabled="routeDialogChannels.length <= 1">
+                <option v-for="channel in routeDialogChannels" :key="channel.id" :value="channel.id">{{ channel.label }}</option>
+              </select>
+              <span v-if="routeDialogEvent?.userConfigurable === false" class="field__hint">该事件由系统固定渠道投递。</span>
+            </label>
+            <label class="field">
+              <span class="field__label">内容语言</span>
+              <select v-model="routeForm.language" class="input">
+                <option v-for="language in routeLanguageOptions(routeForm.language)" :key="language" :value="language">{{ language }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">路由优先级</span>
+              <input v-model.number="routeForm.priority" class="input" type="number" min="0" max="999" />
+              <span class="field__hint">数值越大，匹配优先级越高。</span>
+            </label>
+          </div>
+
+          <section class="notice-route-dialog__section">
+            <div class="notice-route-dialog__section-head"><div><strong>通知内容</strong><small>选择该渠道和语言要使用的已发布模板</small></div><span class="tag tag--info">{{ routeForm.channel ? channelLabel(routeForm.channel) : '未选渠道' }}</span></div>
+            <select v-model="routeForm.templateId" class="input">
+              <option value="">按内容兜底（不选模板）</option>
+              <optgroup v-if="routeDialogTemplates.length" label="匹配语言">
+                <option v-for="template in routeDialogTemplates" :key="template.id" :value="template.id">{{ template.name }} · #{{ template.id }} · {{ template.format === 'markdown' ? 'Markdown' : '纯文本' }}</option>
+              </optgroup>
+            </select>
+            <div v-if="routeDialogTemplate" class="notice-route-content-preview">
+              <div class="notice-route-content-preview__head"><strong>{{ routeDialogTemplate.subject || routeDialogTemplate.name }}</strong><span class="tag tag--off">{{ routeDialogTemplate.language }}</span></div>
+              <div class="notice-route-content-preview__body" v-html="routeDialogTemplateHtml"></div>
+              <div v-if="routeDialogTemplate.variables.length" class="notice-route-content-preview__vars">
+                <span>模板变量</span><code v-for="variable in routeDialogTemplate.variables" :key="variable.key">{{ variable.label || variable.key }} · {{ variable.key }}</code>
+              </div>
+            </div>
+            <p v-else class="notice-route-fallback-note">{{ routeTemplates.length ? `当前没有 ${routeForm.language} 的已发布模板，请先去模板管理创建并发布。` : '暂无已发布模板；本路由将使用系统兜底内容。' }}</p>
+          </section>
+
+          <section v-if="routeDialogEvent?.variables?.length" class="notice-route-dialog__section notice-route-payload">
+            <div class="notice-route-dialog__section-head"><div><strong>事件数据契约</strong><small>{{ routeDialogEvent.trigger === 'auto' ? '由业务钩子按实际事件注入，不在路由里填写固定值' : '手动发送时填写一次，本次接收人共用这些参数' }}</small></div></div>
+            <div class="notice-route-payload__list">
+              <span v-for="variable in routeDialogEvent.variables" :key="variable.key"><strong>{{ variable.label || variable.key }}</strong><code>{{ variable.key }}</code><em v-if="variable.required">必填</em><small v-if="variable.example">例如 {{ variable.example }}</small></span>
+            </div>
+          </section>
+
+          <div class="notice-route-options">
+            <label><input v-model="routeForm.enabled" type="checkbox" /> 启用此路由</label>
+            <label><input v-model="routeForm.autoExecute" type="checkbox" /> 事件触发时自动发送</label>
+          </div>
+        </div>
+        <footer class="modal__foot notice-route-dialog__foot">
+          <span>添加后请点路由页右上角「保存更改」使配置生效。</span>
+          <div><button class="btn" type="button" @click="routeDialogOpen = false">取消</button><button class="btn btn--primary" type="button" @click="saveRouteDialog">{{ routeEditing ? '保存路由' : '加入路由' }}</button></div>
+        </footer>
+      </div>
+    </div>
+
     <!-- 事件类型管理：折叠只影响展示，每条事件仍可独立增删改 -->
-    <div v-if="eventDefListDialog" class="modal-mask" v-mask-close="eventDefListDialog = false">
+    <div v-if="eventDefListDialog" class="modal-mask" v-mask-close="() => (eventDefListDialog = false)">
       <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="事件类型管理">
         <header class="modal__head">
           <span class="modal__title">事件类型管理</span>
@@ -3493,7 +3541,7 @@ onMounted(async () => {
     </div>
 
     <!-- 新建/编辑事件类型：个人类事件关掉「个人可修改」即为仅邮件必达 -->
-    <div v-if="eventDefDialog" class="modal-mask" v-mask-close="eventDefDialog = false">
+    <div v-if="eventDefDialog" class="modal-mask" v-mask-close="() => (eventDefDialog = false)">
       <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="编辑事件类型">
         <header class="modal__head">
           <span class="modal__title">{{ editingEventDefCode ? '编辑事件类型' : '新建事件类型' }}</span>
@@ -3504,6 +3552,7 @@ onMounted(async () => {
             <div class="field">
               <label class="field__label">事件码<span class="field__required">*</span></label>
               <input v-model="eventDefForm.code" class="input" type="text" :disabled="!!editingEventDefCode" placeholder="例如 user.banned" />
+              <small class="notice-note">{{ editingEventDefCode ? '事件码创建后锁定，避免业务钩子、路由和历史记录失效；需要新编码请新建事件类型。' : '建议使用稳定英文命名，如 order.paid；创建后不可修改。' }}</small>
             </div>
             <div class="field">
               <label class="field__label">事件名称<span class="field__required">*</span></label>
@@ -3599,7 +3648,7 @@ onMounted(async () => {
     </div>
 
     <!-- 人群包：保存筛选条件，不保存名单快照 -->
-    <div v-if="audienceDialog" class="modal-mask" v-mask-close="audienceDialog = false">
+    <div v-if="audienceDialog" class="modal-mask" v-mask-close="() => (audienceDialog = false)">
       <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="编辑人群包">
         <header class="modal__head">
           <span class="modal__title">{{ editingAudienceId ? '编辑人群包' : '新建人群包' }}</span>
@@ -3682,18 +3731,16 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 模板编辑台：左写右看，变量就地登记与校验 -->
     <NoticeTemplateEditor
-      v-if="templateDialog"
-      :template="editingTemplate"
+      v-if="inlineTemplateEditorOpen"
+      :template="null"
       :channels="channels"
       :events="events"
       :event-catalog="events"
       :variable-catalog="variableCatalog"
-      :default-channel="activeChannel"
-      @close="templateDialog = false"
-      @saved="onTemplateSaved"
-      @refreshed="loadTemplates(templateFilter)"
+      @close="inlineTemplateEditorOpen = false"
+      @saved="onInlineTemplateSaved"
+      @refreshed="loadTemplates"
     />
   </div>
 </template>
@@ -3831,6 +3878,14 @@ onMounted(async () => {
   gap: 14px 18px;
 }
 
+.notice-form__fieldset {
+  display: contents;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .notice-form > .field {
   margin: 0;
 }
@@ -3963,31 +4018,64 @@ onMounted(async () => {
 .notice-route-event .btn {
   float: right;
 }
+.notice-route-event .notice-event__add { margin-left: 12px; }
 .notice-route-event-cell {
   color: var(--mauth-text-faint);
   font-size: 10.5px;
 }
-.notice-route-row .input {
-  width: 100%;
-  min-width: 0;
-  padding: 4px 6px;
-  font-size: 12px;
-}
-.notice-route-flags,
 .notice-route-ops {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
 }
-.notice-route-ops .input {
-  width: 52px;
-  flex: 0 0 52px;
-}
+.notice-route-ops .btn { flex: 0 0 auto; }
+.notice-route-priority { color: var(--mauth-text-faint); font-size: 10.5px; white-space: nowrap; }
+.notice-route-template { font-weight: 550; }
+.notice-route-fallback { color: var(--mauth-text-soft); font-size: 11px; }
+.notice-route-language { color: var(--mauth-text-mid); font-size: 11px; }
+.notice-route-ops .btn--sm { padding-inline: 7px; }
+.notice-route-row > td { padding-block: 7px; }
 .notice-route-empty > td {
   padding-left: 26px;
   color: var(--mauth-text-faint);
   font-size: 12px;
 }
+
+.notice-route-dialog { max-height: 90vh; }
+.notice-route-dialog__sub { margin: 4px 0 0; color: var(--mauth-text-soft); font-size: 11.5px; }
+.notice-route-dialog__body { display: grid; gap: 15px; overflow-y: auto; }
+.notice-route-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.notice-route-form-grid .field { margin: 0; }
+.notice-route-form-grid .field__label b { color: var(--mauth-danger); }
+.notice-route-dialog__section { display: grid; gap: 9px; padding: 12px; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface-2, rgba(15, 23, 42, 0.025)); }
+.notice-route-dialog__section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.notice-route-dialog__section-head > div { display: grid; gap: 3px; }
+.notice-route-dialog__section-head strong { color: var(--mauth-text); font-size: 12.5px; }
+.notice-route-dialog__section-head small { color: var(--mauth-text-soft); font-size: 10.5px; }
+.notice-route-content-preview { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--mauth-border); border-radius: 8px; background: var(--mauth-surface); }
+.notice-route-content-preview__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.notice-route-content-preview__body { max-height: 150px; overflow: auto; color: var(--mauth-text-mid); font-size: 11.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.notice-route-content-preview__body :deep(.nmd-h) { margin: 5px 0; color: var(--mauth-text); font-size: 12px; }
+.notice-route-content-preview__body :deep(.nmd-p) { margin: 4px 0; }
+.notice-route-content-preview__body :deep(.nmd-list) { margin: 4px 0; padding-left: 18px; }
+.notice-route-content-preview__body :deep(.nmd-quote) { margin: 5px 0; padding: 3px 8px; border-left: 2px solid var(--mauth-primary); background: var(--mauth-primary-soft); }
+.notice-route-content-preview__body :deep(.nmd-pre) { margin: 5px 0; padding: 6px 8px; border-radius: 6px; background: var(--mauth-surface-2); overflow: auto; }
+.notice-route-content-preview__body :deep(.nmd-code) { font: 10.5px/1.5 var(--mauth-font-mono, ui-monospace, monospace); }
+.notice-route-content-preview__body :deep(.nmd-link) { color: var(--mauth-primary); text-decoration: underline; }
+.notice-route-content-preview__vars, .notice-route-payload__list { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.notice-route-content-preview__vars > span { color: var(--mauth-text-soft); font-size: 10.5px; }
+.notice-route-content-preview__vars code, .notice-route-payload__list code { padding: 3px 6px; border-radius: 5px; background: var(--mauth-primary-soft); color: var(--mauth-primary); font-size: 10px; }
+.notice-route-fallback-note { margin: 0; padding: 9px; border-radius: 7px; background: var(--mauth-surface); color: var(--mauth-text-soft); font-size: 11px; }
+.notice-route-payload__list > span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 5px 7px; border: 1px solid var(--mauth-border); border-radius: 6px; background: var(--mauth-surface); }
+.notice-route-payload__list strong { font-size: 10.5px; }
+.notice-route-payload__list em { color: var(--mauth-danger); font-size: 9px; font-style: normal; }
+.notice-route-payload__list small { width: 100%; color: var(--mauth-text-faint); font-size: 9.5px; }
+.notice-route-options { display: flex; flex-wrap: wrap; gap: 16px; }
+.notice-route-options label { display: inline-flex; align-items: center; gap: 7px; color: var(--mauth-text-mid); font-size: 12px; }
+.notice-route-dialog__foot { align-items: center; justify-content: space-between; gap: 12px; }
+.notice-route-dialog__foot > span { color: var(--mauth-text-soft); font-size: 10.5px; }
+.notice-route-dialog__foot > div { display: flex; gap: 8px; }
 
 /* 表格里的次要信息：事件名 + 编码两行 */
 .notice-event__label {
@@ -4289,18 +4377,19 @@ onMounted(async () => {
 /* 模板卡片：全部启用模板都可见，推荐只是标记而不是准入条件 */
 .send-tpl-list {
   display: grid;
-  gap: 6px;
-  max-height: 208px;
+  gap: 5px;
+  max-height: 184px;
   overflow: auto;
   padding-right: 2px;
 }
 
 .send-tpl {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  padding: 8px 11px;
+  min-height: 48px;
+  padding: 6px 9px;
   border: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius-sm);
   background: var(--mauth-surface);
@@ -4339,14 +4428,21 @@ onMounted(async () => {
 
 .send-tpl__main {
   display: grid;
-  gap: 2px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 8px;
+  flex: 1;
   min-width: 0;
 }
 
 .send-tpl__top {
   display: flex;
+  grid-column: 1;
+  grid-row: 1;
   align-items: center;
   gap: 7px;
+  min-width: 0;
 }
 
 .send-tpl__name {
@@ -4358,14 +4454,19 @@ onMounted(async () => {
 }
 
 .send-tpl__meta {
+  grid-column: 2;
+  grid-row: 1;
   font-size: 11px;
   color: var(--mauth-text-soft);
+  white-space: nowrap;
 }
 
 .send-tpl__subject {
+  grid-column: 1 / -1;
+  grid-row: 2;
   overflow: hidden;
-  font-size: 11.5px;
-  color: var(--mauth-text-mid);
+  font-size: 10.5px;
+  color: var(--mauth-text-soft);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4446,6 +4547,16 @@ onMounted(async () => {
   line-height: 1.6;
   color: var(--mauth-text-soft);
 }
+
+.send-scene { gap: 8px; }
+.send-scene__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.send-scene__head > div { display: grid; gap: 4px; }
+.send-scene__head strong { color: var(--mauth-text); font-size: 13px; }
+.send-scene__advanced-toggle { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.send-scene__advanced-toggle svg { transition: transform .15s ease; }
+.send-scene__advanced-toggle svg.is-rotated { transform: rotate(180deg); }
+.send-scene__description { margin: 0; color: var(--mauth-text-soft); font-size: 12px; line-height: 1.5; }
+.send-scene__advanced { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--mauth-border); border-radius: 9px; background: var(--mauth-surface); }
 
 .send-picker__table {
   max-height: 232px;
@@ -4528,9 +4639,26 @@ onMounted(async () => {
   text-decoration: underline;
 }
 
+.linkbtn--cell { font-family: var(--mauth-font-mono, ui-monospace, monospace); }
+
+/* 投递明细：筛选范围提示 + 批次下钻标记 */
+.notice-log-scope {
+  margin: -2px 18px 8px;
+  color: var(--mauth-text-faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.notice-batch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mauth-primary);
+}
+
 .send-card-action {
   display: grid;
-  grid-template-columns: minmax(110px, 1fr) minmax(160px, 1.6fr) 110px auto;
+  grid-template-columns: minmax(85px, 1fr) minmax(100px, 1.5fr) 100px auto;
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
@@ -4547,11 +4675,14 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: 8px;
 }
+.send-optional-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.send-optional-grid > .field { min-width: 0; margin: 0; }
+.send-variable-empty { margin: 2px 0 0; }
 
 .send-image {
   position: relative;
-  width: 92px;
-  height: 72px;
+  width: 72px;
+  height: 56px;
   border-radius: var(--mauth-radius-sm);
   overflow: hidden;
   border: 1px solid var(--mauth-border);
@@ -4579,8 +4710,10 @@ onMounted(async () => {
 }
 
 .send-image__add {
-  width: 92px;
-  height: 72px;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 56px;
   border: 1px dashed var(--mauth-border);
   border-radius: var(--mauth-radius-sm);
   background: var(--mauth-surface-2);
@@ -4624,6 +4757,17 @@ onMounted(async () => {
   font-weight: 400;
   color: var(--mauth-text-faint);
 }
+
+.send-var__required,
+.send-var__optional {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.send-var__required { color: var(--mauth-danger, #c2413b); background: color-mix(in srgb, var(--mauth-danger, #c2413b) 9%, transparent); }
+.send-var__optional { color: var(--mauth-text-faint); background: var(--mauth-surface-2); }
 
 .send-policy {
   display: flex;
@@ -4809,11 +4953,14 @@ onMounted(async () => {
 }
 
 .send-summary__list dd {
+  display: grid;
+  justify-items: end;
   margin: 0;
   color: var(--mauth-text);
   text-align: right;
   word-break: break-all;
 }
+.send-summary__code { color: var(--mauth-text-soft); font-size: 10px; font-weight: 400; }
 
 .send-summary__warn {
   display: flex;
@@ -4987,7 +5134,178 @@ onMounted(async () => {
   border-top: 0;
 }
 
+.notice-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.notice-head-actions { display: flex; align-items: center; gap: 9px; }
+.notice-nav-count { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--mauth-primary-soft); color: var(--mauth-primary); font-size: 11px; font-weight: 700; }
+.notice-task-nav { display: flex; align-items: center; gap: 5px; margin-bottom: 18px; padding: 6px; border: 1px solid var(--mauth-border); border-radius: var(--mauth-radius-md); background: var(--mauth-surface); }
+.notice-task-nav__item { padding: 10px 16px; border: 0; border-radius: var(--mauth-radius-sm); background: transparent; color: var(--mauth-text-soft); font: inherit; font-size: 13px; cursor: pointer; }
+.notice-task-nav__item:hover { background: var(--mauth-hover); color: var(--mauth-text); }
+.notice-task-nav__item.is-on { background: var(--mauth-primary-soft); color: var(--mauth-primary); font-weight: 650; }
+.notice-task-nav__spacer { flex: 1; }
+.notice-overview { display: grid; gap: 16px; }
+.notice-overview__welcome { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 24px 26px; border: 1px solid var(--mauth-border); border-radius: var(--mauth-radius-lg); background: linear-gradient(118deg, var(--mauth-surface), color-mix(in srgb, var(--mauth-primary) 8%, var(--mauth-surface))); }
+.notice-overview__eyebrow { display: inline-flex; align-items: center; gap: 6px; color: var(--mauth-primary); font-size: 11px; font-weight: 650; }
+.notice-overview__welcome h3 { margin: 8px 0 5px; color: var(--mauth-text); font-size: 22px; letter-spacing: -.3px; }
+.notice-overview__welcome p { max-width: 600px; margin: 0; color: var(--mauth-text-soft); font-size: 13px; line-height: 1.6; }
+.notice-overview__metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.notice-metric { display: grid; gap: 7px; min-height: 112px; padding: 16px; border: 1px solid var(--mauth-border); border-radius: var(--mauth-radius-md); background: var(--mauth-surface); color: var(--mauth-text); text-align: left; cursor: pointer; transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease; }
+.notice-metric:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--mauth-primary); box-shadow: 0 6px 20px color-mix(in srgb, var(--mauth-primary) 10%, transparent); }
+.notice-metric:disabled { cursor: default; opacity: .85; }
+.notice-metric__label { color: var(--mauth-text-soft); font-size: 12px; }
+.notice-metric strong { font-size: 26px; line-height: 1; }
+.notice-metric > span:last-child { display: flex; align-items: center; gap: 5px; color: var(--mauth-text-soft); font-size: 11px; }
+.notice-metric--approval strong { color: var(--mauth-primary); }
+.notice-metric--failed strong { color: var(--mauth-danger, #c34c4c); }
+.notice-overview__grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(260px, .85fr); gap: 14px; }
+.notice-overview__panel { min-width: 0; overflow: hidden; border: 1px solid var(--mauth-border); border-radius: var(--mauth-radius-md); background: var(--mauth-surface); }
+.notice-overview__panel > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--mauth-border); }
+.notice-overview__panel h3 { margin: 0 0 4px; color: var(--mauth-text); font-size: 14px; }
+.notice-overview__panel header p { margin: 0; color: var(--mauth-text-soft); font-size: 11px; }
+.notice-overview__empty { display: flex; justify-content: center; align-items: center; gap: 9px; min-height: 130px; padding: 16px; color: var(--mauth-text-soft); font-size: 12px; }
+.notice-overview__batch-list { display: grid; }
+.notice-overview__batch { display: flex; align-items: center; gap: 11px; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--mauth-border); background: transparent; color: var(--mauth-text); text-align: left; cursor: pointer; }
+.notice-overview__batch:last-child { border-bottom: 0; }
+.notice-overview__batch:hover { background: var(--mauth-hover); }
+.notice-overview__batch-icon, .notice-overview__quick > button > span:first-child { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 auto; border-radius: 10px; background: var(--mauth-primary-soft); color: var(--mauth-primary); }
+.notice-overview__batch-title { display: grid; flex: 1; min-width: 0; gap: 4px; }
+.notice-overview__batch-title strong { overflow: hidden; color: var(--mauth-text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.notice-overview__batch-title small { color: var(--mauth-text-soft); font-size: 10px; }
+.notice-overview__batch > svg:last-child { color: var(--mauth-text-soft); }
+.notice-overview__quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 8px; padding-bottom: 12px; }
+.notice-overview__quick > header { grid-column: 1 / -1; }
+.notice-overview__quick > button { display: grid; grid-template-columns: 30px minmax(0, 1fr) 16px; grid-template-rows: auto auto; align-items: center; gap: 3px 9px; min-width: 0; min-height: 66px; width: auto; margin: 0 10px; padding: 10px 11px; border: 1px solid var(--mauth-border); border-radius: 10px; background: transparent; color: var(--mauth-text); text-align: left; cursor: pointer; }
+.notice-overview__quick > button:last-child { border-bottom: 1px solid var(--mauth-border); }
+.notice-overview__quick > button:hover { background: var(--mauth-hover); }
+.notice-overview__quick > button > span:first-child { grid-column: 1; grid-row: 1 / 3; width: 30px; height: 30px; border-radius: 9px; }
+.notice-overview__quick > button strong { grid-column: 2; grid-row: 1; min-width: 0; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.notice-overview__quick > button small { grid-column: 2; grid-row: 2; min-width: 0; overflow: hidden; color: var(--mauth-text-soft); font-size: 10px; line-height: 1.35; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.notice-overview__quick > button > svg { grid-column: 3; grid-row: 1 / 3; color: var(--mauth-text-soft); }
+.notice-send-stepper { display: flex; align-items: center; margin: 0 18px 16px; padding: 4px 0 12px; border-bottom: 1px solid var(--mauth-border); }
+.notice-send-stepper { margin-bottom: 10px; padding-top: 0; padding-bottom: 8px; }
+.notice-send-stepper button { position: relative; z-index: 0; display: flex; flex: 1 1 0; justify-content: center; align-items: center; gap: 7px; min-width: 0; padding: 4px 8px; border: 0; border-radius: 0; background: transparent; color: var(--mauth-text-soft); font: inherit; font-size: 12px; white-space: nowrap; }
+.notice-send-stepper button::after { position: absolute; z-index: -1; top: 50%; right: calc(-50% + 14px); width: calc(100% - 28px); height: 1px; background: var(--mauth-border); content: ''; }
+.notice-send-stepper button:last-child::after { display: none; }
+.notice-send-stepper button.is-done::after { background: color-mix(in srgb, var(--mauth-primary) 55%, var(--mauth-border)); }
+.notice-send-stepper button:not(:disabled) { cursor: pointer; }
+.notice-send-stepper button.is-active, .notice-send-stepper button.is-done { color: var(--mauth-primary); font-weight: 650; }
+.notice-send-stepper button > span { position: relative; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; flex: 0 0 auto; border: 1px solid var(--mauth-border); border-radius: 50%; background: var(--mauth-surface); color: var(--mauth-text-soft); font-size: 10px; }
+.notice-send-stepper button.is-active > span { border-color: var(--mauth-primary); background: var(--mauth-primary); color: white; }
+.notice-send-stepper button.is-done > span { border-color: color-mix(in srgb, var(--mauth-primary) 25%, var(--mauth-border)); background: var(--mauth-primary-soft); color: var(--mauth-primary); }
+.send-template-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 7px; }
+.send-template-heading .field__label { margin: 0; }
+.send-template-heading__actions { display: flex; align-items: center; gap: 12px; }
+.send-template-mode-link { font-size: 11px; }
+.send-template-create { flex: 0 0 auto; }
+.send-template-picker { display: grid; gap: 7px; }
+.send-template-search { position: relative; display: flex; align-items: center; }
+.send-template-search > svg { position: absolute; left: 10px; color: var(--mauth-text-soft); pointer-events: none; }
+.send-template-search .input { width: 100%; height: 34px; padding-left: 32px; font-size: 12px; }
+.notice-approval-hint { display: flex; align-items: center; gap: 9px; min-height: 40px; margin: 0 18px 6px; padding: 7px 11px; border: 1px solid color-mix(in srgb, #d6a13a 45%, var(--mauth-border)); border-radius: var(--mauth-radius-sm); background: color-mix(in srgb, #fff4d6 45%, var(--mauth-surface)); color: #86600d; }
+.notice-approval-hint > svg { flex: 0 0 auto; }
+.notice-approval-hint > div { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; }
+.notice-approval-hint strong { font-size: 11px; white-space: nowrap; }
+.notice-approval-hint span { color: var(--mauth-text-soft); font-size: 10.5px; line-height: 1.35; }
+.send-scene__manage { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--mauth-border); color: var(--mauth-text-soft); font-size: 11px; }
+.send-scene__manage .linkbtn { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.send-template-search { display: flex; min-width: 0; }
+.send-template-search .input { padding-right: 94px; }
+.send-template-search__count { position: absolute; right: 34px; color: var(--mauth-text-soft); font-size: 10px; white-space: nowrap; pointer-events: none; }
+.send-template-search__clear { position: absolute; right: 8px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--mauth-text-soft); cursor: pointer; }
+.send-template-search__clear:hover { background: var(--mauth-hover); color: var(--mauth-text); }
+.notice-settings-nav { margin-bottom: 14px; }
+.notice-settings-nav__spacer { flex: 1; }
+.notice-pending-label { color: var(--mauth-text-soft); font-size: 11px; white-space: nowrap; }
+
+.notice-approval-detail-row > td {
+  background: var(--mauth-surface-2);
+}
+
+.notice-approval-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  color: var(--mauth-text-mid);
+  font-size: 12px;
+}
+
+.notice-approval-detail pre {
+  flex-basis: 100%;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice-approval-template-preview {
+  flex-basis: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+}
+
+.notice-approval-template-preview p {
+  margin: 6px 0 0;
+  color: var(--mauth-text-mid);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice-approval-template-content {
+  max-width: 320px;
+}
+
+.notice-approval-template-content p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 4px 0 0;
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+@media (max-width: 680px) {
+  .notice-page-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .notice-head-actions { width: 100%; }
+  .notice-task-nav { overflow-x: auto; }
+  .notice-task-nav__item { flex: 0 0 auto; padding-inline: 11px; }
+  .notice-overview__welcome { align-items: flex-start; flex-direction: column; padding: 18px; }
+  .notice-overview__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .notice-overview__grid { grid-template-columns: 1fr; }
+  .notice-overview__quick { grid-template-columns: 1fr; }
+  .notice-send-stepper { align-items: stretch; flex-direction: column; gap: 2px; margin-inline: 12px; }
+  .notice-send-stepper button { justify-content: flex-start; }
+  .notice-send-stepper button::after { display: none; }
+  .notice-approval-hint { align-items: flex-start; margin-inline: 12px; }
+  .notice-approval-hint > div { align-items: flex-start; flex-direction: column; }
+  .send-optional-grid { grid-template-columns: 1fr; }
+  .send-scene__manage { align-items: flex-start; flex-direction: column; }
+  .send-template-heading__actions { gap: 7px; }
+  .send-template-mode-link { max-width: 102px; text-align: right; }
+  .notice-route-form-grid { grid-template-columns: 1fr; }
+  .notice-route-dialog__foot { align-items: stretch; flex-direction: column; }
+  .notice-route-dialog__foot > div { justify-content: flex-end; }
+  .notice-route-ops { min-width: 125px; }
+}
+
 @media (max-width: 1180px) {
+  .send-optional-grid { grid-template-columns: 1fr; }
   .send-layout {
     grid-template-columns: 1fr;
   }

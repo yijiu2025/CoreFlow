@@ -113,7 +113,10 @@ async function loadSelectableTemplates() {
       id: template.id,
       name: template.name,
       language: template.language || 'zh-CN',
-      format: template.format || 'text'
+      format: template.format || 'text',
+      subject: template.subject || null,
+      body: String(template.body || ''),
+      variables: Array.isArray(template.variableDefs) ? template.variableDefs : []
     }));
 }
 
@@ -133,7 +136,14 @@ async function registerEventRoutes(fastify) {
     method: 'GET',
     url: '/events',
     requireLogin: true,
-    requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,
+    requirePermission: {
+      any: [
+        NOTICE_PERMISSIONS.CONFIG.READ,
+        NOTICE_PERMISSIONS.CONFIG.UPDATE,
+        NOTICE_PERMISSIONS.SEND.EXECUTE,
+        NOTICE_PERMISSIONS.TEMPLATE.WRITE
+      ]
+    },
     handler: async (request, reply) => {
       await ensureLoaded();
       const { booleanMap, routeMap } = await loadSubscriptionMap();
@@ -261,7 +271,7 @@ async function registerEventRoutes(fastify) {
     method: 'GET',
     url: '/event-defs',
     requireLogin: true,
-    requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,
+    requirePermission: { any: [NOTICE_PERMISSIONS.CONFIG.READ, NOTICE_PERMISSIONS.CONFIG.UPDATE] },
     handler: async (request, reply) => {
       const definitions = await listAllDefinitions();
       // 内置事件没有库记录，也要出现在管理列表里（可编辑措辞/变量、可"删除"出清单）

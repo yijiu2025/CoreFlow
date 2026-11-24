@@ -394,4 +394,51 @@ describe('消息有效期：过期消息各入口都拉不到', () => {
     expect(auto.total).toBe(1);
     expect((await dao.pageDeliveryLogs({ pageSize: 20 })).total).toBe(3);
   });
+
+  it('pageDeliveryLogs 按批次下钻，且时间窗（Op.gte/Op.lte 是 Symbol）不会被静默丢弃', async () => {
+    models.NoticeDeliveryLog.rows = [
+      {
+        id: 1,
+        batchId: 10,
+        eventCode: 'user.created',
+        channel: 'email',
+        source: 'auto',
+        status: 'sent',
+        createdAt: daysAgo(1)
+      },
+      {
+        id: 2,
+        batchId: 11,
+        eventCode: 'user.created',
+        channel: 'email',
+        source: 'auto',
+        status: 'sent',
+        createdAt: daysAgo(1)
+      },
+      {
+        id: 3,
+        batchId: 10,
+        eventCode: 'user.created',
+        channel: 'email',
+        source: 'auto',
+        status: 'sent',
+        createdAt: daysAgo(30)
+      }
+    ];
+
+    // 只按批次：命中同一批次的两条（含 30 天前的那条）
+    const byBatch = await dao.pageDeliveryLogs({ batchId: 10, pageSize: 20 });
+    expect(byBatch.rows.map(row => row.id)).toEqual([3, 1]);
+    expect(byBatch.total).toBe(2);
+
+    // 批次 + 近 7 天：只留 id=1，证明日期条件真的进了 where
+    const from = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const scoped = await dao.pageDeliveryLogs({ batchId: 10, dateFrom: from, pageSize: 20 });
+    expect(scoped.rows.map(row => row.id)).toEqual([1]);
+    expect(scoped.total).toBe(1);
+
+    // 时间窗单独生效（不带批次）
+    const recent = await dao.pageDeliveryLogs({ dateFrom: from, pageSize: 20 });
+    expect(recent.rows.map(row => row.id)).toEqual([2, 1]);
+  });
 });

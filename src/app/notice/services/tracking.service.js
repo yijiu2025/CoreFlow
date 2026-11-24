@@ -144,18 +144,14 @@ function injectTracking(html, context) {
 }
 
 /** 惰性取 DB 模型 */
-async function getModel(name) {
-  try {
-    const { getModel: resolve } = await import('../../../framework/persistence/db/index.js');
-    return resolve(name) || null;
-  } catch {
-    return null;
-  }
+async function getNoticeModel(name) {
+  const { getNoticeModel: resolve } = await import('../dao/notice-model.dao.js');
+  return resolve(name);
 }
 
 /** 找到这次投递对应的邮件日志：优先按令牌里的日志主键，老邮件才回落按批次反查 */
 async function findEmailLog(payload) {
-  const Log = await getModel('notice.NoticeDeliveryLog');
+  const Log = await getNoticeModel('notice.NoticeDeliveryLog');
   if (!Log) return null;
   if (payload.l && typeof Log.findByPk === 'function') {
     const byId = await Log.findByPk(Number(payload.l));
@@ -192,7 +188,7 @@ async function recordClick(token) {
   const log = await findEmailLog(payload);
   if (log && !log.clickedAt) await log.update({ clickedAt: new Date() });
 
-  const Click = await getModel('notice.NoticeLinkClick');
+  const Click = await getNoticeModel('notice.NoticeLinkClick');
   if (Click) {
     await Click.create({
       logId: log ? Number(log.id) : payload.l ? Number(payload.l) : null,

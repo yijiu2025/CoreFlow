@@ -310,7 +310,12 @@ class NoticeCenterDao {
    * 投递日志分页（按时间倒序）
    *
    * @param {object} query 查询条件
-   * @param {string} [query.status] sent | failed
+   * @param {string} [query.source] manual | auto | module
+   * @param {string} [query.channel] 渠道
+   * @param {string} [query.eventCode] 事件码
+   * @param {number} [query.batchId] 只看某个发送批次的投递明细
+   * @param {string} [query.dateFrom] 时间窗起（ISO）
+   * @param {string} [query.dateTo] 时间窗止（ISO）
    * @param {number} [query.pageNum] 页码（1 起）
    * @param {number} [query.pageSize] 页大小
    * @returns {Promise<{rows: Array, total: number}>}
@@ -320,6 +325,7 @@ class NoticeCenterDao {
     source = '',
     channel = '',
     eventCode = '',
+    batchId = 0,
     dateFrom = '',
     dateTo = '',
     sortBy = 'createdAt',
@@ -333,11 +339,16 @@ class NoticeCenterDao {
     if (source) where.source = String(source).slice(0, 16);
     if (channel) where.channel = String(channel).slice(0, 32);
     if (eventCode) where.eventCode = String(eventCode).slice(0, 64);
+    const batch = Number(batchId);
+    if (Number.isInteger(batch) && batch > 0) where.batchId = batch;
     // 与统计卡共用的时间窗：明细和统计必须同一口径，否则"近 7 天 95%"点进去对不上账
     const dateRange = {};
-    if (dateFrom && !Number.isNaN(new Date(dateFrom).getTime())) dateRange[Op.gte] = new Date(dateFrom);
-    if (dateTo && !Number.isNaN(new Date(dateTo).getTime())) dateRange[Op.lte] = new Date(dateTo);
-    if (Object.keys(dateRange).length) where.createdAt = dateRange;
+    const hasFrom = Boolean(dateFrom) && !Number.isNaN(new Date(dateFrom).getTime());
+    const hasTo = Boolean(dateTo) && !Number.isNaN(new Date(dateTo).getTime());
+    if (hasFrom) dateRange[Op.gte] = new Date(dateFrom);
+    if (hasTo) dateRange[Op.lte] = new Date(dateTo);
+    // ⚠️ Op.gte / Op.lte 是 Symbol 键，Object.keys 看不见；用它判空会把时间窗静默丢掉
+    if (hasFrom || hasTo) where.createdAt = dateRange;
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), MAX_PAGE_SIZE);
     const page = Math.max(Number(pageNum) || 1, 1);
     // 排序列必须来自白名单：前端传什么就拼进 order 等于把 SQL 结构开放给调用方

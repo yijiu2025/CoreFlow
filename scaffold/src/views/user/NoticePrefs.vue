@@ -5,8 +5,7 @@
  * 四个分区，按「我通过什么方式收」而不是「系统有哪些渠道」来组织：
  *   1. 免打扰时段 —— 原逻辑不变；
  *   2. 接收方式 —— 邮箱 / 站内 / 个人飞书（+ 高级 Webhook）；
- *   3. 事件通知 —— 只列用户可配置的事件，逐格开关；
- *   4. 系统必达 —— 只读说明，不画灰色禁用开关（避免让用户以为能改）。
+ *   3. 事件通知 —— 只列用户可配置的事件，逐格开关。
  *
  * 用户身份由后端从会话取，前端不传 userId。地址类输入只提交不回显明文。
  *
@@ -21,7 +20,6 @@ import {
   MessageSquare,
   RefreshCw,
   RotateCcw,
-  ShieldCheck
 } from 'lucide-vue-next';
 import AppSwitch from '@/components/ui/AppSwitch.vue';
 import PersonalPage from '@/components/business/PersonalPage.vue';
@@ -32,7 +30,6 @@ import {
   getNoticePreferences,
   getUserChannels,
   saveNoticePreferences,
-  type NoticeLockedEvent,
   type NoticePreferenceEvent,
   type UserChannelRow
 } from '@/api/notice-center';
@@ -53,8 +50,6 @@ type MatrixChannel = (typeof MATRIX_COLUMNS)[number]['id'];
 const channels = ref<Array<{ id: string; label: string; implemented: boolean }>>([]);
 /** 用户可自行配置的事件 */
 const events = ref<NoticePreferenceEvent[]>([]);
-/** 系统锁定事件（只读展示） */
-const lockedEvents = ref<NoticeLockedEvent[]>([]);
 /** 我的个人渠道绑定 */
 const userChannels = ref<UserChannelRow[]>([]);
 
@@ -159,7 +154,6 @@ async function load(): Promise<void> {
     const [prefRes, channelRes] = await Promise.all([getNoticePreferences(), getUserChannels()]);
     channels.value = prefRes.channels;
     events.value = (prefRes.events || []).filter(event => event.userConfigurable);
-    lockedEvents.value = prefRes.lockedEvents || [];
     userChannels.value = channelRes.rows || [];
 
     for (const key of Object.keys(matrix)) delete matrix[key];
@@ -283,15 +277,13 @@ onUnmounted(() => {
       </button>
     </template>
 
-    <p class="prefs-scope">
-      邮件与站内的发送规则由管理员统一配置，这里只决定你自己收什么；系统必达通知不受个人设置影响。
-    </p>
+    <p class="prefs-scope">在这里设置个人通知渠道、可配置事件和免打扰时段；系统级投递规则由管理员维护。</p>
 
     <!-- ① 免打扰时段（逻辑保持原样） -->
     <section class="panel prefs-quiet">
       <header class="panel__head">
         <span class="panel__title">免打扰时段</span>
-        <span class="prefs-note">时段对所有普通通知生效；系统必达通知不受免打扰限制。可跨天（如 22:00–08:00）；两端相同表示不限制</span>
+        <span class="prefs-note">可跨天（如 22:00–08:00）；开始与结束时间相同表示不限制</span>
       </header>
       <div class="panel__body prefs-quiet__body">
         <div class="field">
@@ -340,7 +332,7 @@ onUnmounted(() => {
               <span class="channel-card__icon" aria-hidden="true"><Mail :size="18" /></span>
               <div>
                 <h3 class="channel-card__title">邮箱 <span class="tag tag--ok">已绑定</span></h3>
-                <p class="channel-card__desc">系统必达邮件会发到这里。</p>
+                <p class="channel-card__desc">通知邮件发送到当前账号邮箱。</p>
               </div>
             </div>
             <div class="channel-card__value">{{ auth.me?.email || '已绑定' }}</div>
@@ -452,32 +444,6 @@ onUnmounted(() => {
       </footer>
     </section>
 
-    <!-- ④ 系统必达：只读，不画禁用开关 -->
-    <section class="panel prefs-locked">
-      <header class="panel__head">
-        <span class="panel__title">系统必达</span>
-        <span class="prefs-note">由系统统一发送，个人不可关闭</span>
-      </header>
-      <div class="panel__body">
-        <p class="prefs-locked__lead">
-          <ShieldCheck :size="15" aria-hidden="true" />
-          以下通知关系到账号安全与身份确认，由系统按固定方式发送，不受你的偏好和免打扰时段影响。
-        </p>
-        <div v-if="lockedEvents.length === 0" class="prefs-locked__empty">暂无系统必达通知</div>
-        <div v-for="item in lockedEvents" :key="item.code" class="locked-item" :title="item.code">
-          <div class="locked-item__main">
-            <div class="locked-item__title">{{ item.label }}</div>
-            <p class="locked-item__desc">{{ item.description }}</p>
-          </div>
-          <div class="locked-item__meta">
-            <div class="locked-item__channels">
-              <span v-for="label in item.channelLabels" :key="label" class="tag tag--info">{{ label }}</span>
-            </div>
-            <p class="locked-item__reason">{{ item.reason }}</p>
-          </div>
-        </div>
-      </div>
-    </section>
   </PersonalPage>
 </template>
 
@@ -740,73 +706,6 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
-/* ④ 系统必达 */
-.prefs-locked__lead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 10px;
-  color: var(--mauth-text-soft);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.prefs-locked__lead svg {
-  flex: none;
-  color: var(--mauth-primary);
-}
-
-.prefs-locked__empty {
-  padding: 16px 0;
-  color: var(--mauth-text-faint);
-  font-size: 12px;
-}
-
-.locked-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
-  border-top: 1px solid var(--mauth-border);
-}
-
-.locked-item__main {
-  min-width: 0;
-}
-
-.locked-item__title {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.locked-item__desc {
-  margin: 3px 0 0;
-  color: var(--mauth-text-soft);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.locked-item__meta {
-  flex: none;
-  max-width: 46%;
-  text-align: right;
-}
-
-.locked-item__channels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: flex-end;
-}
-
-.locked-item__reason {
-  margin: 6px 0 0;
-  color: var(--mauth-text-faint);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
 .is-spinning {
   animation: prefs-spin 0.9s linear infinite;
 }
@@ -831,18 +730,5 @@ onUnmounted(() => {
     width: 100%;
   }
 
-  .locked-item {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .locked-item__meta {
-    max-width: 100%;
-    text-align: left;
-  }
-
-  .locked-item__channels {
-    justify-content: flex-start;
-  }
 }
 </style>

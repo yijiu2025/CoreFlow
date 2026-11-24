@@ -15,12 +15,8 @@ import { Op } from 'sequelize';
 
 /** 取 DB 模型（未迁移 / 桩环境返回 null） */
 async function getRuleModel() {
-  try {
-    const { getModel } = await import('../../../framework/persistence/db/index.js');
-    return getModel('notice.NoticeRateRule') || null;
-  } catch {
-    return null;
-  }
+  const { getNoticeModel } = await import('../dao/notice-model.dao.js');
+  return getNoticeModel('notice.NoticeRateRule');
 }
 
 /** 全部频率规则 */
@@ -83,8 +79,8 @@ async function filterRecipients(userIds, eventCode) {
   }
 
   try {
-    const { getModel } = await import('../../../framework/persistence/db/index.js');
-    const DeliveryLog = getModel('notice.NoticeDeliveryLog');
+    const { getNoticeModel } = await import('../dao/notice-model.dao.js');
+    const DeliveryLog = await getNoticeModel('notice.NoticeDeliveryLog');
     if (!DeliveryLog) return { allowed: ids, limited: [] };
     // 用 UTC 自然日切分，避免服务器时区不同导致"今天"边界漂移
     const now = new Date();

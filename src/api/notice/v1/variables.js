@@ -33,7 +33,9 @@ async function registerVariableRoutes(fastify) {
     method: 'GET',
     url: '/variables',
     requireLogin: true,
-    requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,
+    requirePermission: {
+      any: [NOTICE_PERMISSIONS.CONFIG.READ, NOTICE_PERMISSIONS.TEMPLATE.WRITE, NOTICE_PERMISSIONS.SEND.EXECUTE]
+    },
     handler: async (request, reply) => {
       await ensureLoaded();
       const events = listVisibleEvents()

@@ -58,7 +58,14 @@ async function registerConfigRoutes(fastify, opts) {
     method: 'GET',
     url: '/channels',
     requireLogin: true,
-    requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,
+    requirePermission: {
+      any: [
+        NOTICE_PERMISSIONS.CONFIG.READ,
+        NOTICE_PERMISSIONS.CONFIG.UPDATE,
+        NOTICE_PERMISSIONS.SEND.EXECUTE,
+        NOTICE_PERMISSIONS.TEMPLATE.WRITE
+      ]
+    },
     handler: async (request, reply) => {
       const channels = await noticeDao.getAvailableChannels();
       return reply.result.success('获取成功', channels);
@@ -78,7 +85,7 @@ async function registerConfigRoutes(fastify, opts) {
     method: 'GET',
     url: '/config/:type',
     requireLogin: true,
-    requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,
+    requirePermission: { any: [NOTICE_PERMISSIONS.CONFIG.READ, NOTICE_PERMISSIONS.CONFIG.UPDATE] },
     handler: async (request, reply) => {
       const { type } = request.params;
       if (!getChannel(type)) return reply.result.fail(`未知通知通道: ${type}`);

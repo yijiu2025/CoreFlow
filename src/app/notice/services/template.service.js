@@ -519,11 +519,16 @@ async function listVersions(id) {
 }
 
 /** 提交审批：只有草稿/驳回态能提交 */
-async function submit(id) {
+async function submit(id, { submittedBy = null } = {}) {
   const template = await noticeCenterDao.findTemplate(id);
   if (!template) throw new Error('模板不存在');
   if (!['draft', 'rejected'].includes(template.status)) {
     throw new Error(`当前状态（${template.status}）不能提交审批`);
+  }
+  // 提交人写入版本快照，避免新增字段迁移；旧快照没有操作人时不伪造身份判断。
+  if (Number.isInteger(Number(submittedBy)) && Number(submittedBy) > 0) {
+    const latestVersion = await noticeCenterDao.findTemplateVersion(id, template.version);
+    if (latestVersion) await latestVersion.update({ createdBy: Number(submittedBy) });
   }
   const updated = await noticeCenterDao.updateTemplateReview(template, {
     status: 'pending',
@@ -534,25 +539,26 @@ async function submit(id) {
 }
 
 /** 审批通过：发布当前版本，自动匹配立即生效 */
-async function publish(id, { reviewedBy = null, note = '' } = {}) {
+async function publish(id, { reviewedBy = null, note = '', allowSelfApproval = false } = {}) {
   const template = await noticeCenterDao.findTemplate(id);
   if (!template) throw new Error('模板不存在');
   if (template.status !== 'pending') throw new Error('只有待审批的模板可以发布');
+  await assertNotSubmittedByReviewer(template, reviewedBy, allowSelfApproval);
   const updated = await noticeCenterDao.updateTemplateReview(template, {
     status: 'published',
     publishedAt: new Date(),
     reviewedBy: reviewedBy === null || reviewedBy === undefined ? null : Number(reviewedBy),
-    reviewNote: note || null,
-    submittedAt: null
+    reviewNote: note || null
   });
   return updated.get({ plain: true });
 }
 
 /** 驳回：不发布，审批意见回到编辑台 */
-async function reject(id, { reviewedBy = null, note = '' } = {}) {
+async function reject(id, { reviewedBy = null, note = '', allowSelfApproval = false } = {}) {
   const template = await noticeCenterDao.findTemplate(id);
   if (!template) throw new Error('模板不存在');
   if (template.status !== 'pending') throw new Error('只有待审批的模板可以驳回');
+  await assertNotSubmittedByReviewer(template, reviewedBy, allowSelfApproval);
   const updated = await noticeCenterDao.updateTemplateReview(template, {
     status: 'rejected',
     publishedAt: null,
@@ -560,6 +566,23 @@ async function reject(id, { reviewedBy = null, note = '' } = {}) {
     reviewNote: note || '已驳回'
   });
   return updated.get({ plain: true });
+}
+
+/**
+ * 阻止模板提交人审批自己的版本。
+ *
+ * @param {object} template 当前模板
+ * @param {number|null} reviewedBy 审批人
+ */
+async function assertNotSubmittedByReviewer(template, reviewedBy, allowSelfApproval = false) {
+  if (allowSelfApproval) return;
+  const reviewerId = Number(reviewedBy);
+  if (!Number.isInteger(reviewerId) || reviewerId <= 0) return;
+  const snapshot = await noticeCenterDao.findTemplateVersion(template.id, template.version);
+  const submitterId = Number(snapshot?.createdBy);
+  if (Number.isInteger(submitterId) && submitterId > 0 && submitterId === reviewerId) {
+    throw new Error('不能审批自己提交的模板');
+  }
 }
 
 /** 回滚到某个历史版本：内容写回当前模板，并重新进入待审批 */

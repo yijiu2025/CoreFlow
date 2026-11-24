@@ -59,6 +59,11 @@ function operatorId(request) {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
+/** 只用会话内全局角色判断模板审批自审豁免。 */
+function isSuperadmin(request) {
+  return Array.isArray(request.state?.user?.roles) && request.state.user.roles.includes('superadmin');
+}
+
 async function registerTemplateRoutes(fastify) {
   registerGroupMetadata({
     name: 'noticeTemplates',
@@ -75,7 +80,9 @@ async function registerTemplateRoutes(fastify) {
     method: 'GET',
     url: '/templates',
     requireLogin: true,
-    requirePermission: NOTICE_PERMISSIONS.TEMPLATE.READ,
+    requirePermission: {
+      any: [NOTICE_PERMISSIONS.TEMPLATE.READ, NOTICE_PERMISSIONS.TEMPLATE.WRITE, NOTICE_PERMISSIONS.SEND.EXECUTE]
+    },
     schema: {
       querystring: {
         type: 'object',
@@ -173,21 +180,50 @@ async function registerTemplateRoutes(fastify) {
     }
   });
 
-  /* 审批动作：提交 / 发布 / 驳回共用一条路由，动作名走枚举白名单 */
+  /* 提交由模板编辑权限控制；发布与驳回属于审批，使用独立的审批权限。 */
+  registerSecureRoute(fastify, {
+    name: 'noticeTemplateSubmit',
+    alias: '提交模板审批',
+    method: 'POST',
+    url: '/templates/:id/submit',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.TEMPLATE.WRITE,
+    schema: {
+      params: {
+        type: 'object',
+        required: ['id'],
+        properties: { id: { type: 'integer', minimum: 1 } }
+      },
+      body: { type: 'object' }
+    },
+    handler: async (request, reply) => {
+      try {
+        return reply.result.success(
+          '已提交审批',
+          await templateService.submit(request.params.id, {
+            submittedBy: operatorId(request)
+          })
+        );
+      } catch (err) {
+        return reply.result.fail(err.message || '操作失败');
+      }
+    }
+  });
+
   registerSecureRoute(fastify, {
     name: 'noticeTemplateReview',
-    alias: '模板审批',
+    alias: '审批模板',
     method: 'POST',
     url: '/templates/:id/:action',
     requireLogin: true,
-    requirePermission: NOTICE_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: NOTICE_PERMISSIONS.APPROVE.EXECUTE,
     schema: {
       params: {
         type: 'object',
         required: ['id', 'action'],
         properties: {
           id: { type: 'integer', minimum: 1 },
-          action: { type: 'string', enum: ['submit', 'publish', 'reject'] }
+          action: { type: 'string', enum: ['publish', 'reject'] }
         }
       },
       body: { type: 'object', properties: { note: { type: 'string', maxLength: 500 } } }
@@ -195,10 +231,11 @@ async function registerTemplateRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const { id, action } = request.params;
-        const options = { reviewedBy: operatorId(request), note: request.body?.note || '' };
-        if (action === 'submit') {
-          return reply.result.success('已提交审批', await templateService.submit(id));
-        }
+        const options = {
+          reviewedBy: operatorId(request),
+          note: request.body?.note || '',
+          allowSelfApproval: isSuperadmin(request)
+        };
         if (action === 'publish') {
           return reply.result.success('已发布', await templateService.publish(id, options));
         }

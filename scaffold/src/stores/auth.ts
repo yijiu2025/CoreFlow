@@ -229,6 +229,9 @@ export const useAuthStore = defineStore('auth', () => {
    * @returns 是否命中
    */
   function hasPermission(code: string | null | undefined): boolean {
+    // 全局超管在后台 UI 中默认拥有所有权限；服务端仍会执行自己的鉴权。
+    // 这样既不依赖会话里的权限快照是否已刷新，也不会让按钮因权限码前缀不一致而失效。
+    if (me.value?.roles?.includes('superadmin')) return true;
     return matchPermission(me.value?.permissions || [], code);
   }
 
