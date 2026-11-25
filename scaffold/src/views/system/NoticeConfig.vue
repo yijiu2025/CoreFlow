@@ -33,12 +33,10 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Send,
   Settings,
   Trash2,
-  Undo2,
   Users,
   X
 } from 'lucide-vue-next';
@@ -3257,13 +3255,6 @@ onMounted(async () => {
                   </td>
                   <td class="col-actions" @click.stop>
                     <button class="mg-row-action" type="button" @click="openBatchDetail(batch)">详情 <ChevronRight :size="14" /></button>
-                    <button v-if="batch.status === 'draft'" class="btn btn--ghost btn--sm" type="button" @click="continueDraft(batch)">继续编辑</button>
-                    <button v-if="batch.status === 'failed' || batch.summary.failed > 0" class="btn btn--ghost btn--sm" type="button" @click="doRetryBatch(batch)">
-                      <RotateCcw :size="14" /> 重发
-                    </button>
-                    <button v-if="!['cancelled', 'recalled'].includes(batch.status)" class="btn btn--ghost btn--sm notice-danger" type="button" @click="doRecallBatch(batch)">
-                      <Undo2 :size="14" /> 撤回
-                    </button>
                   </td>
                 </tr>
                 <tr v-if="!batchesLoading && batches.length === 0">
@@ -3398,24 +3389,23 @@ onMounted(async () => {
         </section>
       </div>
 
-      <!-- 批次二级详情：右侧玻璃抽屉 -->
-      <div v-if="selectedBatch" class="mg-drawer-mask" role="presentation" @click.self="closeBatchDetail">
-        <aside class="mg-drawer" role="dialog" aria-modal="true" :aria-label="`批次 ${selectedBatch.id} 详情`">
-          <header class="mg-drawer__head">
+      <!-- 批次二级详情：居中弹窗，与全局弹窗规范对齐 -->
+      <div v-if="selectedBatch" class="modal-mask" v-mask-close="closeBatchDetail">
+        <div class="modal modal--lg mg-batch-modal" role="dialog" aria-modal="true" :aria-label="`批次 ${selectedBatch.id} 详情`">
+          <header class="modal__head">
             <div>
-              <span class="mg-drawer__eyebrow">批次详情</span>
-              <h3>#{{ selectedBatch.id }} · {{ eventLabel(selectedBatch.eventCode) }}</h3>
-              <p>{{ batchSourceLabel(selectedBatch.source) }} · 创建于 {{ selectedBatch.createdAt ? formatTime(selectedBatch.createdAt) : '—' }}</p>
+              <span class="modal__title">#{{ selectedBatch.id }} · {{ eventLabel(selectedBatch.eventCode) }}</span>
+              <p class="mg-batch-modal__sub">{{ batchSourceLabel(selectedBatch.source) }} · 创建于 {{ selectedBatch.createdAt ? formatTime(selectedBatch.createdAt) : '—' }}</p>
             </div>
             <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="closeBatchDetail"><X :size="18" /></button>
           </header>
-          <div class="mg-drawer__body">
-            <div class="mg-drawer__status">
+          <div class="modal__body mg-batch-modal__body">
+            <div class="mg-batch-modal__status">
               <span :class="['tag', batchStatusMeta(selectedBatch.status).tag]">{{ batchStatusMeta(selectedBatch.status).label }}</span>
               <span v-if="selectedBatch.config.forcePopup" class="tag tag--info">强制弹窗</span>
               <span v-if="selectedBatch.status === 'pending_approval'" class="notice-pending-label">等待审批后投递</span>
             </div>
-            <div class="mg-drawer__facts">
+            <div class="mg-batch-modal__facts">
               <div><span>计划时间</span><strong>{{ selectedBatch.scheduledAt ? formatTime(selectedBatch.scheduledAt) : '即时发送' }}</strong></div>
               <div><span>发送渠道</span><strong>{{ channelLabels(selectedBatch.config.channels || []) || '按事件路由' }}</strong></div>
               <div><span>接收范围</span><strong>{{ selectedBatch.config.allUsers ? '全体正常用户' : `${selectedBatch.config.userIds?.length || 0} 位指定用户` }}</strong></div>
@@ -3423,33 +3413,33 @@ onMounted(async () => {
               <div><span>操作人</span><strong>{{ selectedBatch.createdBy ? `#${selectedBatch.createdBy}` : '—' }}</strong></div>
               <div><span>最近更新</span><strong>{{ selectedBatch.finishedAt ? formatTime(selectedBatch.finishedAt) : '—' }}</strong></div>
             </div>
-            <div class="mg-drawer__summary">
+            <div class="mg-batch-modal__summary">
               <div><span>合计</span><strong>{{ selectedBatch.summary.total }}</strong></div>
               <div><span>成功</span><strong class="is-ok">{{ selectedBatch.summary.sent }}</strong></div>
               <div><span>失败</span><strong class="is-fail">{{ selectedBatch.summary.failed }}</strong></div>
               <div><span>跳过</span><strong>{{ selectedBatch.summary.skipped }}</strong></div>
             </div>
-            <section class="mg-drawer__section">
+            <section class="mg-batch-modal__section">
               <header>发送变量</header>
-              <div v-if="selectedBatch.config.payload && Object.keys(selectedBatch.config.payload).length" class="mg-drawer__payload">
+              <div v-if="selectedBatch.config.payload && Object.keys(selectedBatch.config.payload).length" class="mg-batch-modal__payload">
                 <div v-for="(value, key) in selectedBatch.config.payload" :key="key">
                   <span>{{ key }}</span><code>{{ formatPayloadValue(value) }}</code>
                 </div>
               </div>
-              <p v-else class="mg-drawer__empty">该批次没有额外变量，正文来自所选模板与事件路由。</p>
+              <p v-else class="mg-batch-modal__empty">该批次没有额外变量，正文来自所选模板与事件路由。</p>
             </section>
           </div>
-          <footer class="mg-drawer__foot">
+          <footer class="modal__foot mg-batch-modal__foot">
             <button class="btn" type="button" @click="openBatchLogs(selectedBatch.id)">查看投递明细</button>
             <button class="btn" type="button" @click="openReceipt(selectedBatch.id); closeBatchDetail()">送达回执</button>
-            <span class="mg-drawer__spacer"></span>
+            <span class="mg-batch-modal__spacer"></span>
             <button v-if="selectedBatch.status === 'draft'" class="btn btn--primary" type="button" @click="continueDraft(selectedBatch); closeBatchDetail()">继续编辑</button>
             <button v-if="selectedBatch.status === 'draft'" class="btn" type="button" @click="doSendDraftBatch(selectedBatch); closeBatchDetail()">立即发送</button>
             <button v-if="selectedBatch.status === 'pending_approval' && canApprove" class="btn btn--primary" type="button" @click="openApprovals(); closeBatchDetail()">去审批</button>
             <button v-if="selectedBatch.status === 'failed' || selectedBatch.summary.failed > 0" class="btn" type="button" @click="doRetryBatch(selectedBatch); closeBatchDetail()">重发失败项</button>
             <button v-if="!['cancelled', 'recalled'].includes(selectedBatch.status)" class="btn btn--danger" type="button" @click="doRecallBatch(selectedBatch); closeBatchDetail()">撤回批次</button>
           </footer>
-        </aside>
+        </div>
       </div>
     </section>
 
@@ -5498,61 +5488,41 @@ onMounted(async () => {
 }
 .mg-batch-chip, .notice-batch-chip { color: var(--mauth-primary); }
 
-/* 详情抽屉：磨砂遮罩 + 右侧珍珠面板 */
-.mg-drawer-mask {
-  position: fixed; inset: 0; z-index: 65;
-  display: flex; justify-content: flex-end;
-  background: color-mix(in srgb, var(--mauth-bg) 38%, transparent);
-  backdrop-filter: blur(4px) saturate(115%);
-  -webkit-backdrop-filter: blur(4px) saturate(115%);
-  animation: mask-in .16s var(--ease-out) both;
-}
-.mg-drawer {
-  display: flex; flex-direction: column;
-  width: min(560px, 100%); height: 100%;
-  border-left: 1px solid color-mix(in srgb, #fff 60%, var(--mauth-border));
+/* 批次详情弹窗：复用全局 modal，珍珠玻璃拟态只做外观，不碰宽度/动画 */
+.mg-batch-modal {
   background:
     radial-gradient(120% 55% at 100% 0%, color-mix(in srgb, var(--mauth-primary) 9%, transparent), transparent 62%),
-    color-mix(in srgb, var(--mauth-surface) 90%, transparent);
-  box-shadow: var(--e3), inset 1px 0 0 color-mix(in srgb, #fff 48%, transparent);
-  backdrop-filter: blur(24px) saturate(1.16);
-  -webkit-backdrop-filter: blur(24px) saturate(1.16);
-  animation: drawer-in .22s var(--ease-out) both;
+    var(--mauth-modal-bg, var(--mauth-surface));
+  box-shadow: var(--e3), inset 0 1px 0 color-mix(in srgb, #fff 48%, transparent);
 }
-@keyframes drawer-in { from { transform: translateX(18px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
-.mg-drawer__head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
-  padding: 20px 22px 15px; border-bottom: 1px solid var(--mauth-border);
-}
-.mg-drawer__eyebrow { color: var(--mauth-primary); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; }
-.mg-drawer__head h3 { margin: 4px 0 3px; font-size: 17px; font-weight: 650; }
-.mg-drawer__head p { margin: 0; color: var(--mauth-text-soft); font-size: 11.5px; }
-.mg-drawer__body { flex: 1; overflow-y: auto; padding: 16px 22px 22px; }
-.mg-drawer__status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
-.mg-drawer__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }
-.mg-drawer__facts > div { display: grid; gap: 5px; min-width: 0; padding: 11px 13px; background: color-mix(in srgb, var(--mauth-surface) 88%, transparent); }
-.mg-drawer__facts span { color: var(--mauth-text-faint); font-size: 10.5px; }
-.mg-drawer__facts strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
-.mg-drawer__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
-.mg-drawer__summary > div { display: grid; gap: 4px; padding: 11px 10px; border: 1px solid color-mix(in srgb, #fff 50%, var(--mauth-border)); border-radius: 11px; background: color-mix(in srgb, var(--mauth-surface-2) 45%, transparent); text-align: center; }
-.mg-drawer__summary span { color: var(--mauth-text-soft); font-size: 10.5px; }
-.mg-drawer__summary strong { font-size: 18px; font-weight: 650; }
-.mg-drawer__summary .is-ok { color: #1f9254; }
-.mg-drawer__summary .is-fail { color: var(--mauth-danger); }
-.mg-drawer__section { margin-top: 18px; }
-.mg-drawer__section > header { margin-bottom: 8px; color: var(--mauth-text-soft); font-size: 12px; font-weight: 600; }
-.mg-drawer__payload { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--mauth-border); border-radius: 11px; background: color-mix(in srgb, var(--mauth-surface-2) 38%, transparent); }
-.mg-drawer__payload > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 11.5px; }
-.mg-drawer__payload span { color: var(--mauth-text-faint); }
-.mg-drawer__payload code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 11px; }
-.mg-drawer__empty { margin: 0; padding: 11px 12px; border: 1px dashed var(--mauth-border); border-radius: 11px; color: var(--mauth-text-faint); font-size: 11.5px; }
-.mg-drawer__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--mauth-border); background: color-mix(in srgb, var(--mauth-surface) 70%, transparent); }
-.mg-drawer__spacer { flex: 1; }
+.mg-batch-modal__sub { margin: 3px 0 0; color: var(--mauth-text-soft); font-size: 11.5px; }
+.mg-batch-modal__body { padding: 18px; }
+.mg-batch-modal__status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mg-batch-modal__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }
+.mg-batch-modal__facts > div { display: grid; gap: 5px; min-width: 0; padding: 11px 13px; background: color-mix(in srgb, var(--mauth-surface) 88%, transparent); }
+.mg-batch-modal__facts span { color: var(--mauth-text-faint); font-size: 10.5px; }
+.mg-batch-modal__facts strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.mg-batch-modal__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.mg-batch-modal__summary > div { display: grid; gap: 4px; padding: 11px 10px; border: 1px solid color-mix(in srgb, #fff 50%, var(--mauth-border)); border-radius: 11px; background: color-mix(in srgb, var(--mauth-surface-2) 45%, transparent); text-align: center; }
+.mg-batch-modal__summary span { color: var(--mauth-text-soft); font-size: 10.5px; }
+.mg-batch-modal__summary strong { font-size: 18px; font-weight: 650; }
+.mg-batch-modal__summary .is-ok { color: #1f9254; }
+.mg-batch-modal__summary .is-fail { color: var(--mauth-danger); }
+.mg-batch-modal__section { margin-top: 2px; }
+.mg-batch-modal__section > header { margin-bottom: 8px; color: var(--mauth-text-soft); font-size: 12px; font-weight: 600; }
+.mg-batch-modal__payload { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--mauth-border); border-radius: 11px; background: color-mix(in srgb, var(--mauth-surface-2) 38%, transparent); }
+.mg-batch-modal__payload > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 11.5px; }
+.mg-batch-modal__payload span { color: var(--mauth-text-faint); }
+.mg-batch-modal__payload code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 11px; }
+.mg-batch-modal__empty { margin: 0; padding: 11px 12px; border: 1px dashed var(--mauth-border); border-radius: 11px; color: var(--mauth-text-faint); font-size: 11.5px; }
+.mg-batch-modal__foot { flex-wrap: wrap; }
+.mg-batch-modal__spacer { flex: 1; }
 
 @media (max-width: 900px) {
   .mg-switcher__hint { display: none; }
   .mg-panel__head { align-items: flex-start; flex-direction: column; }
-  .mg-drawer__facts { grid-template-columns: 1fr; }
-  .mg-drawer__foot { justify-content: flex-end; }
+  .mg-batch-modal__facts { grid-template-columns: 1fr; }
+  .mg-batch-modal__summary { grid-template-columns: repeat(2, 1fr); }
+  .mg-batch-modal__foot { justify-content: flex-end; }
 }
 </style>
