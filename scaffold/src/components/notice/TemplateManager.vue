@@ -333,9 +333,15 @@ defineExpose({ refresh: refreshList });
   color: var(--mauth-text-faint); font-size: 12px;
 }
 
-/* 头部操作区：按钮不参与 flex 收缩，「新建模板」必须横排完整显示，不被挤成竖排 */
-.panel__head > .filterbar__actions { flex: 0 0 auto; gap: 8px; }
-.panel__head > .filterbar__actions .select { flex: 0 0 auto; min-width: 104px; }
+/* 头部操作区：标题与筛选组可换行；筛选框不继承全局 width:100%，否则撑满容器把按钮挤出右边界 */
+.panel__head { flex-wrap: wrap; row-gap: 8px; }
+.panel__head > .filterbar__actions { flex: 0 1 auto; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.panel__head > .filterbar__actions .select {
+  flex: 0 0 auto;
+  width: auto;            /* 🔴 覆盖全局 .select { width: 100% } */
+  min-width: 104px;
+  max-width: 160px;
+}
 .panel__head > .filterbar__actions .btn {
   flex: 0 0 auto;
   min-width: max-content;
