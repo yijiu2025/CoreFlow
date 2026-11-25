@@ -11,9 +11,11 @@
  *   · 库里查到的只填空缺，绝不覆盖调用方
  *   · 任一查询失败都降级为空对象，不让"补变量"把主投递链路搞崩
  *
- * 🔴 app 口径：当前注册链路把 UserRole.app_id 硬编码为 'GLOBAL'，系统里还没有
- *    "用户从哪个子应用注册"的字段。因此 `appId` 如实给出库值 `GLOBAL`，
- *    `app` 只做展示映射。要支持真实来源需先加字段并改注册链路（本轮不做）。
+ * 🔴 app 口径：注册到系统本身的用户没有具体 app 授权（无 UserRole 记录），
+ *    此时 `appId` 兜底为 `GLOBAL`、`app` 兜底为「全局」。这一步是必须的：
+ *    渲染层遇到 payload 里缺失的变量会直接抛「模板变量缺失」，不兜底会让
+ *    注册欢迎邮件（主题含 {{app}}）在无具体 app 时整封发不出去。
+ *    要支持真实来源需先加字段并改注册链路（本轮不做）。
  *
  * @author yijiu2025
  * @since 2026-11-24
@@ -80,11 +82,10 @@ async function resolveUserVariables(userId, userRow = null) {
     if (plain.dept) result.dept = plain.dept;
   }
 
-  const appId = String(plain.appId || '');
-  if (appId) {
-    result.appId = appId;
-    result.app = APP_LABELS[appId] || appId;
-  }
+  // 🔴 无具体 app 授权也要给确定值，否则 {{app}} 渲染抛错 → 整封欢迎邮件发不出去
+  const appId = String(plain.appId || 'GLOBAL');
+  result.appId = appId;
+  result.app = APP_LABELS[appId] || appId;
 
   return result;
 }

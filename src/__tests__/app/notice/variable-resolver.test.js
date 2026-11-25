@@ -83,7 +83,21 @@ describe('resolveUserVariables', () => {
     const vars = await resolveUserVariables(7);
     expect(vars.username).toBe('张三');
     expect(vars.dept).toBeUndefined();
-    expect(vars.app).toBeUndefined();
+    // 无具体 app 授权时也必须兜底，否则 {{app}} 渲染抛错、欢迎邮件发不出去
+    expect(vars.appId).toBe('GLOBAL');
+    expect(vars.app).toBe('全局');
+  });
+
+  it('无具体 app 授权（无 UserRole）时兜底 app/appId，{{app}} 渲染不抛错', async () => {
+    state.shouldThrow = false;
+    state.enriched = { ...baseRow }; // 模拟注册到系统本身：没有 appId
+    const vars = await resolveUserVariables(7);
+    expect(vars.appId).toBe('GLOBAL');
+    expect(vars.app).toBe('全局');
+
+    // 用真实渲染层验证：缺失变量会抛错，兜底后应正常渲染
+    const { renderTemplate } = await import('../../../app/notice/services/template.service.js');
+    expect(renderTemplate('欢迎加入 {{app}}，{{username}}！', vars)).toBe('欢迎加入 全局，张三！');
   });
 });
 
