@@ -13,6 +13,17 @@ const noticeConfig = {
   description: '统一通知服务中心，负责邮件、钉钉、微信等多种通道的配置与下发',
 
   /**
+   * 启动期注册通知域的事件订阅（user.created / user.app_authorized …）。
+   *
+   * 用动态 import 是为了让 config.js 保持"纯元数据"：loader 读它时只拿配置，
+   * 真正加载投递服务推迟到 init 执行（此时 DB 与模型已就绪）。
+   */
+  init: async function registerNoticeEventBus() {
+    const { registerNoticeEventHandlers } = await import('./services/event-bus.service.js');
+    registerNoticeEventHandlers();
+  },
+
+  /**
    * 默认角色：**显式不自动授予**
    *
    * 本应用只有一个 `notice_admin`(rank 60)，任何"默认角色"都等于把管理员发给

@@ -28,9 +28,6 @@
 import { registerSecureRoute } from '../../../guard.js';
 import { directLogin, confirmDirectConsent, verifyEmailLogin } from '../../../../app/oauth21/services/login.service.js';
 import { loginSchema, consentConfirmSchema, verifyEmailLoginSchema } from '../schemas/login.js';
-import ClientDao from '../../../../app/oauth21/dao/client.dao.js';
-import { getStore } from '../../../../framework/persistence/redis/index.js';
-import { triggerAppAuthorizationNotice } from '../../../notice/v1/triggers.js';
 
 function registerLoginRoutes(fastify) {
   // POST /login — 标准直接登录
@@ -68,28 +65,7 @@ function registerLoginRoutes(fastify) {
     method: 'POST',
     url: '/login/consent/confirm',
     schema: consentConfirmSchema,
-    // 先取 consent session（service 成功后会删掉它），确认成功后发该 app 的欢迎邮件。
-    // 只在 result.code === 200 时触发：指纹不符/客户端不存在等失败分支不能发欢迎。
-    handler: async (request, reply) => {
-      let session = null;
-      try {
-        session = await getStore('consent_session').get(request.body?.consentKey);
-      } catch {
-        /* 取 session 只为附加通知；失败交给 service 正常处理 */
-      }
-      const result = await confirmDirectConsent(request, reply, fastify);
-      if (result?.code === 200 && session?.uid && session.clientId) {
-        let app = session.clientId;
-        try {
-          const client = await ClientDao.findById(session.clientId);
-          app = client?.client_name || app;
-        } catch {
-          /* 应用展示名拿不到就退回 client_id，绝不因通知影响授权 */
-        }
-        await triggerAppAuthorizationNotice({ uid: session.uid, appId: session.clientId, app });
-      }
-      return result;
-    }
+    handler: (request, reply) => confirmDirectConsent(request, reply, fastify)
   });
 
   // POST /login/verify-email — 邮箱二次验证登录（环境异常后二次确认）

@@ -22,7 +22,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { logRegister, logAuditEvent } from '../../../framework/security/auth/index.js';
 import '../../../app/user/permission/roles.js'; // 导入即可触发底层的 defineRoles() 注册机制
 import { createLogger } from '../../../framework/support/log/index.js';
-import { triggerWelcomeNotice } from '../notice/v1/triggers.js';
+import { emit } from '../../../framework/support/events/index.js';
 
 const log = createLogger('api.user.v1.open');
 
@@ -116,8 +116,9 @@ async function registerOpenRoutes(fastify) {
           userId: user?.id,
           success: true
         });
-        // 欢迎邮件：变量由投递层按 userId 自动查库补齐，调用方不用知道模板里写了哪些 {{key}}
-        await triggerWelcomeNotice(user);
+        // 欢迎邮件走事件总线：本层只广播编码与用户标识，不知道模板/投递细节。
+        // 不 await —— 通知失败不能拖慢或改变注册结果（订阅者异常由 bus 吞掉）。
+        void emit('user.created', { userId: user?.id, uid: user?.uid });
         // L5：字段最小化，注册只返回成功标识，uid/email 等登录后从 user 信息接口取
         return reply.result.success('注册成功', {
           username: user?.username

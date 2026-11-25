@@ -853,6 +853,26 @@ class NoticeCenterDao {
     return rows.map(row => Number(row.id));
   }
 
+  /**
+   * 按对外 uid 反查数字 userId（事件总线投递用）
+   *
+   * 事件发布方只握有 OAuth 语义的 uid，而通知投递要数字主键。放在通知 DAO 里
+   * 解析，业务侧就不必为了发通知而 import user 域 —— 两边只通过事件总线耦合。
+   *
+   * @param {string} uid 对外用户标识
+   * @returns {Promise<number|null>} 数字主键；查不到返回 null
+   */
+  async findUserIdByUid(uid) {
+    if (!uid) return null;
+    try {
+      const User = getModel('User');
+      const user = await User.findOne({ where: { uid }, attributes: ['id'] });
+      return user ? Number(user.id) || null : null;
+    } catch {
+      return null;
+    }
+  }
+
   async findUserContacts(userIds) {
     if (!Array.isArray(userIds) || userIds.length === 0) return [];
     const User = getModel('User');

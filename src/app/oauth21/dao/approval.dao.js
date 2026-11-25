@@ -13,11 +13,22 @@ import {
   getDeclaredDefaultRole
 } from '../../../framework/security/pbac/index.js';
 import { createLogger } from '../../../framework/support/log/index.js';
+import { emit } from '../../../framework/support/events/index.js';
 
 const log = createLogger('app.oauth21.approval');
 
 /** 获取 OauthApproval 模型 (延迟加载) */
 const getOauthApproval = () => getModel('OauthApproval');
+
+/** 应用展示名：欢迎邮件里要写「管理后台」而不是裸 client_id */
+async function resolveClientName(appId) {
+  try {
+    const row = await getModel('OauthClient').findByPk(appId);
+    return row?.client_name || appId;
+  } catch {
+    return appId;
+  }
+}
 
 /**
  * 解析某应用的默认普通角色
@@ -189,6 +200,23 @@ class ApprovalDao {
       await grantDefaultRole({ sub: userSub, appId, transaction: t });
 
       await t.commit();
+
+      /*
+       * 🔴 首次授权才广播（created=true）：令牌签发流程每次都会调 saveApproval，
+       *    若在那里发就会每次登录都收到一封「欢迎使用 X」。放在唯一入口且只在首次，
+       *    同时覆盖 consent、skip_consent 静默授权等所有授权路径。
+       *
+       * emit 不 await：通知是附加动作，bus 内部会吞掉订阅者异常，
+       * 绝不让 SMTP 抖动改变授权结果。
+       */
+      if (created) {
+        void emit('user.app_authorized', {
+          uid: userSub,
+          appId,
+          app: await resolveClientName(appId)
+        });
+      }
+
       return approval;
     } catch (error) {
       await t.rollback();

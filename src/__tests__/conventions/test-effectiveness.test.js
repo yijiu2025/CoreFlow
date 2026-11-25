@@ -47,6 +47,12 @@ const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '__snapshots__']);
  * 不代表它们失效。新增条目必须写明理由 —— 不允许把「纯常量自测」塞进来。
  */
 const STRUCTURAL_GUARD_WHITELIST = new Map([
+  [
+    'conventions/import-resolution.test.js',
+    '扫描 src/** 的相对 import 说明符并按 Node 解析规则对账真实文件 —— ' +
+      '断言对象是"路径能否解析"，import 模块只能验证它自己能加载，覆盖不到别的文件的坏路径' +
+      '（2026-11-25 启动事故：全量 Jest 绿但 open.js 路径少一层导致真启动失败）'
+  ],
   ['conventions/export-placement.test.js', 'AST 校验 export 位置/形式，读源码而非 import 被测模块'],
   ['conventions/node-redis-v5-commands.test.js', '扫描源码文本校验 node-redis v5 命令名'],
   ['conventions/app-isolation.test.js', '扫描源码 import 语句校验跨应用边界'],
