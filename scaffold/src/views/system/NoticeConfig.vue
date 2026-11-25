@@ -133,6 +133,16 @@ const isSuperadmin = computed(() => auth.me?.roles?.includes('superadmin') === t
 const canApprove = computed(() => auth.hasPermission('notice:approve') || isSuperadmin.value);
 const approvalCount = ref(0);
 
+/** 发送管理分两层：任务表是一级，投递明细是独立二级视图，批次详情走右侧抽屉 */
+type ManagementView = 'tasks' | 'logs';
+const managementView = ref<ManagementView>('tasks');
+const selectedBatch = ref<NoticeBatchRow | null>(null);
+const BATCH_SOURCE_LABELS: Record<string, string> = {
+  direct: '直接发送',
+  draft: '草稿发送',
+  schedule: '定时发送'
+};
+
 /** 主导航按用户任务组织；审批仍在独立审批页面。 */
 const tabs = computed(() => [
   ...(canSend.value || canConfigRead.value || canApprove.value ? [{ key: 'overview' as const, label: '工作台' }] : []),
@@ -1198,15 +1208,57 @@ function resetLogFilters(): void {
   resetLogPage();
 }
 
-/** 从批次行下钻到投递明细 */
+/** 从批次行下钻到投递明细（切到二级视图，不再混排） */
 function filterLogsByBatch(batchId: number): void {
   logBatchId.value = batchId;
   logSource.value = '';
   logStatus.value = '';
+  managementView.value = 'logs';
+  selectedBatch.value = null;
   resetLogPage();
-  void nextTick(() => {
-    document.getElementById('notice-delivery-logs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
+}
+
+function switchManagementView(view: ManagementView): void {
+  managementView.value = view;
+  if (view === 'logs') void loadLogs();
+}
+
+function batchSourceLabel(source: string): string {
+  return BATCH_SOURCE_LABELS[source] || source || '未知来源';
+}
+
+/** 投递成功率：只用于列表里的迷你进度条，不改变任何筛选口径 */
+function batchSuccessRate(batch: NoticeBatchRow): number {
+  const total = batch.summary.total || batch.summary.sent + batch.summary.failed + batch.summary.skipped;
+  if (!total) return 0;
+  return Math.max(0, Math.min(100, Math.round(batch.summary.sent / total * 100)));
+}
+
+function formatPayloadValue(value: unknown): string {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+function openBatchDetail(batch: NoticeBatchRow): void {
+  selectedBatch.value = batch;
+}
+
+function closeBatchDetail(): void {
+  selectedBatch.value = null;
+}
+
+/** 投递明细里点批次号：若当前页恰好有该批次则直接展开详情 */
+function openBatchById(batchId: number): void {
+  const found = batches.value.find(item => item.id === batchId);
+  if (found) openBatchDetail(found);
+  else filterLogsByBatch(batchId);
+}
+
+/** 从详情抽屉跳到该批次的投递明细 */
+function openBatchLogs(batchId: number): void {
+  filterLogsByBatch(batchId);
+  void nextTick(() => document.getElementById('notice-log-view')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 
 /** 时间显示（后端给 ISO，转本地格式；解析失败原样返回） */
@@ -1794,6 +1846,7 @@ async function submitSchedule(): Promise<void> {
 /** 从发送页跳到记录页核对本次投递结果 */
 function goSendLogs(): void {
   tab.value = 'management';
+  managementView.value = 'logs';
   void loadLogs();
 }
 
@@ -3113,303 +3166,291 @@ onMounted(async () => {
       </footer>
     </section>
 
-    <!-- 发送管理：批次按状态处理，投递明细仅对记录权限开放 -->
-    <section v-if="tab === 'management'" class="panel">
-      <template v-if="canConfigRead">
-      <header id="notice-delivery-logs" class="panel__head">
-        <span class="panel__title">投递明细</span>
-        <span class="notice-note">共 {{ logTotal }} 条；失败原因见「错误」列</span>
-        <div class="filterbar__actions">
-          <button
-            v-if="logBatchId"
-            class="btn btn--sm notice-batch-chip"
-            type="button"
-            title="清除批次筛选"
-            @click="logBatchId = null; resetLogPage()"
-          >
-            批次 #{{ logBatchId }} <X :size="13" />
+    <!-- 发送管理：任务表与投递明细分层；点击批次进入二级详情 -->
+    <section v-if="tab === 'management'" class="mg-workspace">
+      <header class="mg-switcher">
+        <div class="mg-switcher__tabs" role="tablist" aria-label="发送管理视图">
+          <button type="button" role="tab" :aria-selected="managementView === 'tasks'"
+            :class="{ 'is-on': managementView === 'tasks' }" @click="managementView = 'tasks'">
+            <ClipboardCheck :size="15" /> 发送任务 <b>{{ batchTotal }}</b>
           </button>
-          <button v-if="hasLogFilters" class="btn btn--sm" type="button" @click="resetLogFilters">重置筛选</button>
-          <select v-model="logStatus" class="select notice-filter" @change="resetLogPage">
-            <option value="">全部状态</option>
-            <option value="sent">成功</option>
-            <option value="failed">失败</option>
-          </select>
-          <select v-model="logSource" class="select notice-filter" aria-label="按来源筛选" @change="resetLogPage">
-            <option value="manual">手动发送（默认）</option>
-            <option value="auto">自动发送</option>
-            <option value="module">相关模块</option>
-            <option value="">全部</option>
-          </select>
-          <select v-model="logChannel" class="select notice-filter" aria-label="按渠道筛选" @change="resetLogPage">
-            <option value="">全部渠道</option>
-            <option v-for="item in channels" :key="item.id" :value="item.id">{{ item.label }}</option>
-          </select>
-          <select v-model="logEventCode" class="select notice-filter" aria-label="按事件筛选" @change="resetLogPage">
-            <option value="">全部事件</option>
-            <option v-for="item in events" :key="item.code" :value="item.code">{{ item.label }}</option>
-          </select>
-          <button class="btn btn--sm" type="button" title="仅导出当前页，导出范围与上方筛选一致" @click="exportLogsCsv">
-            <Download :size="15" /> 导出当前页
+          <button v-if="canConfigRead" type="button" role="tab" :aria-selected="managementView === 'logs'"
+            :class="{ 'is-on': managementView === 'logs' }" @click="switchManagementView('logs')">
+            <FileText :size="15" /> 投递明细 <b>{{ logTotal }}</b>
           </button>
         </div>
+        <span class="mg-switcher__hint">{{ managementView === 'tasks'
+          ? '点击批次查看完整详情，再决定重发、撤回或回执'
+          : '按来源、渠道、事件筛选逐条投递结果' }}</span>
       </header>
-      <p class="notice-log-scope">当前范围：{{ logFilterSummary }}；导出仅包含当前页 {{ logs.length }} 条</p>
 
-      <div class="notice-stats">
-        <div class="notice-stat">
-          <span>总投递</span>
-          <strong>{{ stats?.total ?? '—' }}</strong>
-        </div>
-        <div class="notice-stat">
-          <span>成功</span>
-          <strong>{{ stats?.sent ?? '—' }}</strong>
-        </div>
-        <div class="notice-stat">
-          <span>失败</span>
-          <strong>{{ stats?.failed ?? '—' }}</strong>
-        </div>
-        <div class="notice-stat">
-          <span>已读率</span>
-          <strong>{{ readRateText }}</strong>
-        </div>
-        <div class="notice-stat">
-          <span>邮件打开率</span>
-          <strong>{{ openRateText }}</strong>
-        </div>
-        <div class="notice-stat">
-          <span>邮件点击率</span>
-          <strong>{{ clickRateText }}</strong>
-        </div>
-        <div class="notice-stats__range" role="group" aria-label="统计时间范围">
-          <button type="button" :class="{ 'is-on': statsDays === 7 }" @click="setStatsDays(7)">近 7 天</button>
-          <button type="button" :class="{ 'is-on': statsDays === 30 }" @click="setStatsDays(30)">近 30 天</button>
-        </div>
+      <!-- 一级视图：发送任务 -->
+      <div v-if="managementView === 'tasks'" class="mg-stack">
+        <section v-if="canSend" class="mg-panel">
+          <header class="mg-panel__head">
+            <div class="mg-panel__title">
+              <span class="mg-panel__eyebrow">发送任务</span>
+              <h3>批次总览</h3>
+              <p>共 {{ batchTotal }} 个批次；点击任意一行展开详情</p>
+            </div>
+            <div class="filterbar__actions">
+              <select v-model="batchStatus" class="select notice-filter" aria-label="按批次状态筛选" @change="resetBatchPage">
+                <option value="">全部状态</option>
+                <option v-for="(meta, key) in BATCH_STATUS_META" :key="key" :value="key">{{ meta.label }}</option>
+              </select>
+            </div>
+          </header>
+          <div class="table-wrap">
+            <table class="table table--plain-head mg-table">
+              <colgroup>
+                <col style="width: 15%" />
+                <col style="width: 12%" />
+                <col style="width: 22%" />
+                <col style="width: 15%" />
+                <col style="width: 18%" />
+                <col style="width: 18%" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>
+                    <button class="th-sort" type="button" @click="toggleBatchSort('id')">
+                      批次{{ batchSortBy === 'id' ? (batchSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
+                    </button>
+                  </th>
+                  <th>
+                    <button class="th-sort" type="button" @click="toggleBatchSort('status')">
+                      状态{{ batchSortBy === 'status' ? (batchSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
+                    </button>
+                  </th>
+                  <th>事件 / 渠道</th>
+                  <th>
+                    <button class="th-sort" type="button" @click="toggleBatchSort('scheduledAt')">
+                      计划时间{{ batchSortBy === 'scheduledAt' ? (batchSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
+                    </button>
+                  </th>
+                  <th>投递概况</th>
+                  <th class="col-actions">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="batch in batches" :key="batch.id" class="mg-task-row" tabindex="0"
+                  @click="openBatchDetail(batch)" @keydown.enter="openBatchDetail(batch)">
+                  <td>
+                    <span class="mg-task-id">#{{ batch.id }}</span>
+                    <span class="mg-task-sub">{{ batchSourceLabel(batch.source) }} · {{ batch.createdAt ? formatTime(batch.createdAt) : '—' }}</span>
+                  </td>
+                  <td>
+                    <span :class="['tag', batchStatusMeta(batch.status).tag]">
+                      {{ batchStatusMeta(batch.status).label }}
+                    </span>
+                  </td>
+                  <td>
+                    <strong class="mg-task-event">{{ eventLabel(batch.eventCode) }}</strong>
+                    <span class="mg-task-sub">{{ channelLabels(batch.config.channels || []) || '按事件路由' }}</span>
+                  </td>
+                  <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '即时发送' }}</td>
+                  <td>
+                    <div class="mg-progress">
+                      <span class="mg-progress__bar"><i :style="{ width: batchSuccessRate(batch) + '%' }"></i></span>
+                      <span class="mg-progress__text">{{ batch.summary.sent }} 成功 · {{ batch.summary.failed }} 失败 · {{ batch.summary.skipped }} 跳过</span>
+                    </div>
+                  </td>
+                  <td class="col-actions" @click.stop>
+                    <button class="mg-row-action" type="button" @click="openBatchDetail(batch)">详情 <ChevronRight :size="14" /></button>
+                    <button v-if="batch.status === 'draft'" class="btn btn--ghost btn--sm" type="button" @click="continueDraft(batch)">继续编辑</button>
+                    <button v-if="batch.status === 'failed' || batch.summary.failed > 0" class="btn btn--ghost btn--sm" type="button" @click="doRetryBatch(batch)">
+                      <RotateCcw :size="14" /> 重发
+                    </button>
+                    <button v-if="!['cancelled', 'recalled'].includes(batch.status)" class="btn btn--ghost btn--sm notice-danger" type="button" @click="doRecallBatch(batch)">
+                      <Undo2 :size="14" /> 撤回
+                    </button>
+                  </td>
+                </tr>
+                <tr v-if="!batchesLoading && batches.length === 0">
+                  <td colspan="6" class="table-empty-cell">
+                    <div class="table-empty">
+                      <FileText :size="24" aria-hidden="true" />
+                      <p class="table-empty__title">还没有发送批次</p>
+                      <span class="table-empty__sub">立即发送、存草稿或定时发送都会在这里留下批次</span>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <footer class="notice-pager">
+            <span class="notice-note">第 {{ batchPage }} / {{ batchPages }} 页</span>
+            <div class="notice-pager__actions">
+              <button class="btn btn--sm" type="button" :disabled="batchPage <= 1 || batchesLoading" @click="gotoBatchPage(batchPage - 1)">上一页</button>
+              <button class="btn btn--sm" type="button" :disabled="batchPage >= batchPages || batchesLoading" @click="gotoBatchPage(batchPage + 1)">下一页</button>
+            </div>
+          </footer>
+        </section>
       </div>
-      </template>
 
-      <template v-if="canSend">
-      <div class="panel__head notice-batch__head">
-        <span class="panel__title">发送任务</span>
-        <span class="notice-note">共 {{ batchTotal }} 个批次</span>
-        <div class="filterbar__actions">
-          <select v-model="batchStatus" class="select notice-filter" aria-label="按批次状态筛选" @change="resetBatchPage">
-            <option value="">全部状态</option>
-            <option v-for="(meta, key) in BATCH_STATUS_META" :key="key" :value="key">{{ meta.label }}</option>
-          </select>
-        </div>
+      <!-- 二级视图：投递明细（独立成页，不再与任务表混排） -->
+      <div v-else-if="canConfigRead" id="notice-log-view" class="mg-stack">
+        <section class="mg-panel">
+          <header class="mg-panel__head mg-panel__head--wrap">
+            <div class="mg-panel__title">
+              <span class="mg-panel__eyebrow">投递明细</span>
+              <h3>逐条投递记录</h3>
+              <p>当前范围：{{ logFilterSummary }}；导出仅包含当前页 {{ logs.length }} 条</p>
+            </div>
+            <div class="filterbar__actions">
+              <button v-if="logBatchId" class="btn btn--sm mg-batch-chip" type="button" title="清除批次筛选" @click="logBatchId = null; resetLogPage()">
+                批次 #{{ logBatchId }} <X :size="13" />
+              </button>
+              <button v-if="hasLogFilters" class="btn btn--sm" type="button" @click="resetLogFilters">重置筛选</button>
+              <select v-model="logStatus" class="select notice-filter" @change="resetLogPage">
+                <option value="">全部状态</option>
+                <option value="sent">成功</option>
+                <option value="failed">失败</option>
+              </select>
+              <select v-model="logSource" class="select notice-filter" aria-label="按来源筛选" @change="resetLogPage">
+                <option value="manual">手动发送（默认）</option>
+                <option value="auto">自动发送</option>
+                <option value="module">相关模块</option>
+                <option value="">全部</option>
+              </select>
+              <select v-model="logChannel" class="select notice-filter" aria-label="按渠道筛选" @change="resetLogPage">
+                <option value="">全部渠道</option>
+                <option v-for="item in channels" :key="item.id" :value="item.id">{{ item.label }}</option>
+              </select>
+              <select v-model="logEventCode" class="select notice-filter" aria-label="按事件筛选" @change="resetLogPage">
+                <option value="">全部事件</option>
+                <option v-for="item in events" :key="item.code" :value="item.code">{{ item.label }}</option>
+              </select>
+              <button class="btn btn--sm" type="button" title="仅导出当前页，导出范围与上方筛选一致" @click="exportLogsCsv">
+                <Download :size="15" /> 导出当前页
+              </button>
+            </div>
+          </header>
+
+          <div class="notice-stats mg-stats">
+            <div class="notice-stat"><span>总投递</span><strong>{{ stats?.total ?? '—' }}</strong></div>
+            <div class="notice-stat"><span>成功</span><strong>{{ stats?.sent ?? '—' }}</strong></div>
+            <div class="notice-stat"><span>失败</span><strong>{{ stats?.failed ?? '—' }}</strong></div>
+            <div class="notice-stat"><span>已读率</span><strong>{{ readRateText }}</strong></div>
+            <div class="notice-stat"><span>邮件打开率</span><strong>{{ openRateText }}</strong></div>
+            <div class="notice-stat"><span>邮件点击率</span><strong>{{ clickRateText }}</strong></div>
+            <div class="notice-stats__range" role="group" aria-label="统计时间范围">
+              <button type="button" :class="{ 'is-on': statsDays === 7 }" @click="setStatsDays(7)">近 7 天</button>
+              <button type="button" :class="{ 'is-on': statsDays === 30 }" @click="setStatsDays(30)">近 30 天</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="table table--plain-head mg-table">
+              <colgroup>
+                <col style="width: 14%" />
+                <col style="width: 14%" />
+                <col style="width: 10%" />
+                <col style="width: 18%" />
+                <col style="width: 8%" />
+                <col style="width: 10%" />
+                <col style="width: 26%" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th><button class="th-sort" type="button" @click="toggleLogSort('createdAt')">时间{{ logSortBy === 'createdAt' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}</button></th>
+                  <th><button class="th-sort" type="button" @click="toggleLogSort('eventCode')">事件{{ logSortBy === 'eventCode' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}</button></th>
+                  <th><button class="th-sort" type="button" @click="toggleLogSort('channel')">渠道{{ logSortBy === 'channel' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}</button></th>
+                  <th>接收人</th>
+                  <th>批次</th>
+                  <th><button class="th-sort" type="button" @click="toggleLogSort('status')">状态{{ logSortBy === 'status' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}</button></th>
+                  <th>错误</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="log in logs" :key="log.id">
+                  <td class="mono">{{ formatTime(log.createdAt) }}</td>
+                  <td>{{ log.eventLabel }}</td>
+                  <td>{{ log.channelLabel }}</td>
+                  <td :title="log.target || ''">{{ log.target || '—' }}</td>
+                  <td>
+                    <button v-if="log.batchId && canSend" class="linkbtn linkbtn--cell" type="button"
+                      :title="`查看批次 ${log.batchId}`" @click="openBatchById(log.batchId!)">#{{ log.batchId }}</button>
+                    <span v-else>{{ log.batchId ? `#${log.batchId}` : '—' }}</span>
+                  </td>
+                  <td><span :class="['tag', log.status === 'sent' ? 'tag--ok' : 'tag--off']">{{ log.status === 'sent' ? '成功' : '失败' }}</span></td>
+                  <td class="notice-log__error" :title="log.error || ''">{{ log.error || '—' }}</td>
+                </tr>
+                <tr v-if="!logsLoading && logs.length === 0">
+                  <td :colspan="logColumns" class="table-empty-cell">
+                    <div class="table-empty">
+                      <FileText :size="24" aria-hidden="true" />
+                      <p class="table-empty__title">没有发送记录</p>
+                      <span class="table-empty__sub">投递成功或失败都会在这里留痕；切换筛选条件试试</span>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <footer class="notice-pager">
+            <span class="notice-note">第 {{ logPage }} / {{ logPages }} 页</span>
+            <div class="notice-pager__actions">
+              <button class="btn btn--sm" type="button" :disabled="logPage <= 1 || logsLoading" @click="gotoLogPage(logPage - 1)">上一页</button>
+              <button class="btn btn--sm" type="button" :disabled="logPage >= logPages || logsLoading" @click="gotoLogPage(logPage + 1)">下一页</button>
+            </div>
+          </footer>
+        </section>
       </div>
-      <div class="table-wrap">
-        <table class="table table--plain-head">
-          <colgroup>
-            <col style="width: 10%" />
-            <col style="width: 12%" />
-            <col style="width: 20%" />
-            <col style="width: 20%" />
-            <col style="width: 18%" />
-            <col style="width: 20%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>
-                <button class="th-sort" type="button" @click="toggleBatchSort('id')">
-                  批次{{ batchSortBy === 'id' ? (batchSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </button>
-              </th>
-              <th>
-                <button class="th-sort" type="button" @click="toggleBatchSort('status')">
-                  状态{{ batchSortBy === 'status' ? (batchSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </button>
-              </th>
-              <th>事件</th>
-              <th>
-                <button class="th-sort" type="button" @click="toggleBatchSort('scheduledAt')">
-                  计划时间{{ batchSortBy === 'scheduledAt' ? (batchSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </button>
-              </th>
-              <th>成功 / 失败 / 跳过</th>
-              <th class="col-actions">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="batch in batches" :key="batch.id">
-              <td class="mono">#{{ batch.id }}</td>
-              <td>
-                <span :class="['tag', batchStatusMeta(batch.status).tag]">
-                  {{ batchStatusMeta(batch.status).label }}
-                </span>
-              </td>
-              <td>{{ eventLabel(batch.eventCode) }}</td>
-              <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '—' }}</td>
-              <td>{{ batch.summary.sent }} / {{ batch.summary.failed }} / {{ batch.summary.skipped }}</td>
-              <td class="col-actions">
-                <button v-if="batch.status === 'draft'" class="btn btn--ghost btn--sm" type="button" @click="continueDraft(batch)">继续编辑</button>
-                <button
-                  v-if="batch.status === 'draft'"
-                  class="btn btn--ghost btn--sm"
-                  type="button"
-                  @click="doSendDraftBatch(batch)"
-                >
-                  立即发送
-                </button>
-                <button v-if="batch.status === 'pending_approval' && canApprove" class="btn btn--ghost btn--sm" type="button" @click="openApprovals">去审批</button>
-                <span v-else-if="batch.status === 'pending_approval'" class="notice-pending-label">等待审批</span>
-                <button
-                  v-if="batch.status === 'failed' || batch.summary.failed > 0"
-                  class="btn btn--ghost btn--sm"
-                  type="button"
-                  @click="doRetryBatch(batch)"
-                >
-                  <RotateCcw :size="14" /> 重发
-                </button>
-                <button
-                  v-if="!['cancelled', 'recalled'].includes(batch.status)"
-                  class="btn btn--ghost btn--sm notice-danger"
-                  type="button"
-                  @click="doRecallBatch(batch)"
-                >
-                  <Undo2 :size="14" /> 撤回
-                </button>
-                <button v-if="canConfigRead" class="btn btn--ghost btn--sm" type="button" @click="filterLogsByBatch(batch.id)">查看明细</button>
-                <button class="btn btn--ghost btn--sm" type="button" @click="openReceipt(batch.id)">回执</button>
-              </td>
-            </tr>
-            <tr v-if="!batchesLoading && batches.length === 0">
-              <td colspan="6" class="table-empty-cell">
-                <div class="table-empty">
-                  <FileText :size="24" aria-hidden="true" />
-                  <p class="table-empty__title">还没有发送批次</p>
-                  <span class="table-empty__sub">立即发送、存草稿或定时发送都会在这里留下批次</span>
+
+      <!-- 批次二级详情：右侧玻璃抽屉 -->
+      <div v-if="selectedBatch" class="mg-drawer-mask" role="presentation" @click.self="closeBatchDetail">
+        <aside class="mg-drawer" role="dialog" aria-modal="true" :aria-label="`批次 ${selectedBatch.id} 详情`">
+          <header class="mg-drawer__head">
+            <div>
+              <span class="mg-drawer__eyebrow">批次详情</span>
+              <h3>#{{ selectedBatch.id }} · {{ eventLabel(selectedBatch.eventCode) }}</h3>
+              <p>{{ batchSourceLabel(selectedBatch.source) }} · 创建于 {{ selectedBatch.createdAt ? formatTime(selectedBatch.createdAt) : '—' }}</p>
+            </div>
+            <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="closeBatchDetail"><X :size="18" /></button>
+          </header>
+          <div class="mg-drawer__body">
+            <div class="mg-drawer__status">
+              <span :class="['tag', batchStatusMeta(selectedBatch.status).tag]">{{ batchStatusMeta(selectedBatch.status).label }}</span>
+              <span v-if="selectedBatch.config.forcePopup" class="tag tag--info">强制弹窗</span>
+              <span v-if="selectedBatch.status === 'pending_approval'" class="notice-pending-label">等待审批后投递</span>
+            </div>
+            <div class="mg-drawer__facts">
+              <div><span>计划时间</span><strong>{{ selectedBatch.scheduledAt ? formatTime(selectedBatch.scheduledAt) : '即时发送' }}</strong></div>
+              <div><span>发送渠道</span><strong>{{ channelLabels(selectedBatch.config.channels || []) || '按事件路由' }}</strong></div>
+              <div><span>接收范围</span><strong>{{ selectedBatch.config.allUsers ? '全体正常用户' : `${selectedBatch.config.userIds?.length || 0} 位指定用户` }}</strong></div>
+              <div><span>内容模板</span><strong>{{ selectedBatch.config.templateId ? `模板 #${selectedBatch.config.templateId}` : '兜底正文' }}</strong></div>
+              <div><span>操作人</span><strong>{{ selectedBatch.createdBy ? `#${selectedBatch.createdBy}` : '—' }}</strong></div>
+              <div><span>最近更新</span><strong>{{ selectedBatch.finishedAt ? formatTime(selectedBatch.finishedAt) : '—' }}</strong></div>
+            </div>
+            <div class="mg-drawer__summary">
+              <div><span>合计</span><strong>{{ selectedBatch.summary.total }}</strong></div>
+              <div><span>成功</span><strong class="is-ok">{{ selectedBatch.summary.sent }}</strong></div>
+              <div><span>失败</span><strong class="is-fail">{{ selectedBatch.summary.failed }}</strong></div>
+              <div><span>跳过</span><strong>{{ selectedBatch.summary.skipped }}</strong></div>
+            </div>
+            <section class="mg-drawer__section">
+              <header>发送变量</header>
+              <div v-if="selectedBatch.config.payload && Object.keys(selectedBatch.config.payload).length" class="mg-drawer__payload">
+                <div v-for="(value, key) in selectedBatch.config.payload" :key="key">
+                  <span>{{ key }}</span><code>{{ formatPayloadValue(value) }}</code>
                 </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              </div>
+              <p v-else class="mg-drawer__empty">该批次没有额外变量，正文来自所选模板与事件路由。</p>
+            </section>
+          </div>
+          <footer class="mg-drawer__foot">
+            <button class="btn" type="button" @click="openBatchLogs(selectedBatch.id)">查看投递明细</button>
+            <button class="btn" type="button" @click="openReceipt(selectedBatch.id); closeBatchDetail()">送达回执</button>
+            <span class="mg-drawer__spacer"></span>
+            <button v-if="selectedBatch.status === 'draft'" class="btn btn--primary" type="button" @click="continueDraft(selectedBatch); closeBatchDetail()">继续编辑</button>
+            <button v-if="selectedBatch.status === 'draft'" class="btn" type="button" @click="doSendDraftBatch(selectedBatch); closeBatchDetail()">立即发送</button>
+            <button v-if="selectedBatch.status === 'pending_approval' && canApprove" class="btn btn--primary" type="button" @click="openApprovals(); closeBatchDetail()">去审批</button>
+            <button v-if="selectedBatch.status === 'failed' || selectedBatch.summary.failed > 0" class="btn" type="button" @click="doRetryBatch(selectedBatch); closeBatchDetail()">重发失败项</button>
+            <button v-if="!['cancelled', 'recalled'].includes(selectedBatch.status)" class="btn btn--danger" type="button" @click="doRecallBatch(selectedBatch); closeBatchDetail()">撤回批次</button>
+          </footer>
+        </aside>
       </div>
-
-      <footer class="notice-pager">
-        <span class="notice-note">第 {{ batchPage }} / {{ batchPages }} 页</span>
-        <div class="notice-pager__actions">
-          <button
-            class="btn btn--sm"
-            type="button"
-            :disabled="batchPage <= 1 || batchesLoading"
-            @click="gotoBatchPage(batchPage - 1)"
-          >
-            上一页
-          </button>
-          <button
-            class="btn btn--sm"
-            type="button"
-            :disabled="batchPage >= batchPages || batchesLoading"
-            @click="gotoBatchPage(batchPage + 1)"
-          >
-            下一页
-          </button>
-        </div>
-      </footer>
-      </template>
-
-      <template v-if="canConfigRead">
-      <div class="panel__head notice-batch__head">
-        <span class="panel__title">投递明细</span>
-      </div>
-      <div class="table-wrap">
-        <table class="table table--plain-head">
-          <colgroup>
-            <col style="width: 14%" />
-            <col style="width: 14%" />
-            <col style="width: 10%" />
-            <col style="width: 18%" />
-            <col style="width: 8%" />
-            <col style="width: 10%" />
-            <col style="width: 26%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>
-                <button class="th-sort" type="button" @click="toggleLogSort('createdAt')">
-                  时间{{ logSortBy === 'createdAt' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </button>
-              </th>
-              <th>
-                <button class="th-sort" type="button" @click="toggleLogSort('eventCode')">
-                  事件{{ logSortBy === 'eventCode' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </button>
-              </th>
-              <th>
-                <button class="th-sort" type="button" @click="toggleLogSort('channel')">
-                  渠道{{ logSortBy === 'channel' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </button>
-              </th>
-              <th>接收人</th>
-              <th>批次</th>
-              <th>
-                <button class="th-sort" type="button" @click="toggleLogSort('status')">
-                  状态{{ logSortBy === 'status' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
-                </button>
-              </th>
-              <th>错误</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="log in logs" :key="log.id">
-              <td class="mono">{{ formatTime(log.createdAt) }}</td>
-              <td>{{ log.eventLabel }}</td>
-              <td>{{ log.channelLabel }}</td>
-              <td :title="log.target || ''">{{ log.target || '—' }}</td>
-              <td>
-                <button
-                  v-if="log.batchId && canSend"
-                  class="linkbtn linkbtn--cell"
-                  type="button"
-                  :title="`只看批次 ${log.batchId} 的投递明细`"
-                  @click="filterLogsByBatch(log.batchId!)"
-                >#{{ log.batchId }}</button>
-                <span v-else>{{ log.batchId ? `#${log.batchId}` : '—' }}</span>
-              </td>
-              <td>
-                <span :class="['tag', log.status === 'sent' ? 'tag--ok' : 'tag--off']">
-                  {{ log.status === 'sent' ? '成功' : '失败' }}
-                </span>
-              </td>
-              <td class="notice-log__error" :title="log.error || ''">{{ log.error || '—' }}</td>
-            </tr>
-            <tr v-if="!logsLoading && logs.length === 0">
-              <td :colspan="logColumns" class="table-empty-cell">
-                <div class="table-empty">
-                  <FileText :size="24" aria-hidden="true" />
-                  <p class="table-empty__title">没有发送记录</p>
-                  <span class="table-empty__sub">投递成功或失败都会在这里留痕；切换筛选条件试试</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <footer class="notice-pager">
-        <span class="notice-note">第 {{ logPage }} / {{ logPages }} 页</span>
-        <div class="notice-pager__actions">
-          <button
-            class="btn btn--sm"
-            type="button"
-            :disabled="logPage <= 1 || logsLoading"
-            @click="gotoLogPage(logPage - 1)"
-          >
-            上一页
-          </button>
-          <button
-            class="btn btn--sm"
-            type="button"
-            :disabled="logPage >= logPages || logsLoading"
-            @click="gotoLogPage(logPage + 1)"
-          >
-            下一页
-          </button>
-        </div>
-      </footer>
-      </template>
     </section>
 
     <!-- 路由配置：集中选择事件、渠道、语言与模板；加入后由页面级保存一次提交 -->
@@ -5359,5 +5400,159 @@ onMounted(async () => {
   color: var(--mauth-primary);
   border-bottom-color: var(--mauth-primary);
   font-weight: 600;
+}
+
+/* ── 发送管理：珍珠玻璃拟态工作台 ─────────────────────────────
+ * 与全局 token 同源：圆角/边框/文字/阴影都走 --mauth-* 与 --e1~e3，
+ * 这里只负责「半透明磨砂 + 珍珠高光 + 柔和渐变」这一层质感。
+ * 深色主题下白色高光用 color-mix 压低，不会变成刺眼白条。
+ * ───────────────────────────────────────────────────────────── */
+.mg-workspace { display: grid; gap: 14px; }
+.mg-stack { display: grid; gap: 12px; }
+
+.mg-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, #fff 58%, var(--mauth-border));
+  border-radius: 16px;
+  background:
+    radial-gradient(130% 180% at 2% 0%, color-mix(in srgb, #fff 62%, transparent), transparent 58%),
+    linear-gradient(115deg, color-mix(in srgb, var(--mauth-primary) 8%, transparent), transparent 46%),
+    color-mix(in srgb, var(--mauth-surface) 78%, transparent);
+  box-shadow: var(--e2), inset 0 1px 0 color-mix(in srgb, #fff 52%, transparent);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+}
+.mg-switcher__tabs { display: flex; gap: 4px; }
+.mg-switcher__tabs button {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 14px; border: 1px solid transparent; border-radius: 11px;
+  background: transparent; color: var(--mauth-text-soft);
+  font: inherit; font-size: 12.5px; cursor: pointer;
+  transition: color .18s var(--ease), background .18s var(--ease), box-shadow .18s var(--ease);
+}
+.mg-switcher__tabs button:hover { color: var(--mauth-text); background: color-mix(in srgb, var(--mauth-surface-2) 60%, transparent); }
+.mg-switcher__tabs button.is-on {
+  color: var(--mauth-primary); font-weight: 650;
+  border-color: color-mix(in srgb, var(--mauth-primary) 22%, transparent);
+  background: color-mix(in srgb, var(--mauth-primary) 10%, var(--mauth-surface));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 45%, transparent), var(--e1);
+}
+.mg-switcher__tabs b { min-width: 18px; padding: 1px 5px; border-radius: 8px; background: color-mix(in srgb, var(--mauth-primary) 12%, transparent); font-size: 11px; }
+.mg-switcher__hint { padding-right: 8px; color: var(--mauth-text-faint); font-size: 11.5px; }
+
+.mg-panel {
+  border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border));
+  border-radius: 18px;
+  background:
+    radial-gradient(95% 75% at 100% 0%, color-mix(in srgb, var(--mauth-primary) 6%, transparent), transparent 68%),
+    color-mix(in srgb, var(--mauth-surface) 84%, transparent);
+  box-shadow: var(--e2), inset 0 1px 0 color-mix(in srgb, #fff 48%, transparent);
+  backdrop-filter: blur(16px) saturate(1.12);
+  -webkit-backdrop-filter: blur(16px) saturate(1.12);
+  overflow: hidden;
+}
+.mg-panel__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 16px 18px 13px; border-bottom: 1px solid var(--mauth-border);
+}
+.mg-panel__head--wrap { flex-wrap: wrap; }
+.mg-panel__title { min-width: 0; }
+.mg-panel__eyebrow { color: var(--mauth-primary); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; }
+.mg-panel__title h3 { margin: 3px 0 2px; font-size: 16px; font-weight: 650; }
+.mg-panel__title p { margin: 0; color: var(--mauth-text-soft); font-size: 11.5px; line-height: 1.5; }
+
+.mg-table { --row-h: 56px; }
+.mg-task-row { cursor: pointer; transition: background .16s var(--ease), box-shadow .16s var(--ease); }
+.mg-task-row:hover { background: color-mix(in srgb, var(--mauth-primary) 5%, transparent); }
+.mg-task-row:focus-visible { outline: 2px solid var(--mauth-primary); outline-offset: -2px; }
+.mg-task-id { display: block; color: var(--mauth-text); font-family: var(--font-mono); font-size: 12.5px; font-weight: 650; }
+.mg-task-event { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.mg-task-sub {
+  display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--mauth-text-faint); font-size: 10.5px;
+}
+.mg-progress { display: grid; gap: 5px; min-width: 90px; }
+.mg-progress__bar { display: block; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--mauth-border) 70%, transparent); overflow: hidden; }
+.mg-progress__bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--mauth-primary), color-mix(in srgb, var(--mauth-primary) 55%, #fff)); }
+.mg-progress__text { color: var(--mauth-text-soft); font-size: 10.5px; white-space: nowrap; }
+.mg-row-action {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 0; border: 0; background: none; color: var(--mauth-primary);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.mg-row-action:hover { text-decoration: underline; }
+
+.mg-stats {
+  gap: 10px; margin: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--mauth-primary) 4%, transparent), transparent);
+}
+.mg-stats .notice-stat {
+  border: 1px solid color-mix(in srgb, #fff 52%, var(--mauth-border));
+  background: color-mix(in srgb, var(--mauth-surface) 76%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 42%, transparent), var(--e1);
+  backdrop-filter: blur(10px);
+}
+.mg-batch-chip, .notice-batch-chip { color: var(--mauth-primary); }
+
+/* 详情抽屉：磨砂遮罩 + 右侧珍珠面板 */
+.mg-drawer-mask {
+  position: fixed; inset: 0; z-index: 65;
+  display: flex; justify-content: flex-end;
+  background: color-mix(in srgb, var(--mauth-bg) 38%, transparent);
+  backdrop-filter: blur(4px) saturate(115%);
+  -webkit-backdrop-filter: blur(4px) saturate(115%);
+  animation: mask-in .16s var(--ease-out) both;
+}
+.mg-drawer {
+  display: flex; flex-direction: column;
+  width: min(560px, 100%); height: 100%;
+  border-left: 1px solid color-mix(in srgb, #fff 60%, var(--mauth-border));
+  background:
+    radial-gradient(120% 55% at 100% 0%, color-mix(in srgb, var(--mauth-primary) 9%, transparent), transparent 62%),
+    color-mix(in srgb, var(--mauth-surface) 90%, transparent);
+  box-shadow: var(--e3), inset 1px 0 0 color-mix(in srgb, #fff 48%, transparent);
+  backdrop-filter: blur(24px) saturate(1.16);
+  -webkit-backdrop-filter: blur(24px) saturate(1.16);
+  animation: drawer-in .22s var(--ease-out) both;
+}
+@keyframes drawer-in { from { transform: translateX(18px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+.mg-drawer__head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+  padding: 20px 22px 15px; border-bottom: 1px solid var(--mauth-border);
+}
+.mg-drawer__eyebrow { color: var(--mauth-primary); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; }
+.mg-drawer__head h3 { margin: 4px 0 3px; font-size: 17px; font-weight: 650; }
+.mg-drawer__head p { margin: 0; color: var(--mauth-text-soft); font-size: 11.5px; }
+.mg-drawer__body { flex: 1; overflow-y: auto; padding: 16px 22px 22px; }
+.mg-drawer__status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.mg-drawer__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }
+.mg-drawer__facts > div { display: grid; gap: 5px; min-width: 0; padding: 11px 13px; background: color-mix(in srgb, var(--mauth-surface) 88%, transparent); }
+.mg-drawer__facts span { color: var(--mauth-text-faint); font-size: 10.5px; }
+.mg-drawer__facts strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.mg-drawer__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+.mg-drawer__summary > div { display: grid; gap: 4px; padding: 11px 10px; border: 1px solid color-mix(in srgb, #fff 50%, var(--mauth-border)); border-radius: 11px; background: color-mix(in srgb, var(--mauth-surface-2) 45%, transparent); text-align: center; }
+.mg-drawer__summary span { color: var(--mauth-text-soft); font-size: 10.5px; }
+.mg-drawer__summary strong { font-size: 18px; font-weight: 650; }
+.mg-drawer__summary .is-ok { color: #1f9254; }
+.mg-drawer__summary .is-fail { color: var(--mauth-danger); }
+.mg-drawer__section { margin-top: 18px; }
+.mg-drawer__section > header { margin-bottom: 8px; color: var(--mauth-text-soft); font-size: 12px; font-weight: 600; }
+.mg-drawer__payload { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--mauth-border); border-radius: 11px; background: color-mix(in srgb, var(--mauth-surface-2) 38%, transparent); }
+.mg-drawer__payload > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 11.5px; }
+.mg-drawer__payload span { color: var(--mauth-text-faint); }
+.mg-drawer__payload code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 11px; }
+.mg-drawer__empty { margin: 0; padding: 11px 12px; border: 1px dashed var(--mauth-border); border-radius: 11px; color: var(--mauth-text-faint); font-size: 11.5px; }
+.mg-drawer__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--mauth-border); background: color-mix(in srgb, var(--mauth-surface) 70%, transparent); }
+.mg-drawer__spacer { flex: 1; }
+
+@media (max-width: 900px) {
+  .mg-switcher__hint { display: none; }
+  .mg-panel__head { align-items: flex-start; flex-direction: column; }
+  .mg-drawer__facts { grid-template-columns: 1fr; }
+  .mg-drawer__foot { justify-content: flex-end; }
 }
 </style>
