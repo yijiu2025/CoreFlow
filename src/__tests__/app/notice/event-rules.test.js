@@ -2,7 +2,7 @@
  * 事件规则：锁定事件（仅邮件必达）与个人可配置事件的边界
  *
  * 钉住四件事：
- *   1. 三个自动事件改成邮件必达、个人不可配置，并带变量契约；
+ *   1. 四个自动事件改成邮件必达、个人不可配置，并带变量契约；
  *   2. buildUserMatrix 不给锁定事件生成格子，saveForUser 收到锁定事件明确报错；
  *   3. listForUser 用 lockedEvents 给页面一段只读说明；
  *   4. /events 与 /preferences 的事件序列化都带 userConfigurable / personalChannelsAllowed / variables。
@@ -32,10 +32,10 @@ const { getEvent, getChannel, NOTICE_EVENTS } = await import('../../../app/notic
 const preferenceService = await import('../../../app/notice/services/preference.service.js');
 const registerEventRoutes = (await import('../../../api/notice/v1/events.js')).default;
 
-const LOCKED = ['user.created', 'user.deactivated', 'security.login_failed'];
+const LOCKED = ['user.created', 'user.app_authorized', 'user.deactivated', 'security.login_failed'];
 
 describe('事件常量', () => {
-  it('三个自动事件是邮件必达的锁定事件，且带变量契约', () => {
+  it('四个自动事件是邮件必达的锁定事件，且带变量契约', () => {
     for (const code of LOCKED) {
       const event = getEvent(code);
       expect(event.tier).toBe('critical');

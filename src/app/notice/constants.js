@@ -184,6 +184,29 @@ const NOTICE_EVENTS = [
     ]
   },
   {
+    /*
+     * 与 user.created 刻意分开：注册系统本身时还没有具体 app，欢迎邮件只能说"欢迎注册"；
+     * 用户随后授权某个具体 app 时，才发"欢迎使用 {{app}}"那封。两件事性质不同、
+     * 变量口径不同（后者必须有 app/appId），所以不能用同一模板凑合（2026-11-25）。
+     */
+    code: 'user.app_authorized',
+    label: '用户授权应用',
+    description: '用户授权具体应用时触发，发送该应用的欢迎邮件',
+    trigger: 'auto',
+    category: '用户个人类',
+    // 授权确认邮件属于账号必知信息，锁定为邮件、用户不可改
+    tier: 'critical',
+    defaultChannels: ['email'],
+    userConfigurable: false,
+    personalChannelsAllowed: false,
+    variables: [
+      { key: 'username', label: '用户名', description: '完成授权的用户名', example: '张三' },
+      { key: 'app', label: '应用名称', description: '被授权应用的展示名', example: '管理后台' },
+      { key: 'appId', label: '应用 ID', description: '被授权应用的 client_id', example: 'admin' },
+      { key: 'email', label: '邮箱', description: '用户的邮箱地址', example: 'zhangsan@example.com' }
+    ]
+  },
+  {
     code: 'user.deactivated',
     label: '账号停用/注销',
     description: '账号被停用或注销后通知本人留档',

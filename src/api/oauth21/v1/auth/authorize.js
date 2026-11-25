@@ -14,6 +14,7 @@
 import { registerSecureRoute } from '../../../guard.js';
 import { AuthorizationService } from '../../../../app/oauth21/services/authorization.service.js';
 import { authorizeLoginSchema, authorizeConsentSchema } from '../schemas/authorize.js';
+import { triggerAppAuthorizationNotice } from '../../../notice/v1/triggers.js';
 
 const authService = new AuthorizationService();
 
@@ -52,13 +53,34 @@ function registerAuthorizeRoutes(fastify, sessionStore) {
   });
 
   // POST /authorize/consent — 用户授权确认
+  //
+  // 先取 session（service 成功后会删掉它），成功后按被授权 app 发一封欢迎邮件。
+  // 这一步只属于 API 编排层：oauth21 app 不得 import notice app（app-isolation 约定）。
   registerSecureRoute(fastify, {
     name: 'authorizeConsent',
     alias: '授权确认',
     method: 'POST',
     url: '/authorize/consent',
     schema: authorizeConsentSchema,
-    handler: (request, reply) => authService.handleAuthorizeConsent(request, reply, sessionStore)
+    handler: async (request, reply) => {
+      let session = null;
+      if (request.body?.action === 'approve') {
+        try {
+          session = await sessionStore.get(request.body.sessionId);
+        } catch {
+          /* 取 session 只为附加通知；失败交给 service 正常处理，不在这里改变授权结果 */
+        }
+      }
+      const result = await authService.handleAuthorizeConsent(request, reply, sessionStore);
+      if (session?.uid && session.client?.client_id) {
+        await triggerAppAuthorizationNotice({
+          uid: session.uid,
+          appId: session.client.client_id,
+          app: session.client.client_name || session.client.client_id
+        });
+      }
+      return result;
+    }
   });
 }
 

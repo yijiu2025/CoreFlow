@@ -22,31 +22,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { logRegister, logAuditEvent } from '../../../framework/security/auth/index.js';
 import '../../../app/user/permission/roles.js'; // 导入即可触发底层的 defineRoles() 注册机制
 import { createLogger } from '../../../framework/support/log/index.js';
+import { triggerWelcomeNotice } from '../notice/v1/triggers.js';
 
 const log = createLogger('api.user.v1.open');
-
-/**
- * 注册成功后触发欢迎通知（user.created）
- *
- * 🔴 三条硬约束：
- *   1. 通知失败绝不影响注册结果 —— 账号已经建好了，不能因为 SMTP 抖动回滚响应；
- *   2. 只在该事件有「已发布」模板时才发 —— 没配模板就别给每个注册人发兜底空话；
- *   3. 变量不用手填 —— 投递层的变量引擎按 userId 查库补 username/email/app 等。
- *
- * @param {object} user 刚创建的 User 实例
- */
-async function triggerWelcomeNotice(user) {
-  try {
-    const { findForEvent } = await import('../../../app/notice/services/template.service.js');
-    const template = await findForEvent('user.created', 'email');
-    if (!template) return;
-    const { send } = await import('../../../app/notice/services/delivery.service.js');
-    await send({ eventCode: 'user.created', userIds: [user.id], payload: {}, source: 'auto' });
-  } catch (err) {
-    // 通知是注册后的附加动作，任何异常都只记日志
-    log.warn('[WelcomeNotice] 注册欢迎通知发送失败:', err);
-  }
-}
 
 /**
  * 计算客户端指纹（IP + UA hash，前 32 hex）
