@@ -333,6 +333,17 @@ defineExpose({ refresh: refreshList });
   color: var(--mauth-text-faint); font-size: 12px;
 }
 
+/* 头部操作区：按钮不参与 flex 收缩，「新建模板」必须横排完整显示，不被挤成竖排 */
+.panel__head > .filterbar__actions { flex: 0 0 auto; gap: 8px; }
+.panel__head > .filterbar__actions .select { flex: 0 0 auto; min-width: 104px; }
+.panel__head > .filterbar__actions .btn {
+  flex: 0 0 auto;
+  min-width: max-content;
+  padding: 0 14px;
+  white-space: nowrap;
+  border-radius: 999px;
+}
+
 @media (max-width: 900px) {
   .tmpl-workspace { grid-template-columns: 1fr; padding: 12px; }
   .tmpl-detail { min-height: 360px; }
