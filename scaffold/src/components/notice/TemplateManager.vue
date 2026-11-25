@@ -26,11 +26,11 @@ const {
   loadTemplates: _loadTemplates, loadChannels, loadEvents, loadVariables
 } = useNoticeConfig();
 
-const templateFilter = ref('');
 const templateStatusFilter = ref('');
 const templateLanguageFilter = ref('');
 const templateDialog = ref(false);
 const editingTemplate = ref<NoticeTemplate | null>(null);
+const selectedTemplateId = ref<number | null>(null);
 
 const templateLanguageOptions = computed(() => {
   const set = new Set(['zh-CN', 'en-US']);
@@ -38,12 +38,21 @@ const templateLanguageOptions = computed(() => {
   return [...set].sort();
 });
 
+const selectedTemplate = computed(() =>
+  templates.value.find(tpl => tpl.id === selectedTemplateId.value) || null
+);
+
+function syncSelection(): void {
+  if (!templates.value.some(tpl => tpl.id === selectedTemplateId.value)) {
+    selectedTemplateId.value = templates.value[0]?.id ?? null;
+  }
+}
+
 function refreshList(): void {
   void _loadTemplates({
-    channel: templateFilter.value || undefined,
     status: canTemplateRead.value || canTemplateWrite.value ? (templateStatusFilter.value as any) || undefined : 'published',
     language: templateLanguageFilter.value || undefined
-  });
+  }).then(syncSelection);
 }
 
 function templateFormat(tpl: NoticeTemplate): NoticeTemplateFormat {
@@ -115,6 +124,7 @@ async function submitTemplate(tpl: NoticeTemplate): Promise<void> {
 onMounted(() => {
   if (canTemplateWrite.value || auth.hasPermission('notice:send') || auth.hasPermission('notice:config:read')) void loadChannels();
   if (templates.value.length === 0) refreshList();
+  else syncSelection();
   if (canTemplateWrite.value && variableCatalog.value === null) void loadVariables();
 });
 
@@ -125,14 +135,7 @@ defineExpose({ refresh: refreshList });
   <section class="panel">
     <header class="panel__head">
       <span class="panel__title">模板</span>
-      <span class="notice-note">
-        草稿可用于手动发送；提交发布审批后才可共享给普通发送者并参与自动匹配
-      </span>
       <div class="filterbar__actions">
-        <select v-model="templateFilter" class="select notice-filter" @change="refreshList">
-          <option value="">全部渠道</option>
-          <option v-for="channel in channels" :key="channel.id" :value="channel.id">{{ channel.label }}</option>
-        </select>
         <select v-if="canTemplateRead || canTemplateWrite" v-model="templateStatusFilter" class="select notice-filter" aria-label="按审批状态筛选" @change="refreshList">
           <option value="">全部状态</option>
           <option value="draft">草稿</option>
@@ -150,91 +153,87 @@ defineExpose({ refresh: refreshList });
       </div>
     </header>
 
-    <div class="table-wrap">
-      <table class="table table--plain-head">
-        <colgroup>
-          <col style="width: 30%" />
-          <col style="width: 10%" />
-          <col style="width: 14%" />
-          <col style="width: 10%" />
-          <col style="width: 20%" />
-          <col style="width: 16%" />
-        </colgroup>
-        <thead>
-          <tr>
-            <th>名称</th>
-            <th>语言</th>
-            <th>状态</th>
-            <th>版本</th>
-            <th>变量</th>
-            <th class="col-actions">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="tpl in templates" :key="tpl.id">
-            <td class="notice-tpl-name-cell" :title="tpl.name">
-              <span class="notice-tpl-name">{{ tpl.name }}</span>
-              <span :class="['tag', templateFormat(tpl) === 'markdown' ? 'tag--info' : 'tag--off', 'notice-tpl-format']">
-                {{ templateFormat(tpl) === 'markdown' ? 'Markdown' : '纯文本' }}
-              </span>
-            </td>
-            <td><span class="tag tag--off notice-tpl-lang">{{ tpl.language || 'zh-CN' }}</span></td>
-            <td>
-              <div class="notice-tpl-status">
-              <span :class="['tag', TEMPLATE_STATUS_META[tpl.status || 'draft'].tag]">
-                {{ TEMPLATE_STATUS_META[tpl.status || 'draft'].label }}
-              </span>
-              <span v-if="tpl.status === 'published'" :class="['tag', tpl.enabled ? 'tag--ok' : 'tag--off']">
-                {{ tpl.enabled ? '启用' : '停用' }}
-              </span>
-              <span v-if="tpl.status === 'draft'" class="tag tag--off">仅手动使用</span>
+    <div class="tmpl-workspace">
+      <!-- 左列：模板列表，点选即在右侧查看 -->
+      <div class="tmpl-list">
+        <button
+          v-for="tpl in templates"
+          :key="tpl.id"
+          type="button"
+          :class="['tmpl-card', selectedTemplateId === tpl.id && 'is-active']"
+          @click="selectedTemplateId = tpl.id"
+        >
+          <span class="tmpl-card__top">
+            <strong class="tmpl-card__name">{{ tpl.name }}</strong>
+            <span :class="['tag', templateFormat(tpl) === 'markdown' ? 'tag--info' : 'tag--off', 'tmpl-card__format']">
+              {{ templateFormat(tpl) === 'markdown' ? 'Markdown' : '纯文本' }}
+            </span>
+          </span>
+          <span class="tmpl-card__meta">
+            <span class="tag tag--off">{{ tpl.language || 'zh-CN' }}</span>
+            <span :class="['tag', TEMPLATE_STATUS_META[tpl.status || 'draft'].tag]">
+              {{ TEMPLATE_STATUS_META[tpl.status || 'draft'].label }}
+            </span>
+            <span class="tmpl-card__version">v{{ tpl.version || 1 }}</span>
+          </span>
+          <span class="tmpl-card__vars">{{ (tpl.variables || []).length ? `${(tpl.variables || []).length} 个变量` : '无变量' }}</span>
+        </button>
+        <p v-if="templates.length === 0" class="tmpl-list__empty">还没有模板，点击右上角「新建模板」创建。</p>
+      </div>
+
+      <!-- 右列：模板详情（主题 / 正文 / 变量 / 操作） -->
+      <div class="tmpl-detail">
+        <template v-if="selectedTemplate">
+          <header class="tmpl-detail__head">
+            <div class="tmpl-detail__heading">
+              <h3 class="tmpl-detail__title">{{ selectedTemplate.name }}</h3>
+              <p class="tmpl-detail__sub">
+                {{ selectedTemplate.language || 'zh-CN' }} · v{{ selectedTemplate.version || 1 }} ·
+                {{ templateFormat(selectedTemplate) === 'markdown' ? 'Markdown' : '纯文本' }}
+              </p>
+            </div>
+            <span :class="['tag', TEMPLATE_STATUS_META[selectedTemplate.status || 'draft'].tag]">
+              {{ TEMPLATE_STATUS_META[selectedTemplate.status || 'draft'].label }}
+            </span>
+          </header>
+          <div class="tmpl-detail__body">
+            <section class="tmpl-detail__section">
+              <header>邮件主题</header>
+              <p class="tmpl-detail__subject">{{ selectedTemplate.subject || '（未设置主题）' }}</p>
+            </section>
+            <section class="tmpl-detail__section">
+              <header>正文预览</header>
+              <pre class="tmpl-detail__text">{{ selectedTemplate.body || '（暂无正文）' }}</pre>
+            </section>
+            <section class="tmpl-detail__section">
+              <header>模板变量（{{ (selectedTemplate.variables || []).length }}）</header>
+              <div v-if="(selectedTemplate.variables || []).length" class="tmpl-detail__vars">
+                <code v-for="v in selectedTemplate.variables" :key="v">{{ v }}</code>
               </div>
-              <p v-if="tpl.reviewNote" class="notice-tpl-review-note">审批意见：{{ tpl.reviewNote }}</p>
-            </td>
-            <td class="mono notice-tpl-version">v{{ tpl.version || 1 }}</td>
-            <td :title="(tpl.variables || []).join(', ')">
-              {{ (tpl.variables || []).length ? `${(tpl.variables || []).length} 个` : '—' }}
-            </td>
-            <td class="col-actions">
-              <button v-if="canTemplateWrite && tpl.status !== 'pending'"
-                class="btn btn--ghost btn--sm btn--icon"
-                type="button"
-                title="编辑模板"
-                aria-label="编辑模板"
-                @click="openEditTemplate(tpl)"
-              >
-                <Pencil :size="15" />
-              </button>
-              <button v-if="canTemplateWrite && tpl.status !== 'pending'"
-                class="btn btn--ghost btn--sm btn--icon notice-danger"
-                type="button"
-                title="删除模板"
-                aria-label="删除模板"
-                @click="removeTemplate(tpl)"
-              >
-                <Trash2 :size="15" />
-              </button>
-              <button
-                v-if="canTemplateWrite && (tpl.status === 'draft' || tpl.status === 'rejected')"
-                class="btn btn--ghost btn--sm"
-                type="button"
-                @click="submitTemplate(tpl)"
-              >
-                <Send :size="14" /> 申请共享发布
-              </button>
-            </td>
-          </tr>
-          <tr v-if="templates.length === 0">
-            <td colspan="6" class="table-empty-cell">
-              <div class="table-empty">
-                <FileText :size="24" aria-hidden="true" />
-                <p class="table-empty__title">还没有模板</p>
-                <span class="table-empty__sub">自动发送按事件路由匹配模板；手动发送可以直接选任意已启用的模板</span>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              <p v-else class="tmpl-detail__muted">该模板未声明变量。</p>
+            </section>
+            <p v-if="selectedTemplate.reviewNote" class="tmpl-detail__note">审批意见：{{ selectedTemplate.reviewNote }}</p>
+          </div>
+          <footer class="tmpl-detail__foot">
+            <button v-if="canTemplateWrite && selectedTemplate.status !== 'pending'"
+              class="btn" type="button" @click="openEditTemplate(selectedTemplate)">
+              <Pencil :size="14" /> 编辑模板
+            </button>
+            <button v-if="canTemplateWrite && (selectedTemplate.status === 'draft' || selectedTemplate.status === 'rejected')"
+              class="btn btn--primary" type="button" @click="submitTemplate(selectedTemplate)">
+              <Send :size="14" /> 申请共享发布
+            </button>
+            <button v-if="canTemplateWrite && selectedTemplate.status !== 'pending'"
+              class="btn btn--ghost notice-danger" type="button" @click="removeTemplate(selectedTemplate)">
+              <Trash2 :size="14" /> 删除
+            </button>
+          </footer>
+        </template>
+        <div v-else class="tmpl-detail__empty">
+          <FileText :size="28" aria-hidden="true" />
+          <p>选择左侧模板查看内容</p>
+        </div>
+      </div>
     </div>
 
     <NoticeTemplateEditor
@@ -252,9 +251,90 @@ defineExpose({ refresh: refreshList });
 </template>
 
 <style scoped>
-.notice-tpl-name-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.notice-tpl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice-tpl-format { flex: 0 0 auto; }
-.notice-tpl-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.notice-tpl-review-note { margin: 6px 0 0; color: var(--mauth-warning, #996600); font-size: 11px; line-height: 1.45; }
+.tmpl-workspace {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 14px 18px 18px;
+}
+
+.tmpl-list { display: grid; gap: 8px; min-width: 0; }
+.tmpl-card {
+  display: grid; gap: 7px; width: 100%; padding: 12px 13px;
+  border: 1px solid var(--mauth-border); border-radius: 13px;
+  background: color-mix(in srgb, var(--mauth-surface) 82%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 40%, transparent), var(--e1);
+  text-align: left; cursor: pointer; font: inherit; color: var(--mauth-text);
+  transition: border-color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease);
+}
+.tmpl-card:hover { border-color: color-mix(in srgb, var(--mauth-primary) 45%, var(--mauth-border)); }
+.tmpl-card:focus-visible { outline: 2px solid var(--mauth-primary); outline-offset: 2px; }
+.tmpl-card.is-active {
+  border-color: var(--mauth-primary);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--mauth-primary) 8%, transparent), color-mix(in srgb, var(--mauth-surface) 90%, transparent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent), var(--e2);
+}
+.tmpl-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.tmpl-card__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.tmpl-card__format { flex: 0 0 auto; }
+.tmpl-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tmpl-card__version { margin-left: auto; color: var(--mauth-text-faint); font-family: var(--font-mono); font-size: 11px; }
+.tmpl-card__vars { color: var(--mauth-text-faint); font-size: 11px; }
+.tmpl-list__empty {
+  margin: 0; padding: 24px 12px; border: 1px dashed var(--mauth-border); border-radius: 13px;
+  color: var(--mauth-text-faint); font-size: 12px; text-align: center;
+}
+
+.tmpl-detail {
+  display: flex; flex-direction: column; min-height: 420px;
+  border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 16px;
+  background:
+    radial-gradient(120% 55% at 100% 0%, color-mix(in srgb, var(--mauth-primary) 7%, transparent), transparent 62%),
+    color-mix(in srgb, var(--mauth-surface) 88%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 48%, transparent), var(--e2);
+  overflow: hidden;
+}
+.tmpl-detail__head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 17px 20px 14px; border-bottom: 1px solid var(--mauth-border);
+}
+.tmpl-detail__heading { min-width: 0; }
+.tmpl-detail__title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 650; }
+.tmpl-detail__sub { margin: 4px 0 0; color: var(--mauth-text-soft); font-size: 11.5px; }
+.tmpl-detail__body { flex: 1; display: grid; gap: 16px; align-content: start; padding: 18px 20px; }
+.tmpl-detail__section > header { margin-bottom: 7px; color: var(--mauth-text-soft); font-size: 12px; font-weight: 600; }
+.tmpl-detail__subject { margin: 0; font-size: 13px; font-weight: 550; }
+.tmpl-detail__text {
+  margin: 0; padding: 12px 13px; max-height: 260px; overflow: auto;
+  border: 1px solid var(--mauth-border); border-radius: 11px;
+  background: color-mix(in srgb, var(--mauth-surface-2) 42%, transparent);
+  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.tmpl-detail__vars { display: flex; flex-wrap: wrap; gap: 6px; }
+.tmpl-detail__vars code {
+  padding: 3px 8px; border: 1px solid var(--mauth-border); border-radius: 7px;
+  background: color-mix(in srgb, var(--mauth-primary) 6%, transparent);
+  color: var(--mauth-primary); font-family: var(--font-mono); font-size: 11px;
+}
+.tmpl-detail__muted { margin: 0; color: var(--mauth-text-faint); font-size: 11.5px; }
+.tmpl-detail__note {
+  margin: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--mauth-warning, #996600) 35%, transparent);
+  border-radius: 10px; background: color-mix(in srgb, var(--mauth-warning, #996600) 8%, transparent);
+  color: var(--mauth-warning, #996600); font-size: 11.5px; line-height: 1.5;
+}
+.tmpl-detail__foot {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
+  padding: 14px 20px; border-top: 1px solid var(--mauth-border);
+  background: color-mix(in srgb, var(--mauth-surface-2) 45%, transparent);
+}
+.tmpl-detail__empty {
+  flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px;
+  color: var(--mauth-text-faint); font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .tmpl-workspace { grid-template-columns: 1fr; padding: 12px; }
+  .tmpl-detail { min-height: 360px; }
+}
 </style>
