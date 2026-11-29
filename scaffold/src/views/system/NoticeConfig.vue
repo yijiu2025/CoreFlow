@@ -3965,11 +3965,11 @@ onMounted(async () => {
 }
 
 .notice-category td {
-  background: var(--mauth-surface-2, rgba(15, 23, 42, 0.04));
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--mauth-text-soft);
-  letter-spacing: 0.04em;
+  background: color-mix(in srgb, var(--mauth-accent) 6%, var(--mauth-surface));
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--mauth-text);
+  letter-spacing: 0.02em;
 }
 
 .notice-tier--critical {
