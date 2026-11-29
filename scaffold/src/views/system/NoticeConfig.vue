@@ -13,13 +13,14 @@
  * @author yijiu2025
  * @since 2026-11-22
  */
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   AlertTriangle,
   ArrowRight,
   Activity,
   Bell,
+  Bot,
   CalendarClock,
   Check,
   ClipboardCheck,
@@ -30,14 +31,17 @@ import {
   FileText,
   Info,
   MailCheck,
+  MessageSquare,
   Pencil,
   Plus,
   RefreshCw,
   Search,
   Send,
   Settings,
+  Smartphone,
   Trash2,
   Users,
+  Webhook,
   X
 } from 'lucide-vue-next';
 import AppSwitch from '@/components/ui/AppSwitch.vue';
@@ -200,9 +204,40 @@ function channelLabel(id: string): string {
   return channels.value.find(channel => channel.id === id)?.label || id;
 }
 
-/** 多渠道名：策略 A 下一封模板可绑多个渠道，展示时拼成一串 */
+/** 多渠道名：一条路由可选多个渠道，展示时拼成一串 */
 function channelLabels(ids: string[]): string {
   return (ids || []).map(channelLabel).join('、') || '—';
+}
+
+/** 路由行的渠道 / 语言：后端统一返回数组，这里仍兼容存量单值（JSON 串 / 字符串） */
+function asRouteList(value: string[] | string | null | undefined): string[] {
+  if (Array.isArray(value)) return value.filter(Boolean).map(String);
+  if (!value) return [];
+  const raw = String(value).trim();
+  if (!raw) return [];
+  if (raw.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+    } catch {
+      /* 非法 JSON 按单值处理 */
+    }
+  }
+  return [raw];
+}
+
+/** 表格渠道列只放图标：文字太宽会把整张路由表挤变形 */
+const CHANNEL_ICONS: Record<string, Component> = {
+  inapp: Bell,
+  email: MailCheck,
+  feishu: Bot,
+  wecom: MessageSquare,
+  dingtalk: MessageSquare,
+  webhook: Webhook,
+  sms: Smartphone
+};
+function channelIcon(id: string): Component {
+  return CHANNEL_ICONS[id] || Bell;
 }
 
 /* ── 模板 ─────────────────────────────────────────────────── */
@@ -221,13 +256,40 @@ const eventCategories = ref<string[]>([]);
 const routeTemplates = ref<Array<{ id: number; name: string; language: string; format: string; subject: string | null; body: string; variables: NoticeVariableDef[] }>>([]);
 const routeDialogOpen = ref(false);
 const routeEditing = ref<{ eventCode: string; index: number } | null>(null);
-const routeForm = reactive({ eventCode: '', channel: 'inapp', language: 'zh-CN', templateId: '' as string | number, enabled: true, autoExecute: true, priority: 0 });
+const routeForm = reactive({
+  eventCode: '',
+  channels: [] as string[],
+  languages: [] as string[],
+  description: '',
+  templateId: '' as string | number,
+  enabled: true,
+  autoExecute: true,
+  priority: 0
+});
 const routeDialogEvent = computed(() => events.value.find(event => event.code === routeForm.eventCode) || null);
 const routeDialogChannels = computed(() => {
   const options = eventChannels.value.filter(channel => channel.implemented);
   return routeDialogEvent.value?.userConfigurable === false ? options.filter(channel => channel.id === 'email') : options;
 });
-const routeDialogTemplates = computed(() => routeTemplates.value.filter(template => template.language === routeForm.language));
+/** 模板搜索框：输入即过滤，点选即写入 templateId；不选则按内容兜底 */
+const templateQuery = ref('');
+const templatePickerOpen = ref(false);
+const routeDialogTemplates = computed(() => {
+  const preferred = routeForm.languages;
+  return [...routeTemplates.value].sort((a, b) => {
+    const aMatch = preferred.includes(a.language) ? 0 : 1;
+    const bMatch = preferred.includes(b.language) ? 0 : 1;
+    return aMatch - bMatch || a.id - b.id;
+  });
+});
+const routeDialogTemplateMatches = computed(() => {
+  const query = templateQuery.value.trim().toLowerCase();
+  return routeDialogTemplates.value.filter(template => {
+    if (!query) return true;
+    const haystack = `${template.name} #${template.id} ${template.language} ${template.subject || ''}`.toLowerCase();
+    return haystack.includes(query);
+  });
+});
 const routeDialogTemplate = computed(() => routeTemplates.value.find(template => template.id === Number(routeForm.templateId)) || null);
 const routeDialogTemplateHtml = computed(() => {
   if (!routeDialogTemplate.value) return '';
@@ -236,11 +298,12 @@ const routeDialogTemplateHtml = computed(() => {
 });
 /** 路由语言：常见语种打底，行里已有的自定义语言会自动并入 */
 const ROUTE_LANGUAGES = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR'];
-function routeLanguageOptions(current: string): string[] {
+/** 常见语种打底，路由行里已有的自定义语言自动并入，避免编辑时选项消失 */
+const routeLanguageChoices = computed(() => {
   const set = new Set(ROUTE_LANGUAGES);
-  if (current) set.add(current);
+  for (const language of routeForm.languages) if (language) set.add(language);
   return [...set];
-}
+});
 /**
  * 折叠分组（不是合并数据）：同一性质的个人通知仍是一条条独立记录、独立订阅，
  * 只是在矩阵里收进同一个分组。默认收起"用户个人类"——管理员日常关注手动发送的事件。
@@ -662,7 +725,8 @@ function chooseSendTemplate(template: NoticeTemplate): void {
 const effectiveRouteChannels = computed<string[]>(() => {
   const routes = (sendEvent.value?.routes || [])
     .filter(route => route.enabled && route.autoExecute)
-    .map(route => route.channel);
+    .map(route => route.channel)
+    .flatMap(channels => asRouteList(channels));
   return [...new Set([...(sendEvent.value?.defaultChannels || []), ...routes])];
 });
 
@@ -1932,6 +1996,20 @@ function markEventDirty(code: string): void {
 }
 
 /** 打开新增路由；从事件分组点击时预选事件，也可从总入口自行选择。 */
+/** 新路由的默认渠道：锁定事件固定邮件，其余取事件默认渠道与已接入渠道的交集 */
+function defaultRouteChannels(event?: NoticeEvent | null): string[] {
+  if (event?.userConfigurable === false) return ['email'];
+  const implemented = eventChannels.value.filter(channel => channel.implemented).map(channel => channel.id);
+  const preferred = (event?.defaultChannels || []).filter(id => implemented.includes(id));
+  return preferred.length ? preferred : implemented.slice(0, 1);
+}
+
+/** 同步模板搜索框与当前选中的模板 */
+function syncTemplateQuery(): void {
+  const template = routeDialogTemplate.value;
+  templateQuery.value = template ? `${template.name} · #${template.id}` : '';
+}
+
 function addRoute(event?: NoticeEvent): void {
   if (!eventChannels.value.some(channel => channel.implemented)) {
     toast.push('还没有已接入的渠道，请先在「渠道配置」里完成接入', 'danger');
@@ -1944,13 +2022,16 @@ function addRoute(event?: NoticeEvent): void {
   routeEditing.value = null;
   Object.assign(routeForm, {
     eventCode: event?.code || events.value[0]?.code || '',
-    channel: event?.userConfigurable === false ? 'email' : event?.defaultChannels?.find(id => eventChannels.value.some(channel => channel.id === id)) || eventChannels.value[0]?.id || 'inapp',
-    language: 'zh-CN',
+    channels: defaultRouteChannels(event),
+    languages: ['zh-CN'],
+    description: '',
     templateId: '',
     enabled: true,
     autoExecute: true,
     priority: 0
   });
+  templatePickerOpen.value = false;
+  syncTemplateQuery();
   routeDialogOpen.value = true;
 }
 
@@ -1958,22 +2039,45 @@ function editRoute(event: NoticeEvent, route: NoticeEventRoute, index: number): 
   routeEditing.value = { eventCode: event.code, index };
   Object.assign(routeForm, {
     eventCode: event.code,
-    channel: route.channel,
-    language: route.language || 'zh-CN',
+    channels: asRouteList(route.channel),
+    languages: asRouteList(route.language),
+    description: route.description || '',
     templateId: route.templateId ?? '',
     enabled: route.enabled !== false,
     autoExecute: route.autoExecute !== false,
     priority: Number(route.priority || 0)
   });
+  templatePickerOpen.value = false;
+  syncTemplateQuery();
   routeDialogOpen.value = true;
 }
 
 function onRouteEventChange(): void {
   const event = routeDialogEvent.value;
-  routeForm.channel = event?.userConfigurable === false
-    ? 'email'
-    : event?.defaultChannels?.find(id => routeDialogChannels.value.some(channel => channel.id === id)) || routeDialogChannels.value[0]?.id || '';
+  routeForm.channels = defaultRouteChannels(event);
+  routeForm.languages = ['zh-CN'];
   routeForm.templateId = '';
+  templatePickerOpen.value = false;
+  syncTemplateQuery();
+}
+
+/** 用户手改搜索词后不再指向原模板，避免"框里写着 A、实际发 B" */
+function onTemplateQuery(): void {
+  const selected = routeDialogTemplate.value;
+  if (selected && templateQuery.value !== `${selected.name} · #${selected.id}`) routeForm.templateId = '';
+  templatePickerOpen.value = true;
+}
+
+function pickTemplate(template: { id: number } | null): void {
+  routeForm.templateId = template ? template.id : '';
+  templatePickerOpen.value = false;
+  syncTemplateQuery();
+}
+
+function onTemplateBlur(): void {
+  window.setTimeout(() => {
+    templatePickerOpen.value = false;
+  }, 160);
 }
 
 function saveRouteDialog(): void {
@@ -1982,8 +2086,12 @@ function saveRouteDialog(): void {
     toast.push('请选择事件类型', 'danger');
     return;
   }
-  if (!routeForm.channel) {
+  if (!routeForm.channels.length) {
     toast.push('请选择已接入的发送渠道', 'danger');
+    return;
+  }
+  if (!routeForm.languages.length) {
+    toast.push('请至少选择一种内容语言', 'danger');
     return;
   }
   const routes = event.routes || (event.routes = []);
@@ -1991,20 +2099,25 @@ function saveRouteDialog(): void {
     toast.push('单个事件最多 50 条路由', 'danger');
     return;
   }
-  const duplicateIndex = routes.findIndex((route, index) =>
-    route.channel === routeForm.channel && (route.language || 'zh-CN') === routeForm.language &&
-    !(routeEditing.value?.eventCode === event.code && routeEditing.value.index === index)
-  );
+  const overlap = (a: string[], b: string[]) => a.some(item => b.includes(item));
+  const duplicateIndex = routes.findIndex((route, index) => {
+    if (routeEditing.value?.eventCode === event.code && routeEditing.value.index === index) return false;
+    return (
+      overlap(asRouteList(route.channel), routeForm.channels) &&
+      overlap(asRouteList(route.language), routeForm.languages)
+    );
+  });
   if (duplicateIndex >= 0) {
-    toast.push('该事件的渠道和语言组合已存在，请编辑原有路由', 'danger');
+    toast.push('这些渠道与语言的组合已有路由，请编辑原有路由', 'danger');
     return;
   }
   const old = routeEditing.value?.eventCode === event.code ? routes[routeEditing.value.index] : null;
   const route: NoticeEventRoute = {
     ...(old || {}),
     eventCode: event.code,
-    channel: routeForm.channel,
-    language: routeForm.language,
+    channel: [...routeForm.channels],
+    language: [...routeForm.languages],
+    description: routeForm.description.trim(),
     templateId: routeForm.templateId === '' ? null : Number(routeForm.templateId),
     enabled: routeForm.enabled,
     autoExecute: routeForm.autoExecute,
@@ -2349,12 +2462,12 @@ onMounted(async () => {
       <div class="table-wrap">
         <table class="table table--plain-head notice-route-table">
           <colgroup>
-            <col style="width: 15%" />
-            <col style="width: 13%" />
+            <col style="width: 7%" />
+            <col style="width: 9%" />
             <col style="width: 6%" />
             <col style="width: 14%" />
-            <col style="width: 5%" />
-            <col style="width: 5%" />
+            <col style="width: 10%" />
+            <col style="width: 7%" />
             <col style="width: 13%" />
             <col style="width: 6%" />
             <col style="width: 6%" />
@@ -2391,7 +2504,7 @@ onMounted(async () => {
                   <!-- 有路由：一条路由一行；事件名与编码分列，状态与执行方式分列 -->
                   <tr
                     v-for="(route, index) in event.routes || []"
-                    :key="`${route.channel}|${route.language}|${index}`"
+                    :key="route.id || index"
                     class="notice-route-row"
                   >
                     <td class="notice-route-event-cell"><span class="notice-event__label">{{ event.label }}</span></td>
@@ -2402,9 +2515,20 @@ onMounted(async () => {
                       </span>
                       <span v-else class="notice-route-empty-cell">—</span>
                     </td>
-                    <td class="notice-route-desc" :title="event.description">{{ event.description || '—' }}</td>
-                    <td><span class="tag tag--off">{{ channelLabel(route.channel) }}</span></td>
-                    <td><span class="notice-route-language">{{ route.language || 'zh-CN' }}</span></td>
+                    <td class="notice-route-desc" :title="route.description || event.description">{{ route.description || event.description || '—' }}</td>
+                    <td>
+                      <span class="notice-route-channels">
+                        <span
+                          v-for="id in asRouteList(route.channel)"
+                          :key="id"
+                          class="notice-route-channel"
+                          :title="channelLabel(id)"
+                        >
+                          <component :is="channelIcon(id)" :size="13" aria-hidden="true" />
+                        </span>
+                      </span>
+                    </td>
+                    <td><span class="notice-route-language">{{ (asRouteList(route.language) || []).join('、') || '—' }}</span></td>
                     <td>
                       <span v-if="route.templateId && routeTemplates.find(item => item.id === route.templateId)" class="notice-route-template">{{ routeTemplates.find(item => item.id === route.templateId)?.name }}</span>
                       <span v-else class="notice-route-fallback">按内容兜底</span>
@@ -3472,7 +3596,7 @@ onMounted(async () => {
         </header>
         <div class="modal__body notice-route-dialog__body">
           <div class="notice-route-form-grid">
-            <label class="field">
+            <label class="field notice-route-field--full">
               <span class="field__label">通知场景 <b>*</b></span>
               <select v-model="routeForm.eventCode" class="input" :disabled="Boolean(routeEditing)" @change="onRouteEventChange">
                 <option value="" disabled>选择事件类型</option>
@@ -3480,18 +3604,44 @@ onMounted(async () => {
               </select>
               <span v-if="routeDialogEvent" class="field__hint">{{ routeDialogEvent.description || '无事件说明' }} · {{ routeDialogEvent.trigger === 'auto' ? '业务自动触发' : '管理员手动发送' }} · {{ NOTICE_TIER_LABELS[routeDialogEvent.tier] }}</span>
             </label>
-            <label class="field">
-              <span class="field__label">发送渠道 <b>*</b></span>
-              <select v-model="routeForm.channel" class="input" :disabled="routeDialogChannels.length <= 1">
-                <option v-for="channel in routeDialogChannels" :key="channel.id" :value="channel.id">{{ channel.label }}</option>
-              </select>
+            <div class="field notice-route-field--full">
+              <span class="field__label">发送渠道 <b>*</b><small class="notice-route-field__tip">可多选</small></span>
+              <div class="notice-route-checks">
+                <label
+                  v-for="channel in routeDialogChannels"
+                  :key="channel.id"
+                  class="notice-route-check"
+                  :class="{ 'is-on': routeForm.channels.includes(channel.id) }"
+                >
+                  <input
+                    v-model="routeForm.channels"
+                    type="checkbox"
+                    :value="channel.id"
+                    :disabled="routeDialogEvent?.userConfigurable === false && channel.id !== 'email'"
+                  />
+                  <component :is="channelIcon(channel.id)" :size="13" aria-hidden="true" />
+                  <span>{{ channel.label }}</span>
+                </label>
+              </div>
               <span v-if="routeDialogEvent?.userConfigurable === false" class="field__hint">该事件由系统固定渠道投递。</span>
-            </label>
-            <label class="field">
-              <span class="field__label">内容语言</span>
-              <select v-model="routeForm.language" class="input">
-                <option v-for="language in routeLanguageOptions(routeForm.language)" :key="language" :value="language">{{ language }}</option>
-              </select>
+            </div>
+            <div class="field notice-route-field--full">
+              <span class="field__label">内容语言 <b>*</b><small class="notice-route-field__tip">可多选</small></span>
+              <div class="notice-route-checks">
+                <label
+                  v-for="language in routeLanguageChoices"
+                  :key="language"
+                  class="notice-route-check"
+                  :class="{ 'is-on': routeForm.languages.includes(language) }"
+                >
+                  <input v-model="routeForm.languages" type="checkbox" :value="language" />
+                  <span>{{ language }}</span>
+                </label>
+              </div>
+            </div>
+            <label class="field notice-route-field--full">
+              <span class="field__label">路由说明</span>
+              <input v-model="routeForm.description" class="input" type="text" maxlength="500" placeholder="说明这条规则在什么场景下使用（可留空）" />
             </label>
             <label class="field">
               <span class="field__label">路由优先级</span>
@@ -3501,13 +3651,41 @@ onMounted(async () => {
           </div>
 
           <section class="notice-route-dialog__section">
-            <div class="notice-route-dialog__section-head"><div><strong>通知内容</strong><small>选择该渠道和语言要使用的已发布模板</small></div><span class="tag tag--info">{{ routeForm.channel ? channelLabel(routeForm.channel) : '未选渠道' }}</span></div>
-            <select v-model="routeForm.templateId" class="input">
-              <option value="">按内容兜底（不选模板）</option>
-              <optgroup v-if="routeDialogTemplates.length" label="匹配语言">
-                <option v-for="template in routeDialogTemplates" :key="template.id" :value="template.id">{{ template.name }} · #{{ template.id }} · {{ template.format === 'markdown' ? 'Markdown' : '纯文本' }}</option>
-              </optgroup>
-            </select>
+            <div class="notice-route-dialog__section-head"><div><strong>通知内容</strong><small>搜索并选择这条路由要使用的已发布模板；留空则按内容兜底</small></div><span class="tag tag--info">{{ channelLabels(routeForm.channels) }}</span></div>
+            <div class="notice-template-picker">
+              <div class="notice-template-picker__input">
+                <Search :size="14" aria-hidden="true" />
+                <input
+                  v-model="templateQuery"
+                  class="input"
+                  type="text"
+                  placeholder="输入模板名称 / 编号 / 语言搜索，或从下方选择"
+                  @focus="templatePickerOpen = true"
+                  @input="onTemplateQuery"
+                  @blur="onTemplateBlur"
+                />
+              </div>
+              <div v-if="templatePickerOpen" class="notice-template-picker__list">
+                <button type="button" class="notice-template-picker__option" @mousedown.prevent="pickTemplate(null)">
+                  <strong>按内容兜底（不选模板）</strong>
+                  <span class="notice-template-picker__empty">不选模板时由系统兜底正文投递</span>
+                </button>
+                <button
+                  v-for="template in routeDialogTemplateMatches"
+                  :key="template.id"
+                  type="button"
+                  class="notice-template-picker__option"
+                  :class="{ 'is-active': Number(routeForm.templateId) === template.id }"
+                  @mousedown.prevent="pickTemplate(template)"
+                >
+                  <strong>{{ template.name }}</strong>
+                  <span class="tag tag--off">#{{ template.id }}</span>
+                  <span class="tag tag--info">{{ template.language }}</span>
+                  <small>{{ template.format === 'markdown' ? 'Markdown' : '纯文本' }}</small>
+                </button>
+                <p v-if="!routeDialogTemplateMatches.length" class="notice-template-picker__empty">没有匹配的已发布模板</p>
+              </div>
+            </div>
             <div v-if="routeDialogTemplate" class="notice-route-content-preview">
               <div class="notice-route-content-preview__head"><strong>{{ routeDialogTemplate.subject || routeDialogTemplate.name }}</strong><span class="tag tag--off">{{ routeDialogTemplate.language }}</span></div>
               <div class="notice-route-content-preview__body" v-html="routeDialogTemplateHtml"></div>
@@ -3515,7 +3693,7 @@ onMounted(async () => {
                 <span>模板变量</span><code v-for="variable in routeDialogTemplate.variables" :key="variable.key">{{ variable.label || variable.key }} · {{ variable.key }}</code>
               </div>
             </div>
-            <p v-else class="notice-route-fallback-note">{{ routeTemplates.length ? `当前没有 ${routeForm.language} 的已发布模板，请先去模板管理创建并发布。` : '暂无已发布模板；本路由将使用系统兜底内容。' }}</p>
+            <p v-else class="notice-route-fallback-note">{{ routeTemplates.length ? '未选中模板时，本路由使用系统兜底内容。' : '暂无已发布模板；本路由将使用系统兜底内容。' }}</p>
           </section>
 
           <section v-if="routeDialogEvent?.variables?.length" class="notice-route-dialog__section notice-route-payload">
@@ -4092,6 +4270,15 @@ onMounted(async () => {
 .notice-route-template { font-weight: 550; font-size: 13px; }
 .notice-route-fallback { color: var(--mauth-text-soft); font-size: 12.5px; }
 .notice-route-language { color: var(--mauth-text-mid); font-size: 12.5px; }
+/* 渠道列只显示图标，避免渠道名把路由表撑宽 */
+.notice-route-channels { display: inline-flex; align-items: center; gap: 3px; }
+.notice-route-channel {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 21px; height: 21px; border-radius: 6px;
+  border: 1px solid var(--mauth-border);
+  background: var(--mauth-surface); color: var(--mauth-text-mid);
+  cursor: help;
+}
 .notice-route-ops .btn--sm { padding-inline: 7px; }
 .notice-route-empty-cell { color: var(--mauth-text-faint); }
 
@@ -4101,6 +4288,39 @@ onMounted(async () => {
 .notice-route-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 .notice-route-form-grid .field { margin: 0; }
 .notice-route-form-grid .field__label b { color: var(--mauth-danger); }
+.notice-route-field--full { grid-column: 1 / -1; }
+.notice-route-field__tip { margin-left: 6px; color: var(--mauth-text-soft); font-size: 10.5px; font-weight: 400; }
+.notice-route-checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.notice-route-check {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 9px; border: 1px solid var(--mauth-border); border-radius: 999px;
+  background: var(--mauth-surface); color: var(--mauth-text-mid);
+  font-size: 11.5px; cursor: pointer; user-select: none;
+}
+.notice-route-check input { width: 12px; height: 12px; margin: 0; accent-color: var(--mauth-primary); }
+.notice-route-check.is-on { border-color: var(--mauth-primary); background: var(--mauth-primary-soft); color: var(--mauth-text); }
+.notice-route-check:has(input:disabled) { opacity: 0.6; cursor: not-allowed; }
+.notice-template-picker { position: relative; display: grid; gap: 6px; }
+.notice-template-picker__input { position: relative; display: flex; align-items: center; }
+.notice-template-picker__input > svg { position: absolute; left: 10px; color: var(--mauth-text-faint); pointer-events: none; }
+.notice-template-picker__input .input { padding-left: 30px; }
+.notice-template-picker__list {
+  position: absolute; z-index: 12; top: calc(100% - 4px); left: 0; right: 0;
+  display: grid; gap: 2px; max-height: 220px; overflow: auto; padding: 5px;
+  border: 1px solid var(--mauth-border); border-radius: 8px;
+  background: var(--mauth-surface); box-shadow: 0 10px 24px var(--mauth-shadow, rgba(15, 23, 42, 0.12));
+}
+.notice-template-picker__option {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 7px 8px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--mauth-text-mid);
+  font-size: 11.5px; text-align: left; cursor: pointer;
+}
+.notice-template-picker__option:hover,
+.notice-template-picker__option.is-active { background: var(--mauth-primary-soft); color: var(--mauth-text); }
+.notice-template-picker__option strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.notice-template-picker__option small { color: var(--mauth-text-soft); }
+.notice-template-picker__empty { padding: 6px 8px; color: var(--mauth-text-soft); font-size: 11px; }
 .notice-route-dialog__section { display: grid; gap: 9px; padding: 12px; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface-2, rgba(15, 23, 42, 0.025)); }
 .notice-route-dialog__section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .notice-route-dialog__section-head > div { display: grid; gap: 3px; }

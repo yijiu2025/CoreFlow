@@ -295,7 +295,7 @@ export function useNoticeConfig() {
   /** 路由表「模板语言」下拉：根据当前事件已选模板动态缩减可选值 */
   function routeLanguageOptions(current: string): string[] {
     const used = new Set(
-      events.value.flatMap(e => (e.routes || []).map(r => r.language))
+      events.value.flatMap(e => (e.routes || []).flatMap(r => r.language))
     );
     return [current, ...['zh-CN', 'en-US'].filter(l => !used.has(l))].filter(Boolean);
   }
@@ -315,7 +315,7 @@ export function useNoticeConfig() {
       return;
     }
     const locked = isEmailOnlyEvent(event);
-    const used = new Set(event.routes.map(r => r.channel));
+    const used = new Set(event.routes.flatMap(r => r.channel));
     const channel = locked
       ? 'email'
       : eventChannels.value.find(item => !used.has(item.id))?.id || eventChannels.value[0]?.id;
@@ -325,9 +325,9 @@ export function useNoticeConfig() {
     }
     const route: NoticeEventRoute = {
       eventCode: event.code,
-      channel,
+      channel: [channel],
       templateId: null,
-      language: 'zh-CN',
+      language: ['zh-CN'],
       enabled: true,
       autoExecute: true,
       priority: 0,

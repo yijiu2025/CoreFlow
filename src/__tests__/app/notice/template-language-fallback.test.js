@@ -40,7 +40,6 @@ jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => ({
           return state.routes.filter(
             row =>
               row.eventCode === where.eventCode &&
-              row.channel === where.channel &&
               row.enabled === true &&
               row.autoExecute === true
           );
@@ -146,5 +145,49 @@ describe('路由语言回落（路由行决定语言，再按 template_id 取模
   it('没有路由行时返回 null（内容由路由决定，不按码反查）', async () => {
     state.routes = [];
     expect(await dao.findEnabledTemplate('user.created', 'email')).toBeNull();
+  });
+
+  it('渠道 / 语言存 JSON 数组串时按"包含"匹配', async () => {
+    state.routes = [
+      routeRow({
+        id: 4,
+        eventCode: 'user.created',
+        channel: '["inapp","email"]',
+        templateId: 4,
+        language: '["en-US","zh-CN"]',
+        enabled: true,
+        autoExecute: true,
+        priority: 0
+      })
+    ];
+    state.templates.set(
+      4,
+      templateRow({ id: 4, name: '多渠道', language: 'zh-CN', body: '中英双语', status: 'published', enabled: true })
+    );
+    const found = await dao.findEnabledTemplate('user.created', 'email', 'en-US');
+    expect(found.get({ plain: true }).body).toBe('中英双语');
+    // 没被这组渠道覆盖的渠道不能命中
+    expect(await dao.findEnabledTemplate('user.created', 'sms', 'en-US')).toBeNull();
+  });
+
+  it('数组渠道命中但语言数组无目标语言 / zh-CN 时回落任意一种', async () => {
+    state.routes = [
+      routeRow({
+        id: 5,
+        eventCode: 'user.created',
+        channel: '["email"]',
+        templateId: 5,
+        language: '["ja-JP"]',
+        enabled: true,
+        autoExecute: true,
+        priority: 0
+      })
+    ];
+    state.templates.set(
+      5,
+      templateRow({ id: 5, name: '日文', language: 'ja-JP', body: 'こんにちは', status: 'published', enabled: true })
+    );
+    const found = await dao.findEnabledTemplate('user.created', 'email', 'fr-FR');
+    expect(found.get({ plain: true }).body).toBe('こんにちは');
   });
 });

@@ -4,8 +4,8 @@
  * GET /notice/v1/events         —— 事件清单 + 每个事件的渠道默认开关 + 路由表
  * PUT /notice/v1/events/:code   —— 保存某事件的路由表（渠道/模板/语言/自动执行/优先级）
  *
- * 路由表（notice_event_subscriptions）现在是「事件 → 渠道 → 模板」的唯一桥梁：
- * 一行 = 某事件 × 某渠道 × 某语言 用哪封模板、是否自动执行、开关与优先级。
+ * 路由表（notice_event_subscriptions）现在是「事件 → 渠道组 → 模板」的唯一桥梁：
+ * 一行 = 某事件的一组渠道 × 一组语言用哪封模板、是否自动执行、开关与优先级。
  * 模板是纯内容（无 code / 无 channel），由 template_id 引用。
  *
  * 全局路由是「用户没设置过」时的默认值，不是强制值：用户在个人偏好里显式关闭
@@ -34,6 +34,7 @@ import {
   removeDefinition,
   restoreDefinition
 } from '../../../app/notice/services/event-registry.service.js';
+import { toList } from '../../../app/notice/utils/route-values.js';
 
 /**
  * 组装接口返回的事件行
@@ -78,7 +79,10 @@ function serializeEvent(event, subscriptionMap, routeMap = new Map()) {
 /**
  * 读取全部路由行 → 两个映射：
  *   · boolean 映射 `eventCode|channel` → enabled（兼容老偏好页）
- *   · 完整路由映射 `eventCode|channel|language` → 路由字段（表格化配置）
+ *   · 完整路由映射 `eventCode|id` → 路由字段（一条规则可含多个渠道 / 语言）
+ *
+ * 🔴 路由行的 channel / language 存 JSON 数组串，booleanMap 要逐个渠道展开；
+ *    routeMap 以主键为键，编辑时换渠道组合也不会与别的行串位。
  *
  * @returns {Promise<{booleanMap: Map, routeMap: Map}>}
  */
@@ -88,12 +92,16 @@ async function loadSubscriptionMap() {
   const routeMap = new Map();
   for (const row of rows) {
     const plain = typeof row.get === 'function' ? row.get({ plain: true }) : row;
-    booleanMap.set(`${plain.eventCode}|${plain.channel}`, Boolean(plain.enabled));
-    routeMap.set(`${plain.eventCode}|${plain.channel}|${plain.language || 'zh-CN'}`, {
+    for (const channel of toList(plain.channel)) {
+      booleanMap.set(`${plain.eventCode}|${channel}`, Boolean(plain.enabled));
+    }
+    routeMap.set(`${plain.eventCode}|${plain.id}`, {
+      id: plain.id,
       eventCode: plain.eventCode,
-      channel: plain.channel,
+      channel: toList(plain.channel),
       templateId: plain.templateId || null,
-      language: plain.language || 'zh-CN',
+      language: toList(plain.language),
+      description: plain.description || '',
       enabled: Boolean(plain.enabled),
       autoExecute: plain.autoExecute !== false,
       priority: Number(plain.priority || 0),
@@ -180,17 +188,30 @@ async function registerEventRoutes(fastify) {
             type: 'array',
             maxItems: 50,
             items: {
-              type: 'object',
-              required: ['channel'],
-              properties: {
-                channel: { type: 'string', minLength: 1, maxLength: 32 },
-                templateId: { type: ['integer', 'null'], minimum: 1 },
-                language: { type: 'string', minLength: 1, maxLength: 16 },
-                enabled: { type: 'boolean' },
-                autoExecute: { type: 'boolean' },
-                priority: { type: 'number' },
-                conditions: { type: ['string', 'null'], maxLength: 2000 }
-              }
+            type: 'object',
+            required: ['channel'],
+            properties: {
+              id: { type: ['integer', 'null'], minimum: 1 },
+              // 一条规则可选多个渠道 / 多种语言；单值写法仍兼容旧调用方
+              channel: {
+                oneOf: [
+                  { type: 'string', minLength: 1, maxLength: 32 },
+                  { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 32 } }
+                ]
+              },
+              language: {
+                oneOf: [
+                  { type: 'string', minLength: 1, maxLength: 16 },
+                  { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 16 } }
+                ]
+              },
+              description: { type: ['string', 'null'], maxLength: 500 },
+              templateId: { type: ['integer', 'null'], minimum: 1 },
+              enabled: { type: 'boolean' },
+              autoExecute: { type: 'boolean' },
+              priority: { type: 'number' },
+              conditions: { type: ['string', 'null'], maxLength: 2000 }
+            }
             }
           },
           // 兼容旧：{ channel: boolean } 开关映射
@@ -213,34 +234,41 @@ async function registerEventRoutes(fastify) {
         return reply.result.fail('没有需要保存的渠道');
       }
 
-      const validateChannel = channel => {
-        if (!getChannel(channel)) throw new Error(`未知渠道: ${channel}`);
-        // 锁定事件（如用户个人类：仅邮件必达）按 defaultChannels 系统统一投递，
-        // 路由开关对它无效。拒绝非默认渠道，避免写入永不生效的假配置。
-        if (isEventLocked(event) && !event.defaultChannels.includes(channel)) {
-          throw new Error(`事件「${event.label}」仅支持 ${event.defaultChannels.join('、')}，渠道由系统锁定不可修改`);
+      const validateChannels = channels => {
+        for (const channel of toList(channels)) {
+          if (!getChannel(channel)) throw new Error(`未知渠道: ${channel}`);
+          // 锁定事件（如用户个人类：仅邮件必达）按 defaultChannels 系统统一投递，
+          // 路由开关对它无效。拒绝非默认渠道，避免写入永不生效的假配置。
+          if (isEventLocked(event) && !event.defaultChannels.includes(channel)) {
+            throw new Error(
+              `事件「${event.label}」仅支持 ${event.defaultChannels.join('、')}，渠道由系统锁定不可修改`
+            );
+          }
         }
       };
 
       try {
         if (routes) {
           // 全量替换该事件的路由表：先校验全部，再写入，避免半途失败留下半成品
-          for (const route of routes) validateChannel(route.channel);
+          for (const route of routes) validateChannels(route.channel);
           const existing = (await noticeCenterDao.listSubscriptions(event.code)).map(row =>
             typeof row.get === 'function' ? row.get({ plain: true }) : row
           );
-          const incomingKeys = new Set(routes.map(route => `${route.channel}|${String(route.language || 'zh-CN')}`));
-          // 删除本次没提交的旧行（前端是全量表格）
+          const incomingIds = new Set(
+            routes.filter(route => route.id).map(route => Number(route.id))
+          );
+          // 删除本次没提交的旧行（前端是全量表格）。按主键删，避免 JSON 串渠道换组合后残留旧行。
           for (const row of existing) {
-            const key = `${row.channel}|${row.language || 'zh-CN'}`;
-            if (!incomingKeys.has(key)) {
-              await noticeCenterDao.removeSubscription(event.code, row.channel, row.language || 'zh-CN');
+            if (!row.id || !incomingIds.has(Number(row.id))) {
+              await noticeCenterDao.removeSubscriptionById(event.code, row.id);
             }
           }
           for (const route of routes) {
             await noticeCenterDao.saveSubscription(event.code, route.channel, {
+              id: route.id,
+              description: route.description,
+              language: route.language,
               templateId: route.templateId,
-              language: route.language || 'zh-CN',
               enabled: route.enabled !== false,
               autoExecute: route.autoExecute !== false,
               priority: Number(route.priority || 0),
@@ -250,7 +278,7 @@ async function registerEventRoutes(fastify) {
         } else {
           // 旧路径：只改开关
           for (const [channel, enabled] of Object.entries(legacy)) {
-            validateChannel(channel);
+            validateChannels(channel);
             await noticeCenterDao.saveSubscription(event.code, channel, enabled);
           }
         }

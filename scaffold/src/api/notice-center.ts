@@ -41,12 +41,15 @@ export type NoticeChannelConfig = Record<string, string | number | boolean | nul
 /** 事件默认订阅：channelId → 是否开启（兼容老偏好页） */
 export type NoticeEventSubscriptions = Record<string, boolean>;
 
-/** 事件路由行：某事件 × 某渠道 × 某语言 用哪封模板 */
+/** 事件路由行：某事件 × 一组渠道 × 一组语言 用哪封模板；后端统一返回数组形态 */
 export interface NoticeEventRoute {
+  id?: number | null;
   eventCode: string;
-  channel: string;
+  channel: string[];
   templateId: number | null;
-  language: string;
+  language: string[];
+  /** 这条路由自己的说明；为空时前端回退显示事件说明 */
+  description?: string | null;
   enabled: boolean;
   autoExecute: boolean;
   priority: number;

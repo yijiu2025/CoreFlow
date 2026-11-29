@@ -17,6 +17,7 @@ import { getEvent, listAllEvents } from '../constants.js';
 import { ensureLoaded } from '../services/event-registry.service.js';
 import sendGovernanceDao from './send-governance.dao.js';
 import userChannelDao from './user-channel.dao.js';
+import { toList, toStored } from '../utils/route-values.js';
 
 /** 日志分页上限：超过 200 的页大小只会拖慢面板，没有业务价值 */
 const MAX_PAGE_SIZE = 200;
@@ -73,8 +74,9 @@ class NoticeCenterDao {
    *    订阅路由行(event_code, channel, enabled, auto_execute, template_id) → template_id → 模板。
    *    只有「enabled 且 autoExecute 且 template_id 非空且模板 published」才算命中。
    *
-   * 语言回落：先找目标语言的路由行，没有回落 zh-CN；同一语言多行按 priority 降序取最高。
-   * 方法签名保持不变（delivery.service 与 20+ 测试桩都依赖它）。
+   * 🔴 路由行现在是「一组渠道 × 一组语言」：channel / language 存 JSON 数组串，
+   *    按渠道匹配要先归一成数组再判断包含，不能用 where.channel = 'email' 直接查库。
+   *    只取开启自动执行的路由；priority 高的优先，id 兜底稳定排序。
    *
    * @param {string} eventCode 事件 code
    * @param {string} channel 渠道 id
@@ -87,9 +89,9 @@ class NoticeCenterDao {
     if (!Subscription || !NoticeTemplate) return null;
 
     const wanted = String(language || 'zh-CN');
-    // 只取开启自动执行的路由；priority 高的优先，id 兜底稳定排序
+    const wantedChannel = String(channel);
     const routes = await Subscription.findAll({
-      where: { eventCode: String(eventCode), channel: String(channel), enabled: true, autoExecute: true },
+      where: { eventCode: String(eventCode), enabled: true, autoExecute: true },
       order: [
         ['priority', 'DESC'],
         ['id', 'ASC']
@@ -97,13 +99,13 @@ class NoticeCenterDao {
     });
     const plain = routes
       .map(row => (typeof row.get === 'function' ? row.get({ plain: true }) : row))
-      .filter(row => row.templateId);
+      .filter(row => row.templateId && toList(row.channel).includes(wantedChannel));
     if (!plain.length) return null;
 
     // 目标语言 → zh-CN → 任意（都按 priority 已排序）
     const pick =
-      plain.find(row => (row.language || 'zh-CN') === wanted) ||
-      (wanted !== 'zh-CN' ? plain.find(row => (row.language || 'zh-CN') === 'zh-CN') : null) ||
+      plain.find(row => toList(row.language).includes(wanted)) ||
+      (wanted !== 'zh-CN' ? plain.find(row => toList(row.language).includes('zh-CN')) : null) ||
       plain[0];
     if (!pick || !pick.templateId) return null;
 
@@ -205,9 +207,9 @@ class NoticeCenterDao {
    * 第三个参数是布尔时只改 enabled；是对象时按路由字段整体 upsert。
    *
    * @param {string} eventCode 事件 code
-   * @param {string} channel 渠道 id
-   * @param {boolean|object} fields enabled 布尔值，或 { enabled, templateId, language, autoExecute, priority, conditions }
-   * @returns {Promise<Array>} upsert 返回值
+   * @param {string|string[]} channel 渠道 id（多选时传数组）
+   * @param {boolean|object} fields enabled 布尔值，或 { id, description, enabled, templateId, language, autoExecute, priority, conditions }
+   * @returns {Promise<*>}
    */
   async saveSubscription(eventCode, channel, fields) {
     const NoticeEventSubscription = getModel('notice.NoticeEventSubscription');
@@ -217,25 +219,53 @@ class NoticeCenterDao {
         : fields && typeof fields === 'object'
           ? fields
           : { enabled: true };
-    const language = String(patch.language || 'zh-CN');
+    const channels = toList(channel);
+    const languages = toList(patch.language === undefined ? 'zh-CN' : patch.language);
     const row = {
       eventCode: String(eventCode),
-      channel: String(channel),
-      language,
+      channel: toStored(channels),
+      language: toStored(languages.length ? languages : ['zh-CN']),
+      description: patch.description === undefined || patch.description === null ? null : String(patch.description),
       enabled: patch.enabled === undefined ? true : Boolean(patch.enabled),
       autoExecute: patch.autoExecute === undefined ? true : Boolean(patch.autoExecute),
       priority: Number.isFinite(Number(patch.priority)) ? Number(patch.priority) : 0,
       templateId: patch.templateId === undefined || patch.templateId === null ? null : Number(patch.templateId),
       conditions: patch.conditions === undefined || patch.conditions === null ? null : String(patch.conditions)
     };
+    // 编辑既有行按 id 定点更新：唯一键是 JSON 串，换渠道组合后不该再撞旧键
+    if (patch.id) {
+      const existing = await NoticeEventSubscription.findByPk(Number(patch.id));
+      if (existing) return existing.update(row);
+    }
     return NoticeEventSubscription.upsert(row);
   }
 
-  /** 删除一条全局路由（按 event_code + channel + language） */
+  /**
+   * 删除全局路由（兼容旧签名：按渠道 + 语言子串匹配）
+   *
+   * 新保存路径按 id 删除，见 removeSubscriptionById。这里保留旧签名给布尔开关
+   * 与存量调用方，匹配时归一 JSON 数组，避免删不掉 '["email"]' 形态的行。
+   */
   async removeSubscription(eventCode, channel, language = 'zh-CN') {
+    const rows = await this.listSubscriptions(eventCode);
+    const wantedChannels = toList(channel);
+    const wantedLanguages = toList(language || 'zh-CN');
+    const doomed = rows.filter(row => {
+      const plain = typeof row.get === 'function' ? row.get({ plain: true }) : row;
+      return (
+        toList(plain.channel).some(id => wantedChannels.includes(id)) &&
+        toList(plain.language).some(lang => wantedLanguages.includes(lang))
+      );
+    });
+    for (const row of doomed) await row.destroy();
+    return doomed.length;
+  }
+
+  /** 按主键删除一条全局路由（路由表格全量保存时用） */
+  async removeSubscriptionById(eventCode, id) {
     const NoticeEventSubscription = getModel('notice.NoticeEventSubscription');
     return NoticeEventSubscription.destroy({
-      where: { eventCode: String(eventCode), channel: String(channel), language: String(language || 'zh-CN') }
+      where: { eventCode: String(eventCode), id: Number(id) }
     });
   }
 

@@ -21,6 +21,7 @@ import {
   listAllEvents
 } from '../constants.js';
 import { ensureLoaded, listVisibleEvents } from './event-registry.service.js';
+import { expandByChannel } from '../utils/route-values.js';
 
 /**
  * 时间文本 → 当日分钟数
@@ -100,7 +101,8 @@ function isQuietNow(from, to, now = new Date()) {
  */
 function resolveEnabledChannels(event, preferenceRows = [], subscriptionRows = [], channelIds = NOTICE_CHANNEL_IDS) {
   const preferenceMap = new Map(preferenceRows.map(row => [row.channel, row]));
-  const subscriptionMap = new Map(subscriptionRows.map(row => [row.channel, row]));
+  // 🔴 路由行的 channel 是 JSON 数组串，先展开成一行一渠道再建 Map
+  const subscriptionMap = new Map(expandByChannel(subscriptionRows).map(row => [row.channel, row]));
   const defaults = Array.isArray(event?.defaultChannels) ? event.defaultChannels : [];
 
   return channelIds.filter(channel => {
@@ -125,7 +127,9 @@ function resolveEnabledChannels(event, preferenceRows = [], subscriptionRows = [
  */
 function buildUserMatrix({ preferences = [], subscriptions = [] } = {}) {
   const preferenceMap = new Map(preferences.map(row => [`${row.eventCode}|${row.channel}`, row]));
-  const subscriptionMap = new Map(subscriptions.map(row => [`${row.eventCode}|${row.channel}`, row]));
+  const subscriptionMap = new Map(
+    expandByChannel(subscriptions).map(row => [`${row.eventCode}|${row.channel}`, row])
+  );
   const rows = [];
 
   for (const event of listAllEvents()) {

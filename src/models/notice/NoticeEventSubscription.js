@@ -1,12 +1,16 @@
 /**
  * 通知事件路由模型（全局默认）
  *
- * 一行 = 「某事件 × 某渠道 × 某语言」的完整投递规则：
+ * 一行 = 「某事件 × 一组渠道 × 一组语言」的完整投递规则：
  *   - enabled      渠道是否启用（用户没个人设置时的默认值）
  *   - auto_execute 事件触发时是否自动按本行发送
  *   - template_id  引用哪封纯内容模板（notice_templates.id）
  *   - priority     多条规则并存时的优先级
  *   - conditions   触发条件（JSON 文本，预留）
+ *   - description  这条路由自己的说明（与事件说明区分）
+ *
+ * 🔴 channel / language 存 JSON 数组字符串（如 '["email","inapp"]'），读写必须走
+ *    app/notice/utils/route-values.js 的归一函数，别在业务层直接拼字符串。
  *
  * 语义是「没做过个人设置的人，默认走哪条路由」：投递时先看用户偏好，个人偏好没有
  * 才落到这里的全局规则；这里也没有，事件就只剩常量里的 defaultChannels / 兜底站内。
@@ -34,9 +38,9 @@ const defineNoticeEventSubscription = (sequelize, DataTypes) => {
         comment: '事件 code，取值见 app/notice/constants.js'
       },
       channel: {
-        type: DataTypes.STRING(32),
+        type: DataTypes.STRING(255),
         allowNull: false,
-        comment: '渠道 id'
+        comment: '渠道 id 数组（JSON 字符串）；归一读写见 app/notice/utils/route-values.js'
       },
       templateId: {
         type: DataTypes.BIGINT,
@@ -45,10 +49,15 @@ const defineNoticeEventSubscription = (sequelize, DataTypes) => {
         comment: '引用的模板 id（notice_templates.id）；null 表示只控制开关、内容走兜底'
       },
       language: {
-        type: DataTypes.STRING(16),
+        type: DataTypes.STRING(255),
         allowNull: false,
         defaultValue: 'zh-CN',
-        comment: '本条路由使用的模板语言'
+        comment: '本条路由使用的语言数组（JSON 字符串）'
+      },
+      description: {
+        type: DataTypes.STRING(500),
+        allowNull: true,
+        comment: '这条路由自己的说明；为空时前端回退显示事件说明'
       },
       enabled: {
         type: DataTypes.BOOLEAN,
