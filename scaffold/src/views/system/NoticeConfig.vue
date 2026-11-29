@@ -345,12 +345,6 @@ function openAudienceDialog(row?: NoticeAudience): void {
   audienceDialog.value = true;
 }
 
-/** 从任意设置子页直接开始创建人群包，避免用户先找「人群与频率」。 */
-function startAudienceCreate(): void {
-  settingsSubTab.value = 'governance';
-  openAudienceDialog();
-}
-
 async function saveAudience(): Promise<void> {
   if (!audienceForm.name.trim()) {
     toast.push('请填写人群包名称', 'danger');
@@ -2319,10 +2313,6 @@ onMounted(async () => {
       <button :class="{ 'is-on': settingsSubTab === 'channels' }" @click="settingsSubTab = 'channels'">渠道配置</button>
       <button :class="{ 'is-on': settingsSubTab === 'routes' }" @click="settingsSubTab = 'routes'">事件路由</button>
       <button :class="{ 'is-on': settingsSubTab === 'governance' }" @click="settingsSubTab = 'governance'">人群与频率</button>
-      <span class="notice-settings-nav__spacer"></span>
-      <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="startAudienceCreate">
-        <Plus :size="13" aria-hidden="true" /> 新建人群包
-      </button>
     </nav>
 
     <!-- 设置：渠道 -->
@@ -2357,12 +2347,12 @@ onMounted(async () => {
       <div class="table-wrap">
         <table class="table table--plain-head">
           <colgroup>
-            <col style="width: 25%" />
-            <col style="width: 12%" />
+            <col style="width: 27%" />
             <col style="width: 10%" />
-            <col style="width: 24%" />
-            <col style="width: 15%" />
+            <col style="width: 9%" />
+            <col style="width: 18%" />
             <col style="width: 14%" />
+            <col style="width: 22%" />
           </colgroup>
           <thead>
             <tr>
@@ -2376,7 +2366,7 @@ onMounted(async () => {
           </thead>
           <tbody>
             <template v-for="group in groupedEvents" :key="group.category">
-              <!-- 分类头只折叠显示；每个事件、每条路由仍是独立行，不合并数据 -->
+              <!-- 分类头只折叠显示；每条路由仍是独立行，不合并数据 -->
               <tr class="notice-category notice-category--toggle" @click="toggleEventGroup(group.category)">
                 <td colspan="6">
                   <ChevronDown v-if="!group.collapsed" :size="14" aria-hidden="true" />
@@ -2388,25 +2378,24 @@ onMounted(async () => {
               </tr>
               <template v-if="!group.collapsed">
                 <template v-for="event in group.events" :key="event.code">
-                  <tr class="notice-route-event">
-                    <td colspan="6">
-                      <span class="notice-event__label">{{ event.label }}</span>
-                      <span class="mono notice-event__code">{{ event.code }}</span>
-                      <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
-                        {{ NOTICE_TIER_LABELS[event.tier] }}
-                      </span>
-                      <span class="notice-event__desc" :title="event.description">{{ event.description }}</span>
-                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm notice-event__add" type="button" @click="addRoute(event)">
-                        <Plus :size="13" aria-hidden="true" /> 添加路由
-                      </button>
-                    </td>
-                  </tr>
+                  <!-- 有路由：一条路由一行，事件信息收进首列，结构对齐菜单管理表 -->
                   <tr
                     v-for="(route, index) in event.routes || []"
                     :key="`${route.channel}|${route.language}|${index}`"
                     class="notice-route-row"
                   >
-                    <td class="notice-route-event-cell"><span class="mono">{{ event.code }}</span></td>
+                    <td>
+                      <div class="notice-event-cell">
+                        <div class="notice-event-cell__head">
+                          <span class="notice-event__label">{{ event.label }}</span>
+                          <span class="mono notice-event__code">{{ event.code }}</span>
+                          <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
+                            {{ NOTICE_TIER_LABELS[event.tier] }}
+                          </span>
+                        </div>
+                        <div class="notice-event__desc" :title="event.description">{{ event.description }}</div>
+                      </div>
+                    </td>
                     <td><span class="tag tag--off">{{ channelLabel(route.channel) }}</span></td>
                     <td><span class="notice-route-language">{{ route.language || 'zh-CN' }}</span></td>
                     <td>
@@ -2417,8 +2406,11 @@ onMounted(async () => {
                       <span :class="['tag', route.enabled !== false ? 'tag--ok' : 'tag--off']">{{ route.enabled !== false ? '启用' : '停用' }}</span>
                       <span :class="['tag', route.autoExecute !== false ? 'tag--info' : 'tag--off']">{{ route.autoExecute !== false ? '自动' : '手动' }}</span>
                     </td>
-                    <td class="notice-route-ops">
+                    <td class="col-actions notice-route-ops">
                       <span class="notice-route-priority">优先级 {{ route.priority || 0 }}</span>
+                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm btn--icon" type="button" title="添加路由" aria-label="添加路由" @click="addRoute(event)">
+                        <Plus :size="14" />
+                      </button>
                       <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm" type="button" @click="editRoute(event, route, index)"><Pencil :size="13" /> 编辑</button>
                       <button
                         v-if="canConfigUpdate"
@@ -2432,8 +2424,29 @@ onMounted(async () => {
                       </button>
                     </td>
                   </tr>
+                  <!-- 无路由：仍是一行，事件信息 + 兜底说明 + 添加入口 -->
                   <tr v-if="!(event.routes || []).length" class="notice-route-empty">
-                    <td colspan="6">该事件还没有路由行；不配置时自动发送只用兜底正文。点「新增路由」开始配置。</td>
+                    <td>
+                      <div class="notice-event-cell">
+                        <div class="notice-event-cell__head">
+                          <span class="notice-event__label">{{ event.label }}</span>
+                          <span class="mono notice-event__code">{{ event.code }}</span>
+                          <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
+                            {{ NOTICE_TIER_LABELS[event.tier] }}
+                          </span>
+                        </div>
+                        <div class="notice-event__desc" :title="event.description">{{ event.description }}</div>
+                      </div>
+                    </td>
+                    <td class="notice-route-empty-cell">—</td>
+                    <td class="notice-route-empty-cell">—</td>
+                    <td class="notice-route-fallback">按内容兜底</td>
+                    <td class="notice-route-empty-cell">—</td>
+                    <td class="col-actions notice-route-ops">
+                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm" type="button" @click="addRoute(event)">
+                        <Plus :size="13" aria-hidden="true" /> 添加路由
+                      </button>
+                    </td>
                   </tr>
                 </template>
               </template>
@@ -4035,24 +4048,30 @@ onMounted(async () => {
   flex: 1 1 auto;
 }
 
-/* 事件路由表：一个事件下挂多条「渠道 × 语言 × 模板」路由 */
-.notice-route-event .notice-event__label,
-.notice-route-event .notice-event__code {
+/* 事件路由表：一条路由一行，事件信息收进首列，结构对齐菜单管理表 */
+.notice-event-cell {
+  min-width: 0;
+}
+.notice-event-cell__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.notice-event-cell__head .notice-event__label,
+.notice-event-cell__head .notice-event__code {
   display: inline;
+  margin-top: 0;
 }
-.notice-route-event .notice-event__code {
-  margin-left: 6px;
+.notice-event-cell__head .notice-event__code {
+  margin-left: 0;
 }
-.notice-route-event .notice-event__desc {
-  margin-left: 8px;
-}
-.notice-route-event .btn {
-  float: right;
-}
-.notice-route-event .notice-event__add { margin-left: 12px; }
-.notice-route-event-cell {
-  color: var(--mauth-text-faint);
-  font-size: 10.5px;
+.notice-event-cell .notice-event__desc {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .notice-route-ops {
   display: flex;
@@ -4066,12 +4085,9 @@ onMounted(async () => {
 .notice-route-fallback { color: var(--mauth-text-soft); font-size: 11px; }
 .notice-route-language { color: var(--mauth-text-mid); font-size: 11px; }
 .notice-route-ops .btn--sm { padding-inline: 7px; }
-.notice-route-row > td { padding-block: 7px; }
-.notice-route-empty > td {
-  padding-left: 26px;
-  color: var(--mauth-text-faint);
-  font-size: 12px;
-}
+.notice-route-row > td,
+.notice-route-empty > td { padding-block: 9px; }
+.notice-route-empty-cell { color: var(--mauth-text-faint); }
 
 .notice-route-dialog { max-height: 90vh; }
 .notice-route-dialog__sub { margin: 4px 0 0; color: var(--mauth-text-soft); font-size: 11.5px; }
@@ -5250,7 +5266,6 @@ onMounted(async () => {
 .send-template-search__clear { position: absolute; right: 8px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--mauth-text-soft); cursor: pointer; }
 .send-template-search__clear:hover { background: var(--mauth-hover); color: var(--mauth-text); }
 .notice-settings-nav { margin-bottom: 14px; }
-.notice-settings-nav__spacer { flex: 1; }
 .notice-pending-label { color: var(--mauth-text-soft); font-size: 11px; white-space: nowrap; }
 
 .notice-approval-detail-row > td {
