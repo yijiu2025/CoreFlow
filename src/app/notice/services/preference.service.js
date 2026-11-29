@@ -127,9 +127,7 @@ function resolveEnabledChannels(event, preferenceRows = [], subscriptionRows = [
  */
 function buildUserMatrix({ preferences = [], subscriptions = [] } = {}) {
   const preferenceMap = new Map(preferences.map(row => [`${row.eventCode}|${row.channel}`, row]));
-  const subscriptionMap = new Map(
-    expandByChannel(subscriptions).map(row => [`${row.eventCode}|${row.channel}`, row])
-  );
+  const subscriptionMap = new Map(expandByChannel(subscriptions).map(row => [`${row.eventCode}|${row.channel}`, row]));
   const rows = [];
 
   for (const event of listAllEvents()) {

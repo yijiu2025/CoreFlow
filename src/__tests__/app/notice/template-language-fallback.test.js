@@ -38,10 +38,7 @@ jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => ({
         findAll: async ({ where, order }) => {
           state.calls.push({ order });
           return state.routes.filter(
-            row =>
-              row.eventCode === where.eventCode &&
-              row.enabled === true &&
-              row.autoExecute === true
+            row => row.eventCode === where.eventCode && row.enabled === true && row.autoExecute === true
           );
         }
       };

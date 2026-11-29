@@ -26,7 +26,10 @@ function toList(value) {
   if (Array.isArray(value)) {
     return [
       ...new Set(
-        value.filter(item => item !== null && item !== undefined).map(item => String(item).trim()).filter(Boolean)
+        value
+          .filter(item => item !== null && item !== undefined)
+          .map(item => String(item).trim())
+          .filter(Boolean)
       )
     ];
   }
@@ -39,7 +42,10 @@ function toList(value) {
       if (Array.isArray(parsed)) {
         return [
           ...new Set(
-            parsed.filter(item => item !== null && item !== undefined).map(item => String(item).trim()).filter(Boolean)
+            parsed
+              .filter(item => item !== null && item !== undefined)
+              .map(item => String(item).trim())
+              .filter(Boolean)
           )
         ];
       }

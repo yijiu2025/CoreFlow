@@ -188,30 +188,30 @@ async function registerEventRoutes(fastify) {
             type: 'array',
             maxItems: 50,
             items: {
-            type: 'object',
-            required: ['channel'],
-            properties: {
-              id: { type: ['integer', 'null'], minimum: 1 },
-              // 一条规则可选多个渠道 / 多种语言；单值写法仍兼容旧调用方
-              channel: {
-                oneOf: [
-                  { type: 'string', minLength: 1, maxLength: 32 },
-                  { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 32 } }
-                ]
-              },
-              language: {
-                oneOf: [
-                  { type: 'string', minLength: 1, maxLength: 16 },
-                  { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 16 } }
-                ]
-              },
-              description: { type: ['string', 'null'], maxLength: 500 },
-              templateId: { type: ['integer', 'null'], minimum: 1 },
-              enabled: { type: 'boolean' },
-              autoExecute: { type: 'boolean' },
-              priority: { type: 'number' },
-              conditions: { type: ['string', 'null'], maxLength: 2000 }
-            }
+              type: 'object',
+              required: ['channel'],
+              properties: {
+                id: { type: ['integer', 'null'], minimum: 1 },
+                // 一条规则可选多个渠道 / 多种语言；单值写法仍兼容旧调用方
+                channel: {
+                  oneOf: [
+                    { type: 'string', minLength: 1, maxLength: 32 },
+                    { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 32 } }
+                  ]
+                },
+                language: {
+                  oneOf: [
+                    { type: 'string', minLength: 1, maxLength: 16 },
+                    { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 16 } }
+                  ]
+                },
+                description: { type: ['string', 'null'], maxLength: 500 },
+                templateId: { type: ['integer', 'null'], minimum: 1 },
+                enabled: { type: 'boolean' },
+                autoExecute: { type: 'boolean' },
+                priority: { type: 'number' },
+                conditions: { type: ['string', 'null'], maxLength: 2000 }
+              }
             }
           },
           // 兼容旧：{ channel: boolean } 开关映射
@@ -240,9 +240,7 @@ async function registerEventRoutes(fastify) {
           // 锁定事件（如用户个人类：仅邮件必达）按 defaultChannels 系统统一投递，
           // 路由开关对它无效。拒绝非默认渠道，避免写入永不生效的假配置。
           if (isEventLocked(event) && !event.defaultChannels.includes(channel)) {
-            throw new Error(
-              `事件「${event.label}」仅支持 ${event.defaultChannels.join('、')}，渠道由系统锁定不可修改`
-            );
+            throw new Error(`事件「${event.label}」仅支持 ${event.defaultChannels.join('、')}，渠道由系统锁定不可修改`);
           }
         }
       };
@@ -254,9 +252,7 @@ async function registerEventRoutes(fastify) {
           const existing = (await noticeCenterDao.listSubscriptions(event.code)).map(row =>
             typeof row.get === 'function' ? row.get({ plain: true }) : row
           );
-          const incomingIds = new Set(
-            routes.filter(route => route.id).map(route => Number(route.id))
-          );
+          const incomingIds = new Set(routes.filter(route => route.id).map(route => Number(route.id)));
           // 删除本次没提交的旧行（前端是全量表格）。按主键删，避免 JSON 串渠道换组合后残留旧行。
           for (const row of existing) {
             if (!row.id || !incomingIds.has(Number(row.id))) {
