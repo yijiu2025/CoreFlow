@@ -79,6 +79,11 @@ export interface NoticeEvent {
   personalChannelsAllowed?: boolean;
   /** 事件变量契约（模板编辑台据此展示可用变量） */
   variables?: NoticeVariableDef[];
+  /** 事件级开关：false = 已从清单移除（软删除） */
+  enabled?: boolean;
+  sortOrder?: number;
+  /** 内置事件码绑着业务钩子，管理页锁码 */
+  builtin?: boolean;
 }
 
 /** 送达等级（与后端 NOTICE_TIERS 对齐） */
@@ -118,7 +123,7 @@ export interface NoticeEventDef {
   builtin: boolean;
 }
 
-/** 新建/编辑事件定义的请求体（编辑时 code 由路径给出，不可改） */
+/** 新建/编辑事件定义的请求体；编辑时把新 code 放进 body 即可改码（内置事件前端二次确认后也可改，改码级联路由与个人偏好，不动历史投递日志） */
 export type NoticeEventDefInput = Omit<NoticeEventDef, 'builtin'>;
 
 /** 模板变量定义（编辑页动态变量表；variables 仍是展开后的变量名清单） */
@@ -231,7 +236,7 @@ export interface NoticeLogRow {
   error: string | null;
   /** 批次号；历史记录（迁移前）可能为 null */
   batchId?: number | null;
-  /** 发送来源：manual=手动 / auto=自动事件 / module=业务模块 */
+  /** 发送来源：manual=手动 / auto=自动事件 / module=业务模块（预留，暂无写入方） */
   source: 'manual' | 'auto' | 'module';
   createdAt: string;
 }
@@ -239,7 +244,7 @@ export interface NoticeLogRow {
 /** 日志查询参数 */
 export interface NoticeLogQuery {
   status?: 'sent' | 'failed';
-  /** 按发送来源筛选：手动（默认）/ 自动 / 相关模块 */
+  /** 按发送来源筛选：不传=全部来源（默认，与统计卡同口径）/ 手动 / 自动；module 目前没有生产端 */
   source?: 'manual' | 'auto' | 'module';
   /** 按渠道 / 事件精确筛选（列筛选） */
   channel?: string;
@@ -276,10 +281,11 @@ export function testNoticeEmail(email: string): Promise<null> {
   return post(`${BASE}/test-email`, { email });
 }
 
-/** 模板列表（纯内容，无渠道过滤） */
+/** 模板列表（纯内容，无渠道过滤；keyword 模糊匹配名称/主题/正文） */
 export function listNoticeTemplates(query?: {
   language?: string;
   status?: NoticeTemplateStatus;
+  keyword?: string;
 }): Promise<{ rows: NoticeTemplate[] }> {
   return get(`${BASE}/templates`, query);
 }
@@ -356,7 +362,7 @@ export function createNoticeEventDef(body: NoticeEventDefInput): Promise<NoticeE
   return post(`${BASE}/event-defs`, body);
 }
 
-/** 编辑事件类型（code 不可改） */
+/** 编辑事件类型（code 放进 body 即可改名；内置事件改码由前端二次确认） */
 export function updateNoticeEventDef(code: string, body: NoticeEventDefInput): Promise<NoticeEventDef> {
   return put(`${BASE}/event-defs/${encodeURIComponent(code)}`, body);
 }

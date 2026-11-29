@@ -55,21 +55,30 @@ import { useConfirmStore } from '@/stores/confirm';
 import { deptTree, listRoles } from '@/api/system';
 import type { DeptNode, RoleRow } from '@/api/types';
 import {
+  approveNoticeSchedule,
+  createNoticeSchedule,
+  endNoticeSchedule,
+  getNoticeSchedule,
   getNoticeStats,
   listBatchReceipts,
   listNoticeBatches,
   listNoticeApprovals,
+  listNoticeSchedules,
+  pauseNoticeSchedule,
   recallNoticeBatch,
+  resumeNoticeSchedule,
   retryNoticeBatch,
   saveNoticeDraft,
   updateNoticeDraft,
-  scheduleNoticeSend,
   sendDraftBatch
 } from '@/api/notice-batches';
 import type {
   NoticeBatchRow,
   NoticeBatchStatus,
   NoticeReceiptRow,
+  NoticeRepeatType,
+  NoticeSchedule,
+  NoticeScheduleStatus,
   NoticeSendConfig,
   NoticeStats
 } from '@/api/notice-batches';
@@ -79,9 +88,7 @@ import {
   getNoticeEvents,
   getNoticeVariables,
   createNoticeEventDef,
-  listNoticeEventDefs,
   removeNoticeEventDef,
-  restoreNoticeEventDef,
   updateNoticeEventDef,
   listNoticeLogs,
   listNoticeSendRecipients,
@@ -107,7 +114,6 @@ import type { AudienceFilter, NoticeAudience, NoticeRateRule } from '@/api/notic
 import type {
   NoticeChannel,
   NoticeEvent,
-  NoticeEventDef,
   NoticeEventDefInput,
   NoticeEventRoute,
   NoticeLogRow,
@@ -135,8 +141,8 @@ const isSuperadmin = computed(() => auth.me?.roles?.includes('superadmin') === t
 const canApprove = computed(() => auth.hasPermission('notice:approve') || isSuperadmin.value);
 const approvalCount = ref(0);
 
-/** 发送管理分两层：任务表是一级，投递明细是独立二级视图，批次详情走右侧抽屉 */
-type ManagementView = 'tasks' | 'logs';
+/** 发送管理三视图：发送任务 / 定时任务（循环计划）/ 投递明细；详情都走居中弹窗 */
+type ManagementView = 'tasks' | 'schedules' | 'logs';
 const managementView = ref<ManagementView>('tasks');
 const selectedBatch = ref<NoticeBatchRow | null>(null);
 const BATCH_SOURCE_LABELS: Record<string, string> = {
@@ -261,19 +267,6 @@ function eventTooltip(event: NoticeEvent): string {
   ].join('\n');
 }
 
-/** 事件类型管理列表的编码悬浮：展示定义层全部字段 */
-function eventDefTooltip(def: NoticeEventDef): string {
-  return [
-    `${def.label}（${def.code}）`,
-    `分类：${def.category || '其他'} · 触发：${def.trigger === 'manual' ? '手动发送' : '自动触发'} · 等级：${
-      NOTICE_TIER_LABELS[def.tier || 'normal'] || '普通'
-    }`,
-    `事件说明：${def.description || '无'}`,
-    `默认渠道（无路由时兜底）：${(def.defaultChannels || []).map(channelLabel).join('、') || '无'}`,
-    `变量契约：${(def.variables || []).map(v => `{{${v.key}}}`).join('、') || '无'}`
-  ].join('\n');
-}
-
 /* ── 模板 ─────────────────────────────────────────────────── */
 
 /** 可用变量字典：模板编辑器参考区与发送页变量说明共用，后端常量单一来源 */
@@ -290,21 +283,41 @@ const eventCategories = ref<string[]>([]);
 const routeTemplates = ref<Array<{ id: number; name: string; language: string; format: string; subject: string | null; body: string; variables: NoticeVariableDef[] }>>([]);
 const routeDialogOpen = ref(false);
 const routeEditing = ref<{ eventCode: string; index: number } | null>(null);
+/** route = 已有事件加路由；event = 新建事件并带一条初始路由（同一个弹窗，字段一致） */
+const routeMode = ref<'route' | 'event'>('route');
+/** 编辑前的事件码：自定义事件改码时用它调用 update；新建为空 */
+const routeOriginalCode = ref('');
+const savingRouteDialog = ref(false);
 const routeForm = reactive({
-  eventCode: '',
+  // ── 事件定义：与路由在同一弹窗维护，不再有独立的「管理事件类型」弹窗
+  code: '',
+  label: '',
+  category: '',
+  trigger: 'manual' as 'auto' | 'manual',
+  tier: 'normal' as NoticeTier,
+  sortOrder: 0,
+  eventDescription: '',
+  eventEnabled: true,
+  defaultChannels: [] as string[],
+  userConfigurable: true,
+  personalChannelsAllowed: false,
+  variables: [] as NoticeVariableDef[],
+  // ── 路由
   channels: [] as string[],
   languages: [] as string[],
   description: '',
   templateId: '' as string | number,
-  enabled: true,
+  routeEnabled: true,
   autoExecute: true,
   priority: 0
 });
-const routeDialogEvent = computed(() => events.value.find(event => event.code === routeForm.eventCode) || null);
-const routeDialogChannels = computed(() => {
-  const options = eventChannels.value.filter(channel => channel.implemented);
-  return routeDialogEvent.value?.userConfigurable === false ? options.filter(channel => channel.id === 'email') : options;
-});
+const routeDialogEvent = computed(() => events.value.find(event => event.code === routeForm.code) || null);
+/** 内置事件码被改时给出风险提示；后端已放开，由这里做二次确认 */
+const routeBuiltinCodeChanged = computed(
+  () => routeMode.value === 'route' && routeDialogEvent.value?.builtin === true && routeForm.code !== routeOriginalCode.value
+);
+/** 路由弹窗发送渠道：所有已接入渠道都可选，个人类事件不再锁死邮件 */
+const routeDialogChannels = computed(() => eventChannels.value.filter(channel => channel.implemented));
 /** 模板搜索框：输入即过滤，点选即写入 templateId；不选则按内容兜底 */
 const templateQuery = ref('');
 const templatePickerOpen = ref(false);
@@ -330,8 +343,40 @@ const routeDialogTemplateHtml = computed(() => {
   const body = substituteNoticeVariables(routeDialogTemplate.value.body, routeDialogTemplate.value.variables);
   return routeDialogTemplate.value.format === 'markdown' ? renderNoticeMarkdown(body) : renderNoticePlainText(body);
 });
+/**
+ * 事件数据契约跟着「选的通知内容」走：选了模板就展示模板声明的变量（真正会替换的 key），
+ * 没选模板才回退事件定义里的变量。来源单独展示，避免管理员以为事件变量一定生效。
+ */
+const routeDialogContract = computed(() => {
+  const template = routeDialogTemplate.value;
+  if (template) {
+    return {
+      source: `模板《${template.name}》`,
+      fromTemplate: true,
+      hint: '这些是所选通知内容实际声明的变量；发送时按 key 替换，事件变量在下方另行维护',
+      variables: Array.isArray(template.variables) ? template.variables : []
+    };
+  }
+  return {
+    source: '事件定义',
+    fromTemplate: false,
+    hint: routeForm.trigger === 'auto' ? '由业务钩子按实际事件注入' : '手动发送时填写一次，本次接收人共用',
+    variables: routeForm.variables || []
+  };
+});
 /** 路由语言：常见语种打底，行里已有的自定义语言会自动并入 */
 const ROUTE_LANGUAGES = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR'];
+/** 语言代码 → 短码 chip + 中文名：表格里像渠道列一样用图形化 chip，悬浮显示全称 */
+const LANGUAGE_CHIPS: Record<string, { short: string; label: string }> = {
+  'zh-CN': { short: 'CN', label: '简体中文' },
+  'zh-TW': { short: 'TW', label: '繁体中文' },
+  'en-US': { short: 'EN', label: 'English' },
+  'ja-JP': { short: 'JP', label: '日本語' },
+  'ko-KR': { short: 'KR', label: '한국어' }
+};
+function languageChip(code: string): { short: string; label: string } {
+  return LANGUAGE_CHIPS[code] || { short: (code || '?').slice(0, 2).toUpperCase(), label: code || '未知语言' };
+}
 /** 常见语种打底，路由行里已有的自定义语言自动并入，避免编辑时选项消失 */
 const routeLanguageChoices = computed(() => {
   const set = new Set(ROUTE_LANGUAGES);
@@ -551,12 +596,32 @@ const imageInput = ref<HTMLInputElement | null>(null);
 const payloadFields = reactive<Record<string, string>>({});
 /** 本次会话里最近一次投递结果；带批次号时可直达该批回执 */
 const lastSendResult = ref<{ tone: 'ok' | 'danger'; text: string; batchId?: number } | null>(null);
-/** 「定时发送」的输入展开态与选定时间（datetime-local 的本地时间串） */
+/** 「定时发送」展开态与重复规则（一次性 / 每天 / 每周 / 每隔 N 分钟） */
 const scheduleOpen = ref(false);
 const scheduleAt = ref('');
+const scheduleRepeatType = ref<NoticeRepeatType>('once');
+const scheduleTime = ref('09:00');
+const scheduleWeekdays = ref<number[]>([new Date().getDay()]);
+const scheduleEveryMinutes = ref(60);
+const scheduleMaxRuns = ref<number | null>(null);
+const scheduleEndAt = ref('');
+const scheduleName = ref('');
 const scheduling = ref(false);
 const savingDraft = ref(false);
 const draftBatchId = ref<number | null>(null);
+
+/* 定时任务：计划列表 + 详情弹窗（计划与实例分离，实例仍是普通批次） */
+const schedules = ref<NoticeSchedule[]>([]);
+const schedulesLoading = ref(false);
+const scheduleTotal = ref(0);
+const scheduleStatusFilter = ref<'' | NoticeScheduleStatus>('');
+const scheduleRepeatFilter = ref<'' | NoticeRepeatType>('');
+const schedulePage = ref(1);
+const SCHEDULE_PAGE_SIZE = 20;
+const schedulePages = computed(() => Math.max(1, Math.ceil(scheduleTotal.value / SCHEDULE_PAGE_SIZE)));
+const selectedSchedule = ref<NoticeSchedule | null>(null);
+const scheduleDetailBatches = ref<NoticeBatchRow[]>([]);
+const scheduleDetailLoading = ref(false);
 
 /* ── 用户选择器（对接用户列表，支持搜索、部门/角色筛选、翻页、多选） ── */
 const recipientKeyword = ref('');
@@ -1087,158 +1152,40 @@ const eventChannels = ref<Array<{ id: string; label: string; implemented: boolea
 const dirtyEvents = ref<Set<string>>(new Set());
 const savingEvents = ref(false);
 
-/* ── 事件类型管理（增删改 / 自定义发送码） ─────────────────── */
+/* ── 事件定义：已并入路由弹窗，下面只保留删除能力 ─────────── */
 
-/** 事件定义弹窗表格列数：常量化，避免空态行手写 colspan 与表头对不上 */
-const EVENT_DEF_COLUMNS = 7;
+/** 事件变量表列数：常量化，避免空态行手写 colspan 与表头对不上 */
 const EVENT_VAR_COLUMNS = 5;
 const AUDIENCE_COLUMNS = 4;
 const RATE_RULE_COLUMNS = 5;
 /** 发送批次表列数：与 check-table-columns 的「首表列数」解耦，避免首表加列误伤 */
 const MG_TASK_COLUMNS = 6;
 
-const eventDefs = ref<NoticeEventDef[]>([]);
-/** 事件类型管理列表弹窗（与新建/编辑表单分开，避免关掉表单就退出管理页） */
-const eventDefListDialog = ref(false);
-const eventDefDialog = ref(false);
-const eventDefsLoading = ref(false);
-const savingEventDef = ref(false);
-/** null = 新建；否则编辑已有事件（code 不可改） */
-const editingEventDefCode = ref<string | null>(null);
-const eventDefForm = reactive<NoticeEventDefInput>({
-  code: '',
-  label: '',
-  description: '',
-  trigger: 'manual',
-  category: '系统类',
-  tier: 'normal',
-  defaultChannels: ['inapp'],
-  userConfigurable: true,
-  personalChannelsAllowed: true,
-  variables: [],
-  enabled: true,
-  sortOrder: 0
-});
-
-/** 事件定义表单里的变量行，直接复用编辑台的变量定义形状 */
-const eventDefVariables = ref<NoticeVariableDef[]>([]);
-
-/** 打开事件类型管理列表 */
-async function openEventDefList(): Promise<void> {
-  eventDefListDialog.value = true;
-  await loadEventDefs();
-}
-
-/** 新增事件类型 */
-function openEventDefDialog(def?: NoticeEventDef): void {
-  editingEventDefCode.value = def?.code ?? null;
-  const source: NoticeEventDefInput = def ?? {
-    code: '',
-    label: '',
-    description: '',
-    trigger: 'manual',
-    category: '系统类',
-    tier: 'normal',
-    defaultChannels: ['inapp'],
-    userConfigurable: true,
-    personalChannelsAllowed: true,
-    variables: [],
-    enabled: true,
-    sortOrder: 0
-  };
-  Object.assign(eventDefForm, {
-    ...source,
-    code: def ? def.code : '',
-    variables: Array.isArray(source.variables) ? source.variables : []
-  });
-  eventDefVariables.value = Array.isArray(source.variables)
-    ? source.variables.map(item => ({ ...item }))
-    : [];
-  eventDefDialog.value = true;
-}
-
-/** 事件类型清单（含被删除的内置事件，提供恢复入口） */
-async function loadEventDefs(): Promise<void> {
-  eventDefsLoading.value = true;
-  try {
-    const res = await listNoticeEventDefs();
-    eventDefs.value = res.definitions;
-    eventCategories.value = res.categories;
-    if (res.channels?.length) eventChannels.value = res.channels.filter(channel => channel.implemented);
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '事件类型加载失败');
-  } finally {
-    eventDefsLoading.value = false;
-  }
-}
-
-/** 保存事件类型（新建或编辑） */
-async function saveEventDef(): Promise<void> {
-  const code = eventDefForm.code.trim();
-  if (!code) {
-    toast.push('请填写事件码', 'danger');
-    return;
-  }
-  if (!eventDefForm.label?.trim()) {
-    toast.push('请填写事件名称', 'danger');
-    return;
-  }
-  savingEventDef.value = true;
-  try {
-    const payload: NoticeEventDefInput = {
-      ...eventDefForm,
-      code,
-      label: eventDefForm.label.trim(),
-      category: (eventDefForm.category || '其他').trim(),
-      variables: eventDefVariables.value.filter(item => item.key?.trim())
-    };
-    if (editingEventDefCode.value) await updateNoticeEventDef(editingEventDefCode.value, payload);
-    else await createNoticeEventDef(payload);
-    eventDefDialog.value = false;
-    toast.push('事件类型已保存');
-    await Promise.all([loadEventDefs(), loadEvents()]);
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败', 'danger');
-  } finally {
-    savingEventDef.value = false;
-  }
-}
-
-/** 删除事件类型（内置事件只从清单移除，业务触发仍保留） */
-async function deleteEventDef(def: NoticeEventDef): Promise<void> {
+/** 删除事件（内置事件只从清单移除，业务触发仍保留；入口在合并弹窗底部） */
+async function deleteEventDef(code: string, label: string, builtin: boolean): Promise<void> {
   const ok = await confirm.ask({
-    title: '删除事件类型',
-    message: def.builtin
-      ? `「${def.label}」是内置事件：将从清单移除，但业务代码仍会按原规则触发。确定吗？`
-      : `确定删除「${def.label}」？历史消息仍可查看，之后不再出现在发送与订阅清单里。`
+    title: '删除事件',
+    message: builtin
+      ? `「${label}」是内置事件：将从清单移除，但业务代码仍会按原规则触发。确定吗？`
+      : `确定删除「${label}」？历史消息仍可查看，之后不再出现在发送与订阅清单里。`
   });
   if (!ok) return;
   try {
-    await removeNoticeEventDef(def.code);
+    await removeNoticeEventDef(code);
     toast.push('已删除');
-    await Promise.all([loadEventDefs(), loadEvents()]);
+    routeDialogOpen.value = false;
+    await loadEvents();
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '删除失败', 'danger');
   }
 }
 
-/** 恢复被删除的事件类型 */
-async function restoreEventDef(def: NoticeEventDef): Promise<void> {
-  try {
-    await restoreNoticeEventDef(def.code);
-    toast.push('已恢复');
-    await Promise.all([loadEventDefs(), loadEvents()]);
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '恢复失败', 'danger');
-  }
-}
-
 /** 变量行操作（与模板编辑台同一形状，便于复制粘贴） */
-function addEventDefVariable(): void {
-  eventDefVariables.value.push({ key: '', label: '', description: '', defaultValue: '', required: false, example: '' });
+function addRouteVariable(): void {
+  routeForm.variables.push({ key: '', label: '', description: '', defaultValue: '', required: false, example: '' });
 }
-function removeEventDefVariable(index: number): void {
-  eventDefVariables.value.splice(index, 1);
+function removeRouteVariable(index: number): void {
+  routeForm.variables.splice(index, 1);
 }
 
 /* ── 发送记录 ─────────────────────────────────────────────── */
@@ -1249,8 +1196,11 @@ type LogRowWithBatch = NoticeLogRow & { batchId?: number | null };
 const logs = ref<LogRowWithBatch[]>([]);
 const logTotal = ref(0);
 const logStatus = ref<'' | 'sent' | 'failed'>('');
-/** 发送记录来源筛选：手动（默认）/ 自动 / 相关模块 / 全部 */
-const logSource = ref<'' | 'manual' | 'auto' | 'module'>('manual');
+/**
+ * 发送记录来源筛选：默认「全部来源」，与统计卡同口径。
+ * module（业务模块）当前没有生产端写入，下拉里置灰仅保留数据兼容，避免点开永远是空列表。
+ */
+const logSource = ref<'' | 'manual' | 'auto' | 'module'>('');
 /** 列筛选：渠道 / 事件；排序：白名单列 + 方向 */
 const logChannel = ref('');
 const logEventCode = ref('');
@@ -1270,7 +1220,7 @@ const logPages = computed(() => Math.max(1, Math.ceil(logTotal.value / LOG_PAGE_
 const LOG_SOURCE_LABELS: Record<string, string> = {
   manual: '手动发送',
   auto: '自动发送',
-  module: '相关模块'
+  module: '业务模块发送（暂未接入）'
 };
 
 /** 当前筛选条件摘要：让用户和导出范围看到同一份口径 */
@@ -1287,17 +1237,132 @@ const logFilterSummary = computed(() => {
 });
 
 const hasLogFilters = computed(() => Boolean(
-  logStatus.value || logChannel.value || logEventCode.value || logBatchId.value || logSource.value === 'manual'
+  logStatus.value || logChannel.value || logEventCode.value || logBatchId.value || logSource.value
 ));
 
-/** 一键回到默认口径（手动 · 近 7 天 · 全部渠道/事件/批次） */
+/** 一键回到默认口径（全部来源 · 当前时间窗 · 全部渠道/事件/批次） */
 function resetLogFilters(): void {
   logStatus.value = '';
-  logSource.value = 'manual';
+  logSource.value = '';
   logChannel.value = '';
   logEventCode.value = '';
   logBatchId.value = null;
   resetLogPage();
+}
+
+/* ── 定时任务（循环计划） ─────────────────────────────────── */
+
+/** 计划列表：一次性与循环都在这里，按状态/重复类型筛选 */
+async function loadSchedules(): Promise<void> {
+  schedulesLoading.value = true;
+  try {
+    const res = await listNoticeSchedules({
+      status: scheduleStatusFilter.value || undefined,
+      repeatType: scheduleRepeatFilter.value || undefined,
+      sortBy: 'nextRunAt',
+      sortOrder: 'asc',
+      pageNum: schedulePage.value,
+      pageSize: SCHEDULE_PAGE_SIZE
+    });
+    schedules.value = res.rows;
+    scheduleTotal.value = res.total;
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '定时任务加载失败', 'danger');
+  } finally {
+    schedulesLoading.value = false;
+  }
+}
+
+function gotoSchedulePage(page: number): void {
+  const target = Math.min(Math.max(page, 1), schedulePages.value);
+  if (target === schedulePage.value) return;
+  schedulePage.value = target;
+  void loadSchedules();
+}
+
+function resetSchedulePage(): void {
+  schedulePage.value = 1;
+  void loadSchedules();
+}
+
+/** 计划详情：同时拉该计划产生的批次作为执行历史 */
+async function openScheduleDetail(id: number): Promise<void> {
+  scheduleDetailLoading.value = true;
+  try {
+    const res = await getNoticeSchedule(id, { pageNum: 1, pageSize: SCHEDULE_PAGE_SIZE });
+    selectedSchedule.value = res.schedule;
+    scheduleDetailBatches.value = res.batches.rows;
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '计划详情加载失败', 'danger');
+  } finally {
+    scheduleDetailLoading.value = false;
+  }
+}
+
+function closeScheduleDetail(): void {
+  selectedSchedule.value = null;
+  scheduleDetailBatches.value = [];
+}
+
+/** 审批 / 暂停 / 恢复 / 结束共用一个入口，操作后刷新列表与当前详情 */
+async function doScheduleAction(
+  schedule: NoticeSchedule,
+  action: 'approve' | 'pause' | 'resume' | 'end'
+): Promise<void> {
+  if (action === 'approve') {
+    const ok = await confirm.ask({
+      title: '审批定时任务',
+      message: `确认放行定时任务「${schedule.name}」？通过后后续周期自动执行，不再逐次审批。`,
+      confirmText: '通过'
+    });
+    if (!ok) return;
+  }
+  if (action === 'end') {
+    const ok = await confirm.ask({
+      title: '结束定时任务',
+      message: `确认结束「${schedule.name}」？已产生的发送记录会保留，但不会再触发新周期。`,
+      confirmText: '结束',
+      danger: true
+    });
+    if (!ok) return;
+  }
+  try {
+    if (action === 'approve') await approveNoticeSchedule(schedule.id, { approved: true });
+    if (action === 'pause') await pauseNoticeSchedule(schedule.id);
+    if (action === 'resume') await resumeNoticeSchedule(schedule.id);
+    if (action === 'end') await endNoticeSchedule(schedule.id);
+    toast.push({ approve: '已审批通过', pause: '已暂停', resume: '已恢复', end: '已结束' }[action]);
+    await loadSchedules();
+    if (selectedSchedule.value?.id === schedule.id) await openScheduleDetail(schedule.id);
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '操作失败', 'danger');
+  }
+}
+
+/** 驳回单独确认：明确告知该计划不会执行任何周期 */
+async function rejectSchedule(schedule: NoticeSchedule): Promise<void> {
+  const ok = await confirm.ask({
+    title: '驳回定时任务',
+    message: `确认驳回「${schedule.name}」？该计划不会执行任何周期。`,
+    confirmText: '驳回',
+    danger: true
+  });
+  if (!ok) return;
+  try {
+    await approveNoticeSchedule(schedule.id, { approved: false });
+    toast.push('已驳回');
+    await loadSchedules();
+    if (selectedSchedule.value?.id === schedule.id) await openScheduleDetail(schedule.id);
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '驳回失败', 'danger');
+  }
+}
+
+function toggleScheduleWeekday(day: number): void {
+  const set = new Set(scheduleWeekdays.value);
+  if (set.has(day)) set.delete(day);
+  else set.add(day);
+  scheduleWeekdays.value = [...set].sort();
 }
 
 /** 从批次行下钻到投递明细（切到二级视图，不再混排） */
@@ -1313,6 +1378,7 @@ function filterLogsByBatch(batchId: number): void {
 function switchManagementView(view: ManagementView): void {
   managementView.value = view;
   if (view === 'logs') void loadLogs();
+  if (view === 'schedules') void loadSchedules();
 }
 
 function batchSourceLabel(source: string): string {
@@ -1347,10 +1413,42 @@ function openBatchById(batchId: number): void {
   else filterLogsByBatch(batchId);
 }
 
-/** 从详情抽屉跳到该批次的投递明细 */
+/** 从批次详情弹窗查看该批次的投递明细：弹窗展示，不跳二级视图 */
 function openBatchLogs(batchId: number): void {
-  filterLogsByBatch(batchId);
-  void nextTick(() => document.getElementById('notice-log-view')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  batchLogs.open = true;
+  batchLogs.batchId = batchId;
+  batchLogs.page = 1;
+  void loadBatchLogs();
+}
+
+/** 拉取当前批次的投递日志（按批次筛选，分页） */
+async function loadBatchLogs(): Promise<void> {
+  if (!batchLogs.batchId) return;
+  batchLogs.loading = true;
+  try {
+    const res = await listNoticeLogs({
+      batchId: batchLogs.batchId,
+      pageNum: batchLogs.page,
+      pageSize: BATCH_LOGS_PAGE_SIZE
+    });
+    batchLogs.rows = res.rows;
+    batchLogs.total = res.total;
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '投递明细加载失败', 'danger');
+  } finally {
+    batchLogs.loading = false;
+  }
+}
+
+function closeBatchLogs(): void {
+  batchLogs.open = false;
+}
+
+function gotoBatchLogPage(page: number): void {
+  const target = Math.min(Math.max(page, 1), batchLogPages.value);
+  if (target === batchLogs.page) return;
+  batchLogs.page = target;
+  void loadBatchLogs();
 }
 
 /** 时间显示（后端给 ISO，转本地格式；解析失败原样返回） */
@@ -1411,6 +1509,18 @@ const receipt = reactive<{
   total: number;
   readCount: number;
 }>({ open: false, loading: false, batchId: null, rows: [], total: 0, readCount: 0 });
+
+/** 批次投递明细弹窗：单独一份状态，按批次拉该批次的投递日志，不污染下方二级视图的筛选 */
+const batchLogs = reactive<{
+  open: boolean;
+  loading: boolean;
+  batchId: number | null;
+  rows: NoticeLogRow[];
+  total: number;
+  page: number;
+}>({ open: false, loading: false, batchId: null, rows: [], total: 0, page: 1 });
+const BATCH_LOGS_PAGE_SIZE = 20;
+const batchLogPages = computed(() => Math.max(1, Math.ceil(batchLogs.total / BATCH_LOGS_PAGE_SIZE)));
 
 function eventLabel(code: string): string {
   return events.value.find(event => event.code === code)?.label || code;
@@ -1895,39 +2005,127 @@ async function submitDraft(): Promise<void> {
   }
 }
 
-/** 定时发送：datetime-local 转 ISO，强调按指定时间发送 */
+const REPEAT_LABELS: Record<NoticeRepeatType, string> = {
+  once: '一次性',
+  daily: '每天',
+  weekly: '每周',
+  interval: '每隔'
+};
+
+/** 定时任务表格列数（与模板 colgroup 一致；空态跨列用动态绑定，沿用发送任务表的写法） */
+const SCHEDULE_COLUMNS = 6;
+
+const SCHEDULE_STATUS_META: Record<NoticeScheduleStatus, { label: string; tag: string }> = {
+  active: { label: '进行中', tag: 'tag--ok' },
+  pending_approval: { label: '待审批', tag: 'tag--info' },
+  paused: { label: '已暂停', tag: 'tag--warn' },
+  ended: { label: '已结束', tag: 'tag--off' }
+};
+
+function scheduleStatusMeta(status: NoticeScheduleStatus): { label: string; tag: string } {
+  return SCHEDULE_STATUS_META[status] || { label: status, tag: 'tag--off' };
+}
+
+/** 用重复规则还原成一句人话，和创建表单的口径一致 */
+function scheduleRuleText(schedule: NoticeSchedule): string {
+  const rule = schedule.repeatRule || {};
+  if (schedule.repeatType === 'once') {
+    return schedule.nextRunAt ? formatTime(schedule.nextRunAt) : '指定时间';
+  }
+  if (schedule.repeatType === 'daily') {
+    return `每天 ${(rule.times || []).join('、') || '09:00'}`;
+  }
+  if (schedule.repeatType === 'weekly') {
+    const days = (rule.weekdays || []).map(d => '日一二三四五六'[d]).join('、');
+    return `每周 ${days || '—'} ${(rule.times || []).join('、') || '09:00'}`;
+  }
+  return `每 ${rule.everyMinutes || 60} 分钟`;
+}
+
+function resetScheduleForm(): void {
+  scheduleOpen.value = false;
+  scheduleName.value = '';
+  scheduleAt.value = '';
+  scheduleRepeatType.value = 'once';
+  scheduleTime.value = '09:00';
+  scheduleWeekdays.value = [new Date().getDay()];
+  scheduleEveryMinutes.value = 60;
+  scheduleMaxRuns.value = null;
+  scheduleEndAt.value = '';
+}
+
+/** 定时发送：一次性与循环都创建 schedule 计划，由调度器到点生成批次实例 */
 async function submitSchedule(): Promise<void> {
-  if (!scheduleAt.value) {
-    toast.push('请选择发送时间', 'danger');
-    return;
+  const repeatType = scheduleRepeatType.value;
+  let scheduledAt: string | undefined;
+
+  if (repeatType === 'once') {
+    if (!scheduleAt.value) {
+      toast.push('请选择发送时间', 'danger');
+      return;
+    }
+    const when = new Date(scheduleAt.value);
+    if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+      toast.push('请选择未来的发送时间', 'danger');
+      return;
+    }
+    scheduledAt = when.toISOString();
+  } else if (scheduleAt.value) {
+    // 循环任务的「首次执行日期」可选；留空则由后端按规则算下一个匹配时间
+    const when = new Date(scheduleAt.value);
+    if (!Number.isNaN(when.getTime()) && when.getTime() > Date.now()) scheduledAt = when.toISOString();
   }
-  const when = new Date(scheduleAt.value);
-  if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
-    toast.push('请选择未来的发送时间', 'danger');
-    return;
-  }
+
   const prepared = buildSendConfig();
   if (!prepared) return;
   const { config, event, useAllUsers } = prepared;
+
+  const repeatRule =
+    repeatType === 'daily'
+      ? { timezoneOffset: 480, times: [scheduleTime.value || '09:00'] }
+      : repeatType === 'weekly'
+        ? { timezoneOffset: 480, times: [scheduleTime.value || '09:00'], weekdays: scheduleWeekdays.value }
+        : repeatType === 'interval'
+          ? { timezoneOffset: 480, everyMinutes: Math.max(1, Number(scheduleEveryMinutes.value) || 60) }
+          : { timezoneOffset: 480 };
+
+  const name = scheduleName.value.trim() || `${REPEAT_LABELS[repeatType]} · ${event?.label || config.eventCode}`;
+  const ruleText =
+    repeatType === 'once'
+      ? scheduledAt ? formatTime(scheduledAt) : '指定时间'
+      : repeatType === 'daily'
+        ? `每天 ${scheduleTime.value || '09:00'}`
+        : repeatType === 'weekly'
+          ? `每周 ${scheduleWeekdays.value.map(d => '日一二三四五六'[d]).join('、')} ${scheduleTime.value || '09:00'}`
+          : `每 ${scheduleEveryMinutes.value || 60} 分钟`;
+
   const ok = await confirm.ask({
-    title: '确认定时发送',
-    message: `${describeSend(event)}。${requiresApproval.value ? '该通知会先进入审批待办，审批通过后再按指定时间发送。' : `将按指定时间发送（${formatTime(when.toISOString())}）；到点前可以在发送记录里撤回。`}`,
-    confirmText: '确认定时',
+    title: '确认创建定时任务',
+    message: `${describeSend(event)}。${ruleText}${scheduleMaxRuns.value ? `，最多执行 ${scheduleMaxRuns.value} 次` : ''}${scheduleEndAt.value ? `，${formatTime(new Date(scheduleEndAt.value).toISOString())} 后结束` : ''}。${requiresApproval.value ? '该计划会先进入审批待办，通过后后续周期自动执行。' : '创建后按规则自动执行。'}`,
+    confirmText: '创建任务',
     danger: useAllUsers || (sendForceAllowed.value && sendForcePopup.value)
   });
   if (!ok) return;
 
   scheduling.value = true;
   try {
-    const { batch } = await scheduleNoticeSend(config, when.toISOString());
-    const text = `已安排定时发送，批次 ${batch.id}，时间 ${formatTime(batch.scheduledAt || when.toISOString())}`;
-    lastSendResult.value = { tone: 'ok', text, batchId: batch.id };
+    const { schedule } = await createNoticeSchedule({
+      name,
+      config,
+      repeatType,
+      repeatRule,
+      scheduledAt,
+      maxRuns: scheduleMaxRuns.value || undefined,
+      endAt: scheduleEndAt.value ? new Date(scheduleEndAt.value).toISOString() : undefined
+    });
+    const text = `已创建定时任务「${schedule.name}」${schedule.nextRunAt ? `，下次执行 ${formatTime(schedule.nextRunAt)}` : ''}`;
+    lastSendResult.value = { tone: 'ok', text };
     toast.push(text);
-    scheduleOpen.value = false;
-    scheduleAt.value = '';
-    await loadBatches();
+    resetScheduleForm();
+    managementView.value = 'schedules';
+    await Promise.all([loadSchedules(), loadBatches()]);
   } catch (err) {
-    const text = err instanceof Error ? err.message : '定时发送失败';
+    const text = err instanceof Error ? err.message : '创建定时任务失败';
     lastSendResult.value = { tone: 'danger', text };
     toast.push(text, 'danger');
   } finally {
@@ -1957,7 +2155,7 @@ async function refreshCurrent(): Promise<void> {
   try {
     if (tab.value === 'settings') {
       if (settingsSubTab.value === 'channels') await channelConfigRef.value?.refresh();
-      else if (settingsSubTab.value === 'routes') await Promise.all([loadEvents(), loadEventDefs()]);
+      else if (settingsSubTab.value === 'routes') await loadEvents();
       else await loadGovernance();
     } else if (tab.value === 'create') {
       const jobs: Promise<unknown>[] = [];
@@ -1965,7 +2163,7 @@ async function refreshCurrent(): Promise<void> {
       await Promise.all(jobs);
     } else if (tab.value === 'templates') await templateManagerRef.value?.refresh();
     else if (tab.value === 'management') {
-      await Promise.all([...(canConfigRead.value ? [loadLogs(), loadStats()] : []), ...(canSend.value ? [loadBatches()] : [])]);
+      await Promise.all([...(canConfigRead.value ? [loadLogs(), loadStats()] : []), ...(canSend.value ? [loadBatches(), loadSchedules()] : [])]);
     } else {
       await Promise.all([...(canConfigRead.value ? [loadStats(), loadLogs()] : []), ...(canSend.value ? [loadBatches()] : []), ...(canManageConfig.value || canSend.value ? [loadChannels(true)] : []), ...(canApprove.value ? [loadApprovalCount()] : [])]);
     }
@@ -2029,9 +2227,8 @@ function markEventDirty(code: string): void {
   dirtyEvents.value = next;
 }
 
-/** 新路由的默认渠道：锁定事件固定邮件，其余取事件默认渠道与已接入渠道的交集 */
+/** 新路由的默认渠道：取事件默认渠道与已接入渠道的交集，没有则取第一个已接入渠道 */
 function defaultRouteChannels(event?: NoticeEvent | null): string[] {
-  if (event?.userConfigurable === false) return ['email'];
   const implemented = eventChannels.value.filter(channel => channel.implemented).map(channel => channel.id);
   const preferred = (event?.defaultChannels || []).filter(id => implemented.includes(id));
   return preferred.length ? preferred : implemented.slice(0, 1);
@@ -2043,23 +2240,67 @@ function syncTemplateQuery(): void {
   templateQuery.value = template ? `${template.name} · #${template.id}` : '';
 }
 
-function addRoute(event?: NoticeEvent): void {
+/** 把事件定义字段填进路由弹窗；新增事件时给一组可编辑的空白 */
+function fillRouteEventFields(event?: NoticeEvent | null, category?: string): void {
+  Object.assign(routeForm, {
+    code: event?.code || '',
+    label: event?.label || '',
+    category: event?.category || category || eventCategories.value[0] || '其他',
+    trigger: event?.trigger || 'manual',
+    tier: event?.tier || 'normal',
+    sortOrder: Number(event?.sortOrder || 0),
+    eventDescription: event?.description || '',
+    eventEnabled: event?.enabled !== false,
+    defaultChannels: asRouteList(event?.defaultChannels),
+    userConfigurable: event?.userConfigurable !== false,
+    personalChannelsAllowed: event?.personalChannelsAllowed === true,
+    variables: (event?.variables || []).map(item => ({ ...item }))
+  });
+}
+
+function addRoute(event: NoticeEvent): void {
   if (!eventChannels.value.some(channel => channel.implemented)) {
     toast.push('还没有已接入的渠道，请先在「渠道配置」里完成接入', 'danger');
     return;
   }
-  if (event && (event.routes || []).length >= 50) {
+  if ((event.routes || []).length >= 50) {
     toast.push('单个事件最多 50 条路由', 'danger');
     return;
   }
+  routeMode.value = 'route';
+  routeOriginalCode.value = event.code;
   routeEditing.value = null;
+  fillRouteEventFields(event);
   Object.assign(routeForm, {
-    eventCode: event?.code || events.value[0]?.code || '',
     channels: defaultRouteChannels(event),
     languages: ['zh-CN'],
     description: '',
     templateId: '',
-    enabled: true,
+    routeEnabled: true,
+    autoExecute: true,
+    priority: 0
+  });
+  templatePickerOpen.value = false;
+  syncTemplateQuery();
+  routeDialogOpen.value = true;
+}
+
+/** 新建事件：与「添加路由」共用同一个弹窗，只是没有已存在的事件可回填 */
+function addEvent(category?: string): void {
+  if (!eventChannels.value.some(channel => channel.implemented)) {
+    toast.push('还没有已接入的渠道，请先在「渠道配置」里完成接入', 'danger');
+    return;
+  }
+  routeMode.value = 'event';
+  routeOriginalCode.value = '';
+  routeEditing.value = null;
+  fillRouteEventFields(null, category);
+  Object.assign(routeForm, {
+    channels: defaultRouteChannels(),
+    languages: ['zh-CN'],
+    description: '',
+    templateId: '',
+    routeEnabled: true,
     autoExecute: true,
     priority: 0
   });
@@ -2069,14 +2310,16 @@ function addRoute(event?: NoticeEvent): void {
 }
 
 function editRoute(event: NoticeEvent, route: NoticeEventRoute, index: number): void {
+  routeMode.value = 'route';
+  routeOriginalCode.value = event.code;
   routeEditing.value = { eventCode: event.code, index };
+  fillRouteEventFields(event);
   Object.assign(routeForm, {
-    eventCode: event.code,
     channels: asRouteList(route.channel),
     languages: asRouteList(route.language),
     description: route.description || '',
     templateId: route.templateId ?? '',
-    enabled: route.enabled !== false,
+    routeEnabled: route.enabled !== false,
     autoExecute: route.autoExecute !== false,
     priority: Number(route.priority || 0)
   });
@@ -2104,10 +2347,26 @@ function onTemplateBlur(): void {
   }, 160);
 }
 
-function saveRouteDialog(): void {
-  const event = routeDialogEvent.value;
-  if (!event) {
-    toast.push('请选择事件类型', 'danger');
+/**
+ * 合并弹窗的保存：事件定义即时落库（支持自定义事件改码），路由仍走页面级「保存更改」。
+ * 弹窗底栏已写明这一点，避免管理员以为关掉弹窗路由就生效了。
+ */
+async function saveRouteDialog(): Promise<void> {
+  const code = routeForm.code.trim();
+  if (!code) {
+    toast.push('请填写事件码', 'danger');
+    return;
+  }
+  if (routeBuiltinCodeChanged.value) {
+    const ok = await confirm.ask({
+      title: '确认修改内置事件码',
+      message:
+        '内置事件码绑定在业务代码里，改码后业务触发将不再命中此事件（路由与个人偏好会跟着迁移，历史投递日志保持原码）。确定继续吗？'
+    });
+    if (!ok) return;
+  }
+  if (!routeForm.label.trim()) {
+    toast.push('请填写事件名称', 'danger');
     return;
   }
   if (!routeForm.channels.length) {
@@ -2118,56 +2377,102 @@ function saveRouteDialog(): void {
     toast.push('请至少选择一种内容语言', 'danger');
     return;
   }
-  const routes = event.routes || (event.routes = []);
+
+  const previousCode = routeOriginalCode.value;
+  const index = events.value.findIndex(item => item.code === (previousCode || code));
+  const previous = index >= 0 ? events.value[index] : null;
+  const routes = [...(previous?.routes || [])];
   if (!routeEditing.value && routes.length >= 50) {
     toast.push('单个事件最多 50 条路由', 'danger');
     return;
   }
   const overlap = (a: string[], b: string[]) => a.some(item => b.includes(item));
-  const duplicateIndex = routes.findIndex((route, index) => {
-    if (routeEditing.value?.eventCode === event.code && routeEditing.value.index === index) return false;
-    return (
-      overlap(asRouteList(route.channel), routeForm.channels) &&
-      overlap(asRouteList(route.language), routeForm.languages)
-    );
+  const duplicateIndex = routes.findIndex((route, i) => {
+    if (routeEditing.value?.eventCode === previousCode && routeEditing.value.index === i) return false;
+    return overlap(asRouteList(route.channel), routeForm.channels) && overlap(asRouteList(route.language), routeForm.languages);
   });
   if (duplicateIndex >= 0) {
     toast.push('这些渠道与语言的组合已有路由，请编辑原有路由', 'danger');
     return;
   }
-  const old = routeEditing.value?.eventCode === event.code ? routes[routeEditing.value.index] : null;
+  const old = routeEditing.value?.eventCode === previousCode ? routes[routeEditing.value.index] : null;
   const route: NoticeEventRoute = {
     ...(old || {}),
-    eventCode: event.code,
+    eventCode: code,
     channel: [...routeForm.channels],
     language: [...routeForm.languages],
     description: routeForm.description.trim(),
     templateId: routeForm.templateId === '' ? null : Number(routeForm.templateId),
-    enabled: routeForm.enabled,
+    enabled: routeForm.routeEnabled,
     autoExecute: routeForm.autoExecute,
     priority: Number(routeForm.priority) || 0,
     conditions: old?.conditions ?? null
   };
-  if (routeEditing.value?.eventCode === event.code) routes.splice(routeEditing.value.index, 1, route);
+  if (routeEditing.value?.eventCode === previousCode) routes.splice(routeEditing.value.index, 1, route);
   else routes.push(route);
-  markEventDirty(event.code);
-  routeDialogOpen.value = false;
+
+  const payload: NoticeEventDefInput = {
+    code,
+    label: routeForm.label.trim(),
+    description: routeForm.eventDescription || '',
+    trigger: routeForm.trigger,
+    category: (routeForm.category || '其他').trim(),
+    tier: routeForm.tier,
+    // 默认渠道设置项已从 UI 移除（路由优先，管理员不必再配兜底）；
+    // 但仍随原值提交：后端靠它兜底「锁定事件无路由时的投递渠道」并生成个人偏好只读说明，
+    // 若这里不传会被后端校验清空成 []，导致锁定事件一封都发不出去。
+    defaultChannels: [...routeForm.defaultChannels],
+    userConfigurable: routeForm.userConfigurable,
+    personalChannelsAllowed: routeForm.personalChannelsAllowed,
+    variables: routeForm.variables.filter(item => item.key?.trim()),
+    enabled: routeForm.eventEnabled,
+    sortOrder: Number(routeForm.sortOrder) || 0
+  };
+
+  savingRouteDialog.value = true;
+  try {
+    const saved = previousCode ? await updateNoticeEventDef(previousCode, payload) : await createNoticeEventDef(payload);
+    const nextEvent: NoticeEvent = {
+      code: saved.code,
+      label: saved.label,
+      description: saved.description || '',
+      category: saved.category || '其他',
+      trigger: saved.trigger,
+      tier: saved.tier,
+      defaultChannels: saved.defaultChannels || [],
+      subscriptions: previous?.subscriptions || {},
+      variables: saved.variables || [],
+      enabled: saved.enabled !== false,
+      sortOrder: Number(saved.sortOrder || 0),
+      builtin: previous?.builtin === true,
+      forcePopup: previous?.forcePopup,
+      routes
+    };
+    if (index >= 0) events.value.splice(index, 1, nextEvent);
+    else events.value.push(nextEvent);
+    if (nextEvent.category && !eventCategories.value.includes(nextEvent.category)) {
+      eventCategories.value.push(nextEvent.category);
+    }
+    // 改码后旧码留在脏集合里只会让「保存更改」空跑，顺手清掉
+    if (previousCode && previousCode !== code) {
+      const next = new Set(dirtyEvents.value);
+      next.delete(previousCode);
+      dirtyEvents.value = next;
+    }
+    markEventDirty(code);
+    routeDialogOpen.value = false;
+    toast.push(previousCode ? '事件已更新，路由请点「保存更改」写入' : '事件已创建，路由请点「保存更改」写入');
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '保存失败', 'danger');
+  } finally {
+    savingRouteDialog.value = false;
+  }
 }
 
 function removeRoute(event: NoticeEvent, index: number): void {
   if (!event.routes) return;
   event.routes.splice(index, 1);
   markEventDirty(event.code);
-}
-
-/**
- * 锁定事件（userConfigurable=false）由系统统一按 defaultChannels 投递，个人无法改渠道：
- * 用户个人类（注册/停用/登录失败）都是 ['email'] 仅邮件必达。这些事件在订阅表里
- * 只有邮件开关有意义，其余渠道给无效开关会误导管理员以为配了会生效，故渲染成占位说明。
- * 判据与后端 isEventLocked(event) 一致，避免前后端不一致。
- */
-function isEmailOnlyEvent(event: NoticeEvent): boolean {
-  return event.userConfigurable === false;
 }
 
 /** 是否已有未保存的订阅修改 */
@@ -2311,12 +2616,15 @@ watch(tab, key => {
     if (canManageConfig.value && events.value.length === 0) void loadEvents();
     if (canConfigRead.value) {
       void loadLogs();
-      if (canSend.value) void loadBatches();
       void loadStats();
+    }
+    if (canSend.value) {
+      void loadBatches();
+      void loadSchedules();
     }
   } else if (canManageConfig.value) {
     if (settingsSubTab.value === 'channels') { void loadChannels(); void loadConfig(activeChannel.value); }
-    else if (settingsSubTab.value === 'routes') { void loadEvents(); void loadEventDefs(); }
+    else if (settingsSubTab.value === 'routes') void loadEvents();
     else { void loadEvents(); void loadGovernance(); }
   }
 });
@@ -2324,7 +2632,7 @@ watch(tab, key => {
 watch(settingsSubTab, key => {
   if (!canManageConfig.value) return;
   if (key === 'channels') { void loadChannels(); void loadConfig(activeChannel.value); }
-  else if (key === 'routes') { void loadEvents(); void loadEventDefs(); }
+  else if (key === 'routes') void loadEvents();
   else { void loadEvents(); void loadGovernance(); }
 });
 
@@ -2465,8 +2773,8 @@ onMounted(async () => {
         <span class="panel__title">事件默认订阅</span>
         <span class="notice-note">这里是「用户没设置过」时的默认值；同类通知按分类折叠，但每条仍各自独立配置</span>
         <div class="filterbar__actions">
-          <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="openEventDefList">
-            <Pencil :size="14" aria-hidden="true" /> 管理事件类型
+          <button v-if="canConfigUpdate" class="btn btn--primary btn--sm" type="button" @click="addEvent()">
+            <Plus :size="14" aria-hidden="true" /> 增加事件
           </button>
           <button
             v-if="canConfigUpdate"
@@ -2492,7 +2800,8 @@ onMounted(async () => {
             <col style="width: 13%" />
             <col style="width: 6%" />
             <col style="width: 6%" />
-            <col style="width: 17%" />
+            <col style="width: 8%" />
+            <col style="width: 9%" />
           </colgroup>
           <thead>
             <tr>
@@ -2505,14 +2814,15 @@ onMounted(async () => {
               <th>模板</th>
               <th>状态</th>
               <th>执行方式</th>
-              <th class="col-actions">优先级 / 操作</th>
+              <th>优先级</th>
+              <th class="col-actions">操作</th>
             </tr>
           </thead>
           <tbody>
             <template v-for="group in groupedEvents" :key="group.category">
               <!-- 分类头只折叠显示；每条路由仍是独立行，不合并数据 -->
               <tr class="notice-category notice-category--toggle" @click="toggleEventGroup(group.category)">
-                <td colspan="10">
+                <td colspan="11">
                   <ChevronDown v-if="!group.collapsed" :size="14" aria-hidden="true" />
                   <ChevronRight v-else :size="14" aria-hidden="true" />
                   {{ group.category }}
@@ -2554,7 +2864,16 @@ onMounted(async () => {
                         </span>
                       </span>
                     </td>
-                    <td><span class="notice-route-language">{{ (asRouteList(route.language) || []).join('、') || '—' }}</span></td>
+                    <td>
+                      <span class="notice-route-languages">
+                        <span
+                          v-for="lang in asRouteList(route.language)"
+                          :key="lang"
+                          class="notice-route-lang"
+                          :title="`${languageChip(lang).label} · ${lang}`"
+                        >{{ languageChip(lang).short }}</span>
+                      </span>
+                    </td>
                     <td>
                       <span v-if="route.templateId && routeTemplates.find(item => item.id === route.templateId)" class="notice-route-template">{{ routeTemplates.find(item => item.id === route.templateId)?.name }}</span>
                       <span v-else class="notice-route-fallback">按内容兜底</span>
@@ -2565,8 +2884,8 @@ onMounted(async () => {
                     <td>
                       <span :class="['tag', route.autoExecute !== false ? 'tag--info' : 'tag--off']">{{ route.autoExecute !== false ? '自动' : '手动' }}</span>
                     </td>
+                    <td class="notice-route-priority">{{ route.priority || 0 }}</td>
                     <td class="col-actions notice-route-ops">
-                      <span class="notice-route-priority">优先级 {{ route.priority || 0 }}</span>
                       <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm btn--icon" type="button" title="添加路由" aria-label="添加路由" @click="addRoute(event)">
                         <Plus :size="14" />
                       </button>
@@ -2599,6 +2918,7 @@ onMounted(async () => {
                     <td class="notice-route-fallback">按内容兜底</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-empty-cell">—</td>
+                    <td class="notice-route-priority">—</td>
                     <td class="col-actions notice-route-ops">
                       <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm" type="button" @click="addRoute(event)">
                         <Plus :size="13" aria-hidden="true" /> 添加路由
@@ -2609,11 +2929,11 @@ onMounted(async () => {
               </template>
             </template>
             <tr v-if="events.length === 0">
-              <td colspan="10" class="table-empty-cell">
+              <td colspan="11" class="table-empty-cell">
                 <div class="table-empty">
                   <FileText :size="24" aria-hidden="true" />
                   <p class="table-empty__title">事件清单为空</p>
-                  <span class="table-empty__sub">点「管理事件类型」新建事件，或检查后端服务是否正常</span>
+                  <span class="table-empty__sub">点右上角「增加事件」新建事件并配一条路由，或检查后端服务是否正常</span>
                 </div>
               </td>
             </tr>
@@ -2775,7 +3095,7 @@ onMounted(async () => {
                   <span v-if="sendEvent?.description" class="field__hint">{{ sendEvent.description }}</span>
                   <span class="field__hint">场景会影响渠道、模板匹配、频率限制和通知优先级。</span>
                   <div class="send-scene__manage">
-                    <span>编辑路径：设置 → 事件路由 → 管理事件类型；修改需要通知配置权限。</span>
+                    <span>编辑路径：设置 → 事件路由 → 点事件行的「编辑」；修改需要通知配置权限。</span>
                     <button v-if="canManageConfig" class="linkbtn" type="button" @click="tab = 'settings'; settingsSubTab = 'routes'">
                       打开事件路由设置 <ArrowRight :size="13" />
                     </button>
@@ -3300,12 +3620,61 @@ onMounted(async () => {
       </div>
 
       <div v-if="scheduleOpen" class="send-schedule">
-        <label class="field__label" for="notice-schedule-at">发送时间</label>
-        <input id="notice-schedule-at" v-model="scheduleAt" class="input send-schedule__input" type="datetime-local" />
-        <button class="btn btn--primary btn--sm" type="button" :disabled="sendBlocked || scheduling" @click="submitSchedule">
-          {{ scheduling ? '安排中…' : '确认定时' }}
-        </button>
-        <button class="btn btn--ghost btn--sm" type="button" @click="scheduleOpen = false">取消</button>
+        <div class="send-schedule__head">
+          <div>
+            <strong class="send-schedule__title">安排定时 / 循环发送</strong>
+            <span class="field__hint">任务创建后到点自动生成发送批次，复用同一套投递与回执链路</span>
+          </div>
+          <button class="btn btn--ghost btn--sm" type="button" @click="scheduleOpen = false">收起</button>
+        </div>
+        <div class="send-schedule__grid">
+          <label class="field">
+            <span class="field__label">任务名称</span>
+            <input v-model="scheduleName" class="input" type="text" maxlength="64" placeholder="留空则按事件与规则自动生成" />
+          </label>
+          <label class="field">
+            <span class="field__label">重复方式</span>
+            <select v-model="scheduleRepeatType" class="select">
+              <option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ key === 'once' ? '单次发送' : label + '发送' }}</option>
+            </select>
+          </label>
+          <label v-if="scheduleRepeatType === 'once'" class="field">
+            <span class="field__label">发送时间</span>
+            <input v-model="scheduleAt" class="input" type="datetime-local" />
+          </label>
+          <template v-else>
+            <label v-if="scheduleRepeatType === 'daily' || scheduleRepeatType === 'weekly'" class="field">
+              <span class="field__label">执行时间</span>
+              <input v-model="scheduleTime" class="input" type="time" />
+            </label>
+            <div v-if="scheduleRepeatType === 'weekly'" class="field send-schedule__weekdays">
+              <span class="field__label">每周星期</span>
+              <div class="notice-chip-row">
+                <button v-for="(label, day) in ['日', '一', '二', '三', '四', '五', '六']" :key="day" type="button"
+                  :class="['notice-chip', { 'is-on': scheduleWeekdays.includes(Number(day)) }]"
+                  @click="toggleScheduleWeekday(Number(day))">{{ label }}</button>
+              </div>
+            </div>
+            <label v-if="scheduleRepeatType === 'interval'" class="field">
+              <span class="field__label">间隔（分钟）</span>
+              <input v-model.number="scheduleEveryMinutes" class="input" type="number" min="1" />
+            </label>
+          </template>
+          <label class="field">
+            <span class="field__label">最多执行次数</span>
+            <input v-model.number="scheduleMaxRuns" class="input" type="number" min="1" placeholder="不限" />
+          </label>
+          <label class="field">
+            <span class="field__label">结束日期（可选）</span>
+            <input v-model="scheduleEndAt" class="input" type="datetime-local" />
+          </label>
+        </div>
+        <div class="send-schedule__foot">
+          <span class="field__hint">{{ requiresApproval ? '该计划先进入审批，通过后后续周期自动执行' : '创建后按规则自动执行，可在定时任务列表暂停或结束' }}</span>
+          <button class="btn btn--primary btn--sm" type="button" :disabled="sendBlocked || scheduling" @click="submitSchedule">
+            {{ scheduling ? '创建中…' : '创建任务' }}
+          </button>
+        </div>
       </div>
 
       <footer class="send-footer">
@@ -3342,6 +3711,10 @@ onMounted(async () => {
             :class="{ 'is-on': managementView === 'tasks' }" @click="managementView = 'tasks'">
             <ClipboardCheck :size="15" /> 发送任务 <b>{{ batchTotal }}</b>
           </button>
+          <button v-if="canSend" type="button" role="tab" :aria-selected="managementView === 'schedules'"
+            :class="{ 'is-on': managementView === 'schedules' }" @click="switchManagementView('schedules')">
+            <CalendarClock :size="15" /> 定时任务 <b>{{ scheduleTotal }}</b>
+          </button>
           <button v-if="canConfigRead" type="button" role="tab" :aria-selected="managementView === 'logs'"
             :class="{ 'is-on': managementView === 'logs' }" @click="switchManagementView('logs')">
             <FileText :size="15" /> 投递明细 <b>{{ logTotal }}</b>
@@ -3349,7 +3722,9 @@ onMounted(async () => {
         </div>
         <span class="mg-switcher__hint">{{ managementView === 'tasks'
           ? '点击批次查看完整详情，再决定重发、撤回或回执'
-          : '按来源、渠道、事件筛选逐条投递结果' }}</span>
+          : managementView === 'schedules'
+            ? '一次配置循环执行；点任务查看历次生成的批次'
+            : '按来源、渠道、事件筛选逐条投递结果' }}</span>
       </header>
 
       <!-- 一级视图：发送任务 -->
@@ -3449,6 +3824,95 @@ onMounted(async () => {
         </section>
       </div>
 
+      <!-- 二级视图：定时任务（循环计划；首次审批通过后自动执行） -->
+      <div v-else-if="managementView === 'schedules' && canSend" id="notice-schedule-view" class="mg-stack">
+        <section class="mg-panel">
+          <header class="mg-panel__head mg-panel__head--wrap">
+            <div class="mg-panel__title">
+              <span class="mg-panel__eyebrow">定时任务</span>
+              <h3>循环发送计划</h3>
+              <p>共 {{ scheduleTotal }} 个计划；首次审批通过后按规则自动执行，点任务查看历次生成的批次</p>
+            </div>
+            <div class="filterbar__actions">
+              <select v-model="scheduleStatusFilter" class="select notice-filter" aria-label="按计划状态筛选" @change="resetSchedulePage">
+                <option value="">全部状态</option>
+                <option v-for="(meta, key) in SCHEDULE_STATUS_META" :key="key" :value="key">{{ meta.label }}</option>
+              </select>
+              <select v-model="scheduleRepeatFilter" class="select notice-filter" aria-label="按重复方式筛选" @change="resetSchedulePage">
+                <option value="">全部重复方式</option>
+                <option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ key === 'once' ? '单次发送' : label + '发送' }}</option>
+              </select>
+            </div>
+          </header>
+          <div class="table-wrap">
+            <table class="table table--plain-head mg-table">
+              <colgroup>
+                <col style="width: 22%" />
+                <col style="width: 10%" />
+                <col style="width: 20%" />
+                <col style="width: 14%" />
+                <col style="width: 14%" />
+                <col style="width: 20%" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>任务 / 事件</th>
+                  <th>状态</th>
+                  <th>重复规则</th>
+                  <th>下次执行</th>
+                  <th>已执行 / 最近</th>
+                  <th class="col-actions">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="schedule in schedules" :key="schedule.id" class="mg-task-row">
+                  <td>
+                    <strong class="mg-task-event">{{ schedule.name }}</strong>
+                    <span class="mg-task-sub">{{ eventLabel(schedule.eventCode) }}</span>
+                  </td>
+                  <td>
+                    <span :class="['tag', scheduleStatusMeta(schedule.status).tag]">{{ scheduleStatusMeta(schedule.status).label }}</span>
+                    <span v-if="schedule.approvalStatus === 'pending'" class="mg-task-sub">待审批</span>
+                  </td>
+                  <td>{{ scheduleRuleText(schedule) }}</td>
+                  <td class="mono">{{ schedule.nextRunAt ? formatTime(schedule.nextRunAt) : '—' }}</td>
+                  <td>
+                    <span class="mg-task-sub">{{ schedule.runCount }} 次 · {{ schedule.maxRuns ? `上限 ${schedule.maxRuns}` : '不限' }}</span>
+                    <span class="mg-task-sub">{{ schedule.lastRunAt ? formatTime(schedule.lastRunAt) : '尚未执行' }}</span>
+                  </td>
+                  <td class="col-actions">
+                    <button class="mg-row-action" type="button" @click="openScheduleDetail(schedule.id)">详情</button>
+                    <template v-if="schedule.status === 'pending_approval' && canApprove">
+                      <button class="mg-row-action" type="button" @click="doScheduleAction(schedule, 'approve')">通过</button>
+                      <button class="mg-row-action" type="button" @click="rejectSchedule(schedule)">驳回</button>
+                    </template>
+                    <button v-if="schedule.status === 'active'" class="mg-row-action" type="button" @click="doScheduleAction(schedule, 'pause')">暂停</button>
+                    <button v-if="schedule.status === 'paused'" class="mg-row-action" type="button" @click="doScheduleAction(schedule, 'resume')">恢复</button>
+                    <button v-if="schedule.status === 'active' || schedule.status === 'paused'" class="mg-row-action" type="button" @click="doScheduleAction(schedule, 'end')">结束</button>
+                  </td>
+                </tr>
+                <tr v-if="!schedulesLoading && schedules.length === 0">
+                  <td :colspan="SCHEDULE_COLUMNS" class="table-empty-cell">
+                    <div class="table-empty">
+                      <CalendarClock :size="24" aria-hidden="true" />
+                      <p class="table-empty__title">还没有定时任务</p>
+                      <span class="table-empty__sub">在「新建通知」里配置定时或循环规则，计划会出现在这里</span>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <footer class="notice-pager">
+            <span class="notice-note">第 {{ schedulePage }} / {{ schedulePages }} 页</span>
+            <div class="notice-pager__actions">
+              <button class="btn btn--sm" type="button" :disabled="schedulePage <= 1 || schedulesLoading" @click="gotoSchedulePage(schedulePage - 1)">上一页</button>
+              <button class="btn btn--sm" type="button" :disabled="schedulePage >= schedulePages || schedulesLoading" @click="gotoSchedulePage(schedulePage + 1)">下一页</button>
+            </div>
+          </footer>
+        </section>
+      </div>
+
       <!-- 二级视图：投递明细（独立成页，不再与任务表混排） -->
       <div v-else-if="canConfigRead" id="notice-log-view" class="mg-stack">
         <section class="mg-panel">
@@ -3469,10 +3933,10 @@ onMounted(async () => {
                 <option value="failed">失败</option>
               </select>
               <select v-model="logSource" class="select notice-filter" aria-label="按来源筛选" @change="resetLogPage">
-                <option value="manual">手动发送（默认）</option>
+                <option value="">全部来源（默认）</option>
+                <option value="manual">手动发送</option>
                 <option value="auto">自动发送</option>
-                <option value="module">相关模块</option>
-                <option value="">全部</option>
+                <option value="module" disabled>业务模块（暂未接入）</option>
               </select>
               <select v-model="logChannel" class="select notice-filter" aria-label="按渠道筛选" @change="resetLogPage">
                 <option value="">全部渠道</option>
@@ -3488,6 +3952,7 @@ onMounted(async () => {
             </div>
           </header>
 
+          <p class="mg-stats__note">统计口径：近 {{ statsDays }} 天 · 全部来源，不随下方筛选变化；明细按当前筛选逐条展示</p>
           <div class="notice-stats mg-stats">
             <div class="notice-stat"><span>总投递</span><strong>{{ stats?.total ?? '—' }}</strong></div>
             <div class="notice-stat"><span>成功</span><strong>{{ stats?.sent ?? '—' }}</strong></div>
@@ -3499,6 +3964,11 @@ onMounted(async () => {
               <button type="button" :class="{ 'is-on': statsDays === 7 }" @click="setStatsDays(7)">近 7 天</button>
               <button type="button" :class="{ 'is-on': statsDays === 30 }" @click="setStatsDays(30)">近 30 天</button>
             </div>
+          </div>
+
+          <div v-if="logTotal > 1000" class="notice-log-warning">
+            <AlertTriangle :size="15" aria-hidden="true" />
+            <span>当前范围共 <strong>{{ logTotal }}</strong> 条投递记录，深翻页会明显变慢。建议缩小时间窗、按渠道/事件筛选，或从「发送任务」按批次下钻；导出只含当前页。</span>
           </div>
 
           <div class="table-wrap">
@@ -3550,7 +4020,7 @@ onMounted(async () => {
             </table>
           </div>
           <footer class="notice-pager">
-            <span class="notice-note">第 {{ logPage }} / {{ logPages }} 页</span>
+            <span class="notice-note">共 {{ logTotal }} 条 · 第 {{ logPage }} / {{ logPages }} 页</span>
             <div class="notice-pager__actions">
               <button class="btn btn--sm" type="button" :disabled="logPage <= 1 || logsLoading" @click="gotoLogPage(logPage - 1)">上一页</button>
               <button class="btn btn--sm" type="button" :disabled="logPage >= logPages || logsLoading" @click="gotoLogPage(logPage + 1)">下一页</button>
@@ -3560,6 +4030,62 @@ onMounted(async () => {
       </div>
 
       <!-- 批次二级详情：居中弹窗，与全局弹窗规范对齐 -->
+      <!-- 定时任务详情：计划定义 + 该计划生成的历次批次 -->
+      <div v-if="selectedSchedule" class="modal-mask" v-mask-close="closeScheduleDetail">
+        <div class="modal modal--lg mg-batch-modal" role="dialog" aria-modal="true" :aria-label="`定时任务 ${selectedSchedule.name} 详情`">
+          <header class="modal__head">
+            <div>
+              <span class="modal__title">{{ selectedSchedule.name }}</span>
+              <p class="mg-batch-modal__sub">{{ eventLabel(selectedSchedule.eventCode) }} · 创建于 {{ formatTime(selectedSchedule.createdAt) }}</p>
+            </div>
+            <span :class="['tag', scheduleStatusMeta(selectedSchedule.status).tag]">{{ scheduleStatusMeta(selectedSchedule.status).label }}</span>
+          </header>
+          <div class="modal__body">
+            <p v-if="scheduleDetailLoading" class="notice-state">正在加载计划详情…</p>
+            <template v-else>
+              <div class="mg-batch-facts">
+                <div><span>重复规则</span><strong>{{ scheduleRuleText(selectedSchedule) }}</strong></div>
+                <div><span>下次执行</span><strong class="mono">{{ selectedSchedule.nextRunAt ? formatTime(selectedSchedule.nextRunAt) : '—' }}</strong></div>
+                <div><span>最近执行</span><strong class="mono">{{ selectedSchedule.lastRunAt ? formatTime(selectedSchedule.lastRunAt) : '—' }}</strong></div>
+                <div><span>执行次数</span><strong>{{ selectedSchedule.runCount }} / {{ selectedSchedule.maxRuns || '不限' }}</strong></div>
+                <div><span>结束日期</span><strong>{{ selectedSchedule.endAt ? formatTime(selectedSchedule.endAt) : '不限' }}</strong></div>
+                <div><span>审批状态</span><strong>{{ selectedSchedule.approvalStatus === 'approved' ? '已通过（后续免审）' : selectedSchedule.approvalStatus === 'pending' ? '待审批' : selectedSchedule.approvalStatus === 'rejected' ? '已驳回' : '无需审批' }}</strong></div>
+                <div><span>发送渠道</span><strong>{{ channelLabels(selectedSchedule.config.channels || []) || '按事件路由' }}</strong></div>
+                <div><span>接收范围</span><strong>{{ selectedSchedule.config.allUsers ? '全体正常用户' : `${selectedSchedule.config.userIds?.length || 0} 位指定用户` }}</strong></div>
+              </div>
+              <h4 class="mg-batch-section-title">历次生成的批次</h4>
+              <p v-if="scheduleDetailBatches.length === 0" class="send-picker__empty">该计划还没有生成过批次</p>
+              <div v-else class="table-wrap">
+                <table class="table table--plain-head">
+                  <thead>
+                    <tr><th>批次</th><th>状态</th><th>计划时间</th><th>成功 / 失败</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="batch in scheduleDetailBatches" :key="batch.id">
+                      <td class="mono">#{{ batch.id }}</td>
+                      <td><span :class="['tag', batchStatusMeta(batch.status).tag]">{{ batchStatusMeta(batch.status).label }}</span></td>
+                      <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '即时' }}</td>
+                      <td>{{ batch.summary.sent }} / {{ batch.summary.failed }}</td>
+                      <td><button class="linkbtn linkbtn--cell" type="button" @click="closeScheduleDetail(); tab = 'management'; managementView = 'tasks'; openBatchDetail(batch)">查看</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+          </div>
+          <footer class="modal__foot">
+            <template v-if="!scheduleDetailLoading">
+              <button v-if="selectedSchedule.status === 'pending_approval' && canApprove" class="btn btn--primary" type="button" @click="doScheduleAction(selectedSchedule, 'approve')">通过并启用</button>
+              <button v-if="selectedSchedule.status === 'pending_approval' && canApprove" class="btn" type="button" @click="rejectSchedule(selectedSchedule)">驳回</button>
+              <button v-if="selectedSchedule.status === 'active'" class="btn" type="button" @click="doScheduleAction(selectedSchedule, 'pause')">暂停</button>
+              <button v-if="selectedSchedule.status === 'paused'" class="btn" type="button" @click="doScheduleAction(selectedSchedule, 'resume')">恢复</button>
+              <button v-if="selectedSchedule.status === 'active' || selectedSchedule.status === 'paused'" class="btn" type="button" @click="doScheduleAction(selectedSchedule, 'end')">结束</button>
+            </template>
+            <button class="btn" type="button" @click="closeScheduleDetail">关闭</button>
+          </footer>
+        </div>
+      </div>
+
       <div v-if="selectedBatch" class="modal-mask" v-mask-close="closeBatchDetail">
         <div class="modal modal--lg mg-batch-modal" role="dialog" aria-modal="true" :aria-label="`批次 ${selectedBatch.id} 详情`">
           <header class="modal__head">
@@ -3617,15 +4143,53 @@ onMounted(async () => {
     <div v-if="routeDialogOpen" class="modal-mask" v-mask-close="() => (routeDialogOpen = false)">
       <div class="modal modal--lg notice-route-dialog" role="dialog" aria-modal="true" aria-label="路由配置">
         <header class="modal__head">
-          <div><span class="modal__title">{{ routeEditing ? '编辑发送路由' : '新增发送路由' }}</span><p class="notice-route-dialog__sub">路由决定「这个事件发给谁、发哪封内容」；事件本身的定义在「管理事件类型」里维护</p></div>
+          <div>
+            <span class="modal__title">{{ routeMode === 'event' ? '新建事件' : (routeEditing ? '编辑事件与路由' : '新增路由') }}</span>
+            <p class="notice-route-dialog__sub">同一处维护「这是什么事件」和「发给谁、发哪封内容」；事件定义支持修改</p>
+          </div>
           <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="routeDialogOpen = false"><X :size="17" /></button>
         </header>
         <div class="modal__body notice-route-dialog__body">
           <div class="notice-route-form-grid">
+            <label class="field">
+              <span class="field__label">事件码 <b>*</b></span>
+              <input v-model="routeForm.code" class="input" type="text" placeholder="例如 order.paid" />
+              <span v-if="routeBuiltinCodeChanged" class="field__hint" style="color: var(--mauth-danger)">
+                内置事件码由业务钩子绑定，改码后业务事件将不再触发本事件；请确认已同步修改业务代码。
+              </span>
+              <span v-else class="field__hint">改码时路由与个人偏好会一起迁移；历史投递日志保持原码。</span>
+            </label>
+            <label class="field">
+              <span class="field__label">事件名称 <b>*</b></span>
+              <input v-model="routeForm.label" class="input" type="text" placeholder="例如 订单支付成功" />
+            </label>
+            <label class="field">
+              <span class="field__label">分类</span>
+              <input v-model="routeForm.category" class="input" type="text" list="notice-event-category-options" placeholder="系统类" />
+              <datalist id="notice-event-category-options">
+                <option v-for="category in eventCategories" :key="category" :value="category" />
+              </datalist>
+            </label>
+            <label class="field">
+              <span class="field__label">触发方式</span>
+              <select v-model="routeForm.trigger" class="input">
+                <option value="manual">手动发送（可作为发送码）</option>
+                <option value="auto">业务自动触发</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">送达等级</span>
+              <select v-model="routeForm.tier" class="input">
+                <option v-for="(label, value) in NOTICE_TIER_LABELS" :key="value" :value="value">{{ label }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">排序</span>
+              <input v-model.number="routeForm.sortOrder" class="input" type="number" />
+            </label>
             <label class="field notice-route-field--full">
-              <span class="field__label">通知场景 <b>*</b></span>
-              <input class="input" :value="routeDialogEvent ? `${routeDialogEvent.category} · ${routeDialogEvent.label}（${routeForm.eventCode}）` : '未选择事件'" readonly />
-              <span v-if="routeDialogEvent" class="field__hint">{{ routeDialogEvent.description || '无事件说明' }} · {{ routeDialogEvent.trigger === 'auto' ? '业务自动触发' : '管理员手动发送' }} · {{ NOTICE_TIER_LABELS[routeDialogEvent.tier] }}</span>
+              <span class="field__label">事件说明<small class="notice-route-field__tip">描述事件本身；下方「路由备注」只描述这一条规则</small></span>
+              <input v-model="routeForm.eventDescription" class="input" type="text" />
             </label>
             <div class="field notice-route-field--full">
               <span class="field__label">发送渠道 <b>*</b><small class="notice-route-field__tip">可多选 · 本条规则实际投递的渠道</small></span>
@@ -3640,13 +4204,12 @@ onMounted(async () => {
                     v-model="routeForm.channels"
                     type="checkbox"
                     :value="channel.id"
-                    :disabled="routeDialogEvent?.userConfigurable === false && channel.id !== 'email'"
                   />
                   <component :is="channelIcon(channel.id)" :size="13" aria-hidden="true" />
                   <span>{{ channel.label }}</span>
                 </label>
               </div>
-              <span v-if="routeDialogEvent?.userConfigurable === false" class="field__hint">该事件由系统固定渠道投递。</span>
+              <span v-if="routeForm.userConfigurable === false" class="field__hint">个人不可在偏好里修改；管理员可在此配置任意已接入渠道。</span>
             </div>
             <div class="field notice-route-field--full">
               <span class="field__label">内容语言 <b>*</b><small class="notice-route-field__tip">可多选</small></span>
@@ -3663,7 +4226,7 @@ onMounted(async () => {
               </div>
             </div>
             <label class="field notice-route-field--full">
-              <span class="field__label">路由备注<small class="notice-route-field__tip">只描述这一条规则；事件的「事件说明」在「管理事件类型」里维护</small></span>
+              <span class="field__label">路由备注<small class="notice-route-field__tip">只描述这一条规则；事件说明在上方维护</small></span>
               <input v-model="routeForm.description" class="input" type="text" maxlength="500" placeholder="例如：仅给内部员工发站内（可留空）" />
             </label>
             <label class="field">
@@ -3719,183 +4282,67 @@ onMounted(async () => {
             <p v-else class="notice-route-fallback-note">{{ routeTemplates.length ? '未选中模板时，本路由使用系统兜底内容。' : '暂无已发布模板；本路由将使用系统兜底内容。' }}</p>
           </section>
 
-          <section v-if="routeDialogEvent?.variables?.length" class="notice-route-dialog__section notice-route-payload">
-            <div class="notice-route-dialog__section-head"><div><strong>事件数据契约</strong><small>{{ routeDialogEvent.trigger === 'auto' ? '由业务钩子按实际事件注入，不在路由里填写固定值' : '手动发送时填写一次，本次接收人共用这些参数' }}</small></div></div>
-            <div class="notice-route-payload__list">
-              <span v-for="variable in routeDialogEvent.variables" :key="variable.key"><strong>{{ variable.label || variable.key }}</strong><code>{{ variable.key }}</code><em v-if="variable.required">必填</em><small v-if="variable.example">例如 {{ variable.example }}</small></span>
+          <section class="notice-route-dialog__section notice-route-payload">
+            <div class="notice-route-dialog__section-head">
+              <div><strong>事件数据契约</strong><small>{{ routeDialogContract.hint }}</small></div>
+              <span class="tag tag--info">{{ routeDialogContract.source }}</span>
+            </div>
+            <div v-if="routeDialogContract.variables.length" class="notice-route-payload__list">
+              <span v-for="variable in routeDialogContract.variables" :key="variable.key">
+                <strong>{{ variable.label || variable.key }}</strong><code>{{ variable.key }}</code>
+                <em v-if="variable.required">必填</em><small v-if="variable.example">例如 {{ variable.example }}</small>
+              </span>
+            </div>
+            <p v-else class="notice-route-fallback-note">当前{{ routeDialogContract.fromTemplate ? '模板' : '事件' }}未声明变量；模板里的变量占位符不会自动替换。</p>
+          </section>
+
+          <section class="notice-route-dialog__section">
+            <div class="notice-route-dialog__section-head">
+              <div><strong>事件变量契约</strong><small>事件自身声明的变量；全局变量由系统按用户资料自动补齐</small></div>
+              <button class="btn btn--sm" type="button" @click="addRouteVariable"><Plus :size="13" aria-hidden="true" /> 添加变量</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>变量名</th><th>显示名</th><th>说明</th><th>示例</th><th></th></tr></thead>
+                <tbody>
+                  <tr v-for="(variable, index) in routeForm.variables" :key="index">
+                    <td><input v-model="variable.key" class="input" type="text" placeholder="username" /></td>
+                    <td><input v-model="variable.label" class="input" type="text" placeholder="用户名" /></td>
+                    <td><input v-model="variable.description" class="input" type="text" /></td>
+                    <td><input v-model="variable.example" class="input" type="text" /></td>
+                    <td><button class="btn btn--sm" type="button" title="移除变量" @click="removeRouteVariable(index)"><Trash2 :size="13" aria-hidden="true" /></button></td>
+                  </tr>
+                  <tr v-if="!routeForm.variables.length">
+                    <td :colspan="EVENT_VAR_COLUMNS" class="table-empty-cell">暂无变量；手动发送的事件可以不声明</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </section>
 
           <div class="notice-route-options">
-            <label><input v-model="routeForm.enabled" type="checkbox" /> 启用此路由</label>
+            <label><input v-model="routeForm.eventEnabled" type="checkbox" /> 启用此事件（关闭后从清单移除，业务触发仍保留）</label>
+            <label><input v-model="routeForm.routeEnabled" type="checkbox" /> 启用此路由</label>
             <label><input v-model="routeForm.autoExecute" type="checkbox" /> 事件触发时自动发送</label>
-          </div>
-        </div>
-        <footer class="modal__foot notice-route-dialog__foot">
-          <span>添加后请点路由页右上角「保存更改」使配置生效。</span>
-          <div><button class="btn" type="button" @click="routeDialogOpen = false">取消</button><button class="btn btn--primary" type="button" @click="saveRouteDialog">{{ routeEditing ? '保存路由' : '加入路由' }}</button></div>
-        </footer>
-      </div>
-    </div>
-
-    <!-- 事件类型管理：折叠只影响展示，每条事件仍可独立增删改 -->
-    <div v-if="eventDefListDialog" class="modal-mask" v-mask-close="() => (eventDefListDialog = false)">
-      <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="事件类型管理">
-        <header class="modal__head">
-          <span class="modal__title">事件类型管理</span>
-          <span class="notice-note">触发方式为「手动发送」的事件才会出现在发送页；事件码创建后不可改</span>
-        </header>
-        <div class="modal__body">
-          <div class="filterbar__actions notice-def-toolbar">
-            <button class="btn btn--primary btn--sm" type="button" @click="openEventDefDialog()">
-              <Plus :size="14" aria-hidden="true" /> 新建事件类型
-            </button>
-            <button class="btn btn--sm" type="button" :disabled="eventDefsLoading" @click="loadEventDefs">
-              <RefreshCw :size="13" aria-hidden="true" /> 刷新
-            </button>
-          </div>
-          <div class="table-wrap">
-            <table class="table">
-              <thead>
-                <tr><th>事件</th><th>分类</th><th>触发</th><th>等级</th><th>默认渠道</th><th>状态</th><th>操作</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="def in eventDefs" :key="def.code">
-                  <td>
-                    <div>{{ def.label }}</div>
-                    <span class="mono notice-event__code" :title="eventDefTooltip(def)">{{ def.code }}</span>
-                    <span v-if="def.builtin" class="tag tag--off notice-tag-inline">内置</span>
-                  </td>
-                  <td>{{ def.category }}</td>
-                  <td>{{ def.trigger === 'manual' ? '手动发送' : '自动触发' }}</td>
-                  <td>{{ NOTICE_TIER_LABELS[def.tier] }}</td>
-                  <td>{{ def.defaultChannels.map(channelLabel).join('、') || '—' }}</td>
-                  <td>{{ def.enabled ? '启用' : '已从清单移除' }}</td>
-                  <td>
-                    <div class="notice-row__actions">
-                      <button class="btn btn--sm" type="button" @click="openEventDefDialog(def)">编辑</button>
-                      <button v-if="def.enabled" class="btn btn--sm" type="button" @click="deleteEventDef(def)">删除</button>
-                      <button v-else class="btn btn--sm" type="button" @click="restoreEventDef(def)">恢复</button>
-                    </div>
-                  </td>
-                </tr>
-                <tr v-if="eventDefs.length === 0">
-                  <td :colspan="EVENT_DEF_COLUMNS" class="table-empty-cell">暂无事件定义</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <footer class="modal__foot">
-          <button class="btn" type="button" @click="eventDefListDialog = false">关闭</button>
-        </footer>
-      </div>
-    </div>
-
-    <!-- 新建/编辑事件类型：个人类事件关掉「个人可修改」即为仅邮件必达 -->
-    <div v-if="eventDefDialog" class="modal-mask" v-mask-close="() => (eventDefDialog = false)">
-      <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="编辑事件类型">
-        <header class="modal__head">
-          <span class="modal__title">{{ editingEventDefCode ? '编辑事件类型' : '新建事件类型' }}</span>
-          <span class="notice-note">事件类型只定义「这是什么事件」；发给谁、发哪封内容在下方表格的路由里配置。事件码创建后不可改，变量会同步到模板编辑台</span>
-        </header>
-        <div class="modal__body">
-          <div class="notice-event-def-form">
-            <div class="field">
-              <label class="field__label">事件码<span class="field__required">*</span></label>
-              <input v-model="eventDefForm.code" class="input" type="text" :disabled="!!editingEventDefCode" placeholder="例如 user.banned" />
-              <small class="notice-note">{{ editingEventDefCode ? '事件码创建后锁定，避免业务钩子、路由和历史记录失效；需要新编码请新建事件类型。' : '建议使用稳定英文命名，如 order.paid；创建后不可修改。' }}</small>
-            </div>
-            <div class="field">
-              <label class="field__label">事件名称<span class="field__required">*</span></label>
-              <input v-model="eventDefForm.label" class="input" type="text" placeholder="例如 自动封禁通知" />
-            </div>
-            <div class="field">
-              <label class="field__label">分类</label>
-              <input v-model="eventDefForm.category" class="input" type="text" list="notice-event-category-options" placeholder="用户个人类" />
-              <datalist id="notice-event-category-options">
-                <option v-for="category in eventCategories" :key="category" :value="category" />
-              </datalist>
-            </div>
-            <div class="field">
-              <label class="field__label">触发方式</label>
-              <select v-model="eventDefForm.trigger" class="input">
-                <option value="manual">手动发送（可作为发送码）</option>
-                <option value="auto">业务自动触发</option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="field__label">送达等级</label>
-              <select v-model="eventDefForm.tier" class="input">
-                <option v-for="(label, value) in NOTICE_TIER_LABELS" :key="value" :value="value">{{ label }}</option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="field__label">排序</label>
-              <input v-model.number="eventDefForm.sortOrder" class="input" type="number" />
-            </div>
-            <div class="field notice-field--full">
-              <label class="field__label">事件说明<small class="notice-route-field__tip">描述这是什么事件；路由弹窗里的「路由备注」不会写到这里</small></label>
-              <input v-model="eventDefForm.description" class="input" type="text" />
-            </div>
-          </div>
-
-          <div class="notice-subhead">默认渠道</div>
-          <p class="notice-note">仅当该事件没有任何路由时使用；下方表格里已配置的路由优先于这里的默认值。</p>
-          <div class="notice-channel-checks">
-            <label v-for="channel in channels.filter(item => item.implemented)" :key="channel.id" class="notice-check">
-              <input v-model="eventDefForm.defaultChannels" type="checkbox" :value="channel.id" />
-              {{ channel.label }}
-            </label>
-          </div>
-
-          <div class="notice-subhead">
-            变量契约
-            <button class="btn btn--sm" type="button" @click="addEventDefVariable">
-              <Plus :size="13" aria-hidden="true" /> 添加变量
-            </button>
-          </div>
-          <p class="notice-note">模板里写作 <code v-text="'{{key}}'" /> 即可引用；这里登记后自动出现在编辑台的可用变量里</p>
-          <div class="table-wrap">
-            <table class="table">
-              <thead>
-                <tr><th>变量名</th><th>显示名</th><th>说明</th><th>示例</th><th></th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="(variable, index) in eventDefVariables" :key="index">
-                  <td><input v-model="variable.key" class="input" type="text" placeholder="username" /></td>
-                  <td><input v-model="variable.label" class="input" type="text" placeholder="用户名" /></td>
-                  <td><input v-model="variable.description" class="input" type="text" /></td>
-                  <td><input v-model="variable.example" class="input" type="text" /></td>
-                  <td>
-                    <button class="btn btn--sm" type="button" title="移除变量" @click="removeEventDefVariable(index)">
-                      <Trash2 :size="13" aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-                <tr v-if="eventDefVariables.length === 0">
-                  <td :colspan="EVENT_VAR_COLUMNS" class="table-empty-cell">暂无变量；手动发送的事件可以不声明</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="notice-channel-checks">
             <label class="notice-check">
-              <input v-model="eventDefForm.userConfigurable" type="checkbox" />
+              <input v-model="routeForm.userConfigurable" type="checkbox" />
               个人可在偏好里修改（个人类必达事件请取消勾选）
             </label>
             <label class="notice-check">
-              <input v-model="eventDefForm.personalChannelsAllowed" type="checkbox" />
+              <input v-model="routeForm.personalChannelsAllowed" type="checkbox" />
               允许个人渠道替换默认投递
             </label>
           </div>
         </div>
-        <footer class="modal__foot">
-          <button class="btn" type="button" @click="eventDefDialog = false">取消</button>
-          <button class="btn btn--primary" type="button" :disabled="savingEventDef" @click="saveEventDef">
-            {{ savingEventDef ? '保存中…' : '保存' }}
-          </button>
+        <footer class="modal__foot notice-route-dialog__foot">
+          <span>事件定义即时保存；路由请点路由页右上角「保存更改」写入。</span>
+          <div>
+            <button v-if="routeMode === 'route' && routeDialogEvent" class="btn btn--danger" type="button" @click="deleteEventDef(routeForm.code, routeForm.label, routeDialogEvent.builtin === true)">删除事件</button>
+            <button class="btn" type="button" @click="routeDialogOpen = false">取消</button>
+            <button class="btn btn--primary" type="button" :disabled="savingRouteDialog" @click="saveRouteDialog">
+              {{ savingRouteDialog ? '保存中…' : routeMode === 'event' ? '创建事件并加入路由' : routeEditing ? '保存路由' : '加入路由' }}
+            </button>
+          </div>
         </footer>
       </div>
     </div>
@@ -3945,8 +4392,56 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 批次回执：谁读了、什么时候读到、强弹有没有确认 -->
-    <div v-if="receipt.open" class="modal-mask" v-mask-close="closeReceipt">
+      <!-- 批次投递明细：从批次弹窗点进来，展示这一条的逐路投递结果 -->
+      <div v-if="batchLogs.open" class="modal-mask" v-mask-close="closeBatchLogs">
+        <div class="modal modal--lg receipt-modal" role="dialog" aria-modal="true" :aria-label="`批次 ${batchLogs.batchId} 投递明细`">
+          <header class="modal__head">
+            <span class="modal__title">批次 #{{ batchLogs.batchId }} · 投递明细</span>
+            <span class="notice-note">共 {{ batchLogs.total }} 条记录</span>
+          </header>
+          <div class="modal__body">
+            <p v-if="batchLogs.loading" class="notice-state">正在加载投递明细…</p>
+            <template v-else>
+              <p v-if="batchLogs.rows.length === 0" class="send-picker__empty">该批次还没有投递记录</p>
+              <div v-else class="table-wrap">
+                <table class="table table--plain-head">
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>事件</th>
+                      <th>渠道</th>
+                      <th>接收目标</th>
+                      <th>状态</th>
+                      <th>错误</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in batchLogs.rows" :key="row.id">
+                      <td class="mono">{{ formatTime(row.createdAt) }}</td>
+                      <td>{{ row.eventLabel || eventLabel(row.eventCode) }}</td>
+                      <td>{{ row.channelLabel || row.channel }}</td>
+                      <td class="mono" :title="row.target || ''">{{ row.target || `用户 ${row.userId}` }}</td>
+                      <td><span :class="['tag', row.status === 'sent' ? 'tag--ok' : 'tag--off']">{{ row.status === 'sent' ? '成功' : '失败' }}</span></td>
+                      <td class="notice-log__error" :title="row.error || ''">{{ row.error || '—' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+          </div>
+          <footer class="modal__foot notice-pager">
+            <span class="notice-note">第 {{ batchLogs.page }} / {{ batchLogPages }} 页</span>
+            <div class="notice-pager__actions">
+              <button class="btn btn--sm" type="button" :disabled="batchLogs.page <= 1 || batchLogs.loading" @click="gotoBatchLogPage(batchLogs.page - 1)">上一页</button>
+              <button class="btn btn--sm" type="button" :disabled="batchLogs.page >= batchLogPages || batchLogs.loading" @click="gotoBatchLogPage(batchLogs.page + 1)">下一页</button>
+              <button class="btn btn--sm" type="button" @click="closeBatchLogs">关闭</button>
+            </div>
+          </footer>
+        </div>
+      </div>
+
+      <!-- 批次回执：谁读了、什么时候读到、强弹有没有确认 -->
+      <div v-if="receipt.open" class="modal-mask" v-mask-close="closeReceipt">
       <div class="modal modal--lg receipt-modal" role="dialog" aria-modal="true" aria-label="批次回执">
         <header class="modal__head">
           <span class="modal__title">批次 {{ receipt.batchId }} · 送达回执</span>
@@ -4295,7 +4790,16 @@ onMounted(async () => {
 }
 .notice-route-template { font-weight: 550; font-size: 13px; }
 .notice-route-fallback { color: var(--mauth-text-soft); font-size: 12.5px; }
-.notice-route-language { color: var(--mauth-text-mid); font-size: 12.5px; }
+/* 语言列同样只显示短码 chip，悬浮看全称；与渠道 chip 同一套视觉，避免撑宽表格 */
+.notice-route-languages { display: inline-flex; align-items: center; gap: 3px; }
+.notice-route-lang {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 21px; min-width: 21px; padding-inline: 3px; border-radius: 6px;
+  border: 1px solid var(--mauth-border);
+  background: var(--mauth-surface); color: var(--mauth-text-mid);
+  font-size: 9.5px; font-weight: 600; letter-spacing: .2px;
+  cursor: help;
+}
 /* 渠道列只显示图标，避免渠道名把路由表撑宽 */
 .notice-route-channels { display: inline-flex; align-items: center; gap: 3px; }
 .notice-route-channel {
@@ -4393,16 +4897,6 @@ onMounted(async () => {
 .notice-event__desc {
   color: var(--mauth-text-soft);
   font-size: 12px;
-}
-
-/* 仅邮件必达的锁定事件：渠道由系统锁定，显示不可切换的说明占位，避免误导 */
-.notice-event__locked {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  color: var(--mauth-text-faint);
-  font-size: 11px;
-  white-space: nowrap;
 }
 
 .notice-tag-inline {
@@ -5361,20 +5855,30 @@ onMounted(async () => {
   font-weight: 600;
 }
 
-/* 定时发送：输入条贴着底栏上方，展开即用 */
+/* 定时发送：输入面板贴着底栏上方，展开即用；一次性与循环共用一份表单 */
 .send-schedule {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 18px;
+  display: grid;
+  gap: 12px;
+  padding: 14px 18px;
   border-top: 1px solid var(--mauth-border);
   background: color-mix(in srgb, var(--mauth-surface-2) 35%, var(--mauth-surface));
 }
-
-.send-schedule__input {
-  width: 220px;
+.send-schedule__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.send-schedule__head > div { display: grid; gap: 3px; }
+.send-schedule__title { font-size: 13px; }
+.send-schedule__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 14px; }
+.send-schedule__grid .field { display: grid; gap: 5px; min-width: 0; }
+.send-schedule__grid .input, .send-schedule__grid .select { width: 100%; }
+.send-schedule__weekdays { grid-column: span 2; }
+.send-schedule__foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.notice-chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.notice-chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 26px; border: 1px solid var(--mauth-border); border-radius: 7px;
+  background: var(--mauth-surface); color: var(--mauth-text-mid); font-size: 12px; cursor: pointer;
 }
+.notice-chip:hover { border-color: var(--mauth-primary); }
+.notice-chip.is-on { border-color: var(--mauth-primary); background: color-mix(in srgb, var(--mauth-primary) 14%, var(--mauth-surface)); color: var(--mauth-primary); font-weight: 600; }
 
 /* 送达统计：四项数据 + 时间窗切换 */
 .notice-stats {
@@ -5748,6 +6252,17 @@ onMounted(async () => {
   gap: 10px; margin: 0;
   background: linear-gradient(180deg, color-mix(in srgb, var(--mauth-primary) 4%, transparent), transparent);
 }
+.mg-stats__note { margin: 0 0 7px; color: var(--mauth-text-soft); font-size: 11px; }
+.notice-log-warning {
+  display: flex; align-items: flex-start; gap: 7px;
+  margin: 10px 0; padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--mauth-warning, #996600) 38%, var(--mauth-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--mauth-warning, #996600) 8%, var(--mauth-surface));
+  color: var(--mauth-text-mid); font-size: 11.5px; line-height: 1.55;
+}
+.notice-log-warning svg { flex: none; margin-top: 2px; color: var(--mauth-warning, #996600); }
+.notice-log-warning strong { color: var(--mauth-text-strong); font-weight: 600; }
 .mg-stats .notice-stat {
   border: 1px solid color-mix(in srgb, #fff 52%, var(--mauth-border));
   background: color-mix(in srgb, var(--mauth-surface) 76%, transparent);
@@ -5764,6 +6279,12 @@ onMounted(async () => {
   box-shadow: var(--e3), inset 0 1px 0 color-mix(in srgb, #fff 48%, transparent);
 }
 .mg-batch-modal__sub { margin: 3px 0 0; color: var(--mauth-text-soft); font-size: 11.5px; }
+/* 定时任务详情：复用批次事实网格视觉 */
+.mg-batch-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }
+.mg-batch-facts > div { display: grid; gap: 5px; min-width: 0; padding: 11px 13px; background: color-mix(in srgb, var(--mauth-surface) 88%, transparent); }
+.mg-batch-facts span { color: var(--mauth-text-faint); font-size: 10.5px; }
+.mg-batch-facts strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.mg-batch-section-title { margin: 14px 0 8px; color: var(--mauth-text-soft); font-size: 12px; font-weight: 600; }
 .mg-batch-modal__body { padding: 18px; }
 .mg-batch-modal__status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mg-batch-modal__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }

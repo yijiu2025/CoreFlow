@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { FileText, Pencil, Plus, Send, Trash2 } from 'lucide-vue-next';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { FileText, Pencil, Plus, Search, Send, Trash2, X } from 'lucide-vue-next';
 import type { NoticeTemplate, NoticeTemplateFormat } from '@/api/notice-center';
 import { useNoticeConfig } from '@/composables/useNoticeConfig';
 import { useToastStore } from '@/stores/toast';
@@ -28,6 +28,8 @@ const {
 
 const templateStatusFilter = ref('');
 const templateLanguageFilter = ref('');
+const templateKeyword = ref('');
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
 const templateDialog = ref(false);
 const editingTemplate = ref<NoticeTemplate | null>(null);
 const selectedTemplateId = ref<number | null>(null);
@@ -51,9 +53,26 @@ function syncSelection(): void {
 function refreshList(): void {
   void _loadTemplates({
     status: canTemplateRead.value || canTemplateWrite.value ? (templateStatusFilter.value as any) || undefined : 'published',
-    language: templateLanguageFilter.value || undefined
+    language: templateLanguageFilter.value || undefined,
+    keyword: templateKeyword.value.trim() || undefined
   }).then(syncSelection);
 }
+
+/** 300ms 防抖：连续输入只在停手后拉一次，避免每敲一个字就打接口 */
+function onKeywordInput(): void {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => refreshList(), 300);
+}
+
+function clearKeyword(): void {
+  templateKeyword.value = '';
+  if (searchTimer) clearTimeout(searchTimer);
+  refreshList();
+}
+
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer);
+});
 
 function templateFormat(tpl: NoticeTemplate): NoticeTemplateFormat {
   return tpl.format === 'markdown' ? 'markdown' : 'text';
@@ -136,6 +155,24 @@ defineExpose({ refresh: refreshList });
     <header class="panel__head">
       <span class="panel__title">模板</span>
       <div class="filterbar__actions">
+        <div class="tmpl-search">
+          <Search :size="14" class="tmpl-search__icon" aria-hidden="true" />
+          <input
+            v-model="templateKeyword"
+            class="input tmpl-search__input"
+            type="text"
+            placeholder="搜索名称 / 主题 / 正文"
+            aria-label="搜索模板"
+            @input="onKeywordInput"
+          />
+          <button
+            v-if="templateKeyword"
+            class="tmpl-search__clear"
+            type="button"
+            aria-label="清空搜索"
+            @click="clearKeyword"
+          ><X :size="13" /></button>
+        </div>
         <select v-if="canTemplateRead || canTemplateWrite" v-model="templateStatusFilter" class="select notice-filter" aria-label="按审批状态筛选" @change="refreshList">
           <option value="">全部状态</option>
           <option value="draft">草稿</option>
@@ -178,7 +215,10 @@ defineExpose({ refresh: refreshList });
           </span>
           <span class="tmpl-card__vars">{{ (tpl.variables || []).length ? `${(tpl.variables || []).length} 个变量` : '无变量' }}</span>
         </button>
-        <p v-if="templates.length === 0" class="tmpl-list__empty">还没有模板，点击右上角「新建模板」创建。</p>
+        <p v-if="templates.length === 0" class="tmpl-list__empty">
+          <template v-if="templateKeyword">没有匹配「{{ templateKeyword }}」的模板，换个关键词或清空搜索。</template>
+          <template v-else>还没有模板，点击右上角「新建模板」创建。</template>
+        </p>
       </div>
 
       <!-- 右列：模板详情（主题 / 正文 / 变量 / 操作） -->
@@ -348,6 +388,21 @@ defineExpose({ refresh: refreshList });
   padding: 0 14px;
   white-space: nowrap;
   border-radius: 999px;
+}
+/* 搜索框固定宽度，避免继承全局 input 宽度把「新建模板」按钮挤出容器 */
+.tmpl-search { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; width: 196px; }
+.tmpl-search__icon { position: absolute; left: 9px; color: var(--mauth-text-faint); pointer-events: none; }
+.tmpl-search__input { width: 100%; padding-left: 29px; padding-right: 26px; font-size: 12px; }
+.tmpl-search__clear {
+  position: absolute; right: 4px;
+  display: inline-grid; place-items: center;
+  width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: transparent; color: var(--mauth-text-faint); cursor: pointer;
+}
+.tmpl-search__clear:hover {
+  color: var(--mauth-text-strong);
+  background: color-mix(in srgb, var(--mauth-border) 45%, transparent);
 }
 
 @media (max-width: 900px) {

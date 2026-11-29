@@ -227,3 +227,103 @@ export function listNoticeApprovals(query: NoticeApprovalQuery = {}): Promise<{
 export function getNoticeStats(from?: string, to?: string): Promise<NoticeStats> {
   return get(`${BASE}/stats`, { from, to });
 }
+
+/* ── 循环定时计划（计划 + 实例分离；实例仍是普通批次） ────── */
+
+/** 重复类型 */
+export type NoticeRepeatType = 'once' | 'daily' | 'weekly' | 'interval';
+/** 计划状态 */
+export type NoticeScheduleStatus = 'active' | 'paused' | 'ended' | 'pending_approval';
+/** 首次审批状态：通过后后续实例免审 */
+export type NoticeScheduleApprovalStatus = 'none' | 'pending' | 'approved' | 'rejected';
+
+/** 重复规则：时区用固定偏移分钟（480 = 北京时间 UTC+8） */
+export interface NoticeRepeatRule {
+  timezoneOffset?: number;
+  /** daily / weekly：每天执行的墙上时间，可多个 */
+  times?: string[];
+  /** weekly：星期几，0=周日 */
+  weekdays?: number[];
+  /** interval：每隔多少分钟 */
+  everyMinutes?: number;
+}
+
+/** 定时任务计划：一行 = 一个循环规则，不是一次发送 */
+export interface NoticeSchedule {
+  id: number;
+  name: string;
+  eventCode: string;
+  status: NoticeScheduleStatus;
+  repeatType: NoticeRepeatType;
+  repeatRule: NoticeRepeatRule;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  runCount: number;
+  maxRuns: number | null;
+  endAt: string | null;
+  approvalStatus: NoticeScheduleApprovalStatus;
+  approvedBy: number | null;
+  approvedAt: string | null;
+  approvalNote: string | null;
+  config: NoticeSendConfig;
+  createdBy: number | null;
+  createdAt: string;
+}
+
+export interface NoticeScheduleQuery {
+  status?: NoticeScheduleStatus;
+  repeatType?: NoticeRepeatType;
+  approvalStatus?: NoticeScheduleApprovalStatus;
+  sortBy?: 'nextRunAt' | 'createdAt' | 'runCount';
+  sortOrder?: 'asc' | 'desc';
+  pageNum?: number;
+  pageSize?: number;
+}
+
+export interface NoticeScheduleInput {
+  name: string;
+  config: NoticeSendConfig;
+  repeatType: NoticeRepeatType;
+  repeatRule?: NoticeRepeatRule;
+  /** 首次执行时间；daily/weekly/interval 不传则按规则自动算下一次 */
+  scheduledAt?: string;
+  maxRuns?: number;
+  endAt?: string;
+}
+
+export function listNoticeSchedules(query: NoticeScheduleQuery = {}): Promise<{
+  rows: NoticeSchedule[];
+  total: number;
+}> {
+  return get(`${BASE}/schedules`, query as Record<string, unknown>);
+}
+
+export function createNoticeSchedule(body: NoticeScheduleInput): Promise<{ schedule: NoticeSchedule }> {
+  return post(`${BASE}/schedules`, body);
+}
+
+export function getNoticeSchedule(
+  id: number,
+  query: { pageNum?: number; pageSize?: number } = {}
+): Promise<{ schedule: NoticeSchedule; batches: { rows: NoticeBatchRow[]; total: number } }> {
+  return get(`${BASE}/schedules/${id}`, query as Record<string, unknown>);
+}
+
+export function approveNoticeSchedule(
+  id: number,
+  body: { approved: boolean; note?: string }
+): Promise<{ schedule: NoticeSchedule }> {
+  return post(`${BASE}/schedules/${id}/approve`, body);
+}
+
+export function pauseNoticeSchedule(id: number): Promise<{ schedule: NoticeSchedule }> {
+  return post(`${BASE}/schedules/${id}/pause`, {});
+}
+
+export function resumeNoticeSchedule(id: number): Promise<{ schedule: NoticeSchedule }> {
+  return post(`${BASE}/schedules/${id}/resume`, {});
+}
+
+export function endNoticeSchedule(id: number): Promise<{ schedule: NoticeSchedule }> {
+  return post(`${BASE}/schedules/${id}/end`, {});
+}

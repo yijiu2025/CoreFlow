@@ -18,6 +18,7 @@ import {
   listBatchReceipts,
   listNoticeBatches,
   listNoticeApprovals,
+  listNoticeSchedules,
   recallNoticeBatch,
   retryNoticeBatch
 } from '@/api/notice-batches';
@@ -27,6 +28,8 @@ import type {
   NoticeBatchRow,
   NoticeBatchStatus,
   NoticeReceiptRow,
+  NoticeSchedule,
+  NoticeScheduleQuery,
   NoticeStats,
   NoticeTemplateApprovalRow
 } from '@/api/notice-batches';
@@ -157,6 +160,13 @@ const stats = ref<NoticeStats | null>(null);
 const statsLoading = ref(false);
 const statsDays = ref<7 | 30>(7);
 
+/* 循环定时任务（计划 + 实例分离） */
+const schedules = ref<NoticeSchedule[]>([]);
+const schedulesLoading = ref(false);
+const scheduleTotal = ref(0);
+const SCHEDULE_PAGE_SIZE = 20;
+const schedulePages = computed(() => Math.max(1, Math.ceil(scheduleTotal.value / SCHEDULE_PAGE_SIZE)));
+
 /* 日志 */
 const logs = ref<NoticeLogRow[]>([]);
 const logsLoading = ref(false);
@@ -254,6 +264,7 @@ export function useNoticeConfig() {
     channel?: string;
     status?: NoticeTemplate['status'];
     language?: string;
+    keyword?: string;
   }): Promise<void> {
     try {
       templates.value = (await listNoticeTemplates(query)).rows;
@@ -307,18 +318,15 @@ export function useNoticeConfig() {
     dirtyEvents.value = next;
   }
 
-  /** 新增一条路由：默认挑一个还没用过的渠道，锁定事件固定 email */
+  /** 新增一条路由：默认挑一个还没用过的渠道 */
   function addRoute(event: NoticeEvent): void {
     if (!event.routes) event.routes = [];
     if (event.routes.length >= 50) {
       toast.push('单个事件最多 50 条路由', 'danger');
       return;
     }
-    const locked = isEmailOnlyEvent(event);
     const used = new Set(event.routes.flatMap(r => r.channel));
-    const channel = locked
-      ? 'email'
-      : eventChannels.value.find(item => !used.has(item.id))?.id || eventChannels.value[0]?.id;
+    const channel = eventChannels.value.find(item => !used.has(item.id))?.id || eventChannels.value[0]?.id;
     if (!channel) {
       toast.push('还没有可用渠道，请先在「渠道配置」里接入', 'danger');
       return;
@@ -358,11 +366,6 @@ export function useNoticeConfig() {
   function onRoutePriority(event: NoticeEvent, index: number, raw: Event): void {
     const value = Number((raw.target as HTMLInputElement).value);
     updateRoute(event, index, { priority: Number.isFinite(value) ? value : 0 });
-  }
-
-  /** 锁定事件（userConfigurable=false）由系统统一按 defaultChannels 投递 */
-  function isEmailOnlyEvent(event: NoticeEvent): boolean {
-    return event.userConfigurable === false;
   }
 
   /** 保存全部变更的事件（逐事件提交，任一失败即停止并保留未保存标记） */
@@ -462,6 +465,20 @@ export function useNoticeConfig() {
       toast.push(err instanceof Error ? err.message : '批次列表加载失败', 'danger');
     } finally {
       batchesLoading.value = false;
+    }
+  }
+
+  /** 定时任务列表：与发送任务同域，筛选条件由页面持有 */
+  async function loadSchedules(query: NoticeScheduleQuery = {}): Promise<void> {
+    schedulesLoading.value = true;
+    try {
+      const res = await listNoticeSchedules(query);
+      schedules.value = res.rows;
+      scheduleTotal.value = res.total;
+    } catch (err) {
+      toast.push(err instanceof Error ? err.message : '定时任务加载失败', 'danger');
+    } finally {
+      schedulesLoading.value = false;
     }
   }
 
@@ -744,7 +761,7 @@ export function useNoticeConfig() {
     dirtyEvents, hasDirtyEvents, savingEvents, expandedGroups, groupedEvents,
     loadEvents, loadVariables,
     markEventDirty, addRoute, removeRoute, updateRoute,
-    onRouteTemplate, onRoutePriority, isEmailOnlyEvent, saveEvents,
+    onRouteTemplate, onRoutePriority, saveEvents,
     toggleEventGroup, routeLanguageOptions,
 
     // 事件定义
@@ -755,6 +772,10 @@ export function useNoticeConfig() {
     batches, batchesLoading, batchStatus, batchPage, batchTotal, batchPages, batchSortBy, batchSortOrder,
     stats, statsLoading, statsDays,
     loadBatches, loadStats, doRetryBatch, doRecallBatch,
+
+    // 循环定时任务
+    schedules, schedulesLoading, scheduleTotal, schedulePages, SCHEDULE_PAGE_SIZE,
+    loadSchedules,
 
     // 日志
     logs, logsLoading, logTotal, logPages, logPage, logSortBy, logSortOrder,
