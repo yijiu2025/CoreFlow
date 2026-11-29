@@ -996,6 +996,8 @@ const EVENT_DEF_COLUMNS = 7;
 const EVENT_VAR_COLUMNS = 5;
 const AUDIENCE_COLUMNS = 4;
 const RATE_RULE_COLUMNS = 5;
+/** 发送批次表列数：与 check-table-columns 的「首表列数」解耦，避免首表加列误伤 */
+const MG_TASK_COLUMNS = 6;
 
 const eventDefs = ref<NoticeEventDef[]>([]);
 /** 事件类型管理列表弹窗（与新建/编辑表单分开，避免关掉表单就退出管理页） */
@@ -2347,20 +2349,24 @@ onMounted(async () => {
       <div class="table-wrap">
         <table class="table table--plain-head">
           <colgroup>
-            <col style="width: 27%" />
-            <col style="width: 10%" />
-            <col style="width: 9%" />
             <col style="width: 18%" />
-            <col style="width: 14%" />
-            <col style="width: 22%" />
+            <col style="width: 13%" />
+            <col style="width: 9%" />
+            <col style="width: 8%" />
+            <col style="width: 16%" />
+            <col style="width: 8%" />
+            <col style="width: 8%" />
+            <col style="width: 20%" />
           </colgroup>
           <thead>
             <tr>
               <th>事件</th>
+              <th>编码</th>
               <th>渠道</th>
               <th>语言</th>
               <th>模板</th>
-              <th>执行</th>
+              <th>状态</th>
+              <th>执行方式</th>
               <th class="col-actions">优先级 / 操作</th>
             </tr>
           </thead>
@@ -2368,7 +2374,7 @@ onMounted(async () => {
             <template v-for="group in groupedEvents" :key="group.category">
               <!-- 分类头只折叠显示；每条路由仍是独立行，不合并数据 -->
               <tr class="notice-category notice-category--toggle" @click="toggleEventGroup(group.category)">
-                <td colspan="6">
+                <td colspan="8">
                   <ChevronDown v-if="!group.collapsed" :size="14" aria-hidden="true" />
                   <ChevronRight v-else :size="14" aria-hidden="true" />
                   {{ group.category }}
@@ -2378,7 +2384,7 @@ onMounted(async () => {
               </tr>
               <template v-if="!group.collapsed">
                 <template v-for="event in group.events" :key="event.code">
-                  <!-- 有路由：一条路由一行，事件信息收进首列，结构对齐菜单管理表 -->
+                  <!-- 有路由：一条路由一行；事件名与编码分列，状态与执行方式分列 -->
                   <tr
                     v-for="(route, index) in event.routes || []"
                     :key="`${route.channel}|${route.language}|${index}`"
@@ -2388,7 +2394,6 @@ onMounted(async () => {
                       <div class="notice-event-cell">
                         <div class="notice-event-cell__head">
                           <span class="notice-event__label">{{ event.label }}</span>
-                          <span class="mono notice-event__code">{{ event.code }}</span>
                           <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
                             {{ NOTICE_TIER_LABELS[event.tier] }}
                           </span>
@@ -2396,6 +2401,7 @@ onMounted(async () => {
                         <div class="notice-event__desc" :title="event.description">{{ event.description }}</div>
                       </div>
                     </td>
+                    <td class="mono notice-route-code">{{ event.code }}</td>
                     <td><span class="tag tag--off">{{ channelLabel(route.channel) }}</span></td>
                     <td><span class="notice-route-language">{{ route.language || 'zh-CN' }}</span></td>
                     <td>
@@ -2404,6 +2410,8 @@ onMounted(async () => {
                     </td>
                     <td>
                       <span :class="['tag', route.enabled !== false ? 'tag--ok' : 'tag--off']">{{ route.enabled !== false ? '启用' : '停用' }}</span>
+                    </td>
+                    <td>
                       <span :class="['tag', route.autoExecute !== false ? 'tag--info' : 'tag--off']">{{ route.autoExecute !== false ? '自动' : '手动' }}</span>
                     </td>
                     <td class="col-actions notice-route-ops">
@@ -2430,7 +2438,6 @@ onMounted(async () => {
                       <div class="notice-event-cell">
                         <div class="notice-event-cell__head">
                           <span class="notice-event__label">{{ event.label }}</span>
-                          <span class="mono notice-event__code">{{ event.code }}</span>
                           <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
                             {{ NOTICE_TIER_LABELS[event.tier] }}
                           </span>
@@ -2438,9 +2445,11 @@ onMounted(async () => {
                         <div class="notice-event__desc" :title="event.description">{{ event.description }}</div>
                       </div>
                     </td>
+                    <td class="mono notice-route-code">{{ event.code }}</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-fallback">按内容兜底</td>
+                    <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="col-actions notice-route-ops">
                       <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm" type="button" @click="addRoute(event)">
@@ -2452,7 +2461,7 @@ onMounted(async () => {
               </template>
             </template>
             <tr v-if="events.length === 0">
-              <td colspan="6" class="table-empty-cell">
+              <td colspan="8" class="table-empty-cell">
                 <div class="table-empty">
                   <FileText :size="24" aria-hidden="true" />
                   <p class="table-empty__title">事件清单为空</p>
@@ -3271,7 +3280,7 @@ onMounted(async () => {
                   </td>
                 </tr>
                 <tr v-if="!batchesLoading && batches.length === 0">
-                  <td colspan="6" class="table-empty-cell">
+                  <td :colspan="MG_TASK_COLUMNS" class="table-empty-cell">
                     <div class="table-empty">
                       <FileText :size="24" aria-hidden="true" />
                       <p class="table-empty__title">还没有发送批次</p>
@@ -4048,7 +4057,7 @@ onMounted(async () => {
   flex: 1 1 auto;
 }
 
-/* 事件路由表：一条路由一行，事件信息收进首列，结构对齐菜单管理表 */
+/* 事件路由表：一条路由一行，事件名/编码、状态/执行方式各自独立成列 */
 .notice-event-cell {
   min-width: 0;
 }
@@ -4058,13 +4067,9 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: 5px;
 }
-.notice-event-cell__head .notice-event__label,
-.notice-event-cell__head .notice-event__code {
+.notice-event-cell__head .notice-event__label {
   display: inline;
   margin-top: 0;
-}
-.notice-event-cell__head .notice-event__code {
-  margin-left: 0;
 }
 .notice-event-cell .notice-event__desc {
   display: block;
@@ -4073,14 +4078,27 @@ onMounted(async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.notice-route-code {
+  color: var(--mauth-text-mid);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .notice-route-ops {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 5px;
 }
 .notice-route-ops .btn { flex: 0 0 auto; }
-.notice-route-priority { color: var(--mauth-text-faint); font-size: 10.5px; white-space: nowrap; }
+/* 优先级定宽：不同行的优先级位数不同，不定宽会把后面的按钮推得参差不齐 */
+.notice-route-priority {
+  flex: 0 0 58px;
+  color: var(--mauth-text-faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
 .notice-route-template { font-weight: 550; }
 .notice-route-fallback { color: var(--mauth-text-soft); font-size: 11px; }
 .notice-route-language { color: var(--mauth-text-mid); font-size: 11px; }
