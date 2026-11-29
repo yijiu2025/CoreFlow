@@ -449,6 +449,11 @@ const rateRuleDraft = reactive<Record<string, number>>({});
 /** 人群包解析后带入发送页的收件人（与手选用户合并去重） */
 const audienceUserIds = ref<number[]>([]);
 
+/** 新建通知页：接收人卡片内的人群包选择器 */
+const audiencePickerOpen = ref(false);
+const audiencePickerLoading = ref(false);
+const applyingAudienceId = ref<number | null>(null);
+
 /** 人群包筛选条件的中文摘要 */
 function describeAudienceFilter(audience: NoticeAudience): string {
   const filter = audience.filter || {};
@@ -519,16 +524,53 @@ async function deleteAudience(row: NoticeAudience): Promise<void> {
   }
 }
 
-/** 把人群包解析成当前用户列表，带入发送页 */
-async function applyAudience(row: NoticeAudience): Promise<void> {
+/** 把人群包解析成当前用户 id 列表，带入发送页的收件人（手选与包解析结果合并去重） */
+async function resolveAudienceIntoSend(row: NoticeAudience): Promise<number | null> {
   try {
     const res = await resolveNoticeAudience(row.id);
     audienceUserIds.value = res.userIds;
-    tab.value = 'create';
-    toast.push(`「${row.name}」已解析出 ${res.total} 人，已带入发送页`);
+    return res.total;
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '解析失败', 'danger');
+    return null;
   }
+}
+
+/** 治理页「带入发送页」：解析人群包并跳到新建通知 */
+async function applyAudience(row: NoticeAudience): Promise<void> {
+  const total = await resolveAudienceIntoSend(row);
+  if (total === null) return;
+  tab.value = 'create';
+  toast.push(`「${row.name}」已解析出 ${total} 人，已带入发送页`);
+}
+
+/** 新建通知页「人群包」按钮：从接收人卡片内直接选择，解析后原地带入、不跳页 */
+async function pickAudience(row: NoticeAudience): Promise<void> {
+  if (applyingAudienceId.value !== null) return;
+  applyingAudienceId.value = row.id;
+  try {
+    const total = await resolveAudienceIntoSend(row);
+    if (total === null) return;
+    audiencePickerOpen.value = false;
+    toast.push(`「${row.name}」已解析出 ${total} 人，已带入接收人`);
+  } finally {
+    applyingAudienceId.value = null;
+  }
+}
+
+/** 打开人群包选择弹窗：按需加载人群包列表（已有列表则跳过请求） */
+function openAudiencePicker(): void {
+  audiencePickerOpen.value = true;
+  if (audiences.value.length || audiencePickerLoading.value) return;
+  audiencePickerLoading.value = true;
+  void listNoticeAudiences()
+    .then(res => {
+      audiences.value = res.rows;
+    })
+    .catch(err => toast.push(err instanceof Error ? err.message : '人群包加载失败', 'danger'))
+    .finally(() => {
+      audiencePickerLoading.value = false;
+    });
 }
 
 async function saveRateRule(eventCode: string): Promise<void> {
@@ -3208,15 +3250,26 @@ onMounted(async () => {
                 <h3>接收人</h3>
                 <p>{{ recipientSummary }} · 跨页勾选会保留</p>
               </div>
-              <button
-                v-if="audienceUserIds.length"
-                class="btn btn--sm"
-                type="button"
-                title="清除从人群包带入的收件人"
-                @click="audienceUserIds = []"
-              >
-                清除人群包（{{ audienceUserIds.length }}）
-              </button>
+              <div class="send-card__head-actions">
+                <button
+                  v-if="canConfigRead"
+                  class="btn btn--sm"
+                  type="button"
+                  title="从人群包选择接收人"
+                  @click="openAudiencePicker"
+                >
+                  <Users :size="13" aria-hidden="true" /> 人群包
+                </button>
+                <button
+                  v-if="audienceUserIds.length"
+                  class="btn btn--sm"
+                  type="button"
+                  title="清除从人群包带入的收件人"
+                  @click="audienceUserIds = []"
+                >
+                  清除人群包（{{ audienceUserIds.length }}）
+                </button>
+              </div>
             </header>
             <div class="send-card__body">
               <div class="send-segment send-segment--wide" role="group" aria-label="接收范围">
@@ -4347,6 +4400,55 @@ onMounted(async () => {
       </div>
     </div>
 
+    <!-- 新建通知→接收人：人群包选择弹窗（选包后原地带入，不跳页） -->
+    <div v-if="audiencePickerOpen" class="modal-mask" v-mask-close="() => (audiencePickerOpen = false)">
+      <div class="modal modal--lg mg-batch-modal" role="dialog" aria-modal="true" aria-label="从人群包选择接收人">
+        <header class="modal__head">
+          <div>
+            <span class="modal__title">从人群包选择接收人</span>
+            <p class="mg-batch-modal__sub">人群包按当前用户状态实时解析；带入后与手选用户合并去重</p>
+          </div>
+          <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="audiencePickerOpen = false"><X :size="17" /></button>
+        </header>
+        <div class="modal__body">
+          <p v-if="audiencePickerLoading" class="notice-state">正在加载人群包…</p>
+          <template v-else>
+            <p v-if="!audiences.length" class="send-picker__empty">
+              还没有人群包，请到「通知设置 → 发送治理」先创建一个
+            </p>
+            <div v-else class="table-wrap">
+              <table class="table table--plain-head">
+                <thead>
+                  <tr><th>名称</th><th>筛选条件</th><th>说明</th><th class="col-actions">操作</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="audience in audiences" :key="audience.id">
+                    <td class="notice-route-template">{{ audience.name }}</td>
+                    <td class="notice-event__desc">{{ describeAudienceFilter(audience) }}</td>
+                    <td class="notice-event__desc">{{ audience.description || '—' }}</td>
+                    <td class="col-actions">
+                      <button
+                        class="btn btn--sm btn--primary"
+                        type="button"
+                        :disabled="applyingAudienceId !== null"
+                        @click="pickAudience(audience)"
+                      >
+                        {{ applyingAudienceId === audience.id ? '解析中…' : '带入' }}
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </div>
+        <footer class="modal__foot">
+          <span class="notice-note">指定用户单次最多 200 人；超出请改用「全员」或分批发送</span>
+          <button class="btn" type="button" @click="audiencePickerOpen = false">关闭</button>
+        </footer>
+      </div>
+    </div>
+
     <!-- 人群包：保存筛选条件，不保存名单快照 -->
     <div v-if="audienceDialog" class="modal-mask" v-mask-close="() => (audienceDialog = false)">
       <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="编辑人群包">
@@ -5056,6 +5158,15 @@ onMounted(async () => {
   margin: 2px 0 0;
   font-size: 11.5px;
   color: var(--mauth-text-soft);
+}
+
+/* 接收人卡片头部的操作按钮组（人群包 / 清除人群包），推到右侧并排 */
+.send-card__head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .send-card__body {
