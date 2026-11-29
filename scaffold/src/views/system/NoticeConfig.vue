@@ -3967,8 +3967,8 @@ onMounted(async () => {
 .notice-category td {
   background: color-mix(in srgb, var(--mauth-accent) 6%, var(--mauth-surface));
   font-size: 13px;
-  font-weight: 700;
-  color: var(--mauth-text);
+  font-weight: 650;
+  color: var(--mauth-text-mid);
   letter-spacing: 0.02em;
 }
 
@@ -4054,11 +4054,11 @@ onMounted(async () => {
 /* 事件路由表：子行相对分类父行轻量缩进，不画引导线 */
 .notice-route-row > .notice-route-event-cell,
 .notice-route-empty > .notice-route-event-cell {
-  padding-left: 18px !important;
+  padding-left: 12px !important;
 }
 /* 父行头收紧靠左：分类标题不再挤占子行缩进空间 */
 .notice-category td {
-  padding-left: 12px !important;
+  padding-left: 6px !important;
 }
 
 .notice-route-event-cell,
