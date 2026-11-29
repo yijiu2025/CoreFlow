@@ -240,6 +240,40 @@ function channelIcon(id: string): Component {
   return CHANNEL_ICONS[id] || Bell;
 }
 
+/**
+ * 编码列悬浮：一次给出这个事件的全部关键信息
+ *
+ * 事件定义和路由是两层概念，管理员常在表格里只看到一串 code 就得来回开弹窗确认。
+ * 这里把「定义（分类/等级/触发/默认渠道/变量）」和「路由（条数）」压进一个 tooltip，
+ * 悬浮即可判断该去改事件类型还是改路由。
+ */
+function eventTooltip(event: NoticeEvent): string {
+  const variables = event.variables || [];
+  return [
+    `${event.label}（${event.code}）`,
+    `分类：${event.category || '其他'} · 等级：${NOTICE_TIER_LABELS[event.tier || 'normal'] || '普通'} · 触发：${
+      event.trigger === 'auto' ? '业务自动触发' : '管理员手动发送'
+    }`,
+    `事件说明：${event.description || '无'}`,
+    `默认渠道（无路由时兜底）：${(event.defaultChannels || []).map(channelLabel).join('、') || '无'}`,
+    `已配路由：${(event.routes || []).length} 条`,
+    ...(variables.length ? [`变量契约：${variables.map(v => `{{${v.key}}}${v.label ? ` · ${v.label}` : ''}`).join('、')}`] : [])
+  ].join('\n');
+}
+
+/** 事件类型管理列表的编码悬浮：展示定义层全部字段 */
+function eventDefTooltip(def: NoticeEventDef): string {
+  return [
+    `${def.label}（${def.code}）`,
+    `分类：${def.category || '其他'} · 触发：${def.trigger === 'manual' ? '手动发送' : '自动触发'} · 等级：${
+      NOTICE_TIER_LABELS[def.tier || 'normal'] || '普通'
+    }`,
+    `事件说明：${def.description || '无'}`,
+    `默认渠道（无路由时兜底）：${(def.defaultChannels || []).map(channelLabel).join('、') || '无'}`,
+    `变量契约：${(def.variables || []).map(v => `{{${v.key}}}`).join('、') || '无'}`
+  ].join('\n');
+}
+
 /* ── 模板 ─────────────────────────────────────────────────── */
 
 /** 可用变量字典：模板编辑器参考区与发送页变量说明共用，后端常量单一来源 */
@@ -1995,7 +2029,6 @@ function markEventDirty(code: string): void {
   dirtyEvents.value = next;
 }
 
-/** 打开新增路由；从事件分组点击时预选事件，也可从总入口自行选择。 */
 /** 新路由的默认渠道：锁定事件固定邮件，其余取事件默认渠道与已接入渠道的交集 */
 function defaultRouteChannels(event?: NoticeEvent | null): string[] {
   if (event?.userConfigurable === false) return ['email'];
@@ -2050,15 +2083,6 @@ function editRoute(event: NoticeEvent, route: NoticeEventRoute, index: number): 
   templatePickerOpen.value = false;
   syncTemplateQuery();
   routeDialogOpen.value = true;
-}
-
-function onRouteEventChange(): void {
-  const event = routeDialogEvent.value;
-  routeForm.channels = defaultRouteChannels(event);
-  routeForm.languages = ['zh-CN'];
-  routeForm.templateId = '';
-  templatePickerOpen.value = false;
-  syncTemplateQuery();
 }
 
 /** 用户手改搜索词后不再指向原模板，避免"框里写着 A、实际发 B" */
@@ -2441,9 +2465,6 @@ onMounted(async () => {
         <span class="panel__title">事件默认订阅</span>
         <span class="notice-note">这里是「用户没设置过」时的默认值；同类通知按分类折叠，但每条仍各自独立配置</span>
         <div class="filterbar__actions">
-          <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="addRoute()">
-            <Plus :size="14" aria-hidden="true" /> 新增路由
-          </button>
           <button v-if="canConfigUpdate" class="btn btn--sm" type="button" @click="openEventDefList">
             <Pencil :size="14" aria-hidden="true" /> 管理事件类型
           </button>
@@ -2508,14 +2529,19 @@ onMounted(async () => {
                     class="notice-route-row"
                   >
                     <td class="notice-route-event-cell"><span class="notice-event__label">{{ event.label }}</span></td>
-                    <td class="mono notice-route-code">{{ event.code }}</td>
+                    <td class="mono notice-route-code" :title="eventTooltip(event)">{{ event.code }}</td>
                     <td>
                       <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
                         {{ NOTICE_TIER_LABELS[event.tier] }}
                       </span>
                       <span v-else class="notice-route-empty-cell">—</span>
                     </td>
-                    <td class="notice-route-desc" :title="route.description || event.description">{{ route.description || event.description || '—' }}</td>
+                    <td
+                      class="notice-route-desc"
+                      :title="route.description ? `路由备注：${route.description}` : `事件说明：${event.description || '无'}`"
+                    >
+                      <span v-if="route.description" class="notice-route-remark">备注：</span>{{ route.description || event.description || '—' }}
+                    </td>
                     <td>
                       <span class="notice-route-channels">
                         <span
@@ -2560,7 +2586,7 @@ onMounted(async () => {
                   <!-- 无路由：仍是一行，事件信息 + 兜底说明 + 添加入口 -->
                   <tr v-if="!(event.routes || []).length" class="notice-route-empty">
                     <td class="notice-route-event-cell"><span class="notice-event__label">{{ event.label }}</span></td>
-                    <td class="mono notice-route-code">{{ event.code }}</td>
+                    <td class="mono notice-route-code" :title="eventTooltip(event)">{{ event.code }}</td>
                     <td>
                       <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
                         {{ NOTICE_TIER_LABELS[event.tier] }}
@@ -2642,7 +2668,7 @@ onMounted(async () => {
               <tr v-for="event in events" :key="event.code">
                 <td>
                   <span class="notice-event__label">{{ event.label }}</span>
-                  <span class="mono notice-event__code">{{ event.code }}</span>
+                  <span class="mono notice-event__code" :title="eventTooltip(event)">{{ event.code }}</span>
                 </td>
                 <td>{{ event.category }}</td>
                 <td>
@@ -3591,21 +3617,18 @@ onMounted(async () => {
     <div v-if="routeDialogOpen" class="modal-mask" v-mask-close="() => (routeDialogOpen = false)">
       <div class="modal modal--lg notice-route-dialog" role="dialog" aria-modal="true" aria-label="路由配置">
         <header class="modal__head">
-          <div><span class="modal__title">{{ routeEditing ? '编辑发送路由' : '新增发送路由' }}</span><p class="notice-route-dialog__sub">为一个通知场景配置渠道、语言与内容模板</p></div>
+          <div><span class="modal__title">{{ routeEditing ? '编辑发送路由' : '新增发送路由' }}</span><p class="notice-route-dialog__sub">路由决定「这个事件发给谁、发哪封内容」；事件本身的定义在「管理事件类型」里维护</p></div>
           <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="routeDialogOpen = false"><X :size="17" /></button>
         </header>
         <div class="modal__body notice-route-dialog__body">
           <div class="notice-route-form-grid">
             <label class="field notice-route-field--full">
               <span class="field__label">通知场景 <b>*</b></span>
-              <select v-model="routeForm.eventCode" class="input" :disabled="Boolean(routeEditing)" @change="onRouteEventChange">
-                <option value="" disabled>选择事件类型</option>
-                <option v-for="event in events" :key="event.code" :value="event.code">{{ event.category }} · {{ event.label }}（{{ event.code }}）</option>
-              </select>
+              <input class="input" :value="routeDialogEvent ? `${routeDialogEvent.category} · ${routeDialogEvent.label}（${routeForm.eventCode}）` : '未选择事件'" readonly />
               <span v-if="routeDialogEvent" class="field__hint">{{ routeDialogEvent.description || '无事件说明' }} · {{ routeDialogEvent.trigger === 'auto' ? '业务自动触发' : '管理员手动发送' }} · {{ NOTICE_TIER_LABELS[routeDialogEvent.tier] }}</span>
             </label>
             <div class="field notice-route-field--full">
-              <span class="field__label">发送渠道 <b>*</b><small class="notice-route-field__tip">可多选</small></span>
+              <span class="field__label">发送渠道 <b>*</b><small class="notice-route-field__tip">可多选 · 本条规则实际投递的渠道</small></span>
               <div class="notice-route-checks">
                 <label
                   v-for="channel in routeDialogChannels"
@@ -3640,8 +3663,8 @@ onMounted(async () => {
               </div>
             </div>
             <label class="field notice-route-field--full">
-              <span class="field__label">路由说明</span>
-              <input v-model="routeForm.description" class="input" type="text" maxlength="500" placeholder="说明这条规则在什么场景下使用（可留空）" />
+              <span class="field__label">路由备注<small class="notice-route-field__tip">只描述这一条规则；事件的「事件说明」在「管理事件类型」里维护</small></span>
+              <input v-model="routeForm.description" class="input" type="text" maxlength="500" placeholder="例如：仅给内部员工发站内（可留空）" />
             </label>
             <label class="field">
               <span class="field__label">路由优先级</span>
@@ -3740,7 +3763,7 @@ onMounted(async () => {
                 <tr v-for="def in eventDefs" :key="def.code">
                   <td>
                     <div>{{ def.label }}</div>
-                    <span class="mono notice-event__code">{{ def.code }}</span>
+                    <span class="mono notice-event__code" :title="eventDefTooltip(def)">{{ def.code }}</span>
                     <span v-if="def.builtin" class="tag tag--off notice-tag-inline">内置</span>
                   </td>
                   <td>{{ def.category }}</td>
@@ -3774,7 +3797,7 @@ onMounted(async () => {
       <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="编辑事件类型">
         <header class="modal__head">
           <span class="modal__title">{{ editingEventDefCode ? '编辑事件类型' : '新建事件类型' }}</span>
-          <span class="notice-note">事件码创建后不可改；变量会同步到模板编辑台的「可用变量」</span>
+          <span class="notice-note">事件类型只定义「这是什么事件」；发给谁、发哪封内容在下方表格的路由里配置。事件码创建后不可改，变量会同步到模板编辑台</span>
         </header>
         <div class="modal__body">
           <div class="notice-event-def-form">
@@ -3812,12 +3835,13 @@ onMounted(async () => {
               <input v-model.number="eventDefForm.sortOrder" class="input" type="number" />
             </div>
             <div class="field notice-field--full">
-              <label class="field__label">说明</label>
+              <label class="field__label">事件说明<small class="notice-route-field__tip">描述这是什么事件；路由弹窗里的「路由备注」不会写到这里</small></label>
               <input v-model="eventDefForm.description" class="input" type="text" />
             </div>
           </div>
 
           <div class="notice-subhead">默认渠道</div>
+          <p class="notice-note">仅当该事件没有任何路由时使用；下方表格里已配置的路由优先于这里的默认值。</p>
           <div class="notice-channel-checks">
             <label v-for="channel in channels.filter(item => item.implemented)" :key="channel.id" class="notice-check">
               <input v-model="eventDefForm.defaultChannels" type="checkbox" :value="channel.id" />
@@ -4249,9 +4273,11 @@ onMounted(async () => {
 }
 .notice-route-event-cell .notice-event__label { display: inline; font-weight: 400; font-size: 12.5px; color: var(--mauth-text-mid); }
 .notice-route-desc { color: var(--mauth-text-soft); font-size: 13px; }
+.notice-route-remark { color: var(--mauth-text-faint); font-size: 11.5px; }
 .notice-route-code {
   color: var(--mauth-text-mid);
   font-size: 13px;
+  cursor: help;
 }
 .notice-route-ops {
   display: flex;
@@ -4361,6 +4387,7 @@ onMounted(async () => {
   margin-top: 1px;
   color: var(--mauth-text-faint);
   font-size: 10.5px;
+  cursor: help;
 }
 
 .notice-event__desc {
