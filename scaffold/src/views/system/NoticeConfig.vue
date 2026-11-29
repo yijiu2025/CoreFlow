@@ -2347,17 +2347,17 @@ onMounted(async () => {
       </header>
 
       <div class="table-wrap">
-        <table class="table table--plain-head">
+        <table class="table table--plain-head notice-route-table">
           <colgroup>
-            <col style="width: 12%" />
-            <col style="width: 9%" />
-            <col style="width: 7%" />
-            <col style="width: 15%" />
-            <col style="width: 7%" />
-            <col style="width: 6%" />
             <col style="width: 13%" />
-            <col style="width: 7%" />
-            <col style="width: 7%" />
+            <col style="width: 13%" />
+            <col style="width: 6%" />
+            <col style="width: 16%" />
+            <col style="width: 5%" />
+            <col style="width: 5%" />
+            <col style="width: 13%" />
+            <col style="width: 6%" />
+            <col style="width: 6%" />
             <col style="width: 17%" />
           </colgroup>
           <thead>
@@ -4051,7 +4051,34 @@ onMounted(async () => {
   flex: 1 1 auto;
 }
 
-/* 事件路由表：每列单行内容，行高统一；等级与说明各占一列 */
+/* 事件路由表：像菜单树一样，事件子行相对分类父行缩进并带层级引导线 */
+.notice-route-row > .notice-route-event-cell,
+.notice-route-empty > .notice-route-event-cell {
+  position: relative;
+  padding-left: 30px !important;
+}
+/* 缩进 guides：竖线标出父子层级，横线连到子项 */
+.notice-route-row > .notice-route-event-cell::before,
+.notice-route-empty > .notice-route-event-cell::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--mauth-border);
+}
+.notice-route-row > .notice-route-event-cell::after,
+.notice-route-empty > .notice-route-event-cell::after {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  width: 12px;
+  height: 1px;
+  background: var(--mauth-border);
+}
+
 .notice-route-event-cell,
 .notice-route-desc,
 .notice-route-code {
