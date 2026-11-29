@@ -61,6 +61,12 @@ const defineNoticeSendBatch = (sequelize, DataTypes) => {
         defaultValue: 'draft',
         comment: 'direct | draft | schedule'
       },
+      scheduleId: {
+        type: DataTypes.BIGINT,
+        allowNull: true,
+        field: 'schedule_id',
+        comment: '来源定时计划 id；直接/草稿发送为空'
+      },
       scheduledAt: {
         type: DataTypes.DATE,
         allowNull: true,

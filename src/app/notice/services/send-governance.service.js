@@ -487,6 +487,10 @@ function startScheduler() {
   if (schedulerTimer || process.env.NODE_ENV === 'test') return null;
   schedulerTimer = setInterval(() => {
     void processDueBatches();
+    // 循环计划与批次扫描共用同一轮询；动态 import 避免与 schedule.service 顶层成环
+    void import('./schedule.service.js')
+      .then(module => module.processDueSchedules())
+      .catch(err => Logger.error(`[Notice:Scheduler] 定时计划扫描失败: ${err.message}`));
   }, SCHEDULER_INTERVAL_MS);
   // 定时器不该成为进程不退出的理由
   schedulerTimer.unref?.();

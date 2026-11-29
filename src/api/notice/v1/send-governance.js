@@ -20,6 +20,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { NOTICE_PERMISSIONS } from '../../../app/notice/permission/index.js';
 import * as sendGovernanceService from '../../../app/notice/services/send-governance.service.js';
+import * as scheduleService from '../../../app/notice/services/schedule.service.js';
 
 /** 发送配置形状（与 delivery.service.send 对齐） */
 const batchConfigSchema = {
@@ -54,6 +55,29 @@ const batchConfigSchema = {
     },
     origin: { type: 'string', maxLength: 200 },
     language: { type: 'string', minLength: 1, maxLength: 32 }
+  }
+};
+
+/** 循环计划创建/更新请求体：config 复用批次形状，重复规则单独一层 */
+const scheduleBodySchema = {
+  type: 'object',
+  required: ['name', 'config'],
+  properties: {
+    name: { type: 'string', minLength: 1, maxLength: 64 },
+    config: batchConfigSchema,
+    repeatType: { type: 'string', enum: ['once', 'daily', 'weekly', 'interval'], default: 'once' },
+    repeatRule: {
+      type: 'object',
+      properties: {
+        timezoneOffset: { type: 'integer', minimum: -840, maximum: 840 },
+        times: { type: 'array', maxItems: 10, items: { type: 'string', minLength: 4, maxLength: 5 } },
+        weekdays: { type: 'array', maxItems: 7, items: { type: 'integer', minimum: 0, maximum: 6 } },
+        everyMinutes: { type: 'integer', minimum: 1, maximum: 525600 }
+      }
+    },
+    scheduledAt: { type: 'string', maxLength: 40 },
+    maxRuns: { type: 'integer', minimum: 1, maximum: 100000 },
+    endAt: { type: 'string', maxLength: 40 }
   }
 };
 
@@ -382,6 +406,135 @@ async function registerSendGovernanceRoutes(fastify) {
       }
     }
   });
+
+  /* ── 循环定时计划（计划 + 实例分离；实例仍是普通批次） ────── */
+
+  registerSecureRoute(fastify, {
+    name: 'noticeListSchedules',
+    alias: '定时任务列表',
+    method: 'GET',
+    url: '/send/schedules',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', enum: ['active', 'paused', 'ended', 'pending_approval'] },
+          repeatType: { type: 'string', enum: ['once', 'daily', 'weekly', 'interval'] },
+          approvalStatus: { type: 'string', enum: ['none', 'pending', 'approved', 'rejected'] },
+          sortBy: { type: 'string', enum: ['nextRunAt', 'createdAt', 'runCount'], default: 'nextRunAt' },
+          sortOrder: { type: 'string', enum: ['asc', 'desc'], default: 'asc' },
+          pageNum: { type: 'integer', minimum: 1, default: 1 },
+          pageSize: { type: 'integer', minimum: 1, maximum: 200, default: 20 }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      const data = await scheduleService.list(request.query);
+      return reply.result.success('获取成功', data);
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeCreateSchedule',
+    alias: '创建定时任务',
+    method: 'POST',
+    url: '/send/schedules',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
+    schema: { body: scheduleBodySchema },
+    handler: async (request, reply) => {
+      try {
+        const schedule = await scheduleService.create(request.body, operatorId(request), {
+          bypassApproval: isSuperadmin(request)
+        });
+        return reply.result.success('已创建定时任务', { schedule });
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeGetSchedule',
+    alias: '定时任务详情',
+    method: 'GET',
+    url: '/send/schedules/:id',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } },
+      querystring: {
+        type: 'object',
+        properties: {
+          pageNum: { type: 'integer', minimum: 1, default: 1 },
+          pageSize: { type: 'integer', minimum: 1, maximum: 200, default: 20 }
+        }
+      }
+    },
+    handler: async (request, reply) => {
+      try {
+        const data = await scheduleService.detail(request.params.id, request.query || {});
+        return reply.result.success('获取成功', data);
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeApproveSchedule',
+    alias: '审批定时任务',
+    method: 'POST',
+    url: '/send/schedules/:id/approve',
+    requireLogin: true,
+    // 与批次审批同权：提交用 notice:send，放行用 notice:approve，避免自审自发
+    requirePermission: NOTICE_PERMISSIONS.APPROVE.EXECUTE,
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } },
+      body: { type: 'object', properties: { approved: { type: 'boolean' }, note: { type: 'string', maxLength: 500 } } }
+    },
+    handler: async (request, reply) => {
+      try {
+        const schedule = await scheduleService.approve(request.params.id, {
+          approved: request.body?.approved !== false,
+          note: request.body?.note || '',
+          reviewedBy: operatorId(request),
+          allowSelfApproval: isSuperadmin(request)
+        });
+        return reply.result.success(request.body?.approved === false ? '已驳回定时任务' : '已审批通过', { schedule });
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }
+  });
+
+  for (const [action, label] of [
+    ['pause', '暂停'],
+    ['resume', '恢复'],
+    ['end', '结束']
+  ]) {
+    registerSecureRoute(fastify, {
+      name: `noticeSchedule${action[0].toUpperCase()}${action.slice(1)}`,
+      alias: `${label}定时任务`,
+      method: 'POST',
+      url: `/send/schedules/:id/${action}`,
+      requireLogin: true,
+      requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
+      schema: {
+        params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } }
+      },
+      handler: async (request, reply) => {
+        try {
+          const schedule = await scheduleService[action](request.params.id);
+          return reply.result.success(`已${label}定时任务`, { schedule });
+        } catch (err) {
+          return fail(reply, err);
+        }
+      }
+    });
+  }
 }
 
 export default registerSendGovernanceRoutes;
