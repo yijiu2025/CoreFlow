@@ -2349,19 +2349,23 @@ onMounted(async () => {
       <div class="table-wrap">
         <table class="table table--plain-head">
           <colgroup>
-            <col style="width: 18%" />
-            <col style="width: 13%" />
+            <col style="width: 12%" />
             <col style="width: 9%" />
-            <col style="width: 8%" />
-            <col style="width: 16%" />
-            <col style="width: 8%" />
-            <col style="width: 8%" />
-            <col style="width: 20%" />
+            <col style="width: 7%" />
+            <col style="width: 15%" />
+            <col style="width: 7%" />
+            <col style="width: 6%" />
+            <col style="width: 13%" />
+            <col style="width: 7%" />
+            <col style="width: 7%" />
+            <col style="width: 17%" />
           </colgroup>
           <thead>
             <tr>
               <th>事件</th>
               <th>编码</th>
+              <th>等级</th>
+              <th>说明</th>
               <th>渠道</th>
               <th>语言</th>
               <th>模板</th>
@@ -2374,7 +2378,7 @@ onMounted(async () => {
             <template v-for="group in groupedEvents" :key="group.category">
               <!-- 分类头只折叠显示；每条路由仍是独立行，不合并数据 -->
               <tr class="notice-category notice-category--toggle" @click="toggleEventGroup(group.category)">
-                <td colspan="8">
+                <td colspan="10">
                   <ChevronDown v-if="!group.collapsed" :size="14" aria-hidden="true" />
                   <ChevronRight v-else :size="14" aria-hidden="true" />
                   {{ group.category }}
@@ -2390,18 +2394,15 @@ onMounted(async () => {
                     :key="`${route.channel}|${route.language}|${index}`"
                     class="notice-route-row"
                   >
-                    <td>
-                      <div class="notice-event-cell">
-                        <div class="notice-event-cell__head">
-                          <span class="notice-event__label">{{ event.label }}</span>
-                          <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
-                            {{ NOTICE_TIER_LABELS[event.tier] }}
-                          </span>
-                        </div>
-                        <div class="notice-event__desc" :title="event.description">{{ event.description }}</div>
-                      </div>
-                    </td>
+                    <td class="notice-route-event-cell"><span class="notice-event__label">{{ event.label }}</span></td>
                     <td class="mono notice-route-code">{{ event.code }}</td>
+                    <td>
+                      <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
+                        {{ NOTICE_TIER_LABELS[event.tier] }}
+                      </span>
+                      <span v-else class="notice-route-empty-cell">—</span>
+                    </td>
+                    <td class="notice-route-desc" :title="event.description">{{ event.description || '—' }}</td>
                     <td><span class="tag tag--off">{{ channelLabel(route.channel) }}</span></td>
                     <td><span class="notice-route-language">{{ route.language || 'zh-CN' }}</span></td>
                     <td>
@@ -2434,18 +2435,15 @@ onMounted(async () => {
                   </tr>
                   <!-- 无路由：仍是一行，事件信息 + 兜底说明 + 添加入口 -->
                   <tr v-if="!(event.routes || []).length" class="notice-route-empty">
-                    <td>
-                      <div class="notice-event-cell">
-                        <div class="notice-event-cell__head">
-                          <span class="notice-event__label">{{ event.label }}</span>
-                          <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
-                            {{ NOTICE_TIER_LABELS[event.tier] }}
-                          </span>
-                        </div>
-                        <div class="notice-event__desc" :title="event.description">{{ event.description }}</div>
-                      </div>
-                    </td>
+                    <td class="notice-route-event-cell"><span class="notice-event__label">{{ event.label }}</span></td>
                     <td class="mono notice-route-code">{{ event.code }}</td>
+                    <td>
+                      <span v-if="event.tier && event.tier !== 'normal'" class="tag notice-tier" :class="`notice-tier--${event.tier}`">
+                        {{ NOTICE_TIER_LABELS[event.tier] }}
+                      </span>
+                      <span v-else class="notice-route-empty-cell">—</span>
+                    </td>
+                    <td class="notice-route-desc" :title="event.description">{{ event.description || '—' }}</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-fallback">按内容兜底</td>
@@ -2461,7 +2459,7 @@ onMounted(async () => {
               </template>
             </template>
             <tr v-if="events.length === 0">
-              <td colspan="8" class="table-empty-cell">
+              <td colspan="10" class="table-empty-cell">
                 <div class="table-empty">
                   <FileText :size="24" aria-hidden="true" />
                   <p class="table-empty__title">事件清单为空</p>
@@ -3974,10 +3972,6 @@ onMounted(async () => {
   letter-spacing: 0.04em;
 }
 
-.notice-tier {
-  margin-left: 6px;
-}
-
 .notice-tier--critical {
   color: #b45309;
   background: rgba(245, 158, 11, 0.14);
@@ -4057,33 +4051,20 @@ onMounted(async () => {
   flex: 1 1 auto;
 }
 
-/* 事件路由表：一条路由一行，事件名/编码、状态/执行方式各自独立成列 */
-.notice-event-cell {
-  min-width: 0;
-}
-.notice-event-cell__head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.notice-event-cell__head .notice-event__label {
-  display: inline;
-  margin-top: 0;
-}
-.notice-event-cell .notice-event__desc {
-  display: block;
-  margin-top: 2px;
+/* 事件路由表：每列单行内容，行高统一；等级与说明各占一列 */
+.notice-route-event-cell,
+.notice-route-desc,
+.notice-route-code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  vertical-align: middle;
 }
+.notice-route-event-cell .notice-event__label { display: inline; font-weight: 550; }
+.notice-route-desc { color: var(--mauth-text-soft); font-size: 11.5px; }
 .notice-route-code {
   color: var(--mauth-text-mid);
   font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .notice-route-ops {
   display: flex;
@@ -4103,8 +4084,6 @@ onMounted(async () => {
 .notice-route-fallback { color: var(--mauth-text-soft); font-size: 11px; }
 .notice-route-language { color: var(--mauth-text-mid); font-size: 11px; }
 .notice-route-ops .btn--sm { padding-inline: 7px; }
-.notice-route-row > td,
-.notice-route-empty > td { padding-block: 9px; }
 .notice-route-empty-cell { color: var(--mauth-text-faint); }
 
 .notice-route-dialog { max-height: 90vh; }
