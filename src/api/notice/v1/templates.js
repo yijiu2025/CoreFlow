@@ -88,14 +88,16 @@ async function registerTemplateRoutes(fastify) {
         type: 'object',
         properties: {
           language: { type: 'string', maxLength: 16 },
-          status: { type: 'string', enum: ['draft', 'pending', 'published', 'rejected'] }
+          status: { type: 'string', enum: ['draft', 'pending', 'published', 'rejected'] },
+          keyword: { type: 'string', maxLength: 64 }
         }
       }
     },
     handler: async (request, reply) => {
       const rows = await templateService.list({
         language: request.query.language,
-        status: request.query.status
+        status: request.query.status,
+        keyword: request.query.keyword
       });
       return reply.result.success('获取成功', { rows });
     }

@@ -16,6 +16,7 @@ const state = {
   templates: [],
   versions: [],
   lookups: [],
+  listQueries: [],
   enabledTemplate: null
 };
 
@@ -29,7 +30,10 @@ function makeRow(data) {
 
 jest.unstable_mockModule('../../../app/notice/dao/notice-center.dao.js', () => ({
   default: {
-    listTemplates: async () => state.templates,
+    listTemplates: async query => {
+      state.listQueries.push(query);
+      return state.templates;
+    },
     findTemplate: async id => state.templates.find(item => item.id === Number(id)) || null,
     findTemplateByCode: async (code, channel, language) =>
       state.templates.find(
@@ -87,6 +91,7 @@ beforeEach(() => {
   state.templates = [];
   state.versions = [];
   state.lookups = [];
+  state.listQueries = [];
   state.enabledTemplate = null;
 });
 
@@ -215,5 +220,16 @@ describe('多语言自动匹配', () => {
     // 语言回落是 DAO 的职责（先目标语言再 zh-CN，见 template-language-fallback.test.js）；
     // 这里只保证 service 没把语言参数吞掉。
     expect(state.lookups).toEqual([['user.created', 'email', 'fr-FR']]);
+  });
+
+  it('列表关键词透传给 DAO，不被 service 吞掉', async () => {
+    state.templates = [
+      makeRow({ id: 1, name: '注册欢迎', subject: '欢迎', body: '你好' }),
+      makeRow({ id: 2, name: '维护公告', subject: '维护', body: '系统维护' })
+    ];
+    const rows = await service.list({ language: 'zh-CN', status: 'published', keyword: '欢迎' });
+    // 桩不真的过滤：这里钉的是 service 把筛选条件完整下沉给 DAO（模糊匹配在 DAO 的 SQL 里）
+    expect(rows).toHaveLength(2);
+    expect(state.listQueries).toEqual([{ language: 'zh-CN', status: 'published', keyword: '欢迎' }]);
   });
 });

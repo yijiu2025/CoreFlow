@@ -405,8 +405,8 @@ async function writeVersionSnapshot(template, createdBy = null) {
 /** 内容字段：只有这些字段变化才进草稿并写新版本；改 enabled 不算改内容 */
 const CONTENT_KEYS = ['name', 'subject', 'body', 'format', 'variableDefs', 'variables', 'language'];
 
-async function list({ language, status } = {}) {
-  const rows = await noticeCenterDao.listTemplates({ language, status });
+async function list({ language, status, keyword } = {}) {
+  const rows = await noticeCenterDao.listTemplates({ language, status, keyword });
   return rows.map(row => row.get({ plain: true }));
 }
 

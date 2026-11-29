@@ -46,13 +46,26 @@ class NoticeCenterDao {
    * @param {object} [options] 过滤条件
    * @param {string} [options.language] 语言
    * @param {string} [options.status] 审批状态
+   * @param {string} [options.keyword] 关键词（模糊匹配 name / subject / body）
    * @returns {Promise<Array>} 模板行（按 id 升序，先建的在上面）
    */
-  async listTemplates({ language, status } = {}) {
+  async listTemplates({ language, status, keyword } = {}) {
     const NoticeTemplate = getModel('notice.NoticeTemplate');
     const where = {};
     if (language) where.language = language;
     if (status) where.status = status;
+    // 模板是纯内容，用户记得的词可能在标题、主题或正文里，三个字段都参与匹配。
+    // 与 listRecipientCandidates 同款写法：kw 经参数化绑定，不拼进 SQL 文本。
+    const kw = String(keyword || '')
+      .trim()
+      .slice(0, 64);
+    if (kw) {
+      where[Op.or] = [
+        { name: { [Op.like]: `%${kw}%` } },
+        { subject: { [Op.like]: `%${kw}%` } },
+        { body: { [Op.like]: `%${kw}%` } }
+      ];
+    }
     return NoticeTemplate.findAll({ where, order: [['id', 'ASC']] });
   }
 
