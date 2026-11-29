@@ -2349,10 +2349,10 @@ onMounted(async () => {
       <div class="table-wrap">
         <table class="table table--plain-head notice-route-table">
           <colgroup>
-            <col style="width: 13%" />
+            <col style="width: 15%" />
             <col style="width: 13%" />
             <col style="width: 6%" />
-            <col style="width: 16%" />
+            <col style="width: 14%" />
             <col style="width: 5%" />
             <col style="width: 5%" />
             <col style="width: 13%" />
@@ -4051,18 +4051,19 @@ onMounted(async () => {
   flex: 1 1 auto;
 }
 
-/* 事件路由表：像菜单树一样，事件子行相对分类父行缩进并带层级引导线 */
+/* 事件路由表：像菜单树一样，事件子行相对分类父行明显缩进并带层级引导线 */
+/* 缩进量需大于父行分类名宽度，否则子行仍落在父行文字覆盖范围内、层级看不出来 */
 .notice-route-row > .notice-route-event-cell,
 .notice-route-empty > .notice-route-event-cell {
   position: relative;
-  padding-left: 30px !important;
+  padding-left: 46px !important;
 }
 /* 缩进 guides：竖线标出父子层级，横线连到子项 */
 .notice-route-row > .notice-route-event-cell::before,
 .notice-route-empty > .notice-route-event-cell::before {
   content: '';
   position: absolute;
-  left: 15px;
+  left: 24px;
   top: 0;
   bottom: 0;
   width: 1px;
@@ -4072,11 +4073,15 @@ onMounted(async () => {
 .notice-route-empty > .notice-route-event-cell::after {
   content: '';
   position: absolute;
-  left: 15px;
+  left: 24px;
   top: 50%;
-  width: 12px;
+  width: 18px;
   height: 1px;
   background: var(--mauth-border);
+}
+/* 父行头收紧靠左：分类标题不再挤占子行缩进空间 */
+.notice-category td {
+  padding-left: 12px !important;
 }
 
 .notice-route-event-cell,
@@ -4087,11 +4092,11 @@ onMounted(async () => {
   white-space: nowrap;
   vertical-align: middle;
 }
-.notice-route-event-cell .notice-event__label { display: inline; font-weight: 550; }
-.notice-route-desc { color: var(--mauth-text-soft); font-size: 11.5px; }
+.notice-route-event-cell .notice-event__label { display: inline; font-weight: 550; font-size: 13px; }
+.notice-route-desc { color: var(--mauth-text-soft); font-size: 12.5px; }
 .notice-route-code {
   color: var(--mauth-text-mid);
-  font-size: 11px;
+  font-size: 12px;
 }
 .notice-route-ops {
   display: flex;
@@ -4102,14 +4107,14 @@ onMounted(async () => {
 .notice-route-ops .btn { flex: 0 0 auto; }
 /* 优先级定宽：不同行的优先级位数不同，不定宽会把后面的按钮推得参差不齐 */
 .notice-route-priority {
-  flex: 0 0 58px;
+  flex: 0 0 62px;
   color: var(--mauth-text-faint);
-  font-size: 10.5px;
+  font-size: 11.5px;
   white-space: nowrap;
 }
-.notice-route-template { font-weight: 550; }
-.notice-route-fallback { color: var(--mauth-text-soft); font-size: 11px; }
-.notice-route-language { color: var(--mauth-text-mid); font-size: 11px; }
+.notice-route-template { font-weight: 550; font-size: 12.5px; }
+.notice-route-fallback { color: var(--mauth-text-soft); font-size: 12px; }
+.notice-route-language { color: var(--mauth-text-mid); font-size: 12px; }
 .notice-route-ops .btn--sm { padding-inline: 7px; }
 .notice-route-empty-cell { color: var(--mauth-text-faint); }
 
