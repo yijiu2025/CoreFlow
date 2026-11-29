@@ -246,4 +246,23 @@ describe('定时领取与统计', () => {
       { channel: 'inapp', label: '站内', sent: 1, failed: 0 }
     ]);
   });
+
+  it('统计按 DAO 下推的 GROUP BY 聚合行累加，不把 cnt 当成一条', async () => {
+    state.stats = {
+      logs: [
+        { channel: 'email', status: 'sent', cnt: 120 },
+        { channel: 'email', status: 'failed', cnt: 3 },
+        { channel: 'inapp', status: 'sent', cnt: 88 }
+      ],
+      batches: [{ total: 211, sent: 208, failed: 3, skipped: 0 }],
+      messages: 88,
+      read: 44
+    };
+    const result = await service.getStats({ from: '2026-11-01', to: '2026-11-30' });
+    expect(result.total).toBe(211);
+    expect(result.byChannel).toEqual([
+      { channel: 'email', label: '邮件', sent: 120, failed: 3 },
+      { channel: 'inapp', label: '站内', sent: 88, failed: 0 }
+    ]);
+  });
 });

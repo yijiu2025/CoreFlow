@@ -8,7 +8,7 @@
  * @author yijiu2025
  * @since 2026-11-23
  */
-import { Op } from 'sequelize';
+import { Op, fn, col } from 'sequelize';
 import { getModel } from '../../../framework/persistence/db/index.js';
 
 /** 分页上限，与 notice-center.dao 同口径 */
@@ -451,7 +451,7 @@ class SendGovernanceDao {
    *
    * @param {Date} from 起始时间
    * @param {Date} to 结束时间
-   * @returns {Promise<{logs: object[], batches: object[], messages: number, read: number}>}
+   * @returns {Promise<{logs: object[], batches: object[], messages: number, read: number}>} logs 为按渠道+状态聚合的行，每行带 cnt
    */
   async stats(from, to) {
     const NoticeDeliveryLog = getModel('NoticeDeliveryLog');
@@ -459,9 +459,13 @@ class SendGovernanceDao {
     const NoticeSendBatch = getModel('NoticeSendBatch');
     const period = { [Op.between]: [from, to] };
     const [logs, batches, messages, read, emailSent, emailOpened, emailClicked] = await Promise.all([
+      // 🔴 不要在 Node 里 findAll 全部日志再按渠道累加：用户多、渠道多、发送频繁时，
+      // 时间窗内几百万行会被整表拉进内存（这才是"数据爆炸"的真正来源，分页明细反而是安全的）。
+      // 把聚合下推到 DB：只返回 渠道×状态 的组合行（最多几十行），Service 按 cnt 累加。
       NoticeDeliveryLog.findAll({
         where: { createdAt: period },
-        attributes: ['channel', 'status'],
+        attributes: ['channel', 'status', [fn('COUNT', col('id')), 'cnt']],
+        group: ['channel', 'status'],
         raw: true
       }),
       NoticeSendBatch.findAll({

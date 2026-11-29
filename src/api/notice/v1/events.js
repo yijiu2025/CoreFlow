@@ -22,7 +22,6 @@ import {
   NOTICE_EVENTS,
   getChannel,
   getEvent,
-  isEventLocked,
   isForcePopupEvent,
   listEventCategories
 } from '../../../app/notice/constants.js';
@@ -69,6 +68,10 @@ function serializeEvent(event, subscriptionMap, routeMap = new Map()) {
     personalChannelsAllowed: event.personalChannelsAllowed === true,
     // 变量契约：`{{key}}` 的清单与示例，模板页与个人渠道测试消息复用
     variables: Array.isArray(event.variables) ? event.variables : [],
+    // 管理页合并弹窗回填：事件级开关 / 排序 / 内置标记（内置事件改码由前端二次确认）
+    enabled: event.enabled !== false,
+    sortOrder: Number(event.sortOrder || 0),
+    builtin: isBuiltinEvent(event.code),
     // 发送页签的「强制弹窗」勾选框是否出现，以此为准（白名单在前端不写死）
     forcePopup: isForcePopupEvent(event.code),
     subscriptions,
@@ -237,11 +240,8 @@ async function registerEventRoutes(fastify) {
       const validateChannels = channels => {
         for (const channel of toList(channels)) {
           if (!getChannel(channel)) throw new Error(`未知渠道: ${channel}`);
-          // 锁定事件（如用户个人类：仅邮件必达）按 defaultChannels 系统统一投递，
-          // 路由开关对它无效。拒绝非默认渠道，避免写入永不生效的假配置。
-          if (isEventLocked(event) && !event.defaultChannels.includes(channel)) {
-            throw new Error(`事件「${event.label}」仅支持 ${event.defaultChannels.join('、')}，渠道由系统锁定不可修改`);
-          }
+          // 🔴 userConfigurable=false 只锁用户侧（个人不能在偏好里改），
+          // 管理员可在路由表给任意事件配置任意已接入渠道，不再按 defaultChannels 拦截。
         }
       };
 
@@ -374,6 +374,8 @@ async function registerEventRoutes(fastify) {
         type: 'object',
         required: ['label'],
         properties: {
+          // 任意事件均可改码；内置事件由前端二次确认后放行，改码级联路由与个人偏好
+          code: { type: 'string', maxLength: 64 },
           label: { type: 'string', maxLength: 128 },
           description: { type: 'string', maxLength: 1000 },
           trigger: { type: 'string', enum: ['auto', 'manual'] },

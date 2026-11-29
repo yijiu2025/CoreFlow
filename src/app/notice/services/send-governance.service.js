@@ -402,14 +402,17 @@ async function getStats(query = {}) {
   for (const log of raw.logs || []) {
     const channel = String(log.channel || 'unknown');
     const status = String(log.status || '');
+    // DAO 已把聚合下推到 DB（GROUP BY channel,status），新形状每行带 cnt；
+    // 仍兼容逐行形状（单测注入 / 旧调用方），缺省当 1 条。
+    const count = Number(log.cnt ?? log.count ?? 1);
     const item = byChannelMap.get(channel) || {
       channel,
       label: getChannel(channel)?.label || channel,
       sent: 0,
       failed: 0
     };
-    if (status === 'sent') item.sent += 1;
-    if (status === 'failed') item.failed += 1;
+    if (status === 'sent') item.sent += count;
+    if (status === 'failed') item.failed += count;
     byChannelMap.set(channel, item);
   }
 

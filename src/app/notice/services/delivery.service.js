@@ -5,7 +5,7 @@
  * 发信失败不能把注册/停用等主流程拖垮；所有失败只落 `notice_delivery_logs`，
  * 由管理页的「发送记录」回答"为什么没收到"。
  *
- * 决策顺序：管理员显式渠道 > 手选模板 > 锁定事件的默认渠道 > 个人绑定渠道 >
+ * 决策顺序：管理员显式渠道 > 手选模板 > 锁定事件的管理员路由/默认渠道 > 个人绑定渠道 >
  * 个人偏好 > 全局订阅 > 事件常量 defaultChannels；什么都没配置只剩站内。
  * 行不存在表示"跟随上一层"，不是关闭 —— 普通事件的回落与 `preference.service` 共用
  * `resolveEnabledChannels`，避免两处各写一份逻辑。
@@ -142,7 +142,8 @@ function buildDeliveries({
    * 渠道路由优先级（从高到低）：
    *   1. 管理员显式 channels —— 仍发这些渠道；个人绑定只换目标，不改渠道集合（在 send 里处理）
    *   2. 手选模板的 overrideChannel —— 保持既有语义
-   *   3. 锁定事件（userConfigurable:false）—— 系统统一发 defaultChannels（当前仅邮件必达）
+   *   3. 锁定事件（userConfigurable:false）—— 个人不可关，但管理员可在路由表给它配任意渠道；
+   *      传空偏好表，只认路由行与事件 defaultChannels（当前默认邮件+站内）
    *   4. 允许个人渠道且用户有启用中的绑定 —— 渠道 = 用户绑定的渠道，不叠加默认邮件/站内
    *   5. 用户既无偏好记录、也无绑定、也无全局订阅 —— 只剩站内
    *   6. 其余走原链路：用户偏好 > 全局订阅 > 事件默认渠道
@@ -161,7 +162,9 @@ function buildDeliveries({
     } else if (overrideChannels.length > 0) {
       channels = overrideChannels;
     } else if (locked) {
-      channels = event.defaultChannels || [];
+      // userConfigurable=false 只锁用户侧（个人不能关、不能改渠道），不锁管理员：
+      // 传空偏好表，确保个人开关/绑定不参与决策，只认管理员路由行与事件默认渠道。
+      channels = resolveEnabledChannels(event, [], subscriptions);
     } else if (event.personalChannelsAllowed === true && bindings.length > 0) {
       // 顺序跟常量表，不让用户绑定顺序影响投递与日志排序
       channels = NOTICE_CHANNEL_IDS.filter(id => bindings.some(binding => binding.channel === id));

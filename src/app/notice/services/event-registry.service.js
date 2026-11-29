@@ -139,7 +139,7 @@ function isDisabled(code) {
  * 抛错信息面向管理员：写清楚"哪个字段、允许什么"，而不是 `invalid input`。
  *
  * @param {object} payload 请求体
- * @param {string} [originalCode] 编辑时的原 code（当前仅用于保留 code 不可改的约定）
+ * @param {string} [originalCode] 编辑时的原 code（改码时用于级联；内置事件改码由前端二次确认，后端不硬拦）
  * @returns {object} 归一化后的字段
  */
 function validateDefinition(payload, originalCode = '') {
@@ -203,7 +203,11 @@ function validateDefinition(payload, originalCode = '') {
 }
 
 /**
- * 新建或编辑事件定义（code 存在即覆盖，内置事件也可覆盖措辞/变量）
+ * 新建或编辑事件定义（code 存在即覆盖，内置事件也可覆盖措辞/变量/事件码）
+ *
+ * 任意事件编辑时都允许改码：DAO 会级联路由与个人偏好，内置事件改码由前端二次确认。
+ * 🔴 内置码绑着业务代码里的 emit('user.created') / emit('user.app_authorized')，
+ *    改码后业务钩子不再命中，需要同步改业务代码里的事件码。
  *
  * @param {object} payload 已校验字段
  * @param {string} [originalCode] 编辑路径里的原 code
@@ -211,9 +215,13 @@ function validateDefinition(payload, originalCode = '') {
  */
 async function saveDefinition(payload, originalCode = '') {
   const fields = validateDefinition(payload, originalCode);
-  // 编辑时不允许改 code（业务触发码与历史消息都绑着它），调用方要改名请新建再删旧的
-  if (originalCode && fields.code !== String(originalCode)) {
-    throw new Error('事件码不能修改；如需换码请新建事件后删除旧事件');
+  const original = originalCode ? String(originalCode) : '';
+  if (original && fields.code !== original) {
+    // 改码一律级联：路由表与个人偏好跟着走，历史投递日志的码不动（审计事实）。
+    // 🔴 内置码绑着业务代码里的 emit('user.created') / emit('user.app_authorized')：
+    //    前端在改内置事件码时已做二次确认，后端不再硬拦，但改后业务钩子将收不到事件。
+    const dao = await getDao();
+    await dao.renameCode(original, fields.code);
   }
   const dao = await getDao();
   const row = await dao.upsert({

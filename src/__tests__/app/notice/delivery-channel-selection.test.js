@@ -103,6 +103,29 @@ describe('buildDeliveries：显式渠道绕过订阅，但不越过手选模板'
 
     expect(deliveries.map(item => item.channel)).toEqual(['inapp']);
   });
+
+  it('锁定事件：管理员路由多渠道生效，用户偏好不参与决策', () => {
+    const deliveries = buildDeliveries({
+      event: getEvent('user.created'),
+      userIds: [1],
+      // 路由放开邮件+站内；用户偏好却想把站内关掉
+      subscriptions: [{ channel: ['email', 'inapp'], enabled: true }],
+      preferences: [{ userId: 1, channel: 'inapp', enabled: false }]
+    });
+
+    // 必达事件不受用户开关影响，只认管理员配的渠道
+    expect(deliveries.map(item => item.channel)).toEqual(['email', 'inapp']);
+  });
+
+  it('锁定事件无路由时回落事件默认渠道（邮件+站内）', () => {
+    const deliveries = buildDeliveries({
+      event: getEvent('user.created'),
+      userIds: [1],
+      subscriptions: []
+    });
+
+    expect(deliveries.map(item => item.channel)).toEqual(['email', 'inapp']);
+  });
 });
 
 describe('send：显式渠道的校验与实际投递', () => {

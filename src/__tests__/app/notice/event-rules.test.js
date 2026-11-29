@@ -17,7 +17,9 @@ jest.unstable_mockModule('../../../app/notice/dao/notice-center.dao.js', () => (
     listPreferences: async () => [],
     listSubscriptions: async () => [],
     listTemplates: async () => [],
-    savePreferences: async rows => rows.length
+    savePreferences: async rows => rows.length,
+    saveSubscription: async () => ({ id: 1 }),
+    removeSubscriptionById: async () => true
   }
 }));
 
@@ -35,11 +37,11 @@ const registerEventRoutes = (await import('../../../api/notice/v1/events.js')).d
 const LOCKED = ['user.created', 'user.app_authorized', 'user.deactivated', 'security.login_failed'];
 
 describe('事件常量', () => {
-  it('四个自动事件是邮件必达的锁定事件，且带变量契约', () => {
+  it('四个自动事件是必达的锁定事件，且带变量契约', () => {
     for (const code of LOCKED) {
       const event = getEvent(code);
       expect(event.tier).toBe('critical');
-      expect(event.defaultChannels).toEqual(['email']);
+      expect(event.defaultChannels).toEqual(['email', 'inapp']);
       expect(event.userConfigurable).toBe(false);
       expect(event.personalChannelsAllowed).toBe(false);
       expect(event.variables.length).toBeGreaterThan(0);
@@ -93,8 +95,8 @@ describe('个人偏好服务的锁定语义', () => {
     expect(data.lockedEvents.map(item => item.code)).toEqual(LOCKED);
     expect(data.lockedEvents[0]).toMatchObject({
       label: '用户创建',
-      channelLabels: ['邮件'],
-      reason: '仅邮件必达，由系统统一发送，个人不可修改'
+      channelLabels: ['邮件', '站内'],
+      reason: '仅邮件、站内必达，由系统统一发送，个人不可修改'
     });
     expect(data.events.find(item => item.code === 'admin.announcement')).toMatchObject({
       userConfigurable: true,
@@ -123,5 +125,39 @@ describe('/events 序列化', () => {
       expect(Array.isArray(event.routes)).toBe(true);
     }
     expect(payload.events.find(item => item.code === 'user.deactivated').userConfigurable).toBe(false);
+  });
+
+  it('PUT /events：锁定事件也能保存飞书/Webhook 路由，不再按 defaultChannels 拦截', async () => {
+    await registerEventRoutes({});
+    const route = routes.find(item => item.method === 'PUT' && item.url === '/events/:code');
+    expect(route).toBeDefined();
+
+    let saved = null;
+    await route.handler(
+      {
+        params: { code: 'user.created' },
+        body: {
+          routes: [
+            {
+              channel: ['email', 'feishu', 'webhook'],
+              language: ['zh-CN'],
+              enabled: true,
+              autoExecute: true
+            }
+          ]
+        }
+      },
+      {
+        result: {
+          success: (_message, data) => (saved = data),
+          fail: message => {
+            throw new Error(message);
+          }
+        }
+      }
+    );
+
+    expect(saved).toBeTruthy();
+    expect(saved.code).toBe('user.created');
   });
 });

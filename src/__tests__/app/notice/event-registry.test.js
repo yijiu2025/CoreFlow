@@ -14,7 +14,7 @@ process.env.NODE_ENV = 'test';
 
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 
-const state = { rows: [] };
+const state = { rows: [], renameCalls: [] };
 
 jest.unstable_mockModule('../../../app/notice/dao/event-def.dao.js', () => ({
   default: {
@@ -25,6 +25,14 @@ jest.unstable_mockModule('../../../app/notice/dao/event-def.dao.js', () => ({
       if (existing) Object.assign(existing, payload);
       else state.rows.push({ ...payload });
       return state.rows.find(row => row.code === payload.code);
+    },
+    renameCode: async (from, to) => {
+      state.renameCalls.push([from, to]);
+      const row = state.rows.find(item => item.code === from);
+      if (!row) return false;
+      if (state.rows.some(item => item.code === to)) throw new Error(`事件码已被占用: ${to}`);
+      row.code = to;
+      return true;
     },
     disable: async code => {
       const row = state.rows.find(item => item.code === code);
@@ -65,6 +73,7 @@ function row(code, overrides = {}) {
 
 beforeEach(() => {
   state.rows = [];
+  state.renameCalls = [];
   registry.resetRegistryForTest();
 });
 
@@ -113,7 +122,7 @@ describe('动态事件注册表', () => {
 
     expect(registry.listVisibleEvents().some(event => event.code === 'user.created')).toBe(false);
     expect(constants.getEvent('user.created')?.label).toBe('用户创建');
-    expect(constants.getEvent('user.created')?.defaultChannels).toEqual(['email']);
+    expect(constants.getEvent('user.created')?.defaultChannels).toEqual(['email', 'inapp']);
   });
 
   it('校验拒绝非法事件码、未知渠道、重复变量', () => {
@@ -133,7 +142,7 @@ describe('动态事件注册表', () => {
     ).toThrow(/变量名重复/);
   });
 
-  it('保存后即时生效，且编辑时不允许改事件码', async () => {
+  it('保存后即时生效；任意事件可改码并级联（内置事件前端二次确认）', async () => {
     const saved = await registry.saveDefinition({
       code: 'manual.custom',
       label: '自定义公告',
@@ -147,9 +156,27 @@ describe('动态事件注册表', () => {
     expect(saved.code).toBe('manual.custom');
     expect(constants.getEvent('manual.custom')?.label).toBe('自定义公告');
     expect(constants.getEvent('manual.custom')?.variables[0].key).toBe('username');
-    await expect(registry.saveDefinition({ code: 'another.code', label: '改名' }, 'manual.custom')).rejects.toThrow(
-      /事件码不能修改/
+
+    // 自定义事件改码：DAO 收到级联请求，新码即时生效，旧码从注册表消失
+    const renamed = await registry.saveDefinition(
+      { code: 'manual.renamed', label: '自定义公告（改名）', defaultChannels: ['inapp'] },
+      'manual.custom'
     );
+    expect(renamed.code).toBe('manual.renamed');
+    expect(state.renameCalls).toEqual([['manual.custom', 'manual.renamed']]);
+    expect(constants.getEvent('manual.custom')).toBeUndefined();
+    expect(constants.getEvent('manual.renamed')?.label).toBe('自定义公告（改名）');
+
+    // 内置事件码也允许改（风险确认在前端弹窗做），同样走级联
+    const renamedBuiltin = await registry.saveDefinition(
+      { code: 'user.changed', label: '改名后的内置事件', defaultChannels: ['email'] },
+      'user.created'
+    );
+    expect(renamedBuiltin.code).toBe('user.changed');
+    expect(state.renameCalls).toEqual([
+      ['manual.custom', 'manual.renamed'],
+      ['user.created', 'user.changed']
+    ]);
   });
 
   it('删除自定义事件后 getEvent 不再返回它', async () => {

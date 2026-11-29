@@ -173,8 +173,9 @@ const NOTICE_EVENTS = [
     category: '用户个人类',
     // 必达：账号开通是用户必须知道的事，不受个人偏好与免打扰时段约束
     tier: 'critical',
-    // 锁定事件：仅邮件必达，系统统一发送，个人无权在偏好里开关或改渠道
-    defaultChannels: ['email'],
+    // 必达事件：系统统一发送、个人无权在偏好里开关或改渠道；
+    // 渠道不再锁死邮件——管理员可在事件路由表放开任意已接入渠道，无路由时用默认渠道兜底
+    defaultChannels: ['email', 'inapp'],
     userConfigurable: false,
     personalChannelsAllowed: false,
     variables: [
@@ -194,9 +195,9 @@ const NOTICE_EVENTS = [
     description: '用户授权具体应用时触发，发送该应用的欢迎邮件',
     trigger: 'auto',
     category: '用户个人类',
-    // 授权确认邮件属于账号必知信息，锁定为邮件、用户不可改
+    // 授权确认邮件属于账号必知信息，用户不可改；渠道由管理员在路由表决定
     tier: 'critical',
-    defaultChannels: ['email'],
+    defaultChannels: ['email', 'inapp'],
     userConfigurable: false,
     personalChannelsAllowed: false,
     variables: [
@@ -213,7 +214,7 @@ const NOTICE_EVENTS = [
     trigger: 'auto',
     category: '用户个人类',
     tier: 'critical',
-    defaultChannels: ['email'],
+    defaultChannels: ['email', 'inapp'],
     userConfigurable: false,
     personalChannelsAllowed: false,
     variables: [
@@ -228,7 +229,7 @@ const NOTICE_EVENTS = [
     trigger: 'auto',
     category: '用户个人类',
     tier: 'critical',
-    defaultChannels: ['email'],
+    defaultChannels: ['email', 'inapp'],
     userConfigurable: false,
     personalChannelsAllowed: false,
     variables: [

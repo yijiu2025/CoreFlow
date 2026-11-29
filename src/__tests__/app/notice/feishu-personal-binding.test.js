@@ -199,7 +199,7 @@ describe('buildDeliveries：个人绑定优先级与回落', () => {
     expect(deliveries.map(item => item.channel)).toEqual(['inapp', 'feishu']);
   });
 
-  it('既没有偏好记录也没有个人绑定时只剩站内；锁定事件仍走邮件', () => {
+  it('既没有偏好记录也没有个人绑定时只剩站内；锁定事件按默认渠道发邮件+站内', () => {
     expect(buildDeliveries({ event: getEvent('admin.announcement'), userIds: [1] }).map(item => item.channel)).toEqual([
       'inapp'
     ]);
@@ -209,7 +209,7 @@ describe('buildDeliveries：个人绑定优先级与回落', () => {
         userIds: [1],
         personalBindings: [{ userId: 1, channel: 'feishu', enabled: true }]
       }).map(item => item.channel)
-    ).toEqual(['email']);
+    ).toEqual(['email', 'inapp']);
   });
 
   it('停用的绑定不参与自动投递；有偏好无绑定时仍按偏好回落', () => {
@@ -306,13 +306,13 @@ describe('send：按收件人使用个人绑定', () => {
     }
   });
 
-  it('锁定事件即使有个人绑定也只发邮件', async () => {
+  it('锁定事件个人绑定不参与投递：默认仍发邮件+站内，不会改投飞书', async () => {
     const received = [];
     const { server, url } = await startServer(received);
     try {
       bind(1, 'feishu', url);
       const summary = await send({ eventCode: 'user.created', userIds: [1] });
-      expect(summary).toMatchObject({ total: 1, sent: 1 });
+      expect(summary).toMatchObject({ total: 2, sent: 2 });
       expect(state.emails).toHaveLength(1);
       expect(received).toHaveLength(0);
     } finally {

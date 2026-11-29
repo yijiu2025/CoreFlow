@@ -68,11 +68,11 @@ describe('迁移前 DAO（无批量绑定方法）', () => {
     expect(state.logs[0].channel).toBe('inapp');
   });
 
-  it('锁定事件仍只发邮件', async () => {
+  it('锁定事件按默认渠道发邮件+站内，不受 DAO 缺批量绑定方法影响', async () => {
     const summary = await send({ eventCode: 'user.created', userIds: [1] });
-    expect(summary).toMatchObject({ total: 1, sent: 1 });
+    expect(summary).toMatchObject({ total: 2, sent: 2 });
     expect(state.emails).toHaveLength(1);
-    expect(state.messages).toHaveLength(0);
+    expect(state.messages).toHaveLength(1);
   });
 
   it('飞书没有绑定时明确失败，不会因 DAO 缺方法而假成功', async () => {
