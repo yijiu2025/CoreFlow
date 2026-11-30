@@ -22,9 +22,12 @@
  */
 import { computed, ref } from 'vue';
 import { useMessagesStore } from '@/stores/messages';
+import { renderStoredNoticeBody } from '@/utils/notice-body';
 
 const messages = useMessagesStore();
 const current = computed(() => messages.popupQueue[0] || null);
+/** 正文兜底：历史 markdown 消息里的 ![图片](path) 补渲染成 <img>，新消息已是安全 HTML */
+const bodyHtml = computed(() => renderStoredNoticeBody(current.value?.body || '（无正文）'));
 
 /** 可选的稍后提醒时长（分钟） */
 const SNOOZE_OPTIONS = [5, 10, 30, 60];
@@ -55,7 +58,7 @@ const timeText = computed(() => {
           <span v-if="timeText" class="popup-card__time">{{ timeText }}</span>
         </header>
         <h2 class="popup-card__title">{{ current.title }}</h2>
-        <div class="popup-card__body" v-html="current.body || '（无正文）'"></div>
+        <div class="popup-card__body" v-html="bodyHtml"></div>
         <div v-if="current.images?.length" class="popup-card__images">
           <img v-for="(url, i) in current.images" :key="i" :src="url" :alt="`通知图片 ${i + 1}`" />
         </div>

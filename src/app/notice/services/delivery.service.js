@@ -28,7 +28,14 @@ import { isQuietNow, resolveEnabledChannels } from './preference.service.js';
 import { ensureLoaded } from './event-registry.service.js';
 import { filterRecipients as filterByRateLimit } from './rate-limit.service.js';
 import { injectTracking } from './tracking.service.js';
-import { escapeHtml, findForEvent, renderHtml, renderMarkdown, renderTemplate } from './template.service.js';
+import {
+  escapeHtml,
+  findForEvent,
+  renderHtml,
+  renderMarkdown,
+  renderMarkdownBody,
+  renderTemplate
+} from './template.service.js';
 import { sanitizeNoticeHtml } from '../utils/html-sanitize.js';
 import { resolveVariablesForUser } from './variable-resolver.service.js';
 import { sendWebhook } from './webhook.service.js';
@@ -304,9 +311,9 @@ function stripHtml(html) {
  * @param {number} entry.userId 收件人
  * @param {string} entry.eventCode 事件 code
  * @param {string} entry.subject 标题
- * @param {string} entry.body HTML 正文
- * @param {boolean} [entry.rawText] markdown 模板：正文是纯文本，不做 stripHtml
- * @param {boolean} [entry.htmlBody] html 模板：正文是白名单清洗后的安全 HTML
+ * @param {string} entry.body 模板正文（markdown 原文 / html 原文 / text）
+ * @param {boolean} [entry.rawText] markdown 模板：正文安全渲染成 HTML（图片语法→<img>），不做 stripHtml
+ * @param {boolean} [entry.htmlBody] html 模板：正文走白名单清洗后入库
  * @param {string[]} [entry.images] 图片 URL 数组
  * @returns {Promise<{ok: boolean, error?: string}>} 写入结果
  */
@@ -324,8 +331,9 @@ async function writeInAppMessage({
   expiresAt = null
 }) {
   try {
-    // 🔴 三种格式各走一条路径：markdown 保留纯文本、html 只存清洗后的安全 HTML、text 剥标签
-    const storedBody = rawText ? String(body ?? '') : htmlBody ? sanitizeNoticeHtml(body) : stripHtml(body);
+    // 🔴 三种格式各走一条路径：markdown 渲染成安全 HTML（图片语法→<img>，否则前端 v-html 只显示路径文本）、
+    //    html 只存清洗后的安全 HTML、text 剥标签。绝不存 markdown 原文。
+    const storedBody = htmlBody ? sanitizeNoticeHtml(body) : rawText ? renderMarkdownBody(body) : stripHtml(body);
     await noticeCenterDao.createMessage({
       userId,
       eventCode,

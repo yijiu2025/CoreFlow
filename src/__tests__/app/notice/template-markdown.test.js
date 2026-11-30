@@ -184,10 +184,12 @@ describe('renderMarkdown：安全渲染', () => {
 });
 
 describe('send：markdown 模板的渠道差异', () => {
-  it('邮件正文是安全 HTML，站内正文仍是纯文本', async () => {
+  it('邮件与站内正文都渲染成安全 HTML，站内图片语法变成 img', async () => {
     state.autoTemplate = {
       subject: '【{{title}}】',
-      body: '# {{title}}\n<script>alert(1)</script>\n[链接](https://ok.example)',
+      body:
+        '# {{title}}\n<script>alert(1)</script>\n' +
+        '![通知图片](/notice/images/u/1/img-9c1cbc41314a2378.jpg)\n[链接](https://ok.example)',
       format: 'markdown',
       variables: ['title'],
       variableDefs: [{ key: 'title' }]
@@ -201,10 +203,15 @@ describe('send：markdown 模板的渠道差异', () => {
     });
 
     expect(summary).toMatchObject({ total: 2, sent: 2, failed: 0 });
+    // 邮件：安全 HTML + 图片绝对地址
     expect(state.emails[0].body).toContain('<h1>维护</h1>');
     expect(state.emails[0].body).toContain('&lt;script&gt;');
     expect(state.emails[0].body).not.toContain('<script>');
-    expect(state.messages[0].body).toContain('# 维护');
-    expect(state.messages[0].body).not.toContain('<h1>');
+    // 站内：同样渲染成安全 HTML，图片语法 → <img>，绝不能只显示路径文本
+    expect(state.messages[0].body).toContain('<h1>维护</h1>');
+    expect(state.messages[0].body).toContain('&lt;script&gt;');
+    expect(state.messages[0].body).not.toContain('<script>');
+    expect(state.messages[0].body).toContain('<img src="/notice/images/u/1/img-9c1cbc41314a2378.jpg"');
+    expect(state.messages[0].body).not.toContain('![通知图片]');
   });
 });

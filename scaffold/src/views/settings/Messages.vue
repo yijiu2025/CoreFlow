@@ -29,6 +29,7 @@ import PersonalPage from '@/components/business/PersonalPage.vue';
 import { useToastStore } from '@/stores/toast';
 import { useMessagesStore } from '@/stores/messages';
 import { useConfirmStore } from '@/stores/confirm';
+import { renderStoredNoticeBody } from '@/utils/notice-body';
 
 const toast = useToastStore();
 /** 顶栏未读圆点：本页是未读数的"修改方"，改完要同步过去，否则要等一个轮询周期 */
@@ -629,7 +630,7 @@ watch(unread, value => messagesStore.setUnread(value));
                 <span class="msg__time mono">{{ when(row.createdAt) }}</span>
               </button>
             </div>
-            <div v-if="expandedId === row.id" class="msg__body" v-html="row.body || '（无正文）'"></div>
+            <div v-if="expandedId === row.id" class="msg__body" v-html="renderStoredNoticeBody(row.body) || '（无正文）'"></div>
             <div v-if="expandedId === row.id && row.images?.length" class="msg__images">
               <img v-for="(url, i) in row.images" :key="i" :src="url" :alt="`通知图片 ${i + 1}`" />
             </div>

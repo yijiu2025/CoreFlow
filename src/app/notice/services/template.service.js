@@ -286,7 +286,7 @@ function markdownToHtml(escaped) {
  *
  * 与 renderHtml 的关键差别：这里先转义整篇文本再套 Markdown 标记，
  * 所以模板作者写的原始 HTML、以及 payload 里的用户内容都进不了标签位置。
- * 站内信不用本函数 —— 它只展示纯文本（见 delivery.service 的 stripHtml 路径）。
+ * 邮件正文用本函数；站内正文用 renderMarkdownBody（变量已由上层替换，避免重复替换报错）。
  *
  * @param {string} text 模板文本
  * @param {object} payload 变量值
@@ -301,6 +301,21 @@ function renderMarkdown(text, payload = {}) {
     return escapeHtml(payload[name]);
   });
   return markdownToHtml(escaped);
+}
+
+/**
+ * 已替换变量的 Markdown 原文 → 安全 HTML（不再做变量替换）
+ *
+ * 站内存库专用：body 里的 {{变量}} 已由上层 renderTemplate 填好，
+ * 这里只负责把 Markdown 语法安全渲染成 HTML（图片语法 → <img>）。
+ * 不能再走 renderMarkdown——它会把正文里残留的 {{...}} 当占位符，
+ * 一旦用户内容里真有这种字面量就会抛「模板变量缺失」，整条站内投递失败。
+ *
+ * @param {string} text 已替换变量的 Markdown 原文
+ * @returns {string} 安全 HTML
+ */
+function renderMarkdownBody(text) {
+  return markdownToHtml(escapeHtml(text));
 }
 
 /**
@@ -675,6 +690,7 @@ export {
   renderTemplate,
   renderHtml,
   renderMarkdown,
+  renderMarkdownBody,
   normalizeVariableDefs,
   variableDefsFromVariables,
   analyzeTemplate,
