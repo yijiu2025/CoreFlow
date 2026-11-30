@@ -25,7 +25,7 @@ const templateBodySchema = {
     name: { type: 'string', minLength: 1, maxLength: 64 },
     subject: { type: ['string', 'null'], maxLength: 200 },
     body: { type: 'string', minLength: 1 },
-    format: { type: 'string', enum: ['text', 'markdown'] },
+    format: { type: 'string', enum: ['text', 'markdown', 'html'] },
     variableDefs: {
       type: ['array', 'null'],
       maxItems: 50,

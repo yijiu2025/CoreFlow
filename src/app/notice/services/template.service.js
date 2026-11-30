@@ -332,7 +332,7 @@ function normalizeTemplatePayload(payload, { isCreate = false, strictVariables =
 
   if (payload.format !== undefined) {
     const format = String(payload.format);
-    if (!['text', 'markdown'].includes(format)) throw new Error('format 只能是 text 或 markdown');
+    if (!['text', 'markdown', 'html'].includes(format)) throw new Error('format 只能是 text、markdown 或 html');
     result.format = format;
   }
 
@@ -620,7 +620,7 @@ async function findForEvent(eventCode, channel, language = 'zh-CN') {
   return {
     subject: template.subject,
     body: template.body,
-    format: template.format === 'markdown' ? 'markdown' : 'text',
+    format: ['markdown', 'html'].includes(template.format) ? template.format : 'text',
     variableDefs,
     variables: variableDefs.length
       ? variableDefs.map(def => def.key)

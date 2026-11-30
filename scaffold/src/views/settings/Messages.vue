@@ -629,7 +629,7 @@ watch(unread, value => messagesStore.setUnread(value));
                 <span class="msg__time mono">{{ when(row.createdAt) }}</span>
               </button>
             </div>
-            <pre v-if="expandedId === row.id" class="msg__body">{{ row.body || '（无正文）' }}</pre>
+            <div v-if="expandedId === row.id" class="msg__body" v-html="row.body || '（无正文）'"></div>
             <div v-if="expandedId === row.id && row.images?.length" class="msg__images">
               <img v-for="(url, i) in row.images" :key="i" :src="url" :alt="`通知图片 ${i + 1}`" />
             </div>

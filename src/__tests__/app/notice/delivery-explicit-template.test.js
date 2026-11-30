@@ -61,8 +61,8 @@ jest.unstable_mockModule('../../../app/notice/dao/notice-center.dao.js', () => (
 const { send } = await import('../../../app/notice/services/delivery.service.js');
 
 /** 造一行 Sequelize 形状的纯内容模板 */
-function addTemplate({ id, name, subject = '', body = '<p>正文</p>', enabled = true }) {
-  const plain = { id, name, subject, body, variables: [], enabled };
+function addTemplate({ id, name, subject = '', body = '<p>正文</p>', enabled = true, format = 'text' }) {
+  const plain = { id, name, subject, body, variables: [], enabled, format };
   state.templates.set(id, { ...plain, get: () => plain });
 }
 
@@ -75,6 +75,38 @@ beforeEach(() => {
   state.messages = [];
   state.logs = [];
   state.emails = [];
+});
+
+describe('html 模板：邮件原样、站内白名单清洗', () => {
+  it('html 模板投递：站内只存清洗后的安全 HTML，邮件保留原样', async () => {
+    addTemplate({
+      id: 9,
+      name: 'HTML 公告',
+      subject: '公告',
+      format: 'html',
+      body: '<h2>维护通知</h2><script>alert(1)</script><p onclick="bad()">正文</p>'
+    });
+
+    const summary = await send({
+      eventCode: 'admin.announcement',
+      userIds: [1],
+      payload: {},
+      templateId: 9,
+      channels: ['inapp', 'email']
+    });
+
+    expect(summary).toMatchObject({ total: 2, sent: 2, failed: 0 });
+
+    const inapp = state.messages[0];
+    expect(inapp.body).toContain('<h2>维护通知</h2>');
+    expect(inapp.body).toContain('正文');
+    expect(inapp.body).not.toContain('alert(1)');
+    expect(inapp.body).not.toContain('<script');
+    expect(inapp.body).not.toContain('onclick');
+
+    const email = state.emails[0];
+    expect(email.body).toContain('<h2>维护通知</h2>');
+  });
 });
 
 describe('手选模板：只决定正文，渠道由显式 channels 决定', () => {

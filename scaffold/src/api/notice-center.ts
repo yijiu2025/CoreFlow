@@ -157,7 +157,7 @@ export interface NoticeVariableCatalog {
 }
 
 /** 正文格式（markdown 在站内以纯文本回退展示，不注入 HTML） */
-export type NoticeTemplateFormat = 'text' | 'markdown';
+export type NoticeTemplateFormat = 'text' | 'markdown' | 'html';
 
 /** 通知模板（纯内容：不绑定事件码、不绑定渠道；映射见 NoticeEventRoute） */
 export interface NoticeTemplate {

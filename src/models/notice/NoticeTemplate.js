@@ -92,7 +92,8 @@ const defineNoticeTemplate = (sequelize, DataTypes) => {
         type: DataTypes.STRING(8),
         allowNull: false,
         defaultValue: 'text',
-        comment: '正文格式：text（纯文本/HTML 转义） | markdown（邮件正文安全渲染）'
+        comment:
+          '正文格式：text（纯文本/HTML 转义） | markdown（邮件正文安全渲染） | html（邮件原样，站内白名单清洗后 v-html）'
       },
       variableDefs: {
         type: DataTypes.TEXT,

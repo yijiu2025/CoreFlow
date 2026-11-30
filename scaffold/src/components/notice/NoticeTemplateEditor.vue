@@ -41,6 +41,7 @@ import {
   substituteNoticeVariables,
   type NoticeVariableDef
 } from '@/utils/notice-markdown';
+import { sanitizeNoticeHtml } from '@/utils/notice-html';
 import {
   listNoticeTemplateVersions,
   reviewNoticeTemplate,
@@ -169,7 +170,7 @@ function initForm(): void {
   form.subject = template?.subject || '';
   form.body = template?.body || '';
   form.enabled = template?.enabled ?? true;
-  form.format = template?.format === 'markdown' ? 'markdown' : 'text';
+  form.format = template?.format === 'markdown' || template?.format === 'html' ? template.format : 'text';
   form.language = template?.language || 'zh-CN';
   form.status = template?.status || 'draft';
   form.version = template?.version || 1;
@@ -412,10 +413,12 @@ const previewSubject = computed(() => {
   return subject || '（标题留空，其他渠道不显示）';
 });
 
-/** v-html 的唯一入口：两个渲染函数都先转义，输出只有白名单标签 */
+/** v-html 的唯一入口：markdown 走白名单渲染器，html 走白名单清洗，纯文本只转义 */
 const previewHtml = computed(() => {
   const filled = substituteNoticeVariables(form.body, sampleDefs.value);
-  return form.format === 'markdown' ? renderNoticeMarkdown(filled) : renderNoticePlainText(filled);
+  if (form.format === 'markdown') return renderNoticeMarkdown(filled);
+  if (form.format === 'html') return sanitizeNoticeHtml(filled);
+  return renderNoticePlainText(filled);
 });
 
 /* ── 保存 ───────────────────────────────────────────────── */
@@ -520,7 +523,7 @@ async function doRollback(version: number): Promise<void> {
     form.name = updated.name;
     form.subject = updated.subject || '';
     form.body = updated.body;
-    form.format = updated.format === 'markdown' ? 'markdown' : 'text';
+    form.format = updated.format === 'markdown' || updated.format === 'html' ? updated.format : 'text';
     form.language = updated.language || 'zh-CN';
     form.status = updated.status || 'pending';
     form.version = updated.version || form.version + 1;
@@ -592,8 +595,16 @@ async function doRollback(version: number): Promise<void> {
                   >
                     Markdown
                   </button>
+                  <button
+                    type="button"
+                    :class="{ 'is-on': form.format === 'html' }"
+                    :aria-pressed="form.format === 'html'"
+                    @click="form.format = 'html'"
+                  >
+                    HTML
+                  </button>
                 </div>
-                <span class="field__hint">Markdown 支持标题、列表和链接；纯文本按原文发送。</span>
+                <span class="field__hint">Markdown 支持标题、列表和链接；HTML 邮件原样发送、站内自动清洗危险标签；纯文本按原文发送。</span>
               </div>
 
               <div class="field">
@@ -657,7 +668,7 @@ async function doRollback(version: number): Promise<void> {
           <aside class="tpl-editor__preview">
             <header class="tpl-editor__preview-head">
               <span><Eye :size="15" /> 实时预览</span>
-              <span class="tag tag--info">{{ form.format === 'markdown' ? 'Markdown' : '纯文本' }}</span>
+              <span class="tag tag--info">{{ form.format === 'markdown' ? 'Markdown' : form.format === 'html' ? 'HTML' : '纯文本' }}</span>
             </header>
             <div class="tpl-editor__preview-card">
               <strong>{{ previewSubject }}</strong>

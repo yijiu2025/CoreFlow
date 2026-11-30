@@ -29,6 +29,7 @@ import { ensureLoaded } from './event-registry.service.js';
 import { filterRecipients as filterByRateLimit } from './rate-limit.service.js';
 import { injectTracking } from './tracking.service.js';
 import { escapeHtml, findForEvent, renderHtml, renderMarkdown, renderTemplate } from './template.service.js';
+import { sanitizeNoticeHtml } from '../utils/html-sanitize.js';
 import { resolveVariablesForUser } from './variable-resolver.service.js';
 import { sendWebhook } from './webhook.service.js';
 import { sendFeishu } from './feishu.service.js';
@@ -304,6 +305,8 @@ function stripHtml(html) {
  * @param {string} entry.eventCode 事件 code
  * @param {string} entry.subject 标题
  * @param {string} entry.body HTML 正文
+ * @param {boolean} [entry.rawText] markdown 模板：正文是纯文本，不做 stripHtml
+ * @param {boolean} [entry.htmlBody] html 模板：正文是白名单清洗后的安全 HTML
  * @param {string[]} [entry.images] 图片 URL 数组
  * @returns {Promise<{ok: boolean, error?: string}>} 写入结果
  */
@@ -316,16 +319,18 @@ async function writeInAppMessage({
   images = [],
   batchId = null,
   rawText = false,
+  htmlBody = false,
   cardActions = [],
   expiresAt = null
 }) {
   try {
+    // 🔴 三种格式各走一条路径：markdown 保留纯文本、html 只存清洗后的安全 HTML、text 剥标签
+    const storedBody = rawText ? String(body ?? '') : htmlBody ? sanitizeNoticeHtml(body) : stripHtml(body);
     await noticeCenterDao.createMessage({
       userId,
       eventCode,
       title: subject || '通知',
-      // markdown 模板的 body 已经是纯文本，再 stripHtml 会把用户写的 "<x>" 吃掉
-      body: rawText ? String(body ?? '') : stripHtml(body),
+      body: storedBody,
       forcePopup,
       images,
       batchId,
@@ -722,6 +727,7 @@ async function send({
 
   /** 当前这一路是否用 markdown 模板（站内正文保留原文标记，不再剥 HTML） */
   let isMarkdown;
+  let isHtml;
 
   // Webhook 配置按需加载：只在真有 webhook 投递时读，失败也不影响其它渠道
   let webhookConfigLoaded = false;
@@ -877,16 +883,17 @@ async function send({
           }
           const template = overrideTemplate ? templateCache.get('override') : templateCache.get(delivery.channel);
           isMarkdown = Boolean(template && template.format === 'markdown');
+          isHtml = Boolean(template && template.format === 'html');
           message = template
             ? {
                 subject: renderTemplate(template.subject || '', renderPayload) || `[${event.label}]`,
-                // 站内正文永远是纯文本：markdown 模板也只做变量替换，不生成任何标签
+                // 站内正文：markdown 是纯文本；html/text 走变量转义，html 的标签由 writeInAppMessage 清洗
                 body: isMarkdown
                   ? renderTemplate(template.body, renderPayload)
                   : renderHtml(template.body, renderPayload)
               }
             : fallbackMessage(event, renderPayload);
-          // 邮件正文走安全渲染（markdown 模板 → HTML；普通模板沿用 renderHtml）
+          // 邮件正文：markdown → 安全 HTML；html → 原样（管理员可信）；text → 变量转义后的文本
           const renderedBody = isMarkdown && template ? renderMarkdown(template.body, renderPayload) : message.body;
           // 邮件客户端不认相对路径，只有非站内渠道才把图片拼成绝对地址内嵌到正文
           sendBody =
@@ -932,6 +939,7 @@ async function send({
                 images: safeImages,
                 batchId: summary.batchId,
                 rawText: isMarkdown,
+                htmlBody: isHtml,
                 cardActions: safeCardActions,
                 expiresAt
               })

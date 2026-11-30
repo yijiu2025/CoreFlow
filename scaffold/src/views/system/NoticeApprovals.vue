@@ -8,6 +8,7 @@ import { useConfirmStore } from '@/stores/confirm';
 import { useToastStore } from '@/stores/toast';
 import { useAuthStore } from '@/stores/auth';
 import { renderNoticeMarkdown, renderNoticePlainText } from '@/utils/notice-markdown';
+import { sanitizeNoticeHtml } from '@/utils/notice-html';
 
 const confirm = useConfirmStore();
 const toast = useToastStore();
@@ -24,9 +25,9 @@ const previewTemplate = ref<NoticeTemplateApprovalRow | null>(null);
 const showTemplateSource = ref(false);
 const previewTemplateHtml = computed(() => {
   if (!previewTemplate.value) return '';
-  return previewTemplate.value.format === 'markdown'
-    ? renderNoticeMarkdown(previewTemplate.value.body)
-    : renderNoticePlainText(previewTemplate.value.body);
+  if (previewTemplate.value.format === 'markdown') return renderNoticeMarkdown(previewTemplate.value.body);
+  if (previewTemplate.value.format === 'html') return sanitizeNoticeHtml(previewTemplate.value.body);
+  return renderNoticePlainText(previewTemplate.value.body);
 });
 const previewVariables = computed(() => [...new Set(previewTemplate.value?.body.match(/\{\{\s*[\w.]+\s*\}\}/g) || [])]);
 const pendingCount = computed(() => batches.value.length + templates.value.length);

@@ -116,8 +116,20 @@ describe('变量声明校验', () => {
 
   it('format 非法时报错', async () => {
     await expect(
-      templateService.create({ code: 'md.bad', name: 'bad', channel: 'email', body: 'x', format: 'html' })
-    ).rejects.toThrow('format 只能是 text 或 markdown');
+      templateService.create({ code: 'md.bad', name: 'bad', channel: 'email', body: 'x', format: 'docx' })
+    ).rejects.toThrow('format 只能是 text、markdown 或 html');
+  });
+
+  it('html 是合法格式，按原文保存', async () => {
+    const created = await templateService.create({
+      code: 'md.html',
+      name: 'html 模板',
+      channel: 'email',
+      body: '<p>你好</p>',
+      format: 'html'
+    });
+    expect(created.format).toBe('html');
+    expect(created.body).toBe('<p>你好</p>');
   });
 });
 

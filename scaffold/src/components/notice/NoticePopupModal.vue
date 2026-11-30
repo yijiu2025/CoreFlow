@@ -14,7 +14,8 @@
  * 到期前强弹列表会自动过滤它，不会下个轮询就再弹一次。
  *
  * === 安全 ===
- * 正文是后端剥离 HTML 后的纯文本，这里用插值渲染，不接 v-html。
+ * 正文由后端按模板格式处理：text/markdown 存纯文本，html 模板存**白名单清洗后**的安全 HTML。
+ * 库里的内容已经过滤掉 script、on 事件属性、javascript 协议等，这里才敢用 v-html。
  *
  * @author yijiu2025
  * @since 2026-11-22
@@ -54,7 +55,7 @@ const timeText = computed(() => {
           <span v-if="timeText" class="popup-card__time">{{ timeText }}</span>
         </header>
         <h2 class="popup-card__title">{{ current.title }}</h2>
-        <p class="popup-card__body">{{ current.body || '（无正文）' }}</p>
+        <div class="popup-card__body" v-html="current.body || '（无正文）'"></div>
         <div v-if="current.images?.length" class="popup-card__images">
           <img v-for="(url, i) in current.images" :key="i" :src="url" :alt="`通知图片 ${i + 1}`" />
         </div>
