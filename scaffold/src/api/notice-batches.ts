@@ -57,7 +57,8 @@ export interface NoticeBatchRow {
   /** direct = 直接发送；draft/schedule = 草稿或定时任务 */
   source: 'direct' | 'draft' | 'schedule';
   scheduledAt: string | null;
-  createdBy: number | null;
+  /** 对外 uid；内部数字主键不出现在出参 */
+  createdByUid: string | null;
   /** 发送人用户名；后端关联用户表补齐，查不到时为空串 */
   createdByName: string;
   config: NoticeSendConfig;
@@ -71,7 +72,7 @@ export interface NoticeBatchRow {
 
 /** 已读回执行 */
 export interface NoticeReceiptRow {
-  userId: number;
+  userUid: string | null;
   username: string;
   readAt: string | null;
   forcePopup: boolean;
@@ -161,15 +162,18 @@ export interface NoticeBatchApprovalRow {
   status: NoticeApprovalStatus;
   reason: string | null;
   reviewNote: string | null;
-  requestedBy: number | null;
-  reviewedBy: number | null;
+  requestedByUid: string | null;
+  requestedByName: string;
+  reviewedByUid: string | null;
+  reviewedByName: string;
   eventCode: string;
   source: string;
   batch: {
     id: number;
     status: NoticeBatchStatus;
     scheduledAt: string | null;
-    createdBy: number | null;
+    createdByUid: string | null;
+    createdByName: string;
     config: NoticeSendConfig;
     templatePreview: Pick<NoticeTemplateApprovalRow, 'id' | 'name' | 'subject' | 'body' | 'format'> | null;
     summary: NoticeBatchSummary;
@@ -189,7 +193,11 @@ export interface NoticeTemplateApprovalRow {
   version: number;
   status: 'draft' | 'pending' | 'published' | 'rejected';
   reviewNote: string | null;
-  reviewedBy: number | null;
+  /** 提交者（来自提交时的版本快照）与审批者，只对外暴露 uid + 姓名 */
+  submittedByUid: string | null;
+  submittedByName: string;
+  reviewedByUid: string | null;
+  reviewedByName: string;
   submittedAt: string | null;
   publishedAt: string | null;
   createdAt: string;
@@ -264,11 +272,13 @@ export interface NoticeSchedule {
   maxRuns: number | null;
   endAt: string | null;
   approvalStatus: NoticeScheduleApprovalStatus;
-  approvedBy: number | null;
+  approvedByUid: string | null;
+  approvedByName: string;
   approvedAt: string | null;
   approvalNote: string | null;
   config: NoticeSendConfig;
-  createdBy: number | null;
+  createdByUid: string | null;
+  createdByName: string;
   createdAt: string;
 }
 

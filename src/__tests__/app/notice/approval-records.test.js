@@ -16,6 +16,7 @@ const state = {
   approvals: [],
   batches: [],
   templates: [],
+  versions: [],
   approvalQuery: null,
   templateQuery: null,
   batchQueries: []
@@ -56,6 +57,11 @@ jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => ({
           if (where.id) return state.batches.filter(row => where.id.includes(row.id));
           return [];
         }
+      };
+    }
+    if (name.includes('NoticeTemplateVersion')) {
+      return {
+        findAll: async ({ where }) => state.versions.filter(version => where.templateId.includes(version.templateId))
       };
     }
     if (name.includes('NoticeTemplate')) {
@@ -152,6 +158,7 @@ beforeEach(() => {
   state.approvalQuery = null;
   state.templateQuery = null;
   state.batchQueries = [];
+  state.versions = [{ templateId: 5, version: 2, createdBy: 3 }];
 });
 
 describe('批次审批记录查询', () => {
@@ -210,6 +217,7 @@ describe('模板审批记录查询', () => {
       status: 'published',
       reviewNote: '文案确认',
       reviewedBy: 2,
+      submittedBy: 3,
       publishedAt: '2026-11-23T10:00:00Z'
     });
   });

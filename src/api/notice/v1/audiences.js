@@ -9,6 +9,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { NOTICE_PERMISSIONS } from '../../../app/notice/permission/index.js';
 import * as audienceService from '../../../app/notice/services/audience.service.js';
+import { toPublicUserIds } from '../../../app/notice/dao/user-identity.dao.js';
 
 /** 筛选条件形状（与发送页的部门/角色/关键词筛选一致） */
 const filterSchema = {
@@ -48,7 +49,7 @@ async function registerAudienceRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const rows = await audienceService.list();
-        return reply.result.success('获取成功', { rows });
+        return ok(reply, '获取成功', { rows });
       } catch (err) {
         // 治理表未迁移时给空清单 + 明确原因，别让整个管理页 500
         return reply.result.fail(err?.message || '人群包加载失败', { rows: [] });
@@ -77,7 +78,7 @@ async function registerAudienceRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const row = await audienceService.save({ ...request.body, createdBy: operatorId(request) });
-        return reply.result.success('已保存', row);
+        return ok(reply, '已保存', row);
       } catch (err) {
         return reply.result.fail(err.message || '保存失败');
       }
@@ -105,7 +106,7 @@ async function registerAudienceRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const row = await audienceService.save({ ...request.body, id: request.params.id });
-        return reply.result.success('已保存', row);
+        return ok(reply, '已保存', row);
       } catch (err) {
         return reply.result.fail(err.message || '保存失败');
       }
@@ -124,7 +125,7 @@ async function registerAudienceRoutes(fastify) {
     },
     handler: async (request, reply) => {
       const removed = await audienceService.remove(request.params.id);
-      return reply.result.success(removed ? '已删除' : '人群包不存在', { removed });
+      return ok(reply, removed ? '已删除' : '人群包不存在', { removed });
     }
   });
 
@@ -144,12 +145,17 @@ async function registerAudienceRoutes(fastify) {
         const audience = rows.find(row => Number(row.id) === Number(request.params.id));
         if (!audience) return reply.result.fail('人群包不存在');
         const userIds = await audienceService.resolveRecipients(audience.filter);
-        return reply.result.success('解析成功', { userIds, total: userIds.length });
+        return ok(reply, '解析成功', { userIds, total: userIds.length });
       } catch (err) {
         return reply.result.fail(err.message || '解析失败');
       }
     }
   });
+}
+
+/** 统一出参：数字用户主键 → uid + 姓名，绝不把 User.id 送到前端 */
+async function ok(reply, message, data) {
+  return reply.result.success(message, await toPublicUserIds(data));
 }
 
 export default registerAudienceRoutes;

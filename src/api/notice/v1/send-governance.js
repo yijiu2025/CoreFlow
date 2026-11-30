@@ -21,6 +21,7 @@ import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { NOTICE_PERMISSIONS } from '../../../app/notice/permission/index.js';
 import * as sendGovernanceService from '../../../app/notice/services/send-governance.service.js';
 import * as scheduleService from '../../../app/notice/services/schedule.service.js';
+import { toPublicUserIds } from '../../../app/notice/dao/user-identity.dao.js';
 
 /** 发送配置形状（与 delivery.service.send 对齐） */
 const batchConfigSchema = {
@@ -131,7 +132,7 @@ async function registerSendGovernanceRoutes(fastify) {
         const batch = await sendGovernanceService.createDraft(request.body.config, operatorId(request), {
           bypassApproval: isSuperadmin(request)
         });
-        return reply.result.success('已保存草稿', { batch });
+        return ok(reply, '已保存草稿', { batch });
       } catch (err) {
         return fail(reply, err);
       }
@@ -154,7 +155,7 @@ async function registerSendGovernanceRoutes(fastify) {
         const batch = await sendGovernanceService.updateDraft(request.params.id, request.body.config, {
           bypassApproval: isSuperadmin(request)
         });
-        return reply.result.success('草稿已更新', { batch });
+        return ok(reply, '草稿已更新', { batch });
       } catch (err) {
         return fail(reply, err);
       }
@@ -186,7 +187,7 @@ async function registerSendGovernanceRoutes(fastify) {
           operatorId(request),
           { bypassApproval: isSuperadmin(request) }
         );
-        return reply.result.success('已创建定时任务', { batch });
+        return ok(reply, '已创建定时任务', { batch });
       } catch (err) {
         return fail(reply, err);
       }
@@ -228,7 +229,7 @@ async function registerSendGovernanceRoutes(fastify) {
     handler: async (request, reply) => {
       const { status, sortBy = 'createdAt', sortOrder = 'desc', pageNum = 1, pageSize = 20 } = request.query;
       const data = await sendGovernanceService.listBatches({ status, sortBy, sortOrder, pageNum, pageSize });
-      return reply.result.success('获取成功', data);
+      return ok(reply, '获取成功', data);
     }
   });
 
@@ -246,7 +247,7 @@ async function registerSendGovernanceRoutes(fastify) {
       try {
         const origin = `${request.protocol || 'http'}://${request.headers.host || ''}`;
         const batch = await sendGovernanceService.sendBatch(request.params.id, { origin });
-        return reply.result.success('已发送', { batch });
+        return ok(reply, '已发送', { batch });
       } catch (err) {
         return fail(reply, err);
       }
@@ -267,7 +268,7 @@ async function registerSendGovernanceRoutes(fastify) {
       try {
         const origin = `${request.protocol || 'http'}://${request.headers.host || ''}`;
         const batch = await sendGovernanceService.retryBatch(request.params.id, { origin });
-        return reply.result.success('已重发', { batch });
+        return ok(reply, '已重发', { batch });
       } catch (err) {
         return fail(reply, err);
       }
@@ -287,7 +288,7 @@ async function registerSendGovernanceRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const batch = await sendGovernanceService.recallBatch(request.params.id);
-        return reply.result.success('已撤回', { batch });
+        return ok(reply, '已撤回', { batch });
       } catch (err) {
         return fail(reply, err);
       }
@@ -320,7 +321,7 @@ async function registerSendGovernanceRoutes(fastify) {
           reviewedBy: operatorId(request),
           allowSelfApproval: isSuperadmin(request)
         });
-        return reply.result.success(request.body?.approved === false ? '已驳回' : '已审批通过', { batch });
+        return ok(reply, request.body?.approved === false ? '已驳回' : '已审批通过', { batch });
       } catch (err) {
         return fail(reply, err);
       }
@@ -354,7 +355,7 @@ async function registerSendGovernanceRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const data = await sendGovernanceService.listApprovals(request.query);
-        return reply.result.success('获取成功', data);
+        return ok(reply, '获取成功', data);
       } catch (err) {
         return fail(reply, err);
       }
@@ -374,7 +375,7 @@ async function registerSendGovernanceRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const data = await sendGovernanceService.getReceipts(request.params.id);
-        return reply.result.success('获取成功', data);
+        return ok(reply, '获取成功', data);
       } catch (err) {
         return fail(reply, err);
       }
@@ -400,7 +401,7 @@ async function registerSendGovernanceRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const data = await sendGovernanceService.getStats(request.query);
-        return reply.result.success('获取成功', data);
+        return ok(reply, '获取成功', data);
       } catch (err) {
         return fail(reply, err);
       }
@@ -432,7 +433,7 @@ async function registerSendGovernanceRoutes(fastify) {
     },
     handler: async (request, reply) => {
       const data = await scheduleService.list(request.query);
-      return reply.result.success('获取成功', data);
+      return ok(reply, '获取成功', data);
     }
   });
 
@@ -449,7 +450,7 @@ async function registerSendGovernanceRoutes(fastify) {
         const schedule = await scheduleService.create(request.body, operatorId(request), {
           bypassApproval: isSuperadmin(request)
         });
-        return reply.result.success('已创建定时任务', { schedule });
+        return ok(reply, '已创建定时任务', { schedule });
       } catch (err) {
         return fail(reply, err);
       }
@@ -476,7 +477,7 @@ async function registerSendGovernanceRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const data = await scheduleService.detail(request.params.id, request.query || {});
-        return reply.result.success('获取成功', data);
+        return ok(reply, '获取成功', data);
       } catch (err) {
         return fail(reply, err);
       }
@@ -503,7 +504,7 @@ async function registerSendGovernanceRoutes(fastify) {
           reviewedBy: operatorId(request),
           allowSelfApproval: isSuperadmin(request)
         });
-        return reply.result.success(request.body?.approved === false ? '已驳回定时任务' : '已审批通过', { schedule });
+        return ok(reply, request.body?.approved === false ? '已驳回定时任务' : '已审批通过', { schedule });
       } catch (err) {
         return fail(reply, err);
       }
@@ -528,13 +529,18 @@ async function registerSendGovernanceRoutes(fastify) {
       handler: async (request, reply) => {
         try {
           const schedule = await scheduleService[action](request.params.id);
-          return reply.result.success(`已${label}定时任务`, { schedule });
+          return ok(reply, `已${label}定时任务`, { schedule });
         } catch (err) {
           return fail(reply, err);
         }
       }
     });
   }
+}
+
+/** 统一出参：数字用户主键 → uid + 姓名，绝不把 User.id 送到前端 */
+async function ok(reply, message, data) {
+  return reply.result.success(message, await toPublicUserIds(data));
 }
 
 export default registerSendGovernanceRoutes;

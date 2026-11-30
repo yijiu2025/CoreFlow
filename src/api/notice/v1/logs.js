@@ -15,6 +15,7 @@ import { NOTICE_PERMISSIONS } from '../../../app/notice/permission/index.js';
 import noticeCenterDao from '../../../app/notice/dao/notice-center.dao.js';
 import { getChannel, getEvent } from '../../../app/notice/constants.js';
 import { ensureLoaded } from '../../../app/notice/services/event-registry.service.js';
+import { toPublicUserIds } from '../../../app/notice/dao/user-identity.dao.js';
 
 /** 允许筛选的投递状态（与模型注释一致） */
 const LOG_STATUSES = ['sent', 'failed'];
@@ -102,9 +103,14 @@ async function registerLogRoutes(fastify) {
         };
       });
 
-      return reply.result.success('获取成功', { rows: data, total, pageNum, pageSize });
+      return ok(reply, '获取成功', { rows: data, total, pageNum, pageSize });
     }
   });
+}
+
+/** 统一出参：数字用户主键 → uid + 姓名，绝不把 User.id 送到前端 */
+async function ok(reply, message, data) {
+  return reply.result.success(message, await toPublicUserIds(data));
 }
 
 export default registerLogRoutes;

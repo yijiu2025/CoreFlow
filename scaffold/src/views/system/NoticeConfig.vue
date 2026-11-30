@@ -4162,7 +4162,7 @@ onMounted(async () => {
               <div><span>发送渠道</span><strong>{{ channelLabels(selectedBatch.config.channels || []) || '按事件路由' }}</strong></div>
               <div><span>接收范围</span><strong>{{ selectedBatch.config.allUsers ? '全体正常用户' : `${selectedBatch.config.userIds?.length || 0} 位指定用户` }}</strong></div>
               <div><span>内容模板</span><strong>{{ selectedBatch.config.templateId ? `模板 #${selectedBatch.config.templateId}` : '兜底正文' }}</strong></div>
-              <div><span>操作人</span><strong>{{ selectedBatch.createdByName || (selectedBatch.createdBy ? `#${selectedBatch.createdBy}` : '系统触发') }}</strong></div>
+              <div><span>操作人</span><strong>{{ selectedBatch.createdByName || '系统触发' }}{{ selectedBatch.createdByUid ? ` (${selectedBatch.createdByUid})` : '' }}</strong></div>
               <div><span>最近更新</span><strong>{{ selectedBatch.finishedAt ? formatTime(selectedBatch.finishedAt) : '—' }}</strong></div>
             </div>
             <div class="mg-batch-modal__summary">
@@ -4529,7 +4529,7 @@ onMounted(async () => {
                       <td class="mono">{{ formatTime(row.createdAt) }}</td>
                       <td>{{ row.eventLabel || eventLabel(row.eventCode) }}</td>
                       <td>{{ row.channelLabel || row.channel }}</td>
-                      <td class="mono" :title="row.target || ''">{{ row.target || `用户 ${row.userId}` }}</td>
+                      <td class="mono" :title="row.userUid || ''">{{ row.username || row.target || row.userUid || '—' }}</td>
                       <td><span :class="['tag', row.status === 'sent' ? 'tag--ok' : 'tag--off']">{{ row.status === 'sent' ? '成功' : '失败' }}</span></td>
                       <td class="notice-log__error" :title="row.error || ''">{{ row.error || '—' }}</td>
                     </tr>
@@ -4570,8 +4570,8 @@ onMounted(async () => {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="row in receipt.rows" :key="row.userId">
-                    <td>{{ row.username || `用户 ${row.userId}` }}</td>
+                  <tr v-for="row in receipt.rows" :key="row.userUid || row.username">
+                    <td>{{ row.username || '未知用户' }}{{ row.userUid ? ` (${row.userUid})` : '' }}</td>
                     <td class="mono">{{ row.readAt ? formatTime(row.readAt) : '未读' }}</td>
                     <td class="mono">
                       {{ row.popupConfirmedAt ? formatTime(row.popupConfirmedAt) : row.forcePopup ? '待确认' : '—' }}

@@ -175,7 +175,8 @@ export interface NoticeTemplate {
   version?: number;
   publishedAt?: string | null;
   submittedAt?: string | null;
-  reviewedBy?: number | null;
+  reviewedByUid?: string | null;
+  reviewedByName?: string;
   reviewNote?: string | null;
   createdAt?: string;
   updatedAt?: string;
@@ -196,7 +197,8 @@ export interface NoticeTemplateVersion {
   format: NoticeTemplateFormat;
   variableDefs: NoticeVariableDef[];
   status: NoticeTemplateStatus;
-  createdBy: number | null;
+  createdByUid: string | null;
+  createdByName: string;
   createdAt: string;
 }
 
@@ -230,7 +232,8 @@ export interface NoticeLogRow {
   eventLabel: string;
   channel: string;
   channelLabel: string;
-  userId: number | null;
+  userUid: string | null;
+  username: string | null;
   target: string | null;
   status: 'sent' | 'failed';
   error: string | null;

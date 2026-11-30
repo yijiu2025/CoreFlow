@@ -326,9 +326,23 @@ class SendGovernanceDao {
         ['id', 'DESC']
       ]
     });
+    const versionMap = new Map();
+    const templateIds = [...new Set(rows.map(row => Number(row.get ? row.get({ plain: true }).id : row.id)))];
+    const Version = getModel('notice.NoticeTemplateVersion');
+    if (templateIds.length && Version) {
+      const versions = await Version.findAll({
+        where: { templateId: templateIds },
+        attributes: ['templateId', 'version', 'createdBy'],
+        raw: true
+      });
+      for (const version of versions) {
+        versionMap.set(`${Number(version.templateId)}:${Number(version.version)}`, version.createdBy);
+      }
+    }
     return {
       rows: rows.map(row => {
         const plain = row.get ? row.get({ plain: true }) : row;
+        const version = Number(plain.version);
         return {
           id: Number(plain.id),
           name: String(plain.name || ''),
@@ -339,6 +353,8 @@ class SendGovernanceDao {
           version: Number(plain.version) || 1,
           status: String(plain.status || 'draft'),
           reviewNote: plain.reviewNote || null,
+          /** 提交人写在版本快照的 createdBy 上；出参层统一转成 submittedByUid/Name */
+          submittedBy: versionMap.get(`${Number(plain.id)}:${version}`) ?? null,
           reviewedBy: plain.reviewedBy == null ? null : Number(plain.reviewedBy),
           submittedAt: plain.submittedAt || null,
           publishedAt: plain.publishedAt || null,

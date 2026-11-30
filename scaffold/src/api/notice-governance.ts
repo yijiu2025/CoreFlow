@@ -23,7 +23,8 @@ export interface NoticeAudience {
   name: string;
   description: string;
   filter: AudienceFilter;
-  createdBy: number | null;
+  createdByUid: string | null;
+  createdByName: string;
   createdAt?: string;
   updatedAt?: string;
 }

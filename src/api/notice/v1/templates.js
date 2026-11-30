@@ -16,6 +16,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { NOTICE_PERMISSIONS } from '../../../app/notice/permission/index.js';
 import * as templateService from '../../../app/notice/services/template.service.js';
+import { toPublicUserIds } from '../../../app/notice/dao/user-identity.dao.js';
 
 /** 写入字段 schema（变量校验在 service，schema 只管类型与上限） */
 const templateBodySchema = {
@@ -99,7 +100,7 @@ async function registerTemplateRoutes(fastify) {
         status: request.query.status,
         keyword: request.query.keyword
       });
-      return reply.result.success('获取成功', { rows });
+      return ok(reply, '获取成功', { rows });
     }
   });
 
@@ -115,7 +116,7 @@ async function registerTemplateRoutes(fastify) {
       try {
         // 版本快照的 createdBy 由服务端注入，不能信客户端 —— 审计链记录真实操作人
         const template = await templateService.create({ ...request.body, createdBy: operatorId(request) });
-        return reply.result.success('创建成功', template);
+        return ok(reply, '创建成功', template);
       } catch (err) {
         return reply.result.fail(err.message || '创建失败');
       }
@@ -139,7 +140,7 @@ async function registerTemplateRoutes(fastify) {
           ...request.body,
           createdBy: operatorId(request)
         });
-        return reply.result.success('保存成功', template);
+        return ok(reply, '保存成功', template);
       } catch (err) {
         return reply.result.fail(err.message || '保存失败');
       }
@@ -159,7 +160,7 @@ async function registerTemplateRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         await templateService.remove(request.params.id);
-        return reply.result.success('删除成功', null);
+        return ok(reply, '删除成功', null);
       } catch (err) {
         return reply.result.fail(err.message || '删除失败');
       }
@@ -178,7 +179,7 @@ async function registerTemplateRoutes(fastify) {
     },
     handler: async (request, reply) => {
       const rows = await templateService.listVersions(request.params.id);
-      return reply.result.success('获取成功', { rows });
+      return ok(reply, '获取成功', { rows });
     }
   });
 
@@ -200,7 +201,8 @@ async function registerTemplateRoutes(fastify) {
     },
     handler: async (request, reply) => {
       try {
-        return reply.result.success(
+        return ok(
+          reply,
           '已提交审批',
           await templateService.submit(request.params.id, {
             submittedBy: operatorId(request)
@@ -239,9 +241,9 @@ async function registerTemplateRoutes(fastify) {
           allowSelfApproval: isSuperadmin(request)
         };
         if (action === 'publish') {
-          return reply.result.success('已发布', await templateService.publish(id, options));
+          return ok(reply, '已发布', await templateService.publish(id, options));
         }
-        return reply.result.success('已驳回', await templateService.reject(id, options));
+        return ok(reply, '已驳回', await templateService.reject(id, options));
       } catch (err) {
         return reply.result.fail(err.message || '操作失败');
       }
@@ -270,12 +272,17 @@ async function registerTemplateRoutes(fastify) {
         const template = await templateService.rollback(request.params.id, request.params.version, {
           createdBy: operatorId(request)
         });
-        return reply.result.success('已回滚到指定版本，请重新审批发布', template);
+        return ok(reply, '已回滚到指定版本，请重新审批发布', template);
       } catch (err) {
         return reply.result.fail(err.message || '回滚失败');
       }
     }
   });
+}
+
+/** 统一出参：数字用户主键 → uid + 姓名，绝不把 User.id 送到前端 */
+async function ok(reply, message, data) {
+  return reply.result.success(message, await toPublicUserIds(data));
 }
 
 export default registerTemplateRoutes;
