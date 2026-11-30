@@ -858,42 +858,42 @@ async function doRollback(version: number): Promise<void> {
         </template>
         <button class="btn btn--primary" type="button" @click="submit">保存</button>
       </footer>
+    </div>
 
-      <!-- 版本历史：看得到改了什么，也能一键回滚 -->
-      <div v-if="versionsOpen" class="modal-mask" @mousedown.stop @click.stop>
-        <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="模板版本历史">
-          <header class="modal__head">
-            <span class="modal__title">版本历史</span>
-            <span class="notice-note">回滚后会回到待审批，需重新发布才生效</span>
-          </header>
-          <div class="modal__body">
-            <p v-if="versionsLoading" class="notice-state">正在加载版本…</p>
-            <div v-else class="table-wrap">
-              <table class="table">
-                <thead>
-                  <tr><th>版本</th><th>状态</th><th>标题</th><th>保存时间</th><th>操作</th></tr>
-                </thead>
-                <tbody>
-                  <tr v-for="item in versions" :key="item.id">
-                    <td>v{{ item.version }}</td>
-                    <td>{{ STATUS_LABELS[item.status] || item.status }}</td>
-                    <td :title="item.body">{{ item.subject || '（无标题）' }}</td>
-                    <td>{{ item.createdAt }}</td>
-                    <td>
-                      <button class="btn btn--sm" type="button" @click="doRollback(item.version)">回滚</button>
-                    </td>
-                  </tr>
-                  <tr v-if="versions.length === 0">
-                    <td :colspan="5" class="table-empty-cell">暂无版本记录</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+    <!-- 版本历史：必须放在 .modal 外部——.modal 有 overflow:hidden + transform 入场动画，fixed 子弹窗放内部会被裁切/层级受限 -->
+    <div v-if="versionsOpen" class="modal-mask" @mousedown.stop @click.stop>
+      <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="模板版本历史">
+        <header class="modal__head">
+          <span class="modal__title">版本历史</span>
+          <span class="notice-note">回滚后会回到待审批，需重新发布才生效</span>
+        </header>
+        <div class="modal__body">
+          <p v-if="versionsLoading" class="notice-state">正在加载版本…</p>
+          <div v-else class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr><th>版本</th><th>状态</th><th>标题</th><th>保存时间</th><th>操作</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in versions" :key="item.id">
+                  <td>v{{ item.version }}</td>
+                  <td>{{ STATUS_LABELS[item.status] || item.status }}</td>
+                  <td :title="item.body">{{ item.subject || '（无标题）' }}</td>
+                  <td>{{ item.createdAt }}</td>
+                  <td>
+                    <button class="btn btn--sm" type="button" @click="doRollback(item.version)">回滚</button>
+                  </td>
+                </tr>
+                <tr v-if="versions.length === 0">
+                  <td :colspan="5" class="table-empty-cell">暂无版本记录</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <footer class="modal__foot">
-            <button class="btn" type="button" @click="versionsOpen = false">关闭</button>
-          </footer>
         </div>
+        <footer class="modal__foot">
+          <button class="btn" type="button" @click="versionsOpen = false">关闭</button>
+        </footer>
       </div>
     </div>
   </div>
