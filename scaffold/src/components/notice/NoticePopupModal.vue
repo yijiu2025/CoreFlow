@@ -20,7 +20,7 @@
  * @author yijiu2025
  * @since 2026-11-22
  */
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useMessagesStore } from '@/stores/messages';
 import { renderStoredNoticeBody } from '@/utils/notice-body';
 
@@ -28,6 +28,18 @@ const messages = useMessagesStore();
 const current = computed(() => messages.popupQueue[0] || null);
 /** 正文兜底：历史 markdown 消息里的 ![图片](path) 补渲染成 <img>，新消息已是安全 HTML */
 const bodyHtml = computed(() => renderStoredNoticeBody(current.value?.body || '（无正文）'));
+
+/** 图片放大预览：多图时缩略图点击看大图，层级高于强弹遮罩 */
+const previewImage = ref<string | null>(null);
+function closePreview(): void {
+  previewImage.value = null;
+}
+/** 强弹本身不允许 ESC 关闭，只有图片预览可以 */
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && previewImage.value) closePreview();
+}
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
 /** 可选的稍后提醒时长（分钟） */
 const SNOOZE_OPTIONS = [5, 10, 30, 60];
@@ -58,9 +70,21 @@ const timeText = computed(() => {
           <span v-if="timeText" class="popup-card__time">{{ timeText }}</span>
         </header>
         <h2 class="popup-card__title">{{ current.title }}</h2>
-        <div class="popup-card__body" v-html="bodyHtml"></div>
-        <div v-if="current.images?.length" class="popup-card__images">
-          <img v-for="(url, i) in current.images" :key="i" :src="url" :alt="`通知图片 ${i + 1}`" />
+        <!-- 内容区独立滚动：图片再多也不会把底部按钮顶出屏幕 -->
+        <div class="popup-card__scroll">
+          <div class="popup-card__body" v-html="bodyHtml"></div>
+          <div v-if="current.images?.length" class="popup-card__images">
+            <button
+              v-for="(url, i) in current.images"
+              :key="i"
+              type="button"
+              class="popup-card__image"
+              :aria-label="`放大查看图片 ${i + 1}`"
+              @click="previewImage = url"
+            >
+              <img :src="url" :alt="`通知图片 ${i + 1}`" loading="lazy" />
+            </button>
+          </div>
         </div>
         <footer class="popup-card__foot">
           <label class="popup-card__snooze">
@@ -79,6 +103,18 @@ const timeText = computed(() => {
         </footer>
       </div>
     </div>
+    <!-- 图片大图预览：层级高于强弹遮罩，点遮罩/右上角/ESC 关闭 -->
+    <div
+      v-if="previewImage"
+      class="image-preview"
+      role="dialog"
+      aria-modal="true"
+      aria-label="图片预览"
+      @click.self="closePreview"
+    >
+      <button class="image-preview__close" type="button" aria-label="关闭预览" @click="closePreview">×</button>
+      <img :src="previewImage" alt="通知图片大图" />
+    </div>
   </Teleport>
 </template>
 
@@ -96,6 +132,10 @@ const timeText = computed(() => {
 }
 
 .popup-card {
+  display: flex;
+  flex-direction: column;
+  /* 关键：卡片限高，只让内容区滚动，底部按钮永远可见可点 */
+  max-height: min(86vh, 760px);
   width: min(460px, calc(100vw - 48px));
   background: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.12);
@@ -135,6 +175,19 @@ const timeText = computed(() => {
   line-height: 1.4;
 }
 
+/* 头部/标题/底部固定，只有中间内容滚动 */
+.popup-card__head,
+.popup-card__title,
+.popup-card__foot { flex: 0 0 auto; }
+
+.popup-card__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 .popup-card__body {
   margin: 0;
   font-size: 13.5px;
@@ -142,21 +195,43 @@ const timeText = computed(() => {
   line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 40vh;
-  overflow: auto;
 }
 
+/* 模板正文里内嵌的图片同样限高，避免一张图就撑满整个弹窗 */
+.popup-card__body :deep(img) {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+
+/* 多图改为两列缩略图，点击可看大图 */
 .popup-card__images {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-top: 12px;
 }
 
-.popup-card__images img {
-  max-width: 100%;
-  max-height: 200px;
+.popup-card__image {
+  appearance: none;
+  padding: 0;
+  height: 108px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
   border-radius: 8px;
+  overflow: hidden;
+  background: #f8fafc;
+  cursor: zoom-in;
+  transition: border-color 0.16s ease;
+}
+.popup-card__image:hover { border-color: #2563eb; }
+.popup-card__image img {
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
 
@@ -217,4 +292,39 @@ const timeText = computed(() => {
 .popup-card__btn--ghost:active {
   background: #cbd5e1;
 }
+
+/* 图片大图预览：层级 10000 高于强弹遮罩 9000 */
+.image-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  background: rgba(15, 23, 42, 0.9);
+  cursor: zoom-out;
+}
+.image-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.4);
+}
+.image-preview__close {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.image-preview__close:hover { background: rgba(255, 255, 255, 0.26); }
 </style>
