@@ -49,6 +49,8 @@ class SendGovernanceDao {
       source: plain.source || 'draft',
       scheduledAt: plain.scheduledAt || null,
       createdBy: plain.createdBy === undefined || plain.createdBy === null ? null : Number(plain.createdBy),
+      // 关联用户表后补上；未迁移/查不到时保持空串，前端回退显示 #ID
+      createdByName: plain.createdByName || '',
       config: parseConfig(plain.config),
       summary: {
         total: Number(plain.total) || 0,
@@ -75,14 +77,44 @@ class SendGovernanceDao {
   }
 
   /**
+   * 批量补发送人用户名（一次查询，避免逐条 findByPk）
+   *
+   * @param {object[]} batches 序列化后的批次数组
+   * @returns {Promise<object[]>} 同一批对象（原地补 createdByName）
+   */
+  async attachCreatorNames(batches) {
+    const ids = [
+      ...new Set(batches.map(batch => Number(batch?.createdBy)).filter(id => Number.isInteger(id) && id > 0))
+    ];
+    if (ids.length === 0) return batches;
+    let users;
+    try {
+      users = await getModel('User').findAll({
+        where: { id: ids },
+        attributes: ['id', 'username'],
+        raw: true
+      });
+    } catch {
+      return batches;
+    }
+    const nameMap = new Map(users.map(user => [Number(user.id), user.username || '']));
+    for (const batch of batches) {
+      batch.createdByName = nameMap.get(Number(batch.createdBy)) || '';
+    }
+    return batches;
+  }
+
+  /**
    * 按主键取批次
    *
    * @param {number} id 批次 id
-   * @returns {Promise<object|null>}
+   * @returns {Promise<object|null>} 批次
    */
   async findBatch(id) {
     const NoticeSendBatch = getModel('NoticeSendBatch');
-    return this.serializeBatch(await NoticeSendBatch.findByPk(Number(id)));
+    const batch = this.serializeBatch(await NoticeSendBatch.findByPk(Number(id)));
+    if (batch) await this.attachCreatorNames([batch]);
+    return batch;
   }
 
   /**
@@ -109,7 +141,9 @@ class SendGovernanceDao {
         ['id', 'DESC']
       ]
     });
-    return { rows: rows.map(row => this.serializeBatch(row)), total: Number(count || 0) };
+    const batches = rows.map(row => this.serializeBatch(row));
+    await this.attachCreatorNames(batches);
+    return { rows: batches, total: Number(count || 0) };
   }
 
   /**

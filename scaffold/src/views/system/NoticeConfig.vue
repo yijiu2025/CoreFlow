@@ -51,6 +51,7 @@ import NoticeTemplateEditor from '@/components/notice/NoticeTemplateEditor.vue';
 import { useToastStore } from '@/stores/toast';
 import { useAuthStore } from '@/stores/auth';
 import { renderNoticeMarkdown, renderNoticePlainText, substituteNoticeVariables, type NoticeVariableDef } from '@/utils/notice-markdown';
+import { sanitizeNoticeHtml } from '@/utils/notice-html';
 import { useConfirmStore } from '@/stores/confirm';
 import { deptTree, listRoles } from '@/api/system';
 import type { DeptNode, RoleRow } from '@/api/types';
@@ -341,7 +342,9 @@ const routeDialogTemplate = computed(() => routeTemplates.value.find(template =>
 const routeDialogTemplateHtml = computed(() => {
   if (!routeDialogTemplate.value) return '';
   const body = substituteNoticeVariables(routeDialogTemplate.value.body, routeDialogTemplate.value.variables);
-  return routeDialogTemplate.value.format === 'markdown' ? renderNoticeMarkdown(body) : renderNoticePlainText(body);
+  if (routeDialogTemplate.value.format === 'markdown') return renderNoticeMarkdown(body);
+  if (routeDialogTemplate.value.format === 'html') return sanitizeNoticeHtml(body);
+  return renderNoticePlainText(body);
 });
 /**
  * 事件数据契约跟着「选的通知内容」走：选了模板就展示模板声明的变量（真正会替换的 key），
@@ -4159,7 +4162,7 @@ onMounted(async () => {
               <div><span>发送渠道</span><strong>{{ channelLabels(selectedBatch.config.channels || []) || '按事件路由' }}</strong></div>
               <div><span>接收范围</span><strong>{{ selectedBatch.config.allUsers ? '全体正常用户' : `${selectedBatch.config.userIds?.length || 0} 位指定用户` }}</strong></div>
               <div><span>内容模板</span><strong>{{ selectedBatch.config.templateId ? `模板 #${selectedBatch.config.templateId}` : '兜底正文' }}</strong></div>
-              <div><span>操作人</span><strong>{{ selectedBatch.createdBy ? `#${selectedBatch.createdBy}` : '—' }}</strong></div>
+              <div><span>操作人</span><strong>{{ selectedBatch.createdByName || (selectedBatch.createdBy ? `#${selectedBatch.createdBy}` : '系统触发') }}</strong></div>
               <div><span>最近更新</span><strong>{{ selectedBatch.finishedAt ? formatTime(selectedBatch.finishedAt) : '—' }}</strong></div>
             </div>
             <div class="mg-batch-modal__summary">

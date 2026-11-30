@@ -58,6 +58,8 @@ export interface NoticeBatchRow {
   source: 'direct' | 'draft' | 'schedule';
   scheduledAt: string | null;
   createdBy: number | null;
+  /** 发送人用户名；后端关联用户表补齐，查不到时为空串 */
+  createdByName: string;
   config: NoticeSendConfig;
   summary: NoticeBatchSummary;
   startedAt: string | null;
@@ -182,7 +184,7 @@ export interface NoticeTemplateApprovalRow {
   name: string;
   subject: string | null;
   body: string;
-  format: 'text' | 'markdown';
+  format: 'text' | 'markdown' | 'html';
   language: string;
   version: number;
   status: 'draft' | 'pending' | 'published' | 'rejected';
