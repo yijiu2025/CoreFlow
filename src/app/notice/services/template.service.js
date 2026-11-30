@@ -27,6 +27,33 @@ const VAR_KEY_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const MAX_VARIABLE_DEFS = 50;
 
 /**
+ * 图片地址是否安全：http(s) 绝对地址，或本站以单个 / 开头的相对路径
+ *
+ * 相对路径允许的原因：上传接口返回 `/notice/images/u/...`，邮件投递层会按
+ * origin 拼成绝对地址；预览时浏览器本来就能直接解析。拒绝 // 协议相对、
+ * javascript:、data: 以及带控制字符的 URL。
+ *
+ * @param {unknown} raw 原始地址（可能已经被 HTML 转义过）
+ * @returns {boolean}
+ */
+function hasControlChar(value) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function isSafeImageUrl(raw) {
+  const url = String(raw ?? '')
+    .trim()
+    .replace(/&amp;/g, '&');
+  if (!url || hasControlChar(url)) return false;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  return isSafeLinkUrl(url);
+}
+
+/**
  * 提取文本里出现的变量名（去重）
  *
  * @param {string} text 模板文本
@@ -147,6 +174,11 @@ function renderInlineMarkdown(line) {
   let out = line;
   // 行内代码优先处理，避免里面的 * / [ ] 被后续规则当成标记
   out = out.replace(/`([^`]+)`/g, (match, code) => `<code>${code}</code>`);
+  // 图片必须先于链接处理：![alt](url) 里也含 [alt](url)，先跑链接会得到 <img 的文字残片
+  out = out.replace(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g, (match, alt, rawUrl) => {
+    if (!isSafeImageUrl(rawUrl)) return match;
+    return `<img src="${escapeHtml(rawUrl.replace(/&amp;/g, '&'))}" alt="${alt}" style="max-width:100%;height:auto;" />`;
+  });
   // 链接：只放行 http(s)，危险协议原样保留为已转义文本（不会变成可点击属性）
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, rawUrl) => {
     const url = rawUrl.replace(/&amp;/g, '&');

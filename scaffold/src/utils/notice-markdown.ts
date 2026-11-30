@@ -7,7 +7,8 @@
  * 先把用户内容整体转义，再由拼装函数吐出有限的几个标签与 class，原始 HTML 永远进不来。
  *
  * 支持的语法：#~###### 标题、-/* 无序列表、1. 有序列表、> 引用、``` 围栏代码、
- * **粗体**、*斜体*、`行内代码`、[文字](https://…)（只放 http(s)，拒绝 javascript:/data:）。
+ * **粗体**、*斜体*、`行内代码`、[文字](https://…)（只放 http(s)，拒绝 javascript:/data:）、
+ * ![说明](/notice/images/…)（图片只放 http(s) 或本站相对路径）。
  *
  * @author yijiu2025
  * @since 2026-11-23
@@ -63,6 +64,14 @@ function renderInline(raw: string): string {
 
   text = text.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
   text = text.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+
+/* 图片先于链接识别，否则 ![alt](url) 会被当成 [alt](url) 链接处理 */
+  text = text.replace(/!\[([^\]\n]*)\]\(((?:[^()]|\([^()]*\))+)\)/g, (match, alt: string, href: string) => {
+    /* 转义阶段把 & 变成了 &amp;，校验前还原；本站相对路径 /... 与 http(s) 都放行 */
+    const url = href.replace(/&amp;/g, '&');
+    if (/\s/.test(url) || !(/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url))) return alt;
+    return `<img class="nmd-img" src="${escapeNoticeHtml(url)}" alt="${alt}" style="max-width:100%;height:auto;" />`;
+  });
 
   /* 允许 URL 里有一层括号（如 ?a=(1)），这样被拒绝的链接也不会留下一个孤零零的右括号 */
   text = text.replace(/\[([^\]\n]+)\]\(((?:[^()]|\([^()]*\))+)\)/g, (match, label: string, href: string) => {

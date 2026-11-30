@@ -455,6 +455,26 @@ function resolveMailOrigin(rawOrigin) {
 }
 
 /**
+ * 把正文里已嵌入的图片地址拼成绝对地址
+ *
+ * 模板里写 `![说明](/notice/images/u/1/x.png)` 或 HTML `<img src="/notice/images/...">`
+ * 时，正文来自模板原文，不带 origin；邮件客户端会把相对路径当成无效地址。
+ * 这里只改单个 / 开头的站内路径，http(s) 绝对地址原样保留，协议相对 // 与
+ * data:/cid: 等一律不动（它们不是本站附件）。
+ *
+ * @param {string} html 已渲染的正文
+ * @param {string} mailOrigin 已收敛的 http(s) origin（resolveMailOrigin 的输出）
+ * @returns {string}
+ */
+function absolutizeInlineImages(html, mailOrigin) {
+  if (!mailOrigin || !html) return html;
+  return String(html).replace(/\b(src\s*=\s*)(["'])([^"']*)\2/gi, (match, prefix, quote, url) => {
+    if (!url.startsWith('/') || url.startsWith('//')) return match;
+    return `${prefix}${quote}${mailOrigin}${url}${quote}`;
+  });
+}
+
+/**
  * 在 HTML 正文末尾追加图片
  *
  * @param {string} html 已渲染的正文
@@ -896,8 +916,11 @@ async function send({
           // 邮件正文：markdown → 安全 HTML；html → 原样（管理员可信）；text → 变量转义后的文本
           const renderedBody = isMarkdown && template ? renderMarkdown(template.body, renderPayload) : message.body;
           // 邮件客户端不认相对路径，只有非站内渠道才把图片拼成绝对地址内嵌到正文
+          // （含模板正文里用 Markdown / HTML 内嵌的 img，不只是发送时附的图片）
           sendBody =
-            delivery.channel === IN_APP_CHANNEL ? message.body : appendImagesToHtml(renderedBody, mailImageUrls);
+            delivery.channel === IN_APP_CHANNEL
+              ? message.body
+              : appendImagesToHtml(absolutizeInlineImages(renderedBody, mailOrigin), mailImageUrls);
         } catch (err) {
           summary.failed += 1;
           await logDelivery({
@@ -1010,6 +1033,7 @@ export {
   normalizeImages,
   normalizeCardActions,
   absoluteImageUrls,
+  absolutizeInlineImages,
   appendImagesToHtml,
   send
 };

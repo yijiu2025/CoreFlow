@@ -163,6 +163,18 @@ describe('renderMarkdown：安全渲染', () => {
     expect(html).not.toContain('href="data:');
   });
 
+  it('Markdown 图片语法只放 http(s) 与本站相对路径，危险协议降级为文字', () => {
+    const html = templateService.renderMarkdown(
+      '![说明](/notice/images/u/1/a.png)\n![外链](https://cdn.example.com/b.jpg)\n' +
+        '![危险](javascript:alert(1)) ![协议相对](//evil.example/x.png)',
+      {}
+    );
+    expect(html).toContain('<img src="/notice/images/u/1/a.png" alt="说明"');
+    expect(html).toContain('<img src="https://cdn.example.com/b.jpg"');
+    expect(html).not.toContain('src="javascript');
+    expect(html).not.toContain('src="//evil.example');
+  });
+
   it('变量值也做 HTML 转义；缺少变量抛错', () => {
     expect(templateService.renderMarkdown('你好 {{name}}', { name: '<b>x</b>' })).toContain(
       '你好 &lt;b&gt;x&lt;/b&gt;'

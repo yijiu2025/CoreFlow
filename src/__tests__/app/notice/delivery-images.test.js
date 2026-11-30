@@ -54,7 +54,7 @@ jest.unstable_mockModule('../../../app/notice/dao/notice-center.dao.js', () => (
   }
 }));
 
-const { send, normalizeImages, normalizeCardActions, absoluteImageUrls, appendImagesToHtml } =
+const { send, normalizeImages, normalizeCardActions, absoluteImageUrls, absolutizeInlineImages, appendImagesToHtml } =
   await import('../../../app/notice/services/delivery.service.js');
 
 const VALID = '/notice/images/u/1/img-0123456789abcdef.jpg';
@@ -101,6 +101,20 @@ describe('absoluteImageUrls / appendImagesToHtml：邮件正文', () => {
     expect(html).toContain('<p>正文</p>');
     expect(html).toContain(`src="https://example.com${VALID}"`);
     expect(html).toContain('<img');
+  });
+
+  it('正文内嵌的站内相对图片拼成绝对地址，外链/协议相对/data 保持原样', () => {
+    const html =
+      '<img src="/notice/images/u/1/a.png" />' +
+      '<img src="https://cdn.example.com/b.jpg" />' +
+      '<img src="//evil.example/c.png" />' +
+      '<img src="data:image/png;base64,xxx" />';
+    const result = absolutizeInlineImages(html, 'https://notice.example.com');
+    expect(result).toContain('src="https://notice.example.com/notice/images/u/1/a.png"');
+    expect(result).toContain('src="https://cdn.example.com/b.jpg"');
+    expect(result).toContain('src="//evil.example/c.png"');
+    expect(result).toContain('src="data:image/png;base64,xxx"');
+    expect(absolutizeInlineImages(html, '')).toBe(html);
   });
 });
 

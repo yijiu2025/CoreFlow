@@ -24,6 +24,7 @@ import {
   Code2,
   Eye,
   Heading2,
+  ImagePlus,
   Italic,
   Link2,
   List,
@@ -45,7 +46,8 @@ import { sanitizeNoticeHtml } from '@/utils/notice-html';
 import {
   listNoticeTemplateVersions,
   reviewNoticeTemplate,
-  rollbackNoticeTemplate
+  rollbackNoticeTemplate,
+  uploadNoticeImage
 } from '@/api/notice-center';
 import type {
   NoticeChannel,
@@ -313,6 +315,48 @@ function insertVariable(): void {
   varToInsert.value = '';
 }
 
+/* ── 正文插图 ─────────────────────────────────────────────── */
+const imageInput = ref<HTMLInputElement | null>(null);
+const imageUploading = ref(false);
+
+function triggerImageUpload(): void {
+  if (form.format === 'text') {
+    toast.push('纯文本模板不支持内嵌图片，请先切换为 Markdown 或 HTML。', 'info');
+    return;
+  }
+  imageInput.value?.click();
+}
+
+/** 上传成功按正文格式插入对应语法；失败只提示，不破坏正在编辑的正文 */
+async function onImagePicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (!/^image\/(jpeg|png|webp|gif)$/i.test(file.type)) {
+    toast.push('只支持 JPG / PNG / WebP / GIF 图片。', 'danger');
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast.push('单张图片不能超过 5MB。', 'danger');
+    return;
+  }
+  imageUploading.value = true;
+  try {
+    const { url } = await uploadNoticeImage(file);
+    const snippet =
+      form.format === 'html'
+        ? `<img src="${url}" alt="通知图片" style="max-width:100%;height:auto;" />`
+        : `![通知图片](${url})`;
+    insertAtCursor(snippet);
+    toast.push('图片已插入正文。', 'ok');
+  } catch (error) {
+    toast.push(error instanceof Error ? error.message : '图片上传失败', 'danger');
+  } finally {
+    imageUploading.value = false;
+  }
+}
+
 function onBodyKeydown(event: KeyboardEvent): void {
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
   const key = event.key.toLowerCase();
@@ -559,13 +603,11 @@ async function doRollback(version: number): Promise<void> {
               <div class="field">
                 <span class="field__label">名称<span class="field__required">*</span></span>
                 <input v-model="form.name" class="input" type="text" placeholder="例如 用户创建通知" />
-                <span class="field__hint">模板是纯内容：用哪个事件、走哪个渠道在「事件订阅」里配置。</span>
               </div>
 
               <div class="field">
                 <span class="field__label">语言</span>
                 <input v-model="form.language" class="input" type="text" placeholder="zh-CN" />
-                <span class="field__hint">同一内容的不同语言是不同模板；事件订阅按语言引用。</span>
               </div>
 
               <div class="field">
@@ -604,7 +646,6 @@ async function doRollback(version: number): Promise<void> {
                     HTML
                   </button>
                 </div>
-                <span class="field__hint">Markdown 支持标题、列表和链接；HTML 邮件原样发送、站内自动清洗危险标签；纯文本按原文发送。</span>
               </div>
 
               <div class="field">
@@ -637,9 +678,13 @@ async function doRollback(version: number): Promise<void> {
                 <button type="button" class="tpl-tool" title="代码块" aria-label="代码块" @click="insertAtCursor('\n```\n示例代码\n```\n')">
                   <Code2 :size="15" />
                 </button>
+                <button type="button" class="tpl-tool" title="插入图片" aria-label="插入图片" :disabled="imageUploading" @click="triggerImageUpload">
+                  <ImagePlus :size="15" />
+                </button>
                 <button type="button" class="tpl-tool" title="链接" aria-label="链接" @click="wrapSelection('[', '](https://)', '链接文字')">
                   <Link2 :size="15" />
                 </button>
+                <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="tpl-image-input" @change="onImagePicked" />
                 <select v-model="varToInsert" class="tpl-tool__var" aria-label="插入变量" @change="insertVariable">
                   <option value="">插入变量…</option>
                   <option v-for="row in form.variableDefs" :key="row.uid" :value="row.key">
@@ -956,6 +1001,16 @@ async function doRollback(version: number): Promise<void> {
   color: var(--mauth-primary);
 }
 
+.tpl-tool:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+/* 文件选择框由工具栏按钮代理触发，不占布局 */
+.tpl-image-input {
+  display: none;
+}
+
 .tpl-tool__var {
   height: 27px;
   margin-left: auto;
@@ -1040,6 +1095,13 @@ async function doRollback(version: number): Promise<void> {
   font-size: 12.5px;
   line-height: 1.7;
   word-break: break-word;
+}
+
+.tpl-editor__rendered :deep(img) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px 0;
 }
 
 .tpl-editor__preview-note {
