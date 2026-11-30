@@ -321,6 +321,19 @@ export function createNoticeSchedule(body: NoticeScheduleInput): Promise<{ sched
   return post(`${BASE}/schedules`, body);
 }
 
+/** 编辑调度规则（名称 / 重复方式 / 时间 / 上限次数 / 结束日期），不改 config */
+export function updateNoticeSchedule(
+  id: number,
+  body: Partial<NoticeScheduleInput>
+): Promise<{ schedule: NoticeSchedule }> {
+  return put(`${BASE}/schedules/${id}`, body);
+}
+
+/** 再次开启已结束 / 已暂停的计划（重置执行次数，重新排期） */
+export function restartNoticeSchedule(id: number): Promise<{ schedule: NoticeSchedule }> {
+  return post(`${BASE}/schedules/${id}/restart`, {});
+}
+
 export function getNoticeSchedule(
   id: number,
   query: { pageNum?: number; pageSize?: number } = {}

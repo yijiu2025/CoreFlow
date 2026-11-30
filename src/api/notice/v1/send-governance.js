@@ -485,6 +485,50 @@ async function registerSendGovernanceRoutes(fastify) {
   });
 
   registerSecureRoute(fastify, {
+    name: 'noticeUpdateSchedule',
+    alias: '编辑定时任务',
+    method: 'PUT',
+    url: '/send/schedules/:id',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } },
+      // 编辑只改调度规则，不碰 config；复用创建 schema 的属性形状但去掉必填
+      body: { ...scheduleBodySchema, required: [] }
+    },
+    handler: async (request, reply) => {
+      try {
+        const schedule = await scheduleService.update(request.params.id, request.body || {});
+        return ok(reply, '已更新定时任务', { schedule });
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'noticeRestartSchedule',
+    alias: '再次开启定时任务',
+    method: 'POST',
+    url: '/send/schedules/:id/restart',
+    requireLogin: true,
+    requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } }
+    },
+    handler: async (request, reply) => {
+      try {
+        const schedule = await scheduleService.restart(request.params.id, {
+          bypassApproval: isSuperadmin(request)
+        });
+        return ok(reply, '已再次开启定时任务', { schedule });
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
     name: 'noticeApproveSchedule',
     alias: '审批定时任务',
     method: 'POST',

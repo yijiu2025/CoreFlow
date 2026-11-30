@@ -67,10 +67,12 @@ import {
   listNoticeSchedules,
   pauseNoticeSchedule,
   recallNoticeBatch,
+  restartNoticeSchedule,
   resumeNoticeSchedule,
   retryNoticeBatch,
   saveNoticeDraft,
   updateNoticeDraft,
+  updateNoticeSchedule,
   sendDraftBatch
 } from '@/api/notice-batches';
 import type {
@@ -79,6 +81,7 @@ import type {
   NoticeReceiptRow,
   NoticeRepeatType,
   NoticeSchedule,
+  NoticeScheduleInput,
   NoticeScheduleStatus,
   NoticeSendConfig,
   NoticeStats
@@ -667,6 +670,19 @@ const schedulePages = computed(() => Math.max(1, Math.ceil(scheduleTotal.value /
 const selectedSchedule = ref<NoticeSchedule | null>(null);
 const scheduleDetailBatches = ref<NoticeBatchRow[]>([]);
 const scheduleDetailLoading = ref(false);
+
+/* 定时任务编辑弹窗：单独一套表单，避免复用创建态把 config 也带过去 */
+const scheduleEditOpen = ref(false);
+const scheduleEditingId = ref<number | null>(null);
+const scheduleSaving = ref(false);
+const editName = ref('');
+const editRepeatType = ref<NoticeRepeatType>('daily');
+const editAt = ref('');
+const editTime = ref('09:00');
+const editWeekdays = ref<number[]>([new Date().getDay()]);
+const editEveryMinutes = ref(60);
+const editMaxRuns = ref<number | null>(null);
+const editEndAt = ref('');
 
 /* ── 用户选择器（对接用户列表，支持搜索、部门/角色筛选、翻页、多选） ── */
 const recipientKeyword = ref('');
@@ -1408,6 +1424,94 @@ function toggleScheduleWeekday(day: number): void {
   if (set.has(day)) set.delete(day);
   else set.add(day);
   scheduleWeekdays.value = [...set].sort();
+}
+
+/* ── 定时任务编辑 / 再次开启 ────────────────────────────── */
+
+/** datetime-local 需要本地时间串（不带 Z），后端按 UTC 解析 */
+function toLocalInput(value?: string | null): string {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const offset = d.getTimezoneOffset() * 60000;
+  return new Date(d.getTime() - offset).toISOString().slice(0, 16);
+}
+
+function fillEditForm(schedule: NoticeSchedule): void {
+  editName.value = schedule.name;
+  editRepeatType.value = schedule.repeatType;
+  editAt.value = toLocalInput(schedule.nextRunAt);
+  const times = schedule.repeatRule?.times || [];
+  editTime.value = times[0] || '09:00';
+  editWeekdays.value = schedule.repeatRule?.weekdays ? [...schedule.repeatRule.weekdays] : [new Date().getDay()];
+  editEveryMinutes.value = schedule.repeatRule?.everyMinutes || 60;
+  editMaxRuns.value = schedule.maxRuns;
+  editEndAt.value = toLocalInput(schedule.endAt);
+}
+
+function openScheduleEdit(schedule: NoticeSchedule): void {
+  scheduleEditingId.value = schedule.id;
+  fillEditForm(schedule);
+  scheduleEditOpen.value = true;
+}
+
+function toggleEditWeekday(day: number): void {
+  const set = new Set(editWeekdays.value);
+  if (set.has(day)) set.delete(day);
+  else set.add(day);
+  editWeekdays.value = [...set].sort();
+}
+
+async function submitScheduleEdit(): Promise<void> {
+  if (scheduleEditingId.value === null || scheduleSaving.value) return;
+  if (!editName.value.trim()) {
+    toast.push('请填写任务名称', 'danger');
+    return;
+  }
+  scheduleSaving.value = true;
+  try {
+    const repeatRule: Record<string, unknown> = { timezoneOffset: 480 };
+    if (editRepeatType.value === 'daily' || editRepeatType.value === 'weekly') repeatRule.times = [editTime.value || '09:00'];
+    if (editRepeatType.value === 'weekly') repeatRule.weekdays = editWeekdays.value;
+    if (editRepeatType.value === 'interval') repeatRule.everyMinutes = Math.max(1, Number(editEveryMinutes.value) || 60);
+
+    const body: Record<string, unknown> = {
+      name: editName.value.trim(),
+      repeatType: editRepeatType.value,
+      repeatRule,
+      maxRuns: editMaxRuns.value || null,
+      endAt: editEndAt.value ? new Date(editEndAt.value).toISOString() : null
+    };
+    // 一次性任务必须给未来时间；循环任务给了也算覆盖下次执行
+    if (editRepeatType.value === 'once' && editAt.value) body.scheduledAt = new Date(editAt.value).toISOString();
+
+    await updateNoticeSchedule(scheduleEditingId.value, body as Partial<NoticeScheduleInput>);
+    toast.push('已保存定时任务修改');
+    scheduleEditOpen.value = false;
+    await loadSchedules();
+    if (selectedSchedule.value?.id === scheduleEditingId.value) await openScheduleDetail(scheduleEditingId.value);
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '保存失败', 'danger');
+  } finally {
+    scheduleSaving.value = false;
+  }
+}
+
+async function doRestartSchedule(schedule: NoticeSchedule): Promise<void> {
+  const ok = await confirm.ask({
+    title: '再次开启定时任务',
+    message: `确认再次开启「${schedule.name}」？执行次数会清零，并按当前规则重新排期。`,
+    confirmText: '再次开启'
+  });
+  if (!ok) return;
+  try {
+    await restartNoticeSchedule(schedule.id);
+    toast.push('已再次开启');
+    await loadSchedules();
+    if (selectedSchedule.value?.id === schedule.id) await openScheduleDetail(schedule.id);
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '开启失败', 'danger');
+  }
 }
 
 /** 从批次行下钻到投递明细（切到二级视图，不再混排） */
@@ -2205,6 +2309,7 @@ async function refreshCurrent(): Promise<void> {
     } else if (tab.value === 'create') {
       const jobs: Promise<unknown>[] = [];
       if (canSend.value) jobs.push(loadEvents(), loadBatches(), loadRecipients(), loadRecipientFilters(), loadNormalUserTotal());
+      if (canTemplateRead.value || canTemplateWrite.value || canSend.value) jobs.push(loadTemplates());
       await Promise.all(jobs);
     } else if (tab.value === 'templates') await templateManagerRef.value?.refresh();
     else if (tab.value === 'management') {
@@ -2648,6 +2753,9 @@ watch(tab, key => {
     if (canApprove.value) void loadApprovalCount();
     if (canManageConfig.value || canSend.value) void loadChannels();
   } else if (key === 'create') {
+    // 模板管理页用的是 useNoticeConfig 的共享 templates，本页是自己的 ref：
+    // 切回新建通知必须重载，否则刚在模板管理页建的模板看不到、选不了
+    if (canTemplateRead.value || canTemplateWrite.value || canSend.value) void loadTemplates();
     if (canSend.value) {
       void loadBatches();
       if (events.value.length === 0) void loadEvents();
@@ -4155,10 +4263,76 @@ onMounted(async () => {
               <button v-if="selectedSchedule.status === 'pending_approval' && canApprove" class="btn btn--primary" type="button" @click="doScheduleAction(selectedSchedule, 'approve')">通过并启用</button>
               <button v-if="selectedSchedule.status === 'pending_approval' && canApprove" class="btn" type="button" @click="rejectSchedule(selectedSchedule)">驳回</button>
               <button v-if="selectedSchedule.status === 'active'" class="btn" type="button" @click="doScheduleAction(selectedSchedule, 'pause')">暂停</button>
-              <button v-if="selectedSchedule.status === 'paused'" class="btn" type="button" @click="doScheduleAction(selectedSchedule, 'resume')">恢复</button>
+              <button v-if="selectedSchedule.status === 'paused'" class="btn btn--primary" type="button" @click="doScheduleAction(selectedSchedule, 'resume')">恢复</button>
               <button v-if="selectedSchedule.status === 'active' || selectedSchedule.status === 'paused'" class="btn" type="button" @click="doScheduleAction(selectedSchedule, 'end')">结束</button>
+              <button v-if="selectedSchedule.status === 'ended' || selectedSchedule.status === 'paused'" class="btn btn--primary" type="button" @click="doRestartSchedule(selectedSchedule)">再次开启</button>
+              <button v-if="selectedSchedule.status !== 'pending_approval'" class="btn" type="button" @click="openScheduleEdit(selectedSchedule)">编辑规则</button>
             </template>
             <button class="btn" type="button" @click="closeScheduleDetail">关闭</button>
+          </footer>
+        </div>
+      </div>
+
+      <!-- 定时任务编辑：只改调度规则，不动 config / 接收人 -->
+      <div v-if="scheduleEditOpen" class="modal-mask" v-mask-close="scheduleEditOpen = false">
+        <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="编辑定时任务规则">
+          <header class="modal__head">
+            <div>
+              <span class="modal__title">编辑定时任务</span>
+              <p class="mg-batch-modal__sub">调整执行时间与上限，不改接收人和内容</p>
+            </div>
+            <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="scheduleEditOpen = false"><X :size="18" /></button>
+          </header>
+          <div class="modal__body">
+            <div class="send-schedule__grid">
+              <label class="field">
+                <span class="field__label">任务名称</span>
+                <input v-model="editName" class="input" type="text" maxlength="64" />
+              </label>
+              <label class="field">
+                <span class="field__label">重复方式</span>
+                <select v-model="editRepeatType" class="select">
+                  <option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ key === 'once' ? '单次发送' : label + '发送' }}</option>
+                </select>
+              </label>
+              <label v-if="editRepeatType === 'once'" class="field">
+                <span class="field__label">发送时间</span>
+                <input v-model="editAt" class="input" type="datetime-local" />
+              </label>
+              <template v-else>
+                <label v-if="editRepeatType === 'daily' || editRepeatType === 'weekly'" class="field">
+                  <span class="field__label">执行时间</span>
+                  <input v-model="editTime" class="input" type="time" />
+                </label>
+                <div v-if="editRepeatType === 'weekly'" class="field send-schedule__weekdays">
+                  <span class="field__label">每周星期</span>
+                  <div class="notice-chip-row">
+                    <button v-for="(label, day) in ['日', '一', '二', '三', '四', '五', '六']" :key="day" type="button"
+                      :class="['notice-chip', { 'is-on': editWeekdays.includes(Number(day)) }]"
+                      @click="toggleEditWeekday(Number(day))">{{ label }}</button>
+                  </div>
+                </div>
+                <label v-if="editRepeatType === 'interval'" class="field">
+                  <span class="field__label">间隔（分钟）</span>
+                  <input v-model.number="editEveryMinutes" class="input" type="number" min="1" />
+                </label>
+              </template>
+              <label class="field">
+                <span class="field__label">最多执行次数</span>
+                <input v-model.number="editMaxRuns" class="input" type="number" min="1" placeholder="不限" />
+              </label>
+              <label class="field">
+                <span class="field__label">结束日期（可选）</span>
+                <input v-model="editEndAt" class="input" type="datetime-local" />
+              </label>
+            </div>
+            <p class="notice-note">保存后按新规则重新排期；历史执行次数保留，点「再次开启」才会清零。</p>
+          </div>
+          <footer class="modal__foot">
+            <button class="btn" type="button" @click="scheduleEditOpen = false">取消</button>
+            <button class="btn btn--primary" type="button" :disabled="scheduleSaving" @click="submitScheduleEdit">
+              {{ scheduleSaving ? '保存中…' : '保存修改' }}
+            </button>
           </footer>
         </div>
       </div>

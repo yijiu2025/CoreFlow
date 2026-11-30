@@ -215,3 +215,47 @@ describe('到期触发', () => {
     expect(state.schedules.get(row.id)).toMatchObject({ status: 'ended', runCount: 1, nextRunAt: null });
   });
 });
+
+describe('编辑与再次开启', () => {
+  it('改重复方式/时间会重算 nextRunAt，且不重置 runCount', async () => {
+    const row = makeSchedule({
+      runCount: 2,
+      nextRunAt: new Date('2026-11-30T09:00:00Z'),
+      repeatType: 'daily',
+      repeatRule: { timezoneOffset: 0, times: ['09:00'] }
+    });
+    const updated = await service.update(row.id, {
+      repeatType: 'weekly',
+      repeatRule: { timezoneOffset: 0, times: ['18:30'], weekdays: [3] },
+      maxRuns: 5,
+      name: '周报提醒'
+    });
+    expect(updated).toMatchObject({ repeatType: 'weekly', maxRuns: 5, name: '周报提醒', runCount: 2 });
+    // 从"现在前一秒"起算，下一次周三 18:30 必须是未来
+    expect(new Date(updated.nextRunAt).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('指定未来 scheduledAt 直接作为下次执行时间；过去时间被拒', async () => {
+    const row = makeSchedule({ repeatType: 'once', nextRunAt: new Date('2026-11-30T09:00:00Z') });
+    const future = new Date(Date.now() + 3600 * 1000);
+    const updated = await service.update(row.id, { scheduledAt: future.toISOString() });
+    expect(new Date(updated.nextRunAt).getTime()).toBe(future.getTime());
+    await expect(service.update(row.id, { scheduledAt: '2020-01-01T00:00:00Z' })).rejects.toThrow('未来时间');
+  });
+
+  it('重启 ended 计划：按规则重排、次数清零、转 active', async () => {
+    const row = makeSchedule({ status: 'ended', runCount: 3, nextRunAt: null, approvalStatus: 'approved' });
+    const restarted = await service.restart(row.id);
+    expect(restarted).toMatchObject({ status: 'active', runCount: 0 });
+    expect(new Date(restarted.nextRunAt).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('驳回 / 待审批计划不能直接重启；运行中计划不能重启', async () => {
+    const rejected = makeSchedule({ status: 'ended', approvalStatus: 'rejected' });
+    await expect(service.restart(rejected.id)).rejects.toThrow('已被驳回');
+    const pending = makeSchedule({ status: 'ended', approvalStatus: 'pending' });
+    await expect(service.restart(pending.id)).rejects.toThrow('尚未审批');
+    const active = makeSchedule({ status: 'active', approvalStatus: 'approved' });
+    await expect(service.restart(active.id)).rejects.toThrow('不能再次开启');
+  });
+});

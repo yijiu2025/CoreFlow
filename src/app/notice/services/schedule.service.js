@@ -218,6 +218,87 @@ async function end(id) {
   return scheduleDao.findById(id);
 }
 
+/**
+ * 编辑计划：只改调度规则（名称 / 重复方式 / 时间 / 上限次数 / 结束日期），不碰 config。
+ *
+ * 🔴 与 create 同口径：
+ *   - 规则/id 变更必须重算 nextRunAt，否则会出现「规则已改、下次还按老时间发」；
+ *   - 一次性任务改时间必须是未来；循环任务给了 scheduledAt 也必须是未来；
+ *   - maxRuns 允许调大继续、调小到已跑次数则本轮触发后自然结束（不立即补发）。
+ *   - 编辑不重置 runCount：历史执行次数是审计事实，重启才清零。
+ */
+async function update(id, payload = {}) {
+  const schedule = await scheduleDao.findById(id);
+  if (!schedule) throw new Error('计划不存在');
+
+  const patch = {};
+  if (payload.name !== undefined) {
+    const name = String(payload.name).trim().slice(0, 64);
+    if (!name) throw new Error('请填写任务名称');
+    patch.name = name;
+  }
+
+  const repeatChanged = payload.repeatType !== undefined || payload.repeatRule !== undefined;
+  const { repeatType, repeatRule } = repeatChanged
+    ? normalizeRepeat(payload.repeatType ?? schedule.repeatType, payload.repeatRule ?? schedule.repeatRule)
+    : { repeatType: schedule.repeatType, repeatRule: schedule.repeatRule };
+  if (repeatChanged) {
+    patch.repeatType = repeatType;
+    patch.repeatRule = repeatRule;
+  }
+
+  if (payload.maxRuns !== undefined) {
+    const value = payload.maxRuns === null || payload.maxRuns === '' ? null : Number(payload.maxRuns);
+    if (value !== null && (!Number.isInteger(value) || value < 1)) throw new Error('上限次数必须是正整数');
+    patch.maxRuns = value;
+  }
+  if (payload.endAt !== undefined) {
+    const at = payload.endAt ? new Date(payload.endAt) : null;
+    if (at && Number.isNaN(at.getTime())) throw new Error('结束时间不合法');
+    patch.endAt = at;
+  }
+
+  const firstAt = payload.scheduledAt ? new Date(payload.scheduledAt) : null;
+  if (payload.scheduledAt && (!firstAt || Number.isNaN(firstAt.getTime()))) throw new Error('首次执行时间不合法');
+  if (firstAt && firstAt.getTime() <= Date.now()) throw new Error('首次执行时间必须是未来时间');
+
+  if (firstAt) {
+    patch.nextRunAt = firstAt;
+  } else if (repeatChanged) {
+    const next = nextAfter(repeatType, repeatRule, new Date(Date.now() - 1000));
+    if (!next) throw new Error('无法计算下次执行时间，请检查重复规则');
+    patch.nextRunAt = next;
+  }
+
+  await scheduleDao.update(id, patch);
+  return scheduleDao.findById(id);
+}
+
+/**
+ * 再次开启：已结束 / 已暂停的计划重新按规则执行。
+ *
+ * 🔴 只重置 runCount 为 0（这是"重新开启"的语义）；审批驳回的计划不能绕过审批重启，
+ *    待审批的必须等审批通过——否则等于编辑即跳过治理闸门。
+ */
+async function restart(id, { bypassApproval = false } = {}) {
+  const schedule = await scheduleDao.findById(id);
+  if (!schedule) throw new Error('计划不存在');
+  if (!['ended', 'paused'].includes(schedule.status)) {
+    throw new Error(`状态 ${schedule.status} 不能再次开启（仅已结束 / 已暂停可重启）`);
+  }
+  if (schedule.approvalStatus === 'rejected') throw new Error('计划已被驳回，不能再次开启');
+  if (schedule.approvalStatus === 'pending' && !bypassApproval) throw new Error('计划尚未审批通过，请先审批');
+
+  let nextRunAt = schedule.nextRunAt;
+  if (!nextRunAt || new Date(nextRunAt).getTime() <= Date.now()) {
+    nextRunAt = nextAfter(schedule.repeatType, schedule.repeatRule, new Date(Date.now() - 1000));
+  }
+  if (!nextRunAt) throw new Error('无法计算下次执行时间，请调整重复规则后再开启');
+
+  await scheduleDao.update(id, { status: 'active', nextRunAt, runCount: 0 });
+  return scheduleDao.findById(id);
+}
+
 /** 列表与详情 */
 async function list(query = {}) {
   return scheduleDao.page(query);
@@ -292,6 +373,8 @@ export {
   pause,
   resume,
   end,
+  update,
+  restart,
   list,
   detail,
   triggerOnce,
