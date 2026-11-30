@@ -6423,8 +6423,10 @@ onMounted(async () => {
   backdrop-filter: blur(10px);
 }
 .mg-batch-chip, .notice-batch-chip { color: var(--mauth-primary); }
+/* 全局 .modal__head 没有 space-between：所有弹窗的关闭图标按钮显式推到最右 */
+.modal__head > .btn--icon { margin-left: auto; }
 /* 弹窗头部右侧：状态/记录数与关闭按钮成组，保证 X 始终在最右（与批次详情弹窗一致） */
-.mg-modal-head__actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.mg-modal-head__actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; margin-left: auto; }
 
 /* 批次详情弹窗：复用全局 modal，珍珠玻璃拟态只做外观，不碰宽度/动画 */
 .mg-batch-modal {

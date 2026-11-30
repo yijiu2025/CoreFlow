@@ -433,7 +433,7 @@ onMounted(() => { if (canApprove.value) void load(); });
               <p>{{ previewBatch.eventCode }} · 批次 #{{ previewBatch.batchId }} · {{ batchResultLabel(previewBatch.status) }}</p>
             </div>
           </div>
-          <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="previewBatch = null"><X :size="18" /></button>
+          <button class="btn btn--ghost btn--icon approval-dialog-close" type="button" aria-label="关闭详情" @click="previewBatch = null"><X :size="18" /></button>
         </header>
         <div class="approval-preview-toolbar">
           <span class="tag tag--off">提交于 {{ dateLabel(previewBatch.createdAt) }}</span>
@@ -479,7 +479,7 @@ onMounted(() => { if (canApprove.value) void load(); });
             <span class="approval-section__icon approval-section__icon--template"><FileText :size="16" /></span>
             <div><h3 id="approval-preview-title">审核模板</h3><p>{{ previewTemplate.name }} · v{{ previewTemplate.version }} · {{ previewTemplate.language }}</p></div>
           </div>
-          <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭预览" @click="previewTemplate = null"><X :size="18" /></button>
+          <button class="btn btn--ghost btn--icon approval-dialog-close" type="button" aria-label="关闭预览" @click="previewTemplate = null"><X :size="18" /></button>
         </header>
         <div class="approval-preview-toolbar">
           <span :class="['tag', previewTemplate.format !== 'text' ? 'tag--info' : 'tag--off']">{{ formatLabel(previewTemplate.format) }}</span>
@@ -562,6 +562,8 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-permission-note strong { color: var(--text, #263142); }
 .approval-permission-note p { margin: 7px 0 0; color: var(--text-muted, #718096); font-size: 13px; line-height: 1.65; }
 .approval-preview-mask { z-index: 80; }
+/* 全局 .modal__head 无 space-between：关闭按钮显式靠右，避免贴着标题 */
+.approval-dialog-close { margin-left: auto; }
 .approval-preview-dialog { max-height: 88vh; }
 .approval-preview-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .approval-preview-title-wrap h3 { margin: 0 0 3px; font-size: 15px; }
