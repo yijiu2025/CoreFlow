@@ -176,8 +176,13 @@ const timeText = computed(() => {
 
 .popup-card__select {
   width: auto;
-  padding: 7px 8px;
+  /* 🔴 右侧必须留够 26px：scoped 的 padding 会覆盖全局 .select 的 padding-right:28px，
+     不留白则下拉箭头画到「10 分钟」文字上，看起来糊成一团 */
+  padding: 7px 26px 7px 10px;
   font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  background-color: #f8fafc;
 }
 
 .popup-card__btn {
