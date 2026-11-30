@@ -326,7 +326,16 @@ onMounted(() => { if (canApprove.value) void load(); });
 
     <section v-if="kind !== 'template' && filteredBatches.length" class="approval-section">
       <header><span class="approval-section__icon approval-section__icon--send"><Send :size="16" /></span><div><h3>发送审批</h3><p>核对接收范围、渠道和发送内容，再决定是否放行</p></div><b>{{ filteredBatches.length }}</b></header>
-      <article v-for="row in filteredBatches" :key="row.batchId" class="approval-card">
+      <article
+        v-for="row in filteredBatches"
+        :key="row.batchId"
+        class="approval-card approval-card--interactive"
+        tabindex="0"
+        :aria-label="`查看「${row.eventCode}」批次 #${row.batchId} 的审批详情`"
+        @click="openBatchDetail(row)"
+        @keydown.enter="openBatchDetail(row)"
+        @keydown.space.prevent="openBatchDetail(row)"
+      >
         <div class="approval-card__top">
           <div class="approval-card__identity"><span class="approval-type">发送申请</span><strong>{{ row.eventCode }}</strong><span class="approval-id">批次 #{{ row.batchId }}</span></div>
           <span class="approval-time">提交于 {{ dateLabel(row.createdAt) }}</span>
@@ -339,18 +348,27 @@ onMounted(() => { if (canApprove.value) void load(); });
           <div><span>强制弹窗</span><strong>{{ row.batch?.config.forcePopup ? '开启' : '关闭' }}</strong></div>
           <div><span>提交人</span><strong>{{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }}</strong></div>
         </div>
-        <button class="approval-detail-toggle" type="button" @click="openBatchDetail(row)"><Eye :size="14" /> 查看审批详情</button>
+        <span class="approval-card__hint"><Eye :size="14" /> 点击卡片查看详情</span>
         <footer class="approval-card__actions">
           <span>提交人 {{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }} · 审批人：待处理</span>
-          <button class="btn btn--sm" :disabled="Boolean(busyKey)" @click="reviewBatch(row, false)">驳回</button>
-          <button class="btn btn--primary btn--sm" :disabled="Boolean(busyKey)" @click="reviewBatch(row, true)">{{ busyKey === `batch:${row.batchId}` ? '处理中…' : '通过并放行' }}</button>
+          <button class="btn btn--sm" :disabled="Boolean(busyKey)" @click.stop="reviewBatch(row, false)">驳回</button>
+          <button class="btn btn--primary btn--sm" :disabled="Boolean(busyKey)" @click.stop="reviewBatch(row, true)">{{ busyKey === `batch:${row.batchId}` ? '处理中…' : '通过并放行' }}</button>
         </footer>
       </article>
     </section>
 
     <section v-if="kind !== 'send' && filteredTemplates.length" class="approval-section">
       <header><span class="approval-section__icon approval-section__icon--template"><FileText :size="16" /></span><div><h3>模板审批</h3><p>发布后可共享并参与自动路由；模板管理员可先用草稿手动发送</p></div><b>{{ filteredTemplates.length }}</b></header>
-      <article v-for="row in filteredTemplates" :key="row.id" class="approval-card">
+      <article
+        v-for="row in filteredTemplates"
+        :key="row.id"
+        class="approval-card approval-card--interactive"
+        tabindex="0"
+        :aria-label="`查看模板「${row.name}」的审批详情`"
+        @click="openTemplateDetail(row)"
+        @keydown.enter="openTemplateDetail(row)"
+        @keydown.space.prevent="openTemplateDetail(row)"
+      >
         <div class="approval-card__top">
           <div class="approval-card__identity"><span class="approval-type approval-type--template">模板申请</span><strong>{{ row.name }}</strong><span class="approval-id">v{{ row.version }} · {{ row.language }}</span></div>
           <span class="approval-time">提交于 {{ dateLabel(row.submittedAt) }}</span>
@@ -360,7 +378,7 @@ onMounted(() => { if (canApprove.value) void load(); });
           <span>{{ row.body.length }} 字</span>
           <span v-if="row.subject">标题：{{ row.subject }}</span>
           <span>提交人 {{ personLabel(row.submittedByName, row.submittedByEmail, row.submittedByUid) }}</span>
-          <button class="btn btn--sm" type="button" @click="openTemplateDetail(row)"><Eye :size="14" /> 预览并审核</button>
+          <span class="approval-card__hint"><Eye :size="14" /> 点击卡片查看详情</span>
         </div>
         <footer class="approval-card__actions">
           <span>提交于 {{ dateLabel(row.submittedAt) }} · 审批人：待处理</span>
@@ -551,7 +569,11 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-facts div { display: grid; gap: 3px; }
 .approval-facts span { color: var(--text-muted, #718096); font-size: 11px; }
 .approval-facts strong { font-size: 13px; font-weight: 600; }
-.approval-detail-toggle { padding: 4px 0 12px; border: 0; background: none; color: var(--accent, #5267d8); cursor: pointer; font: inherit; font-size: 12px; }
+/* 整卡可点开详情：hover 抬升 + 主色描边，键盘可达；底部操作按钮各自 .stop 不冒泡 */
+.approval-card--interactive { cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+.approval-card--interactive:hover { border-color: color-mix(in srgb, var(--accent, #5267d8) 38%, var(--line, #e5e7eb)); box-shadow: 0 4px 14px #17203314; transform: translateY(-1px); }
+.approval-card--interactive:focus-visible { outline: 2px solid var(--accent, #5267d8); outline-offset: 2px; }
+.approval-card__hint { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0 12px; color: var(--accent, #5267d8); font-size: 11px; }
 .approval-preview { margin: 0 0 9px; padding: 10px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; background: var(--surface-subtle, #f8f9fb); font-size: 12px; }
 .approval-preview p { margin: 7px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-preview pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
@@ -607,7 +629,7 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-history__row:hover { background: color-mix(in srgb, var(--accent, #5267d8) 6%, transparent); }
 .approval-history__row:focus-visible { outline: 2px solid var(--accent, #5267d8); outline-offset: -2px; }
 .approval-template-summary { display: flex; align-items: center; gap: 12px; margin: 6px 0 8px; color: var(--text-muted, #718096); font-size: 11px; }
-.approval-template-summary button { margin-left: auto; }
+.approval-template-summary .approval-card__hint { margin-left: auto; }
 .approval-history-note { margin: 0 2px; color: var(--text-muted, #718096); font-size: 11px; line-height: 1.5; }
 .approval-history-panel { padding: 0; overflow: hidden; }
 .approval-history__sub { display: block; margin-top: 2px; color: var(--text-muted, #718096); font-size: 11px; }
