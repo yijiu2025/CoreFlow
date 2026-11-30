@@ -23,15 +23,18 @@ import {
   Bot,
   CalendarClock,
   Check,
+  CheckCircle2,
   ClipboardCheck,
   ChevronDown,
   ChevronRight,
   Download,
   Eye,
   FileText,
+  ImagePlus,
   Info,
   MailCheck,
   MessageSquare,
+  MousePointerClick,
   Pencil,
   Plus,
   RefreshCw,
@@ -3554,7 +3557,7 @@ onMounted(async () => {
               <div class="field">
                 <div class="send-field-head">
                   <span class="field__label">本次发送的业务参数</span>
-                  <div class="send-segment send-segment--mini" role="group" aria-label="变量填写方式">
+                  <div v-if="sendVarFields.length || payloadMode === 'json'" class="send-segment send-segment--mini" role="group" aria-label="变量填写方式">
                     <button
                       type="button"
                       :class="{ 'is-on': payloadMode === 'form' }"
@@ -3596,9 +3599,16 @@ onMounted(async () => {
                     />
                     <span v-if="field.description" class="field__hint">{{ field.description }}</span>
                   </div>
-                  <p v-if="sendVariables.length === 0" class="field__hint send-variable-empty">
-                    {{ previewTemplate ? '当前模板没有需要手动填写的业务参数；用户资料由系统自动注入。' : '当前没有匹配模板；如果需要发送业务参数，可切到 JSON 高级模式填写。' }}
-                  </p>
+                  <div v-if="sendVariables.length === 0" class="send-variable-empty">
+                    <div class="send-variable-empty__icon"><CheckCircle2 :size="18" aria-hidden="true" /></div>
+                    <div class="send-variable-empty__text">
+                      <strong>无需填写业务参数</strong>
+                      <span>{{ previewTemplate ? '接收人的姓名、邮箱、注册应用等资料由系统按人自动填入。' : '当前事件未匹配模板，可在 JSON 高级模式手动补充业务参数。' }}</span>
+                    </div>
+                    <button v-if="payloadMode === 'form'" class="send-variable-empty__link" type="button" @click="setPayloadMode('json')">
+                      手动填 JSON <ArrowRight :size="13" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
                 <div v-else class="field">
                   <textarea
@@ -3612,8 +3622,12 @@ onMounted(async () => {
               </div>
 
               <div class="send-optional-grid">
-              <div class="field">
-                <span class="field__label">图片（可选）</span>
+              <div class="send-option-tile">
+                <div class="send-option-tile__head">
+                  <ImagePlus :size="17" aria-hidden="true" />
+                  <span class="send-option-tile__title">图片</span>
+                  <span class="send-option-tile__meta">选填 · 最多 6 张</span>
+                </div>
                 <div class="send-images">
                   <div v-for="(url, i) in sendImages" :key="url" class="send-image">
                     <img :src="url" :alt="`图片 ${i + 1}`" />
@@ -3639,11 +3653,15 @@ onMounted(async () => {
                     @change="onPickImages"
                   />
                 </div>
-                <span class="field__hint">{{ imageHint }}</span>
+                <span class="send-option-tile__hint">{{ imageHint }}</span>
               </div>
 
-              <div class="field">
-                <span class="field__label">卡片按钮（可选）</span>
+              <div class="send-option-tile">
+                <div class="send-option-tile__head">
+                  <MousePointerClick :size="17" aria-hidden="true" />
+                  <span class="send-option-tile__title">卡片按钮</span>
+                  <span class="send-option-tile__meta">选填 · 最多 8 个</span>
+                </div>
                 <div v-for="(item, i) in sendCardActions" :key="i" class="send-card-action">
                   <input v-model="item.label" class="input" type="text" maxlength="24" placeholder="按钮文字，例如：去处理" />
                   <input
@@ -3670,7 +3688,7 @@ onMounted(async () => {
                 >
                   + 添加按钮
                 </button>
-                <span class="field__hint">只在站内消息的卡片里显示；链接必须是 http 或 https，其余会被引擎丢弃。</span>
+                <span class="send-option-tile__hint">仅站内消息展示；链接需 http(s)</span>
               </div>
               </div>
 
@@ -5817,9 +5835,64 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: 8px;
 }
-.send-optional-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.send-optional-grid > .field { min-width: 0; margin: 0; }
-.send-variable-empty { margin: 2px 0 0; }
+.send-optional-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.send-optional-grid > .send-option-tile { min-width: 0; margin: 0; }
+
+/* 无业务参数时的紧凑空状态：一行说明清楚，不再空出一大块 */
+.send-variable-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface-2, rgba(148, 163, 184, 0.08));
+}
+.send-variable-empty__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+.send-variable-empty__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.send-variable-empty__text strong { font-size: 13px; font-weight: 650; color: var(--mauth-text); }
+.send-variable-empty__text span { font-size: 12px; color: var(--mauth-text-muted, #64748b); line-height: 1.5; }
+.send-variable-empty__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--mauth-primary, #2563eb);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.send-variable-empty__link:hover { background: var(--mauth-primary-soft, rgba(37, 99, 235, 0.1)); }
+
+/* 图片 / 卡片按钮：卡片式分组，图标 + 标题 + 元信息一目了然 */
+.send-option-tile {
+  padding: 14px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface-2, rgba(148, 163, 184, 0.06));
+}
+.send-option-tile__head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.send-option-tile__head svg { flex: 0 0 auto; color: var(--mauth-primary, #2563eb); }
+.send-option-tile__title { font-size: 13px; font-weight: 650; color: var(--mauth-text); }
+.send-option-tile__meta { margin-left: auto; font-size: 11px; color: var(--mauth-text-faint, #94a3b8); }
+.send-option-tile__hint { display: block; margin-top: 8px; font-size: 11.5px; color: var(--mauth-text-muted, #94a3b8); line-height: 1.5; }
 
 .send-image {
   position: relative;
