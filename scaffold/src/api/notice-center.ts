@@ -545,7 +545,11 @@ export interface NoticeCardAction {
   label: string;
   /** 内置动作：read=标已读、confirm=确认强弹、snooze=稍后提醒；其他值仅作业务标识 */
   action?: string;
-  /** 只接受 http(s)，后端已在入库前过滤 javascript: 等危险协议 */
+  /**
+   * http(s) 绝对地址，或本站单 / 开头的相对路径。
+   * 后端已在入库前过滤 javascript: / // 协议相对等危险地址；
+   * 站内相对路径用 <a href> 同源导航，浏览器自动带 cookie 登录态。
+   */
   url?: string;
 }
 
@@ -576,6 +580,8 @@ export interface NoticePopupMessage {
   title: string;
   body: string;
   images?: string[];
+  /** 站内消息卡片按钮；强弹通知同样会渲染，站内相对路径导航自动带同源 cookie */
+  cardActions?: NoticeCardAction[];
   createdAt: string;
 }
 

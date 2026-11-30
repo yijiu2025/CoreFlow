@@ -93,6 +93,27 @@ function isSafeLinkUrl(raw) {
 }
 
 /**
+ * 卡片按钮链接是否安全：http(s) 绝对地址，或本站单 / 开头的相对路径
+ *
+ * 站内相对路径允许的原因：卡片按钮在同源页面渲染，<a href="/path"> 的导航
+ * 会由浏览器自动带上同源 cookie（本项目即 cookie 登录态），从而"带 cookie 请求"。
+ * 拒绝 // 协议相对（会跳出到别的 host）、反斜杠（部分浏览器当协议相对）、
+ * javascript:/data: 等危险协议。
+ *
+ * @param {unknown} raw 原始 URL
+ * @returns {boolean}
+ */
+function isSafeCardActionUrl(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value || hasControlChar(value)) return false;
+  // 站内相对路径：单 / 开头，且第二个字符不能是 / 或 \（否则等价于 //evil.com）
+  if (value.startsWith('/')) {
+    return !/^\/[\\/]/.test(value) && !value.includes('\\');
+  }
+  return isSafeLinkUrl(value);
+}
+
+/**
  * Webhook 回调地址是否允许请求
  *
  * @param {unknown} raw 原始 URL
@@ -105,4 +126,4 @@ function isAllowedWebhookUrl(raw, { allowPrivate = false } = {}) {
   return allowPrivate || !isPrivateHostname(parsed.hostname);
 }
 
-export { parseHttpUrl, isPrivateHostname, isSafeLinkUrl, isAllowedWebhookUrl };
+export { parseHttpUrl, isPrivateHostname, isSafeLinkUrl, isSafeCardActionUrl, isAllowedWebhookUrl };

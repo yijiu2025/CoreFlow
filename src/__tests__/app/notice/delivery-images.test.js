@@ -131,6 +131,17 @@ describe('normalizeCardActions：卡片按钮只留可安全渲染的形状', ()
     ).toEqual([{ label: '查看详情', action: 'read', url: 'https://example.com/detail' }]);
   });
 
+  it('站内相对路径保留（同源导航自动带 cookie），协议相对与危险协议丢弃', () => {
+    expect(
+      normalizeCardActions([
+        { label: '去处理', url: '/system/notice?id=1' },
+        { label: '协议相对', url: '//evil.example/x' },
+        { label: '反斜杠', url: '/\\evil.example/x' },
+        { label: '数据协议', url: 'data:text/html,x' }
+      ])
+    ).toEqual([{ label: '去处理', url: '/system/notice?id=1' }]);
+  });
+
   it('最多 8 个按钮，文案截到 24 字', () => {
     const list = Array.from({ length: 10 }, (_, i) => ({ label: `按钮${i}`, action: `a${i}` }));
     const result = normalizeCardActions(list);

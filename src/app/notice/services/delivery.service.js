@@ -36,6 +36,7 @@ import {
   renderMarkdownBody,
   renderTemplate
 } from './template.service.js';
+import { isSafeCardActionUrl } from './url-safety.js';
 import { sanitizeNoticeHtml } from '../utils/html-sanitize.js';
 import { resolveVariablesForUser } from './variable-resolver.service.js';
 import { sendWebhook } from './webhook.service.js';
@@ -52,8 +53,9 @@ const MAX_CARD_ACTIONS = 8;
  * 卡片按钮白名单化
  *
  * 按钮会原样落到站内消息里被前端渲染，所以不能把调用方给的对象直接存库：
- * 链接必须是 http(s)（否则 `javascript:` 就是可点击的 XSS），动作名只留安全字符，
- * 文案也截长。没有文案或既没动作又没链接的项直接丢掉。
+ * 链接必须是 http(s) 绝对地址或本站单 / 开头的相对路径（后者让同源导航自动带 cookie），
+ * 拒绝 javascript:、// 协议相对等；动作名只留安全字符，文案也截长。
+ * 没有文案或既没动作又没链接的项直接丢掉。
  *
  * @param {unknown} list 调用方传入的按钮数组
  * @returns {Array<{label: string, action?: string, url?: string}>} 可安全渲染的按钮
@@ -69,7 +71,7 @@ function normalizeCardActions(list) {
     const rawAction = String(item.action ?? '').trim();
     const rawUrl = String(item.url ?? '').trim();
     const action = /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(rawAction) ? rawAction : '';
-    const url = /^https?:\/\//i.test(rawUrl) ? rawUrl.slice(0, 500) : '';
+    const url = isSafeCardActionUrl(rawUrl) ? rawUrl.slice(0, 500) : '';
     if (!label || (!action && !url)) continue;
     result.push({ label, ...(action ? { action } : {}), ...(url ? { url } : {}) });
   }

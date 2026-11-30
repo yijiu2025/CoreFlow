@@ -1199,13 +1199,23 @@ function removeCardAction(index: number): void {
   sendCardActions.value.splice(index, 1);
 }
 
-/** 只有填了文案且给了安全链接或动作的行才投递；其余静默丢弃，避免脏数据进库 */
+/**
+ * 只有填了文案且给了安全链接或动作的行才投递；其余静默丢弃，避免脏数据进库。
+ * 链接与后端 normalizeCardActions 同判据：http(s) 绝对地址，或站内单 / 相对路径。
+ */
+function isSafeCardActionUrl(raw: string): boolean {
+  const url = String(raw || '').trim();
+  if (!url) return false;
+  if (/^https?:\/\//i.test(url)) return true;
+  return url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\') && !url.includes('\\');
+}
+
 function validCardActions(): Array<{ label: string; action?: string; url?: string }> {
   return sendCardActions.value.flatMap(item => {
     const label = item.label.trim().slice(0, 24);
     const rawUrl = item.url.trim();
     const action = item.action.trim();
-    const url = /^https?:\/\//i.test(rawUrl) ? rawUrl.slice(0, 500) : '';
+    const url = isSafeCardActionUrl(rawUrl) ? rawUrl.slice(0, 500) : '';
     if (!label || (!action && !url)) return [];
     return [{ label, ...(action ? { action } : {}), ...(url ? { url } : {}) }];
   }).slice(0, 8);
@@ -3667,8 +3677,8 @@ onMounted(async () => {
                   <input
                     v-model="item.url"
                     class="input"
-                    type="url"
-                    placeholder="跳转链接（选填，只支持 http/https）"
+                    type="text"
+                    placeholder="链接：https://… 或站内 /path（带登录态）"
                   />
                   <select v-model="item.action" class="select" aria-label="按钮动作">
                     <option value="">仅跳转</option>
@@ -3688,7 +3698,7 @@ onMounted(async () => {
                 >
                   + 添加按钮
                 </button>
-                <span class="send-option-tile__hint">仅站内消息展示；链接需 http(s)</span>
+                <span class="send-option-tile__hint">站内消息与强弹通知都会展示；站内 /path 跳转自动带登录态</span>
               </div>
               </div>
 

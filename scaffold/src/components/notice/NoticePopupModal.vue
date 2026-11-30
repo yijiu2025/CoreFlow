@@ -23,6 +23,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useMessagesStore } from '@/stores/messages';
 import { renderStoredNoticeBody } from '@/utils/notice-body';
+import type { NoticeCardAction } from '@/api/notice-center';
 
 const messages = useMessagesStore();
 const current = computed(() => messages.popupQueue[0] || null);
@@ -50,6 +51,35 @@ const snoozeMinutes = ref(10);
 function snooze(): void {
   if (!current.value) return;
   void messages.snoozePopup(current.value.id, snoozeMinutes.value);
+}
+
+/**
+ * 卡片按钮：内置动作就地处理，带链接的交给 <a> 默认导航。
+ *
+ * 站内相对路径（/xxx）由浏览器按同源导航，自动带上 cookie 登录态；
+ * 外链用 target=_blank 不打断当前页。这里不拼 window.location，避免绕过白名单。
+ */
+function onCardAction(item: NoticeCardAction): void {
+  if (!current.value) return;
+  if (item.action === 'read') {
+    void messages.confirmPopup(current.value.id);
+    return;
+  }
+  if (item.action === 'confirm') {
+    void messages.confirmPopup(current.value.id);
+    return;
+  }
+  if (item.action === 'snooze') {
+    void messages.snoozePopup(current.value.id, 10);
+    return;
+  }
+  // 纯跳转按钮：链接由 <a> 处理；无 url 也无内置动作时，视为确认关闭
+  if (!item.url) void messages.confirmPopup(current.value.id);
+}
+
+/** 站内相对路径用当前窗口导航（带 cookie）；外链新窗口打开 */
+function isInternalUrl(url: string): boolean {
+  return url.startsWith('/') && !url.startsWith('//');
 }
 
 /** 格式化下发时间（本地时区） */
@@ -84,6 +114,23 @@ const timeText = computed(() => {
             >
               <img :src="url" :alt="`通知图片 ${i + 1}`" loading="lazy" />
             </button>
+          </div>
+          <div v-if="current.cardActions?.length" class="popup-card__actions">
+            <template v-for="(item, i) in current.cardActions" :key="`${item.action || item.url}-${i}`">
+              <a
+                v-if="item.url"
+                class="btn btn--sm btn--primary"
+                :href="item.url"
+                :target="isInternalUrl(item.url) ? undefined : '_blank'"
+                :rel="isInternalUrl(item.url) ? undefined : 'noopener noreferrer'"
+                @click="onCardAction(item)"
+              >
+                {{ item.label }}
+              </a>
+              <button v-else class="btn btn--sm btn--primary" type="button" @click="onCardAction(item)">
+                {{ item.label }}
+              </button>
+            </template>
           </div>
         </div>
         <footer class="popup-card__foot">
@@ -233,6 +280,14 @@ const timeText = computed(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* 卡片按钮：站内相对路径 <a> 同源导航自动带 cookie，外链新窗口 */
+.popup-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .popup-card__foot {

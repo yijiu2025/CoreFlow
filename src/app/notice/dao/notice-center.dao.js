@@ -799,6 +799,7 @@ class NoticeCenterDao {
         title: plain.title,
         body: plain.body || '',
         images: Array.isArray(plain.images) ? plain.images : [],
+        cardActions: Array.isArray(plain.cardActions) ? plain.cardActions : [],
         createdAt: plain.createdAt
       };
     });
