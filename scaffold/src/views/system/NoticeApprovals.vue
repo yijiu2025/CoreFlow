@@ -348,7 +348,6 @@ onMounted(() => { if (canApprove.value) void load(); });
           <div><span>强制弹窗</span><strong>{{ row.batch?.config.forcePopup ? '开启' : '关闭' }}</strong></div>
           <div><span>提交人</span><strong>{{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }}</strong></div>
         </div>
-        <span class="approval-card__hint"><Eye :size="14" /> 点击卡片查看详情</span>
         <footer class="approval-card__actions">
           <span>提交人 {{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }} · 审批人：待处理</span>
           <button class="btn btn--sm" :disabled="Boolean(busyKey)" @click.stop="reviewBatch(row, false)">驳回</button>
@@ -378,7 +377,6 @@ onMounted(() => { if (canApprove.value) void load(); });
           <span>{{ row.body.length }} 字</span>
           <span v-if="row.subject">标题：{{ row.subject }}</span>
           <span>提交人 {{ personLabel(row.submittedByName, row.submittedByEmail, row.submittedByUid) }}</span>
-          <span class="approval-card__hint"><Eye :size="14" /> 点击卡片查看详情</span>
         </div>
         <footer class="approval-card__actions">
           <span>提交于 {{ dateLabel(row.submittedAt) }} · 审批人：待处理</span>
@@ -573,7 +571,6 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-card--interactive { cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
 .approval-card--interactive:hover { border-color: color-mix(in srgb, var(--accent, #5267d8) 38%, var(--line, #e5e7eb)); box-shadow: 0 4px 14px #17203314; transform: translateY(-1px); }
 .approval-card--interactive:focus-visible { outline: 2px solid var(--accent, #5267d8); outline-offset: 2px; }
-.approval-card__hint { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0 12px; color: var(--accent, #5267d8); font-size: 11px; }
 .approval-preview { margin: 0 0 9px; padding: 10px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; background: var(--surface-subtle, #f8f9fb); font-size: 12px; }
 .approval-preview p { margin: 7px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-preview pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
@@ -629,7 +626,6 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-history__row:hover { background: color-mix(in srgb, var(--accent, #5267d8) 6%, transparent); }
 .approval-history__row:focus-visible { outline: 2px solid var(--accent, #5267d8); outline-offset: -2px; }
 .approval-template-summary { display: flex; align-items: center; gap: 12px; margin: 6px 0 8px; color: var(--text-muted, #718096); font-size: 11px; }
-.approval-template-summary .approval-card__hint { margin-left: auto; }
 .approval-history-note { margin: 0 2px; color: var(--text-muted, #718096); font-size: 11px; line-height: 1.5; }
 .approval-history-panel { padding: 0; overflow: hidden; }
 .approval-history__sub { display: block; margin-top: 2px; color: var(--text-muted, #718096); font-size: 11px; }
