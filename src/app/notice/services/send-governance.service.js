@@ -244,6 +244,20 @@ async function approveBatch(id, { approved = true, note = '', reviewedBy = null,
   const changed = await sendGovernanceDao.transitionStatus(id, 'pending_approval', next);
   if (!changed) throw new Error('批次已被其他实例处理');
   await updateApprovalRecord(id, { status: approved ? 'approved' : 'rejected', note, reviewedBy });
+
+  /*
+   * 审批通过即放行：无定时时间的批次审批通过后直接从 draft 投递，不再要求手动点「发送」。
+   * 之前停在 draft 等人工发送，是"我批了为何没收到弹窗"的根因——审批人以为批完就发了。
+   * 定时批次保持 scheduled，由 scheduler 到点发送（本就自动）。
+   * 投递失败不外抛：审批已生效，状态与失败明细由 sendBatch 内部记账，前端刷新即可看到。
+   */
+  if (approved && !batch.scheduledAt) {
+    try {
+      await sendBatch(id);
+    } catch (err) {
+      Logger.error(`[Notice] 审批后自动发送失败 batch=${id}: ${err?.message || err}`);
+    }
+  }
   return sendGovernanceDao.findBatch(id);
 }
 

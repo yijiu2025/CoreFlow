@@ -197,6 +197,33 @@ describe('执行 / 重发 / 撤回', () => {
     expect(state.sendCalls[1].retryPairs).toEqual(state.failedPairs);
   });
 
+  it('审批通过即发送：无定时批次自动投递到 sent；驳回不投递', async () => {
+    const highImpact = { ...validConfig, allUsers: true };
+    const batch = await service.createDraft(highImpact, 7, { forceApproval: true });
+    expect(batch.status).toBe('pending_approval');
+
+    const approved = await service.approveBatch(batch.id, { approved: true, reviewedBy: 8 });
+    expect(approved.status).toBe('sent');
+    expect(state.sendCalls).toHaveLength(1);
+    expect(state.sendCalls[0]).toMatchObject({ batchId: batch.id, eventCode: 'admin.announcement' });
+
+    const rejectedBatch = await service.createDraft(highImpact, 7, { forceApproval: true });
+    const rejected = await service.approveBatch(rejectedBatch.id, { approved: false, reviewedBy: 8 });
+    expect(rejected.status).toBe('rejected');
+    expect(state.sendCalls).toHaveLength(1);
+  });
+
+  it('定时批次审批通过后保持 scheduled，不立即投递', async () => {
+    const soon = new Date(Date.now() + 60 * 1000).toISOString();
+    const highImpact = { ...validConfig, allUsers: true };
+    const batch = await service.createSchedule(highImpact, soon, 7);
+    expect(batch.status).toBe('pending_approval');
+
+    const approved = await service.approveBatch(batch.id, { approved: true, reviewedBy: 8 });
+    expect(approved.status).toBe('scheduled');
+    expect(state.sendCalls).toHaveLength(0);
+  });
+
   it('撤回：定时批次取消；已发批次软删消息并标记 recalled', async () => {
     const soon = new Date(Date.now() + 60 * 1000).toISOString();
     const scheduled = await service.createSchedule(validConfig, soon);

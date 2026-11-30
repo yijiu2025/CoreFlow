@@ -1,8 +1,9 @@
 /**
- * 发送审批流：全员 / 强弹先进 pending_approval，审批通过才回到可发送状态
+ * 发送审批流：全员 / 强弹先进 pending_approval，审批通过即自动发送
  *
  * 这里守的是"不能绕过审批"：任何改动让敏感批次直接落到 draft/scheduled，
- * 管理员就会在不知情的情况下群发全员。
+ * 管理员就会在不知情的情况下群发全员。审批通过后无定时批次立即投递，
+ * 不必再回草稿箱手动点发送。
  *
  * @author yijiu2025
  * @since 2026-11-23
@@ -79,7 +80,7 @@ describe('发送审批', () => {
     expect(batch.status).toBe('pending_approval');
   });
 
-  it('待审批批次不能直接发送，审批通过后才可发送', async () => {
+  it('待审批批次不能直接发送，审批通过即自动发送（无需手动再发）', async () => {
     const batch = await service.createDraft({
       eventCode: 'admin.announcement',
       allUsers: true,
@@ -89,8 +90,7 @@ describe('发送审批', () => {
     await expect(service.sendBatch(batch.id)).rejects.toThrow(/待审批/);
 
     const approved = await service.approveBatch(batch.id, { approved: true, reviewedBy: 7 });
-    expect(approved.status).toBe('draft');
-    await expect(service.sendBatch(batch.id)).resolves.toBeTruthy();
+    expect(approved.status).toBe('sent');
   });
 
   it('驳回后批次不可再发送', async () => {
