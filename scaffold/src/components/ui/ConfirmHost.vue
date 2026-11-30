@@ -10,7 +10,7 @@
 <template>
   <Teleport to="body">
     <Transition name="confirm">
-      <div v-if="confirm.pending" class="modal-mask" @mousedown="mask.mousedown" @click="mask.click">
+      <div v-if="confirm.pending" class="modal-mask confirm-mask" @mousedown="mask.mousedown" @click="mask.click">
         <div
           ref="panel"
           class="modal modal--xs"
@@ -84,6 +84,13 @@ watch(
 </script>
 
 <style scoped>
+/*
+ * 确认框必须浮在任何业务弹窗之上：审批详情弹窗 z-index 80、UserPicker 1200 等。
+ * 全局 .modal-mask 只有 60，会被这些弹窗盖住——「通过并放行」的二次确认就看不见了。
+ * 仍低于站内强制弹窗通知（NoticePopupModal 9000），系统级通知保持最高优先。
+ */
+.confirm-mask { z-index: 2000; }
+
 .confirm__text {
   margin: 0;
   color: var(--mauth-text-mid);
