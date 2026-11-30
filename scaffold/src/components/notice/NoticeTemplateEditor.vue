@@ -34,6 +34,8 @@ import {
   Trash2
 } from 'lucide-vue-next';
 import AppSwitch from '@/components/ui/AppSwitch.vue';
+import CodeEditor from '@/components/ui/CodeEditor.vue';
+import { checkHtmlStructure, formatHtmlSource } from '@/utils/notice-html-check';
 import { useMaskDismiss } from '@/composables/useMaskDismiss';
 import { useToastStore } from '@/stores/toast';
 import {
@@ -270,42 +272,117 @@ function variableOrigin(key: string): string {
 
 /* ── 正文排版工具栏 ─────────────────────────────────────── */
 const bodyInput = ref<HTMLTextAreaElement | null>(null);
+const bodyEditor = ref<InstanceType<typeof CodeEditor> | null>(null);
 const varToInsert = ref('');
+
+interface BodySelection {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** 统一取选区：纯文本走 textarea，其余走 CodeMirror 实例 */
+function getBodySelection(): BodySelection | null {
+  if (form.format === 'text') {
+    const el = bodyInput.value;
+    if (!el) return null;
+    const start = el.selectionStart ?? form.body.length;
+    const end = el.selectionEnd ?? start;
+    return { start, end, text: form.body.slice(start, end) };
+  }
+  return bodyEditor.value?.getSelection() ?? null;
+}
+
+/** 统一改正文：两种编辑器的 dispatch 方式不同，调用方只认这一层 */
+function replaceBodyRange(
+  from: number,
+  to: number,
+  text: string,
+  selectStart?: number,
+  selectEnd?: number
+): void {
+  if (form.format === 'text') {
+    const el = bodyInput.value;
+    form.body = form.body.slice(0, from) + text + form.body.slice(to);
+    nextTick(() => {
+      el?.focus();
+      const anchor = selectStart ?? from + text.length;
+      const head = selectEnd ?? anchor;
+      el?.setSelectionRange(anchor, head);
+    });
+    return;
+  }
+  bodyEditor.value?.replaceRange(from, to, text, selectStart, selectEnd);
+}
 
 /** 在光标处替换/插入一段文字，并把新插入的内容选中，方便接着改 */
 function insertAtCursor(text: string, selectLength = text.length): void {
-  const el = bodyInput.value;
-  if (!el) return;
-  const start = el.selectionStart ?? form.body.length;
-  const end = el.selectionEnd ?? start;
-  form.body = form.body.slice(0, start) + text + form.body.slice(end);
-  nextTick(() => {
-    el.focus();
-    el.setSelectionRange(start, start + selectLength);
-  });
+  const selection = getBodySelection();
+  if (!selection) return;
+  replaceBodyRange(
+    selection.start,
+    selection.end,
+    text,
+    selection.start,
+    selection.start + Math.max(0, selectLength)
+  );
 }
 
-/** 加粗 / 斜体 / 链接这类"包住选中文字"的按钮 */
+/** 加粗 / 斜体 / 链接这类"包住选中文字"的按钮（语法随正文格式切换） */
 function wrapSelection(before: string, after: string, placeholder: string): void {
-  const el = bodyInput.value;
-  if (!el) return;
-  const start = el.selectionStart ?? 0;
-  const end = el.selectionEnd ?? start;
-  const selected = form.body.slice(start, end) || placeholder;
+  const selection = getBodySelection();
+  if (!selection) return;
+  const selected = selection.text || placeholder;
   insertAtCursor(before + selected + after, before.length + selected.length);
 }
 
-/** 标题 / 列表 / 引用这类"加在行首"的按钮 */
+/** 标题 / 列表 / 引用这类"加在行首"的按钮；HTML 模式改成包住选中内容 */
 function prefixLine(prefix: string): void {
-  const el = bodyInput.value;
-  if (!el) return;
-  const pos = el.selectionStart ?? form.body.length;
-  const lineStart = form.body.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
-  form.body = form.body.slice(0, lineStart) + prefix + form.body.slice(lineStart);
-  nextTick(() => {
-    el.focus();
-    el.setSelectionRange(pos + prefix.length, pos + prefix.length);
-  });
+  const selection = getBodySelection();
+  if (!selection) return;
+  const lineStart = form.body.lastIndexOf('\n', Math.max(0, selection.start - 1)) + 1;
+  replaceBodyRange(lineStart, lineStart, prefix, lineStart + prefix.length, lineStart + prefix.length);
+}
+
+/* ── 格式感知的排版动作 ─────────────────────────────────── */
+function formatBold(): void {
+  if (form.format === 'html') wrapSelection('<strong>', '</strong>', '加粗文字');
+  else wrapSelection('**', '**', '加粗文字');
+}
+
+function formatItalic(): void {
+  if (form.format === 'html') wrapSelection('<em>', '</em>', '斜体文字');
+  else wrapSelection('*', '*', '斜体文字');
+}
+
+function formatHeading(): void {
+  if (form.format === 'html') wrapSelection('<h2>', '</h2>', '标题');
+  else prefixLine('## ');
+}
+
+function formatBullet(): void {
+  if (form.format === 'html') wrapSelection('<li>', '</li>', '列表项');
+  else prefixLine('- ');
+}
+
+function formatOrdered(): void {
+  if (form.format === 'html') wrapSelection('<li>', '</li>', '列表项');
+  else prefixLine('1. ');
+}
+
+function formatQuote(): void {
+  if (form.format === 'html') wrapSelection('<blockquote>', '</blockquote>', '引用内容');
+  else prefixLine('> ');
+}
+
+function formatCode(): void {
+  if (form.format === 'html') wrapSelection('<pre><code>', '</code></pre>', '示例代码');
+  else insertAtCursor('\n```\n示例代码\n```\n');
+}
+
+function formatLink(): void {
+  if (form.format === 'html') wrapSelection('<a href="https://">', '</a>', '链接文字');
+  else wrapSelection('[', '](https://)', '链接文字');
 }
 
 function insertVariable(): void {
@@ -362,10 +439,10 @@ function onBodyKeydown(event: KeyboardEvent): void {
   const key = event.key.toLowerCase();
   if (key === 'b') {
     event.preventDefault();
-    wrapSelection('**', '**', '加粗文字');
+    formatBold();
   } else if (key === 'i') {
     event.preventDefault();
-    wrapSelection('*', '*', '斜体文字');
+    formatItalic();
   }
 }
 
@@ -464,6 +541,26 @@ const previewHtml = computed(() => {
   if (form.format === 'html') return sanitizeNoticeHtml(filled);
   return renderNoticePlainText(filled);
 });
+
+/* ── 视图切换 / 结构提示 ───────────────────────────────── */
+type EditorViewMode = 'split' | 'source' | 'preview';
+const viewMode = ref<EditorViewMode>('split');
+const previewZoom = ref(1);
+
+/** HTML 结构提示：与 CodeMirror 行内 lint 共用同一判据 */
+const htmlIssues = computed(() => (form.format === 'html' ? checkHtmlStructure(form.body) : []));
+const visibleHtmlIssues = computed(() => htmlIssues.value.slice(0, 4));
+
+function jumpToIssue(issue: { from: number }): void {
+  if (viewMode.value === 'preview') viewMode.value = 'split';
+  nextTick(() => bodyEditor.value?.revealPosition(issue.from));
+}
+
+function tidyHtml(): void {
+  if (form.format !== 'html') return;
+  form.body = formatHtmlSource(form.body);
+  toast.push('已整理缩进与换行，行内空格保持不变。', 'ok');
+}
 
 /* ── 保存 ───────────────────────────────────────────────── */
 function submit(): void {
@@ -596,9 +693,26 @@ async function doRollback(version: number): Promise<void> {
       </header>
 
       <div class="modal__body tpl-editor">
-        <div class="tpl-editor__split">
+        <!-- 视图切换：分屏 / 仅源码 / 仅预览；窄屏也能在源码和预览间切换 -->
+        <div class="tpl-editor__viewbar">
+          <div class="tpl-editor__view-switch" role="group" aria-label="编辑视图">
+            <button type="button" :class="{ 'is-on': viewMode === 'split' }" :aria-pressed="viewMode === 'split'" @click="viewMode = 'split'">分屏</button>
+            <button type="button" :class="{ 'is-on': viewMode === 'source' }" :aria-pressed="viewMode === 'source'" @click="viewMode = 'source'">源码</button>
+            <button type="button" :class="{ 'is-on': viewMode === 'preview' }" :aria-pressed="viewMode === 'preview'" @click="viewMode = 'preview'">预览</button>
+          </div>
+          <div class="tpl-editor__view-tools">
+            <button v-if="form.format === 'html'" class="btn btn--ghost btn--sm" type="button" title="整理块级标签的缩进与换行" @click="tidyHtml">整理代码</button>
+            <span class="tpl-editor__zoom">
+              <button type="button" aria-label="缩小预览" :disabled="previewZoom <= 0.7" @click="previewZoom = Math.max(0.7, previewZoom - 0.1)">−</button>
+              <span>{{ Math.round(previewZoom * 100) }}%</span>
+              <button type="button" aria-label="放大预览" :disabled="previewZoom >= 1.6" @click="previewZoom = Math.min(1.6, previewZoom + 0.1)">+</button>
+            </span>
+          </div>
+        </div>
+
+        <div class="tpl-editor__split" :class="`is-${viewMode}`">
           <!-- 左：编辑区 -->
-          <div class="tpl-editor__form">
+          <div v-if="viewMode !== 'preview'" class="tpl-editor__form">
             <div class="tpl-editor__grid">
               <div class="field">
                 <span class="field__label">名称<span class="field__required">*</span></span>
@@ -657,31 +771,31 @@ async function doRollback(version: number): Promise<void> {
             <div class="field">
               <span class="field__label">正文<span class="field__required">*</span></span>
               <div class="tpl-toolbar" role="toolbar" aria-label="正文排版工具">
-                <button type="button" class="tpl-tool" title="加粗（Ctrl+B）" aria-label="加粗" @click="wrapSelection('**', '**', '加粗文字')">
+                <button type="button" class="tpl-tool" title="加粗（Ctrl+B）" aria-label="加粗" @click="formatBold">
                   <Bold :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="斜体（Ctrl+I）" aria-label="斜体" @click="wrapSelection('*', '*', '斜体文字')">
+                <button type="button" class="tpl-tool" title="斜体（Ctrl+I）" aria-label="斜体" @click="formatItalic">
                   <Italic :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="标题" aria-label="标题" @click="prefixLine('## ')">
+                <button type="button" class="tpl-tool" title="标题" aria-label="标题" @click="formatHeading">
                   <Heading2 :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="无序列表" aria-label="无序列表" @click="prefixLine('- ')">
+                <button type="button" class="tpl-tool" title="无序列表" aria-label="无序列表" @click="formatBullet">
                   <List :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="有序列表" aria-label="有序列表" @click="prefixLine('1. ')">
+                <button type="button" class="tpl-tool" title="有序列表" aria-label="有序列表" @click="formatOrdered">
                   <ListOrdered :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="引用" aria-label="引用" @click="prefixLine('> ')">
+                <button type="button" class="tpl-tool" title="引用" aria-label="引用" @click="formatQuote">
                   <Quote :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="代码块" aria-label="代码块" @click="insertAtCursor('\n```\n示例代码\n```\n')">
+                <button type="button" class="tpl-tool" title="代码块" aria-label="代码块" @click="formatCode">
                   <Code2 :size="15" />
                 </button>
                 <button type="button" class="tpl-tool" title="插入图片" aria-label="插入图片" :disabled="imageUploading" @click="triggerImageUpload">
                   <ImagePlus :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="链接" aria-label="链接" @click="wrapSelection('[', '](https://)', '链接文字')">
+                <button type="button" class="tpl-tool" title="链接" aria-label="链接" @click="formatLink">
                   <Link2 :size="15" />
                 </button>
                 <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="tpl-image-input" @change="onImagePicked" />
@@ -693,7 +807,16 @@ async function doRollback(version: number): Promise<void> {
                 </select>
               </div>
 
+              <CodeEditor
+                v-if="form.format !== 'text'"
+                ref="bodyEditor"
+                v-model="form.body"
+                :format="form.format"
+                height="260px"
+                placeholder="在这里写正文；需要替换的内容用双花括号包住变量名"
+              />
               <textarea
+                v-else
                 ref="bodyInput"
                 v-model="form.body"
                 class="input tpl-editor__textarea"
@@ -701,6 +824,25 @@ async function doRollback(version: number): Promise<void> {
                 placeholder="在这里写正文；需要替换的内容用双花括号包住变量名"
                 @keydown="onBodyKeydown"
               ></textarea>
+
+              <div v-if="htmlIssues.length" class="tpl-editor__issues">
+                <div class="tpl-editor__issues-head">HTML 结构提示 · {{ htmlIssues.length }} 处</div>
+                <button
+                  v-for="(issue, i) in visibleHtmlIssues"
+                  :key="`${issue.from}-${i}`"
+                  type="button"
+                  class="tpl-editor__issue"
+                  :class="`tpl-editor__issue--${issue.severity}`"
+                  title="点击定位到问题位置"
+                  @click="jumpToIssue(issue)"
+                >
+                  <span class="tpl-editor__issue-tag">{{ issue.severity === 'error' ? '错误' : '提示' }}</span>
+                  <span>{{ issue.message }}</span>
+                </button>
+                <span v-if="htmlIssues.length > visibleHtmlIssues.length" class="tpl-editor__issues-more">
+                  还有 {{ htmlIssues.length - visibleHtmlIssues.length }} 处，可在编辑器行号旁查看
+                </span>
+              </div>
 
               <p v-if="undeclaredKeys.length" class="tpl-editor__error">
                 正文或标题用到了还没登记的变量：{{ undeclaredKeys.join('、') }}。请在下方变量表里补一行。
@@ -710,7 +852,7 @@ async function doRollback(version: number): Promise<void> {
           </div>
 
           <!-- 右：实时预览 -->
-          <aside class="tpl-editor__preview">
+          <aside v-if="viewMode !== 'source'" class="tpl-editor__preview">
             <header class="tpl-editor__preview-head">
               <span><Eye :size="15" /> 实时预览</span>
               <span class="tag tag--info">{{ form.format === 'markdown' ? 'Markdown' : form.format === 'html' ? 'HTML' : '纯文本' }}</span>
@@ -718,7 +860,7 @@ async function doRollback(version: number): Promise<void> {
             <div class="tpl-editor__preview-card">
               <strong>{{ previewSubject }}</strong>
               <!-- v-html 只接受安全渲染器的输出，绝不直接塞模板原文 -->
-              <div class="tpl-editor__rendered" v-html="previewHtml"></div>
+              <div class="tpl-editor__rendered" :style="{ '--preview-scale': previewZoom }" v-html="previewHtml"></div>
             </div>
             <p class="tpl-editor__preview-note">
               变量已用示例值或默认值替换；没填示例的会保留原来的占位，方便看出哪里还缺内容。
@@ -921,6 +1063,140 @@ async function doRollback(version: number): Promise<void> {
   align-items: start;
 }
 
+.tpl-editor__split.is-source,
+.tpl-editor__split.is-preview {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 视图切换条：分屏 / 仅源码 / 仅预览，外加代码整理与预览缩放 */
+.tpl-editor__viewbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tpl-editor__view-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2, rgba(15, 23, 42, 0.04));
+}
+
+.tpl-editor__view-switch button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: calc(var(--mauth-radius-sm) - 2px);
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tpl-editor__view-switch button.is-on {
+  background: var(--mauth-surface);
+  color: var(--mauth-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.tpl-editor__view-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tpl-editor__zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--mauth-text-soft);
+  font-size: 11px;
+}
+
+.tpl-editor__zoom button {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--mauth-border);
+  border-radius: calc(var(--mauth-radius-sm) - 2px);
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tpl-editor__zoom button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tpl-editor__zoom > span {
+  min-width: 36px;
+  text-align: center;
+}
+
+/* HTML 结构提示：点击可跳到编辑器对应位置 */
+.tpl-editor__issues {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: color-mix(in srgb, var(--mauth-surface-2) 30%, var(--mauth-surface));
+}
+
+.tpl-editor__issues-head {
+  color: var(--mauth-text-mid);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tpl-editor__issue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tpl-editor__issue:hover {
+  text-decoration: underline;
+}
+
+.tpl-editor__issue--error {
+  color: var(--mauth-danger);
+}
+
+.tpl-editor__issue--warning {
+  color: var(--mauth-warning);
+}
+
+.tpl-editor__issue-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  font-size: 10px;
+}
+
+.tpl-editor__issues-more {
+  color: var(--mauth-text-soft);
+  font-size: 11px;
+}
+
 .tpl-editor__form {
   display: grid;
   gap: 14px;
@@ -1092,7 +1368,7 @@ async function doRollback(version: number): Promise<void> {
   max-height: 320px;
   overflow: auto;
   color: var(--mauth-text-mid);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--preview-scale, 1));
   line-height: 1.7;
   word-break: break-word;
 }
