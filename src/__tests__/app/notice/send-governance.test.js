@@ -143,6 +143,17 @@ describe('草稿与定时批次', () => {
     );
   });
 
+  it('高影响草稿：默认 draft，bypassApproval 仍 draft，forceApproval 强制进审批队列', async () => {
+    const highImpact = { ...validConfig, allUsers: true };
+    expect((await service.createDraft(highImpact)).status).toBe('pending_approval');
+    // 超管 bypass：存草稿不进审批（保留既有特权，从草稿箱仍可直发）
+    expect((await service.createDraft(highImpact, 7, { bypassApproval: true })).status).toBe('draft');
+    // 高影响通知在发送页点「提交审批」：即使超管也强制进审批
+    expect((await service.createDraft(highImpact, 7, { bypassApproval: true, forceApproval: true })).status).toBe(
+      'pending_approval'
+    );
+  });
+
   it('定时只接受未来 1 年内；合法时 status=scheduled', async () => {
     const past = new Date(Date.now() - 60 * 1000).toISOString();
     const tooFar = new Date(Date.now() + 366 * 24 * 60 * 60 * 1000).toISOString();

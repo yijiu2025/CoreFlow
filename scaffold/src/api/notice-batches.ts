@@ -94,14 +94,21 @@ export interface NoticeStats {
   byChannel: Array<{ channel: string; label: string; sent: number; failed: number }>;
 }
 
-/** 存为草稿：配置留在服务端，不产生任何投递 */
-export function saveNoticeDraft(config: NoticeSendConfig): Promise<{ batch: NoticeBatchRow }> {
-  return post(`${BASE}/drafts`, { config });
+/** 存为草稿：配置留在服务端，不产生任何投递；forceApproval=显式提交审批（超管也强制进审批队列） */
+export function saveNoticeDraft(
+  config: NoticeSendConfig,
+  options?: { forceApproval?: boolean }
+): Promise<{ batch: NoticeBatchRow }> {
+  return post(`${BASE}/drafts`, { config, forceApproval: options?.forceApproval === true });
 }
 
 /** 更新尚未提交审批或发送的草稿 */
-export function updateNoticeDraft(id: number, config: NoticeSendConfig): Promise<{ batch: NoticeBatchRow }> {
-  return put(`${BASE}/batches/${id}`, { config });
+export function updateNoticeDraft(
+  id: number,
+  config: NoticeSendConfig,
+  options?: { forceApproval?: boolean }
+): Promise<{ batch: NoticeBatchRow }> {
+  return put(`${BASE}/batches/${id}`, { config, forceApproval: options?.forceApproval === true });
 }
 
 /** 定时发送：scheduledAt 为 ISO 时间串，后端只接受未来时间 */

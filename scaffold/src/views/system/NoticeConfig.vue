@@ -2085,7 +2085,20 @@ function describeSend(event: NoticeEvent): string {
 }
 
 async function submitSend(): Promise<void> {
-  if (requiresApproval.value) return submitDraft();
+  /*
+   * 全员 / 强弹是高影响动作：后端 send.js 一刀切拒绝直接发送（连超管也拒）。
+   * 这里在调用前先弹确认框引导走审批，避免用户点了「确认发送」才收到硬错误；
+   * 用户明确「取消」则什么都不做，「提交审批」才落草稿并强制进审批队列。
+   */
+  if (isHighImpactNotice.value) {
+    const ok = await confirm.ask({
+      title: '不能直接发送',
+      message: '全员发送与强制弹窗必须先保存为草稿并通过审批，不能直接发送。是否提交审批？',
+      confirmText: '提交审批'
+    });
+    if (!ok) return;
+    return submitDraft(true);
+  }
   const prepared = buildSendConfig();
   if (!prepared) return;
   const { config, event, useAllUsers } = prepared;
@@ -2116,26 +2129,26 @@ async function submitSend(): Promise<void> {
   }
 }
 
-/** 存为草稿：配置留到服务端，强调不会发出去 */
-async function submitDraft(): Promise<void> {
+/** 存为草稿：配置留到服务端，强调不会发出去；forceApproval=高影响通知显式提交审批（超管也进队列） */
+async function submitDraft(forceApproval = false): Promise<void> {
   const prepared = buildSendConfig();
   if (!prepared) return;
   const { config, event } = prepared;
   const editingId = draftBatchId.value;
   const ok = await confirm.ask({
-    title: editingId ? '保存草稿修改' : requiresApproval.value ? '提交审批' : '确认保存草稿',
-    message: requiresApproval.value
-      ? `${describeSend(event)}。此类通知需要审批；保存后不会立即发送，并会进入审批待办。`
+    title: editingId ? '保存草稿修改' : forceApproval ? '提交审批' : '确认保存草稿',
+    message: forceApproval
+      ? `${describeSend(event)}。此类通知不能直接发送；保存后不会立即发送，会进入审批待办。`
       : `${describeSend(event)}。保存后不会发送，可回到草稿箱继续处理。`,
-    confirmText: requiresApproval.value ? '提交审批' : editingId ? '保存修改' : '确认保存'
+    confirmText: forceApproval ? '提交审批' : editingId ? '保存修改' : '确认保存'
   });
   if (!ok) return;
 
   savingDraft.value = true;
   try {
     const { batch } = editingId
-      ? await updateNoticeDraft(editingId, config)
-      : await saveNoticeDraft(config);
+      ? await updateNoticeDraft(editingId, config, { forceApproval })
+      : await saveNoticeDraft(config, { forceApproval });
     const text = batch.status === 'pending_approval'
       ? `已提交审批，批次 ${batch.id}；审批通过后才会发送`
       : `草稿已保存，批次 ${batch.id}；保存草稿不会发送`;
@@ -3783,61 +3796,69 @@ onMounted(async () => {
         </aside>
       </div>
 
-      <div v-if="scheduleOpen" class="send-schedule">
-        <div class="send-schedule__head">
-          <div>
-            <strong class="send-schedule__title">安排定时 / 循环发送</strong>
-            <span class="field__hint">任务创建后到点自动生成发送批次，复用同一套投递与回执链路</span>
-          </div>
-          <button class="btn btn--ghost btn--sm" type="button" @click="scheduleOpen = false">收起</button>
-        </div>
-        <div class="send-schedule__grid">
-          <label class="field">
-            <span class="field__label">任务名称</span>
-            <input v-model="scheduleName" class="input" type="text" maxlength="64" placeholder="留空则按事件与规则自动生成" />
-          </label>
-          <label class="field">
-            <span class="field__label">重复方式</span>
-            <select v-model="scheduleRepeatType" class="select">
-              <option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ key === 'once' ? '单次发送' : label + '发送' }}</option>
-            </select>
-          </label>
-          <label v-if="scheduleRepeatType === 'once'" class="field">
-            <span class="field__label">发送时间</span>
-            <input v-model="scheduleAt" class="input" type="datetime-local" />
-          </label>
-          <template v-else>
-            <label v-if="scheduleRepeatType === 'daily' || scheduleRepeatType === 'weekly'" class="field">
-              <span class="field__label">执行时间</span>
-              <input v-model="scheduleTime" class="input" type="time" />
-            </label>
-            <div v-if="scheduleRepeatType === 'weekly'" class="field send-schedule__weekdays">
-              <span class="field__label">每周星期</span>
-              <div class="notice-chip-row">
-                <button v-for="(label, day) in ['日', '一', '二', '三', '四', '五', '六']" :key="day" type="button"
-                  :class="['notice-chip', { 'is-on': scheduleWeekdays.includes(Number(day)) }]"
-                  @click="toggleScheduleWeekday(Number(day))">{{ label }}</button>
-              </div>
+      <!-- 定时发送：点击「定时发送」弹窗设置，不再内联渲染在页面里 -->
+      <div v-if="scheduleOpen" class="modal-mask" v-mask-close="scheduleOpen = false">
+        <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="定时发送设置">
+          <header class="modal__head">
+            <div>
+              <span class="modal__title">安排定时 / 循环发送</span>
+              <p class="mg-batch-modal__sub">任务创建后到点自动生成发送批次，复用同一套投递与回执链路</p>
             </div>
-            <label v-if="scheduleRepeatType === 'interval'" class="field">
-              <span class="field__label">间隔（分钟）</span>
-              <input v-model.number="scheduleEveryMinutes" class="input" type="number" min="1" />
-            </label>
-          </template>
-          <label class="field">
-            <span class="field__label">最多执行次数</span>
-            <input v-model.number="scheduleMaxRuns" class="input" type="number" min="1" placeholder="不限" />
-          </label>
-          <label class="field">
-            <span class="field__label">结束日期（可选）</span>
-            <input v-model="scheduleEndAt" class="input" type="datetime-local" />
-          </label>
-        </div>
-        <div class="send-schedule__foot">
-          <span class="field__hint">{{ requiresApproval ? '该计划先进入审批，通过后后续周期自动执行' : '创建后按规则自动执行，可在定时任务列表暂停或结束' }}</span>
-          <button class="btn btn--primary btn--sm" type="button" :disabled="sendBlocked || scheduling" @click="submitSchedule">
-            {{ scheduling ? '创建中…' : '创建任务' }}
-          </button>
+            <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="scheduleOpen = false"><X :size="18" /></button>
+          </header>
+          <div class="modal__body">
+            <div class="send-schedule__grid">
+              <label class="field">
+                <span class="field__label">任务名称</span>
+                <input v-model="scheduleName" class="input" type="text" maxlength="64" placeholder="留空则按事件与规则自动生成" />
+              </label>
+              <label class="field">
+                <span class="field__label">重复方式</span>
+                <select v-model="scheduleRepeatType" class="select">
+                  <option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ key === 'once' ? '单次发送' : label + '发送' }}</option>
+                </select>
+              </label>
+              <label v-if="scheduleRepeatType === 'once'" class="field">
+                <span class="field__label">发送时间</span>
+                <input v-model="scheduleAt" class="input" type="datetime-local" />
+              </label>
+              <template v-else>
+                <label v-if="scheduleRepeatType === 'daily' || scheduleRepeatType === 'weekly'" class="field">
+                  <span class="field__label">执行时间</span>
+                  <input v-model="scheduleTime" class="input" type="time" />
+                </label>
+                <div v-if="scheduleRepeatType === 'weekly'" class="field send-schedule__weekdays">
+                  <span class="field__label">每周星期</span>
+                  <div class="notice-chip-row">
+                    <button v-for="(label, day) in ['日', '一', '二', '三', '四', '五', '六']" :key="day" type="button"
+                      :class="['notice-chip', { 'is-on': scheduleWeekdays.includes(Number(day)) }]"
+                      @click="toggleScheduleWeekday(Number(day))">{{ label }}</button>
+                  </div>
+                </div>
+                <label v-if="scheduleRepeatType === 'interval'" class="field">
+                  <span class="field__label">间隔（分钟）</span>
+                  <input v-model.number="scheduleEveryMinutes" class="input" type="number" min="1" />
+                </label>
+              </template>
+              <label class="field">
+                <span class="field__label">最多执行次数</span>
+                <input v-model.number="scheduleMaxRuns" class="input" type="number" min="1" placeholder="不限" />
+              </label>
+              <label class="field">
+                <span class="field__label">结束日期（可选）</span>
+                <input v-model="scheduleEndAt" class="input" type="datetime-local" />
+              </label>
+            </div>
+          </div>
+          <footer class="modal__foot">
+            <span class="field__hint">{{ requiresApproval ? '该计划先进入审批，通过后后续周期自动执行' : '创建后按规则自动执行，可在定时任务列表暂停或结束' }}</span>
+            <div class="mg-modal-head__actions">
+              <button class="btn" type="button" @click="scheduleOpen = false">取消</button>
+              <button class="btn btn--primary" type="button" :disabled="sendBlocked || scheduling" @click="submitSchedule">
+                {{ scheduling ? '创建中…' : '创建任务' }}
+              </button>
+            </div>
+          </footer>
         </div>
       </div>
 
@@ -3857,10 +3878,10 @@ onMounted(async () => {
           <button v-if="sendStep > 1" class="btn" type="button" @click="previousSendStep">上一步</button>
           <button v-if="sendStep < 3" class="btn btn--primary" type="button" @click="nextSendStep">下一步 <ArrowRight :size="15" /></button>
           <template v-else>
-            <button v-if="!requiresApproval" class="btn" type="button" :disabled="sendBlocked || savingDraft" @click="submitDraft">{{ draftBatchId ? '保存草稿' : '存为草稿' }}</button>
+            <button v-if="!requiresApproval" class="btn" type="button" :disabled="sendBlocked || savingDraft" @click="submitDraft(false)">{{ draftBatchId ? '保存草稿' : '存为草稿' }}</button>
             <button class="btn" type="button" :disabled="sendBlocked" @click="scheduleOpen = !scheduleOpen"><CalendarClock :size="15" /> 定时发送</button>
             <button class="btn btn--primary" type="button" :disabled="sendBlocked || scheduling || savingDraft" @click="submitSend">
-              <Send :size="15" /> {{ requiresApproval ? '提交审批' : sending ? '发送中…' : '确认发送' }}
+              <Send :size="15" /> {{ isHighImpactNotice ? '提交审批' : sending ? '发送中…' : '确认发送' }}
             </button>
           </template>
         </div>

@@ -146,12 +146,14 @@ async function updateApprovalRecord(batchId, { status, note, reviewedBy }) {
  *
  * @param {object} config 发送配置
  * @param {number|null} createdBy 创建人用户主键
+ * @param {{bypassApproval?: boolean, forceApproval?: boolean}} options 超管免审批 / 前端显式提交审批
  * @returns {Promise<object>} 批次
  */
-async function createDraft(config, createdBy = null, { bypassApproval = false } = {}) {
+async function createDraft(config, createdBy = null, { bypassApproval = false, forceApproval = false } = {}) {
   await ensureLoaded();
   const normalized = normalizeBatchConfig(config);
-  const requiresApproval = needsApproval(normalized) && !bypassApproval;
+  // forceApproval：高影响通知在发送页点「提交审批」时显式传入，即使超管也强制进审批队列
+  const requiresApproval = needsApproval(normalized) && (forceApproval || !bypassApproval);
   const batch = await sendGovernanceDao.createBatch({
     eventCode: normalized.eventCode,
     status: requiresApproval ? 'pending_approval' : 'draft',
@@ -168,13 +170,14 @@ async function createDraft(config, createdBy = null, { bypassApproval = false } 
 }
 
 /** 更新仍处于草稿状态的批次；高影响内容变更时重新进入审批。 */
-async function updateDraft(id, config, { bypassApproval = false } = {}) {
+async function updateDraft(id, config, { bypassApproval = false, forceApproval = false } = {}) {
   await ensureLoaded();
   const batch = await sendGovernanceDao.findBatch(id);
   if (!batch) throw new Error('批次不存在');
   if (batch.status !== 'draft') throw new Error('只有草稿状态的批次可以编辑');
   const normalized = normalizeBatchConfig(config);
-  const requiresApproval = needsApproval(normalized) && !bypassApproval;
+  // forceApproval：高影响通知点「提交审批」时显式传入，即使超管也强制进审批队列
+  const requiresApproval = needsApproval(normalized) && (forceApproval || !bypassApproval);
   const nextStatus = requiresApproval ? 'pending_approval' : 'draft';
   const changed = await sendGovernanceDao.transitionStatus(id, 'draft', nextStatus, {
     eventCode: normalized.eventCode,

@@ -126,11 +126,18 @@ async function registerSendGovernanceRoutes(fastify) {
     url: '/send/drafts',
     requireLogin: true,
     requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
-    schema: { body: { type: 'object', required: ['config'], properties: { config: batchConfigSchema } } },
+    schema: {
+      body: {
+        type: 'object',
+        required: ['config'],
+        properties: { config: batchConfigSchema, forceApproval: { type: 'boolean' } }
+      }
+    },
     handler: async (request, reply) => {
       try {
         const batch = await sendGovernanceService.createDraft(request.body.config, operatorId(request), {
-          bypassApproval: isSuperadmin(request)
+          bypassApproval: isSuperadmin(request),
+          forceApproval: request.body.forceApproval === true
         });
         return ok(reply, '已保存草稿', { batch });
       } catch (err) {
@@ -148,12 +155,17 @@ async function registerSendGovernanceRoutes(fastify) {
     requirePermission: NOTICE_PERMISSIONS.SEND.EXECUTE,
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } },
-      body: { type: 'object', required: ['config'], properties: { config: batchConfigSchema } }
+      body: {
+        type: 'object',
+        required: ['config'],
+        properties: { config: batchConfigSchema, forceApproval: { type: 'boolean' } }
+      }
     },
     handler: async (request, reply) => {
       try {
         const batch = await sendGovernanceService.updateDraft(request.params.id, request.body.config, {
-          bypassApproval: isSuperadmin(request)
+          bypassApproval: isSuperadmin(request),
+          forceApproval: request.body.forceApproval === true
         });
         return ok(reply, '草稿已更新', { batch });
       } catch (err) {
