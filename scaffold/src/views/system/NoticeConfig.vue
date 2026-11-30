@@ -4112,7 +4112,10 @@ onMounted(async () => {
               <span class="modal__title">{{ selectedSchedule.name }}</span>
               <p class="mg-batch-modal__sub">{{ eventLabel(selectedSchedule.eventCode) }} · 创建于 {{ formatTime(selectedSchedule.createdAt) }}</p>
             </div>
-            <span :class="['tag', scheduleStatusMeta(selectedSchedule.status).tag]">{{ scheduleStatusMeta(selectedSchedule.status).label }}</span>
+            <div class="mg-modal-head__actions">
+              <span :class="['tag', scheduleStatusMeta(selectedSchedule.status).tag]">{{ scheduleStatusMeta(selectedSchedule.status).label }}</span>
+              <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="closeScheduleDetail"><X :size="18" /></button>
+            </div>
           </header>
           <div class="modal__body">
             <p v-if="scheduleDetailLoading" class="notice-state">正在加载计划详情…</p>
@@ -4479,7 +4482,10 @@ onMounted(async () => {
       <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="编辑人群包">
         <header class="modal__head">
           <span class="modal__title">{{ editingAudienceId ? '编辑人群包' : '新建人群包' }}</span>
-          <span class="notice-note">保存的是筛选条件；每次使用按当前用户状态重新解析</span>
+          <div class="mg-modal-head__actions">
+            <span class="notice-note">保存的是筛选条件；每次使用按当前用户状态重新解析</span>
+            <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="audienceDialog = false"><X :size="18" /></button>
+          </div>
         </header>
         <div class="modal__body">
           <div class="notice-event-def-form">
@@ -4524,7 +4530,10 @@ onMounted(async () => {
         <div class="modal modal--lg receipt-modal" role="dialog" aria-modal="true" :aria-label="`批次 ${batchLogs.batchId} 投递明细`">
           <header class="modal__head">
             <span class="modal__title">批次 #{{ batchLogs.batchId }} · 投递明细</span>
-            <span class="notice-note">共 {{ batchLogs.total }} 条记录</span>
+            <div class="mg-modal-head__actions">
+              <span class="notice-note">共 {{ batchLogs.total }} 条记录</span>
+              <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="closeBatchLogs"><X :size="18" /></button>
+            </div>
           </header>
           <div class="modal__body">
             <p v-if="batchLogs.loading" class="notice-state">正在加载投递明细…</p>
@@ -4577,7 +4586,10 @@ onMounted(async () => {
       <div class="modal modal--lg receipt-modal" role="dialog" aria-modal="true" aria-label="批次回执">
         <header class="modal__head">
           <span class="modal__title">批次 {{ receipt.batchId }} · 送达回执</span>
-          <span class="notice-note">共 {{ receipt.total }} 人 · 已读 {{ receipt.readCount }} 人</span>
+          <div class="mg-modal-head__actions">
+            <span class="notice-note">共 {{ receipt.total }} 人 · 已读 {{ receipt.readCount }} 人</span>
+            <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="closeReceipt"><X :size="18" /></button>
+          </div>
         </header>
         <div class="modal__body">
           <p v-if="receipt.loading" class="notice-state">正在加载回执…</p>
@@ -6411,6 +6423,8 @@ onMounted(async () => {
   backdrop-filter: blur(10px);
 }
 .mg-batch-chip, .notice-batch-chip { color: var(--mauth-primary); }
+/* 弹窗头部右侧：状态/记录数与关闭按钮成组，保证 X 始终在最右（与批次详情弹窗一致） */
+.mg-modal-head__actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
 
 /* 批次详情弹窗：复用全局 modal，珍珠玻璃拟态只做外观，不碰宽度/动画 */
 .mg-batch-modal {
