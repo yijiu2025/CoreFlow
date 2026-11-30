@@ -435,6 +435,7 @@ onMounted(() => { if (canApprove.value) void load(); });
           </div>
           <button class="btn btn--ghost btn--icon approval-dialog-close" type="button" aria-label="关闭详情" @click="previewBatch = null"><X :size="18" /></button>
         </header>
+        <div class="approval-preview-body">
         <div class="approval-preview-toolbar">
           <span class="tag tag--off">提交于 {{ dateLabel(previewBatch.createdAt) }}</span>
           <span class="tag tag--info">{{ channelsLabel(previewBatch.batch?.config.channels) }}</span>
@@ -462,6 +463,7 @@ onMounted(() => { if (canApprove.value) void load(); });
           </template>
           <pre v-else class="approval-preview-source approval-preview-source--in-dialog">{{ showBatchSource || !previewBatch.batch?.templatePreview ? previewBatchPayload : (previewBatch.batch?.templatePreview?.body || '') }}</pre>
         </div>
+        </div>
         <footer class="approval-preview-footer">
           <span>提交人 {{ personLabel(previewBatch.requestedByName, previewBatch.requestedByEmail, previewBatch.requestedByUid) }} · 审批人 {{ previewBatchReadonly ? batchResultLabel(previewBatch.status) : '待处理' }}</span>
           <div v-if="!previewBatchReadonly">
@@ -481,6 +483,7 @@ onMounted(() => { if (canApprove.value) void load(); });
           </div>
           <button class="btn btn--ghost btn--icon approval-dialog-close" type="button" aria-label="关闭预览" @click="previewTemplate = null"><X :size="18" /></button>
         </header>
+        <div class="approval-preview-body">
         <div class="approval-preview-toolbar">
           <span :class="['tag', previewTemplate.format !== 'text' ? 'tag--info' : 'tag--off']">{{ formatLabel(previewTemplate.format) }}</span>
           <div class="approval-preview-switch" role="group" aria-label="预览格式">
@@ -492,6 +495,7 @@ onMounted(() => { if (canApprove.value) void load(); });
         <div v-if="previewVariables.length" class="approval-preview-vars"><span>模板变量</span><code v-for="variable in previewVariables" :key="variable">{{ variable }}</code></div>
         <pre v-if="showTemplateSource" class="approval-preview-source">{{ previewTemplate.body }}</pre>
         <div v-else class="approval-template-rendered" :class="{ 'is-markdown': previewTemplate.format === 'markdown' }" v-html="previewTemplateHtml"></div>
+        </div>
         <footer class="approval-preview-footer">
           <span>提交人 {{ personLabel(previewTemplate.submittedByName, previewTemplate.submittedByEmail, previewTemplate.submittedByUid) }} · 提交于 {{ dateLabel(previewTemplate.submittedAt) }} · {{ previewTemplateReadonly ? `审批结果：${previewTemplate.status === 'published' ? '已通过' : '已驳回'}` : '发布后可共享给发送者并用于自动路由' }}</span>
           <div v-if="!previewTemplateReadonly">
@@ -565,6 +569,8 @@ onMounted(() => { if (canApprove.value) void load(); });
 /* 全局 .modal__head 无 space-between：关闭按钮显式靠右，避免贴着标题 */
 .approval-dialog-close { margin-left: auto; }
 .approval-preview-dialog { max-height: 88vh; }
+/* 头部/底部固定，仅中间内容区滚动：审批详情超长时不再裁切提交人与审批按钮 */
+.approval-preview-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .approval-preview-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .approval-preview-title-wrap h3 { margin: 0 0 3px; font-size: 15px; }
 .approval-preview-title-wrap p { margin: 0; color: var(--text-muted, #718096); font-size: 12px; }
@@ -585,7 +591,7 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-template-rendered :deep(.nmd-pre) { margin: 9px 0; padding: 9px 11px; border-radius: 7px; background: var(--surface-subtle, #f3f4f6); overflow: auto; }
 .approval-template-rendered :deep(.nmd-code) { font: 12px/1.6 var(--mauth-font-mono, ui-monospace, monospace); }
 .approval-template-rendered :deep(.nmd-link) { color: var(--accent, #5267d8); text-decoration: underline; }
-.approval-preview-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 18px; border-top: 1px solid var(--line, #e5e7eb); }
+.approval-preview-footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 18px; border-top: 1px solid var(--line, #e5e7eb); }
 .approval-preview-footer > span { color: var(--text-muted, #718096); font-size: 11px; }
 .approval-preview-footer > div { display: flex; gap: 8px; }
 /* 发送审批详情弹窗：事实区三列，内容区跟随弹窗内边距 */
@@ -594,6 +600,8 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-batch-content { padding: 0 18px 16px; }
 .approval-preview-subject--in-dialog { margin: 0 0 8px; }
 .approval-template-rendered--in-dialog, .approval-preview-source--in-dialog { margin: 0; }
+/* 弹窗内由 .approval-preview-body 统一滚动，去掉内容区自身 max-height 避免双层滚动条 */
+.approval-preview-body .approval-template-rendered, .approval-preview-body .approval-preview-source { max-height: none; }
 /* 历史记录行可点开详情 */
 .approval-history__row { cursor: pointer; }
 .approval-history__row:hover { background: color-mix(in srgb, var(--accent, #5267d8) 6%, transparent); }
