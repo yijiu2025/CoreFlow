@@ -439,7 +439,14 @@ const CONTENT_KEYS = ['name', 'subject', 'body', 'format', 'variableDefs', 'vari
 
 async function list({ language, status, keyword } = {}) {
   const rows = await noticeCenterDao.listTemplates({ language, status, keyword });
-  return rows.map(row => row.get({ plain: true }));
+  const templates = rows.map(row => row.get({ plain: true }));
+  if (templates.length && typeof noticeCenterDao.findLatestVersionEditors === 'function') {
+    const editorMap = await noticeCenterDao.findLatestVersionEditors(templates.map(t => t.id));
+    for (const template of templates) {
+      if (editorMap.has(Number(template.id))) template.editor = editorMap.get(Number(template.id));
+    }
+  }
+  return templates;
 }
 
 /**

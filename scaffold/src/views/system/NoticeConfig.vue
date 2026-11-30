@@ -1204,7 +1204,7 @@ const EVENT_VAR_COLUMNS = 5;
 const AUDIENCE_COLUMNS = 4;
 const RATE_RULE_COLUMNS = 5;
 /** 发送批次表列数：与 check-table-columns 的「首表列数」解耦，避免首表加列误伤 */
-const MG_TASK_COLUMNS = 6;
+const MG_TASK_COLUMNS = 7;
 
 /** 删除事件（内置事件只从清单移除，业务触发仍保留；入口在合并弹窗底部） */
 async function deleteEventDef(code: string, label: string, builtin: boolean): Promise<void> {
@@ -1256,8 +1256,8 @@ const logSortOrder = ref<'asc' | 'desc'>('desc');
 const logPage = ref(1);
 const LOG_PAGE_SIZE = 20;
 const logsLoading = ref(false);
-/** 日志表列数（含批次列），空态跨列用 */
-const logColumns = 7;
+/** 日志表列数（含批次、发送人列），空态跨列用 */
+const logColumns = 8;
 
 /** 日志总页数（空集时仍是 1，避免"第 0 / 0 页"） */
 const logPages = computed(() => Math.max(1, Math.ceil(logTotal.value / LOG_PAGE_SIZE)));
@@ -2058,7 +2058,7 @@ const REPEAT_LABELS: Record<NoticeRepeatType, string> = {
 };
 
 /** 定时任务表格列数（与模板 colgroup 一致；空态跨列用动态绑定，沿用发送任务表的写法） */
-const SCHEDULE_COLUMNS = 6;
+const SCHEDULE_COLUMNS = 7;
 
 const SCHEDULE_STATUS_META: Record<NoticeScheduleStatus, { label: string; tag: string }> = {
   active: { label: '进行中', tag: 'tag--ok' },
@@ -3802,12 +3802,13 @@ onMounted(async () => {
           <div class="table-wrap">
             <table class="table table--plain-head mg-table">
               <colgroup>
-                <col style="width: 15%" />
+                <col style="width: 13%" />
+                <col style="width: 10%" />
+                <col style="width: 18%" />
                 <col style="width: 12%" />
-                <col style="width: 22%" />
-                <col style="width: 15%" />
+                <col style="width: 13%" />
                 <col style="width: 18%" />
-                <col style="width: 18%" />
+                <col style="width: 16%" />
               </colgroup>
               <thead>
                 <tr>
@@ -3822,6 +3823,7 @@ onMounted(async () => {
                     </button>
                   </th>
                   <th>事件 / 渠道</th>
+                  <th>发送人</th>
                   <th>
                     <button class="th-sort" type="button" @click="toggleBatchSort('scheduledAt')">
                       计划时间{{ batchSortBy === 'scheduledAt' ? (batchSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}
@@ -3846,6 +3848,10 @@ onMounted(async () => {
                   <td>
                     <strong class="mg-task-event">{{ eventLabel(batch.eventCode) }}</strong>
                     <span class="mg-task-sub">{{ channelLabels(batch.config.channels || []) || '按事件路由' }}</span>
+                  </td>
+                  <td>
+                    <strong class="mg-task-event">{{ batch.createdByName || '系统触发' }}</strong>
+                    <span class="mg-task-sub">{{ batch.createdByUid || '—' }}</span>
                   </td>
                   <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '即时发送' }}</td>
                   <td>
@@ -3903,16 +3909,18 @@ onMounted(async () => {
           <div class="table-wrap">
             <table class="table table--plain-head mg-table">
               <colgroup>
-                <col style="width: 22%" />
+                <col style="width: 18%" />
+                <col style="width: 12%" />
                 <col style="width: 10%" />
-                <col style="width: 20%" />
-                <col style="width: 14%" />
-                <col style="width: 14%" />
+                <col style="width: 16%" />
+                <col style="width: 12%" />
+                <col style="width: 12%" />
                 <col style="width: 20%" />
               </colgroup>
               <thead>
                 <tr>
                   <th>任务 / 事件</th>
+                  <th>发送人</th>
                   <th>状态</th>
                   <th>重复规则</th>
                   <th>下次执行</th>
@@ -3925,6 +3933,10 @@ onMounted(async () => {
                   <td>
                     <strong class="mg-task-event">{{ schedule.name }}</strong>
                     <span class="mg-task-sub">{{ eventLabel(schedule.eventCode) }}</span>
+                  </td>
+                  <td>
+                    <strong class="mg-task-event">{{ schedule.createdByName || '系统触发' }}</strong>
+                    <span class="mg-task-sub">{{ schedule.createdByUid || '—' }}</span>
                   </td>
                   <td>
                     <span :class="['tag', scheduleStatusMeta(schedule.status).tag]">{{ scheduleStatusMeta(schedule.status).label }}</span>
@@ -4030,13 +4042,14 @@ onMounted(async () => {
           <div class="table-wrap">
             <table class="table table--plain-head mg-table">
               <colgroup>
-                <col style="width: 14%" />
-                <col style="width: 14%" />
-                <col style="width: 10%" />
-                <col style="width: 18%" />
+                <col style="width: 12%" />
+                <col style="width: 12%" />
                 <col style="width: 8%" />
-                <col style="width: 10%" />
-                <col style="width: 26%" />
+                <col style="width: 15%" />
+                <col style="width: 12%" />
+                <col style="width: 8%" />
+                <col style="width: 9%" />
+                <col style="width: 24%" />
               </colgroup>
               <thead>
                 <tr>
@@ -4044,6 +4057,7 @@ onMounted(async () => {
                   <th><button class="th-sort" type="button" @click="toggleLogSort('eventCode')">事件{{ logSortBy === 'eventCode' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}</button></th>
                   <th><button class="th-sort" type="button" @click="toggleLogSort('channel')">渠道{{ logSortBy === 'channel' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}</button></th>
                   <th>接收人</th>
+                  <th>发送人</th>
                   <th>批次</th>
                   <th><button class="th-sort" type="button" @click="toggleLogSort('status')">状态{{ logSortBy === 'status' ? (logSortOrder === 'asc' ? ' ↑' : ' ↓') : '' }}</button></th>
                   <th>错误</th>
@@ -4055,6 +4069,10 @@ onMounted(async () => {
                   <td>{{ log.eventLabel }}</td>
                   <td>{{ log.channelLabel }}</td>
                   <td :title="log.target || ''">{{ log.target || '—' }}</td>
+                  <td>
+                    <strong class="mg-task-event">{{ log.senderName || '系统触发' }}</strong>
+                    <span class="mg-task-sub">{{ log.senderUid || '—' }}</span>
+                  </td>
                   <td>
                     <button v-if="log.batchId && canSend" class="linkbtn linkbtn--cell" type="button"
                       :title="`查看批次 ${log.batchId}`" @click="openBatchById(log.batchId!)">#{{ log.batchId }}</button>
@@ -4520,6 +4538,7 @@ onMounted(async () => {
                       <th>事件</th>
                       <th>渠道</th>
                       <th>接收目标</th>
+                      <th>发送人</th>
                       <th>状态</th>
                       <th>错误</th>
                     </tr>
@@ -4530,6 +4549,10 @@ onMounted(async () => {
                       <td>{{ row.eventLabel || eventLabel(row.eventCode) }}</td>
                       <td>{{ row.channelLabel || row.channel }}</td>
                       <td class="mono" :title="row.userUid || ''">{{ row.username || row.target || row.userUid || '—' }}</td>
+                      <td>
+                        <strong class="mg-task-event">{{ row.senderName || '系统触发' }}</strong>
+                        <span class="mg-task-sub">{{ row.senderUid || '—' }}</span>
+                      </td>
                       <td><span :class="['tag', row.status === 'sent' ? 'tag--ok' : 'tag--off']">{{ row.status === 'sent' ? '成功' : '失败' }}</span></td>
                       <td class="notice-log__error" :title="row.error || ''">{{ row.error || '—' }}</td>
                     </tr>

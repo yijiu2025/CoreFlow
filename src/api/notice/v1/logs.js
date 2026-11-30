@@ -103,6 +103,16 @@ async function registerLogRoutes(fastify) {
         };
       });
 
+      // 投递明细的「发送人」取批次创建人：一次批量关联，出参层再转成 senderUid/senderName
+      if (data.length && typeof noticeCenterDao.findBatchSenders === 'function') {
+        const senderMap = await noticeCenterDao.findBatchSenders(data.map(row => row.batchId));
+        for (const row of data) {
+          if (row.batchId != null && senderMap.has(row.batchId)) {
+            row.sender = senderMap.get(row.batchId);
+          }
+        }
+      }
+
       return ok(reply, '获取成功', { rows: data, total, pageNum, pageSize });
     }
   });

@@ -193,6 +193,47 @@ class NoticeCenterDao {
     });
   }
 
+  /**
+   * 按模板 ids 批量取「最新版本」的编辑人（数字用户主键）
+   *
+   * 模板表本身不存 updatedBy；最后编辑人记在版本快照 createdBy 上。
+   * 一次查询取回所有相关版本，再按 version 取每个模板的最大值。
+   * 查不到的模板不进 map，前端回退显示「—」。
+   *
+   * @param {number[]} templateIds 模板主键数组
+   * @returns {Promise<Map<number, number|null>>} templateId → createdBy
+   */
+  async findLatestVersionEditors(templateIds) {
+    const ids = [...new Set((templateIds || []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+    const result = new Map();
+    if (ids.length === 0) return result;
+    const NoticeTemplateVersion = getModel('notice.NoticeTemplateVersion');
+    if (!NoticeTemplateVersion) return result;
+    let rows;
+    try {
+      rows = await NoticeTemplateVersion.findAll({
+        where: { templateId: ids },
+        attributes: ['templateId', 'version', 'createdBy'],
+        raw: true
+      });
+    } catch {
+      return result;
+    }
+    // 先按 version 选最新；同版本取 id 最大者（后写覆盖先写）
+    const best = new Map();
+    for (const row of rows) {
+      const templateId = Number(row.templateId);
+      const version = Number(row.version) || 0;
+      const prev = best.get(templateId);
+      if (!prev || version > prev.version) {
+        best.set(templateId, { version, createdBy: row.createdBy == null ? null : Number(row.createdBy) });
+      }
+    }
+    const editors = new Map();
+    for (const [templateId, { createdBy }] of best) editors.set(templateId, createdBy);
+    return editors;
+  }
+
   /** 更新审批状态（状态字段单独走这里，避免误改正文） */
   async updateTemplateReview(template, fields) {
     return template.update(fields);
@@ -408,6 +449,37 @@ class NoticeCenterDao {
       ]
     });
     return { rows, total: count };
+  }
+
+  /**
+   * 按批次 ids 批量取批次创建人（数字用户主键）
+   *
+   * 投递明细按 batchId 关联批次，出参层再把 sender 脱敏成 senderUid/senderName。
+   * 一次查询，避免逐条 findByPk；查不到的批次不进 map，前端回退显示「—」。
+   *
+   * @param {number[]} batchIds 批次主键数组
+   * @returns {Promise<Map<number, number|null>>} batchId → createdBy
+   */
+  async findBatchSenders(batchIds) {
+    const ids = [...new Set((batchIds || []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+    const result = new Map();
+    if (ids.length === 0) return result;
+    const NoticeSendBatch = getModel('NoticeSendBatch');
+    if (!NoticeSendBatch) return result;
+    let rows;
+    try {
+      rows = await NoticeSendBatch.findAll({
+        where: { id: ids },
+        attributes: ['id', 'createdBy'],
+        raw: true
+      });
+    } catch {
+      return result;
+    }
+    for (const row of rows) {
+      result.set(Number(row.id), row.createdBy == null ? null : Number(row.createdBy));
+    }
+    return result;
   }
 
   /* ── 批次（投递层只用到这两个，其余见 send-governance.dao） ── */

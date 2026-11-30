@@ -211,6 +211,7 @@ defineExpose({ refresh: refreshList });
             <span :class="['tag', TEMPLATE_STATUS_META[tpl.status || 'draft'].tag]">
               {{ TEMPLATE_STATUS_META[tpl.status || 'draft'].label }}
             </span>
+            <span class="tmpl-card__editor" :title="tpl.editorUid || ''">{{ tpl.editorName || '未编辑' }}</span>
             <span class="tmpl-card__version">v{{ tpl.version || 1 }}</span>
           </span>
           <span class="tmpl-card__vars">{{ (tpl.variables || []).length ? `${(tpl.variables || []).length} 个变量` : '无变量' }}</span>
@@ -237,6 +238,9 @@ defineExpose({ refresh: refreshList });
             </span>
           </header>
           <div class="tmpl-detail__body">
+            <p class="tmpl-detail__editor" :title="selectedTemplate.editorUid || ''">
+              编辑人：{{ selectedTemplate.editorName || '—' }}{{ selectedTemplate.editorUid ? ` (${selectedTemplate.editorUid})` : '' }}
+            </p>
             <section class="tmpl-detail__section">
               <header>邮件主题</header>
               <p class="tmpl-detail__subject">{{ selectedTemplate.subject || '（未设置主题）' }}</p>
@@ -319,6 +323,10 @@ defineExpose({ refresh: refreshList });
 .tmpl-card__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .tmpl-card__format { flex: 0 0 auto; }
 .tmpl-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tmpl-card__editor {
+  min-width: 0; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--mauth-text-mid); font-size: 11px;
+}
 .tmpl-card__version { margin-left: auto; color: var(--mauth-text-faint); font-family: var(--font-mono); font-size: 11px; }
 .tmpl-card__vars { color: var(--mauth-text-faint); font-size: 11px; }
 .tmpl-list__empty {
@@ -343,6 +351,10 @@ defineExpose({ refresh: refreshList });
 .tmpl-detail__title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 650; }
 .tmpl-detail__sub { margin: 4px 0 0; color: var(--mauth-text-soft); font-size: 11.5px; }
 .tmpl-detail__body { flex: 1; display: grid; gap: 16px; align-content: start; padding: 18px 20px; }
+.tmpl-detail__editor {
+  margin: 0; color: var(--mauth-text-mid); font-size: 11.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .tmpl-detail__section > header { margin-bottom: 7px; color: var(--mauth-text-soft); font-size: 12px; font-weight: 600; }
 .tmpl-detail__subject { margin: 0; font-size: 13px; font-weight: 550; }
 .tmpl-detail__text {

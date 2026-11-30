@@ -14,6 +14,8 @@
  *  - `approvedBy`   → `approvedByUid` + `approvedByName`
  *  - `submittedBy`  → `submittedByUid` + `submittedByName`
  *  - `userId`       → `userUid` + `username`（回执/投递日志已有 username 就保留）
+ *  - `sender`       → `senderUid` + `senderName`（投递明细的批次发送人）
+ *  - `editor`       → `editorUid` + `editorName`（模板的最后编辑人）
  *  - 数字主键一律从出参里删掉；查不到用户时 uid=null、姓名为空串，
  *    绝不因为"查不到"就把内部 id 漏出去。
  *
@@ -23,7 +25,16 @@
 import { getModel } from '../../../framework/persistence/db/index.js';
 
 /** 只映射"操作人/收件人"语义的单数主键；userIds 是发送参数，不属于脱敏范围 */
-const USER_ID_FIELDS = ['createdBy', 'requestedBy', 'reviewedBy', 'approvedBy', 'submittedBy', 'userId'];
+const USER_ID_FIELDS = [
+  'createdBy',
+  'requestedBy',
+  'reviewedBy',
+  'approvedBy',
+  'submittedBy',
+  'userId',
+  'sender',
+  'editor'
+];
 
 /** 这些子树装的是业务数据（可能自带 userId 变量），不递归映射 */
 const SKIP_KEYS = new Set(['config', 'payload', 'variables', 'variableDefs', 'filter', 'conditions', 'routes']);

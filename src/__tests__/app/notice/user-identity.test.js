@@ -60,6 +60,25 @@ describe('toPublicUserIds 出参脱敏', () => {
     expect(data.rows[0].reviewedByName).toBe('李四');
   });
 
+  it('投递日志 sender、模板 editor 分别映射成 uid + 姓名', async () => {
+    const data = {
+      rows: [
+        { id: 5, sender: 7 },
+        { id: 6, editor: 8, sender: 404 }
+      ]
+    };
+    await toPublicUserIds(data);
+    expect(data.rows[0].sender).toBeUndefined();
+    expect(data.rows[0].senderUid).toBe('uid-zhangsan');
+    expect(data.rows[0].senderName).toBe('张三');
+    expect(data.rows[1].editor).toBeUndefined();
+    expect(data.rows[1].editorUid).toBe('uid-lisi');
+    expect(data.rows[1].editorName).toBe('李四');
+    // sender 查不到用户时不回退成数字 id
+    expect(data.rows[1].senderUid).toBeNull();
+    expect(data.rows[1].senderName).toBe('');
+  });
+
   it('嵌套的 batch.createdBy 也脱敏，一次批量查询', async () => {
     const data = {
       rows: [
