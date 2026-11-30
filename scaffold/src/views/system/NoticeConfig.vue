@@ -4351,7 +4351,7 @@ onMounted(async () => {
 
           <section class="notice-route-dialog__section">
             <div class="notice-route-dialog__section-head">
-              <div><strong>事件变量契约</strong><small>事件自身声明的变量；全局变量由系统按用户资料自动补齐</small></div>
+              <div><strong>事件变量契约</strong><small>声明本事件可提供哪些变量（供模板引用），本身不提供值</small></div>
               <button class="btn btn--sm" type="button" @click="addRouteVariable"><Plus :size="13" aria-hidden="true" /> 添加变量</button>
             </div>
             <div class="table-wrap">
@@ -4371,6 +4371,10 @@ onMounted(async () => {
                 </tbody>
               </table>
             </div>
+            <p class="notice-route-fallback-note">
+              契约只声明 key，不提供值：用户资料类（username、email、createdAt 等）由系统按收件人自动补齐；
+              事件参数类（如 reason、ip、app）必须由业务钩子或发送人显式传入，未传值的占位符会让模板渲染报错、整批发送失败。
+            </p>
           </section>
 
           <div class="notice-route-options">
