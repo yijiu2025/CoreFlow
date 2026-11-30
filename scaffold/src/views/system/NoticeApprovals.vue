@@ -19,9 +19,30 @@ const busyKey = ref('');
 const kind = ref<'all' | 'send' | 'template'>('all');
 const batches = ref<NoticeBatchApprovalRow[]>([]);
 const templates = ref<NoticeTemplateApprovalRow[]>([]);
-const expanded = ref<string | null>(null);
 const search = ref('');
+/** 发送审批详情弹窗（待办可审批；历史记录只读） */
+const previewBatch = ref<NoticeBatchApprovalRow | null>(null);
+const previewBatchReadonly = ref(false);
+const showBatchSource = ref(false);
+const previewBatchHtml = computed(() => {
+  const tpl = previewBatch.value?.batch?.templatePreview;
+  if (!tpl) return '';
+  if (tpl.format === 'html') return sanitizeNoticeHtml(tpl.body);
+  if (tpl.format === 'markdown') return renderNoticeMarkdown(tpl.body);
+  return renderNoticePlainText(tpl.body);
+});
+const previewBatchPayload = computed(() => {
+  const config = previewBatch.value?.batch?.config;
+  if (!config) return '{}';
+  try {
+    return JSON.stringify(config.payload || {}, null, 2);
+  } catch {
+    return '{}';
+  }
+});
+/** 模板预览弹窗（待办可审批；历史记录只读） */
 const previewTemplate = ref<NoticeTemplateApprovalRow | null>(null);
+const previewTemplateReadonly = ref(false);
 const showTemplateSource = ref(false);
 const previewTemplateHtml = computed(() => {
   if (!previewTemplate.value) return '';
@@ -51,6 +72,9 @@ interface HistoryRow {
   reviewerEmail?: string;
   note: string | null;
   searchText: string;
+  /** 原始审批行：历史记录点开详情时复用同一套弹窗 */
+  rawBatch?: NoticeBatchApprovalRow;
+  rawTemplate?: NoticeTemplateApprovalRow;
 }
 const view = ref<ApprovalView>('pending');
 const historyStatus = ref<'all' | HistoryResult>('all');
@@ -105,6 +129,32 @@ function personLabel(name?: string | null, email?: string | null, uid?: string |
   return email && name ? `${primary} (${name})` : primary;
 }
 
+/** 打开发送审批详情；历史记录只读，不再显示放行/驳回按钮 */
+function openBatchDetail(row: NoticeBatchApprovalRow, readonly = false): void {
+  previewBatch.value = row;
+  previewBatchReadonly.value = readonly;
+  showBatchSource.value = false;
+}
+
+/** 打开模板审批详情；历史记录同样只读 */
+function openTemplateDetail(row: NoticeTemplateApprovalRow, readonly = false): void {
+  previewTemplate.value = row;
+  previewTemplateReadonly.value = readonly;
+  showTemplateSource.value = false;
+}
+
+/** 历史记录行点开详情：发送申请走批次弹窗，模板申请走模板弹窗 */
+function openHistoryDetail(row: HistoryRow): void {
+  if (row.kind === 'send' && row.rawBatch) openBatchDetail(row.rawBatch, true);
+  else if (row.kind === 'template' && row.rawTemplate) openTemplateDetail(row.rawTemplate, true);
+}
+
+function batchResultLabel(status?: string): string {
+  if (status === 'approved') return '已通过';
+  if (status === 'rejected') return '已驳回';
+  return '待处理';
+}
+
 /** 历史记录：批次审批单 + 已提交过的模板审批，统一成一行一条 */
 async function loadHistory(): Promise<void> {
   historyLoading.value = true;
@@ -127,7 +177,8 @@ async function loadHistory(): Promise<void> {
         reviewerName: row.reviewedByName,
         reviewerEmail: row.reviewedByEmail,
         note: row.reviewNote,
-        searchText: `${row.eventCode} ${row.batchId} ${row.reason || ''} ${row.reviewNote || ''} ${row.requestedByName || ''}`
+        searchText: `${row.eventCode} ${row.batchId} ${row.reason || ''} ${row.reviewNote || ''} ${row.requestedByName || ''}`,
+        rawBatch: row
       }));
     const fromTemplates: HistoryRow[] = result.templateApprovals.rows
       .filter(row => Boolean(row.submittedAt) && row.status !== 'pending' && row.status !== 'draft')
@@ -146,7 +197,8 @@ async function loadHistory(): Promise<void> {
         reviewerName: row.reviewedByName,
         reviewerEmail: row.reviewedByEmail,
         note: row.reviewNote,
-        searchText: `${row.name} ${row.subject || ''} ${row.body} ${row.reviewNote || ''} ${row.submittedByName || ''}`
+        searchText: `${row.name} ${row.subject || ''} ${row.body} ${row.reviewNote || ''} ${row.submittedByName || ''}`,
+        rawTemplate: row
       }));
     historyAll.value = [...fromBatches, ...fromTemplates].sort(
       (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
@@ -200,6 +252,7 @@ async function reviewBatch(row: NoticeBatchApprovalRow, approved: boolean): Prom
   try {
     await approveNoticeBatch(row.batchId, approved);
     toast.push(approved ? `批次 #${row.batchId} 已通过` : `批次 #${row.batchId} 已驳回`);
+    previewBatch.value = null;
     await load();
   } catch (error) {
     toast.push(error instanceof Error ? error.message : '审批操作失败', 'danger');
@@ -286,16 +339,7 @@ onMounted(() => { if (canApprove.value) void load(); });
           <div><span>强制弹窗</span><strong>{{ row.batch?.config.forcePopup ? '开启' : '关闭' }}</strong></div>
           <div><span>提交人</span><strong>{{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }}</strong></div>
         </div>
-        <button class="approval-detail-toggle" @click="expanded = expanded === `batch:${row.batchId}` ? null : `batch:${row.batchId}`">
-          {{ expanded === `batch:${row.batchId}` ? '收起内容详情' : '查看内容详情' }}
-        </button>
-        <div v-if="expanded === `batch:${row.batchId}`" class="approval-preview">
-          <template v-if="row.batch?.templatePreview">
-            <strong>{{ row.batch.templatePreview.name }}<span v-if="row.batch.templatePreview.subject"> · {{ row.batch.templatePreview.subject }}</span></strong>
-            <p>{{ row.batch.templatePreview.body }}</p>
-          </template>
-          <template v-else><strong>通知内容</strong><pre>{{ JSON.stringify(row.batch?.config.payload || {}, null, 2) }}</pre></template>
-        </div>
+        <button class="approval-detail-toggle" type="button" @click="openBatchDetail(row)"><Eye :size="14" /> 查看审批详情</button>
         <footer class="approval-card__actions">
           <span>提交人 {{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }} · 审批人：待处理</span>
           <button class="btn btn--sm" :disabled="Boolean(busyKey)" @click="reviewBatch(row, false)">驳回</button>
@@ -316,7 +360,7 @@ onMounted(() => { if (canApprove.value) void load(); });
           <span>{{ row.body.length }} 字</span>
           <span v-if="row.subject">标题：{{ row.subject }}</span>
           <span>提交人 {{ personLabel(row.submittedByName, row.submittedByEmail, row.submittedByUid) }}</span>
-          <button class="btn btn--sm" type="button" @click="previewTemplate = row; showTemplateSource = false"><Eye :size="14" /> 预览并审核</button>
+          <button class="btn btn--sm" type="button" @click="openTemplateDetail(row)"><Eye :size="14" /> 预览并审核</button>
         </div>
         <footer class="approval-card__actions">
           <span>提交于 {{ dateLabel(row.submittedAt) }} · 审批人：待处理</span>
@@ -353,7 +397,9 @@ onMounted(() => { if (canApprove.value) void load(); });
             <tr><th>类型</th><th>事项</th><th>审批说明</th><th>结果</th><th>提交人</th><th>提交时间</th><th>审批人</th><th>审批时间</th></tr>
           </thead>
           <tbody>
-            <tr v-for="row in pagedHistory" :key="row.key">
+            <tr v-for="row in pagedHistory" :key="row.key" class="approval-history__row" tabindex="0" role="button"
+              :title="`查看${row.kind === 'send' ? '发送申请' : '模板申请'}详情`"
+              @click="openHistoryDetail(row)" @keydown.enter="openHistoryDetail(row)">
               <td><span :class="['approval-type', row.kind === 'template' ? 'approval-type--template' : '']">{{ row.kind === 'send' ? '发送申请' : '模板申请' }}</span></td>
               <td><strong>{{ row.title }}</strong><span class="approval-history__sub">{{ row.subtitle }}</span></td>
               <td :title="row.note || ''">{{ row.note || '—' }}</td>
@@ -377,6 +423,55 @@ onMounted(() => { if (canApprove.value) void load(); });
     </template>
     </template>
 
+    <div v-if="previewBatch" class="modal-mask approval-preview-mask" role="presentation" @click.self="previewBatch = null">
+      <section class="modal modal--lg approval-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="approval-batch-preview-title">
+        <header class="modal__head">
+          <div class="approval-preview-title-wrap">
+            <span class="approval-section__icon approval-section__icon--send"><Send :size="16" /></span>
+            <div>
+              <h3 id="approval-batch-preview-title">审核发送申请</h3>
+              <p>{{ previewBatch.eventCode }} · 批次 #{{ previewBatch.batchId }} · {{ batchResultLabel(previewBatch.status) }}</p>
+            </div>
+          </div>
+          <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="previewBatch = null"><X :size="18" /></button>
+        </header>
+        <div class="approval-preview-toolbar">
+          <span class="tag tag--off">提交于 {{ dateLabel(previewBatch.createdAt) }}</span>
+          <span class="tag tag--info">{{ channelsLabel(previewBatch.batch?.config.channels) }}</span>
+          <div class="approval-preview-switch" role="group" aria-label="预览方式">
+            <button :class="{ 'is-on': !showBatchSource }" type="button" @click="showBatchSource = false"><Eye :size="14" /> 通知内容</button>
+            <button :class="{ 'is-on': showBatchSource }" type="button" @click="showBatchSource = true"><Code2 :size="14" /> 发送参数</button>
+          </div>
+        </div>
+        <div class="approval-reason approval-reason--detail"><TriangleAlert :size="15" /><span>{{ previewBatch.reason || '申请人未填写审批说明' }}</span></div>
+        <div class="approval-facts approval-facts--detail">
+          <div><span>事件</span><strong>{{ previewBatch.eventCode }}</strong></div>
+          <div><span>接收范围</span><strong>{{ previewBatch.batch?.config.allUsers ? '全体正常用户' : `${previewBatch.batch?.config.userIds?.length || 0} 位指定用户` }}</strong></div>
+          <div><span>发送渠道</span><strong>{{ channelsLabel(previewBatch.batch?.config.channels) }}</strong></div>
+          <div><span>计划时间</span><strong>{{ dateLabel(previewBatch.batch?.scheduledAt) }}</strong></div>
+          <div><span>强制弹窗</span><strong>{{ previewBatch.batch?.config.forcePopup ? '开启' : '关闭' }}</strong></div>
+          <div><span>审批结论</span><strong>{{ batchResultLabel(previewBatch.status) }}</strong></div>
+        </div>
+        <div class="approval-batch-content">
+          <template v-if="!showBatchSource && previewBatch.batch?.templatePreview">
+            <div class="approval-preview-subject approval-preview-subject--in-dialog">
+              <span>模板</span><strong>{{ previewBatch.batch.templatePreview.name }}</strong>
+              <span v-if="previewBatch.batch.templatePreview.subject">· {{ previewBatch.batch.templatePreview.subject }}</span>
+            </div>
+            <div class="approval-template-rendered approval-template-rendered--in-dialog" :class="{ 'is-markdown': previewBatch.batch.templatePreview.format === 'markdown' }" v-html="previewBatchHtml"></div>
+          </template>
+          <pre v-else class="approval-preview-source approval-preview-source--in-dialog">{{ showBatchSource || !previewBatch.batch?.templatePreview ? previewBatchPayload : (previewBatch.batch?.templatePreview?.body || '') }}</pre>
+        </div>
+        <footer class="approval-preview-footer">
+          <span>提交人 {{ personLabel(previewBatch.requestedByName, previewBatch.requestedByEmail, previewBatch.requestedByUid) }} · 审批人 {{ previewBatchReadonly ? batchResultLabel(previewBatch.status) : '待处理' }}</span>
+          <div v-if="!previewBatchReadonly">
+            <button class="btn btn--sm" :disabled="Boolean(busyKey)" @click="reviewBatch(previewBatch, false)">驳回</button>
+            <button class="btn btn--primary btn--sm" :disabled="Boolean(busyKey)" @click="reviewBatch(previewBatch, true)">{{ busyKey === `batch:${previewBatch.batchId}` ? '处理中…' : '通过并放行' }}</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+
     <div v-if="previewTemplate" class="modal-mask approval-preview-mask" role="presentation" @click.self="previewTemplate = null">
       <section class="modal modal--lg approval-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="approval-preview-title">
         <header class="modal__head">
@@ -398,8 +493,8 @@ onMounted(() => { if (canApprove.value) void load(); });
         <pre v-if="showTemplateSource" class="approval-preview-source">{{ previewTemplate.body }}</pre>
         <div v-else class="approval-template-rendered" :class="{ 'is-markdown': previewTemplate.format === 'markdown' }" v-html="previewTemplateHtml"></div>
         <footer class="approval-preview-footer">
-          <span>提交人 {{ personLabel(previewTemplate.submittedByName, previewTemplate.submittedByEmail, previewTemplate.submittedByUid) }} · 提交于 {{ dateLabel(previewTemplate.submittedAt) }} · 发布后可共享给发送者并用于自动路由</span>
-          <div>
+          <span>提交人 {{ personLabel(previewTemplate.submittedByName, previewTemplate.submittedByEmail, previewTemplate.submittedByUid) }} · 提交于 {{ dateLabel(previewTemplate.submittedAt) }} · {{ previewTemplateReadonly ? `审批结果：${previewTemplate.status === 'published' ? '已通过' : '已驳回'}` : '发布后可共享给发送者并用于自动路由' }}</span>
+          <div v-if="!previewTemplateReadonly">
             <button class="btn btn--sm" :disabled="Boolean(busyKey)" @click="reviewTemplate(previewTemplate, 'reject')">驳回</button>
             <button class="btn btn--primary btn--sm" :disabled="Boolean(busyKey)" @click="reviewTemplate(previewTemplate, 'publish')">{{ busyKey === `template:${previewTemplate.id}` ? '处理中…' : '发布模板' }}</button>
           </div>
@@ -491,6 +586,16 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-preview-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 18px; border-top: 1px solid var(--line, #e5e7eb); }
 .approval-preview-footer > span { color: var(--text-muted, #718096); font-size: 11px; }
 .approval-preview-footer > div { display: flex; gap: 8px; }
+/* 发送审批详情弹窗：事实区三列，内容区跟随弹窗内边距 */
+.approval-reason--detail { margin: 12px 18px 6px; }
+.approval-facts--detail { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 6px 18px 14px; }
+.approval-batch-content { padding: 0 18px 16px; }
+.approval-preview-subject--in-dialog { margin: 0 0 8px; }
+.approval-template-rendered--in-dialog, .approval-preview-source--in-dialog { margin: 0; }
+/* 历史记录行可点开详情 */
+.approval-history__row { cursor: pointer; }
+.approval-history__row:hover { background: color-mix(in srgb, var(--accent, #5267d8) 6%, transparent); }
+.approval-history__row:focus-visible { outline: 2px solid var(--accent, #5267d8); outline-offset: -2px; }
 .approval-template-summary { display: flex; align-items: center; gap: 12px; margin: 6px 0 8px; color: var(--text-muted, #718096); font-size: 11px; }
 .approval-template-summary button { margin-left: auto; }
 .approval-history-note { margin: 0 2px; color: var(--text-muted, #718096); font-size: 11px; line-height: 1.5; }
