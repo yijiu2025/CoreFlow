@@ -55,7 +55,20 @@ const ALLOWED_TAGS = new Set([
   'tr',
   'th',
   'td',
-  'caption'
+  'caption',
+  // 安全语义标签：无脚本/样式/表单能力，放行后站内消息能正确展示常见邮件版式
+  'section',
+  'article',
+  'header',
+  'footer',
+  'main',
+  'nav',
+  'aside',
+  'time',
+  'small',
+  'sub',
+  'sup',
+  'mark'
 ]);
 
 /** 允许保留的属性；on* 永远不在其中 */
@@ -152,15 +165,39 @@ function sanitizeAttributes(rawAttrs) {
 }
 
 /**
+ * 完整 HTML 文档只取 body 内容（与前端 notice-html.ts 同步）
+ *
+ * 管理员常直接复制邮件工具生成的整段 HTML（含 DOCTYPE/html/head/body）。
+ * 这些结构标签不在白名单，原样清洗会被转义成可见文本。这里只剥外壳，
+ * body 内部仍走完整白名单清洗，安全边界不变。
+ *
+ * @param {string} input
+ * @returns {string}
+ */
+function extractHtmlBody(input) {
+  const text = String(input ?? '');
+  const hasDocShell = /<!doctype\s+html/i.test(text) || /<html\b[^>]*>/i.test(text);
+  if (!hasDocShell) return text;
+
+  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i.exec(text);
+  if (bodyMatch) return bodyMatch[1];
+
+  return text
+    .replace(/<!doctype[^>]*>/gi, '')
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, '')
+    .replace(/<\/?html\b[^>]*>/gi, '');
+}
+
+/**
  * 把模板渲染出的 HTML 清成可安全 v-html 的片段
  *
  * @param {string} input 渲染后的 HTML（可能来自管理员模板）
  * @returns {string} 只含白名单标签/属性的 HTML
  */
 function sanitizeNoticeHtml(input) {
-  let text = String(input ?? '');
+  let text = extractHtmlBody(String(input ?? ''));
 
-  // 注释先删，避免 <!-- <img onerror> --> 在后续正则里被当成真标签
+  // 注释先删，避免注释里的标签被当成真标签
   text = text.replace(/<!--[\s\S]*?-->/g, '');
 
   // 危险元素连内容一起删（含自闭合写法）

@@ -12,7 +12,10 @@ const ALLOWED_TAGS = new Set([
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'ul', 'ol', 'li', 'dl', 'dt', 'dd',
   'a', 'img', 'figure', 'figcaption',
-  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption'
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
+  // 安全语义标签：无脚本/样式/表单能力，放行后预览能正确展示常见邮件版式
+  'section', 'article', 'header', 'footer', 'main', 'nav', 'aside',
+  'time', 'small', 'sub', 'sup', 'mark'
 ]);
 
 const ALLOWED_ATTRS = new Set([
@@ -72,9 +75,30 @@ function sanitizeAttributes(rawAttrs: string): string {
   return out.length ? ` ${out.join(' ')}` : '';
 }
 
+/**
+ * 完整 HTML 文档只取 body 内容
+ *
+ * 管理员常直接复制邮件工具生成的整段 HTML（含 DOCTYPE/html/head/body）。
+ * 这些结构标签不在白名单，原样清洗会被转义成可见文本，预览看起来像"HTML 没解析"。
+ * 🔴 只剥外壳，body 内部仍走完整白名单清洗，安全边界不变。
+ */
+function extractHtmlBody(input: string): string {
+  const text = String(input ?? '');
+  const hasDocShell = /<!doctype\s+html/i.test(text) || /<html\b[^>]*>/i.test(text);
+  if (!hasDocShell) return text;
+
+  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i.exec(text);
+  if (bodyMatch) return bodyMatch[1];
+
+  return text
+    .replace(/<!doctype[^>]*>/gi, '')
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, '')
+    .replace(/<\/?html\b[^>]*>/gi, '');
+}
+
 /** 把 HTML 清成可安全 v-html 的片段 */
 export function sanitizeNoticeHtml(input: string): string {
-  let text = String(input ?? '');
+  let text = extractHtmlBody(String(input ?? ''));
   text = text.replace(/<!--[\s\S]*?-->/g, '');
 
   for (const tag of DROP_ELEMENTS) {

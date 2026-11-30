@@ -66,4 +66,34 @@ describe('sanitizeNoticeHtml', () => {
     expect(out).not.toContain('</br>');
     expect(out).not.toContain('</img>');
   });
+
+  it('完整 HTML 文档只取 body 内容，结构标签不变成可见文本', () => {
+    const html =
+      '<!DOCTYPE html><html><head><style>p{color:red}</style></head><body><h1>标题</h1><p>你好</p></body></html>';
+    const out = sanitizeNoticeHtml(html);
+    expect(out).toContain('<h1>标题</h1>');
+    expect(out).toContain('<p>你好</p>');
+    expect(out).not.toContain('&lt;html&gt;');
+    expect(out).not.toContain('&lt;body&gt;');
+    expect(out).not.toContain('DOCTYPE');
+    expect(out).not.toContain('color:red');
+  });
+
+  it('html 外壳但没有 body 标签时剥掉 doctype/head/html', () => {
+    const out = sanitizeNoticeHtml('<html><head><title>t</title></head><p>正文</p></html>');
+    expect(out).toContain('<p>正文</p>');
+    expect(out).not.toContain('&lt;html&gt;');
+    expect(out).not.toContain('&lt;title&gt;');
+  });
+
+  it('常见安全语义标签保留，预览与站内投递一致', () => {
+    const out = sanitizeNoticeHtml(
+      '<section><article><header>抬头</header><main>正文</main><footer>落款</footer></article></section>'
+    );
+    expect(out).toContain('<section>');
+    expect(out).toContain('<article>');
+    expect(out).toContain('<header>抬头</header>');
+    expect(out).toContain('<main>正文</main>');
+    expect(out).toContain('<footer>落款</footer>');
+  });
 });
