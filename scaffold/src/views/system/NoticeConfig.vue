@@ -3796,72 +3796,6 @@ onMounted(async () => {
         </aside>
       </div>
 
-      <!-- 定时发送：点击「定时发送」弹窗设置，不再内联渲染在页面里 -->
-      <div v-if="scheduleOpen" class="modal-mask" v-mask-close="scheduleOpen = false">
-        <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="定时发送设置">
-          <header class="modal__head">
-            <div>
-              <span class="modal__title">安排定时 / 循环发送</span>
-              <p class="mg-batch-modal__sub">任务创建后到点自动生成发送批次，复用同一套投递与回执链路</p>
-            </div>
-            <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="scheduleOpen = false"><X :size="18" /></button>
-          </header>
-          <div class="modal__body">
-            <div class="send-schedule__grid">
-              <label class="field">
-                <span class="field__label">任务名称</span>
-                <input v-model="scheduleName" class="input" type="text" maxlength="64" placeholder="留空则按事件与规则自动生成" />
-              </label>
-              <label class="field">
-                <span class="field__label">重复方式</span>
-                <select v-model="scheduleRepeatType" class="select">
-                  <option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ key === 'once' ? '单次发送' : label + '发送' }}</option>
-                </select>
-              </label>
-              <label v-if="scheduleRepeatType === 'once'" class="field">
-                <span class="field__label">发送时间</span>
-                <input v-model="scheduleAt" class="input" type="datetime-local" />
-              </label>
-              <template v-else>
-                <label v-if="scheduleRepeatType === 'daily' || scheduleRepeatType === 'weekly'" class="field">
-                  <span class="field__label">执行时间</span>
-                  <input v-model="scheduleTime" class="input" type="time" />
-                </label>
-                <div v-if="scheduleRepeatType === 'weekly'" class="field send-schedule__weekdays">
-                  <span class="field__label">每周星期</span>
-                  <div class="notice-chip-row">
-                    <button v-for="(label, day) in ['日', '一', '二', '三', '四', '五', '六']" :key="day" type="button"
-                      :class="['notice-chip', { 'is-on': scheduleWeekdays.includes(Number(day)) }]"
-                      @click="toggleScheduleWeekday(Number(day))">{{ label }}</button>
-                  </div>
-                </div>
-                <label v-if="scheduleRepeatType === 'interval'" class="field">
-                  <span class="field__label">间隔（分钟）</span>
-                  <input v-model.number="scheduleEveryMinutes" class="input" type="number" min="1" />
-                </label>
-              </template>
-              <label class="field">
-                <span class="field__label">最多执行次数</span>
-                <input v-model.number="scheduleMaxRuns" class="input" type="number" min="1" placeholder="不限" />
-              </label>
-              <label class="field">
-                <span class="field__label">结束日期（可选）</span>
-                <input v-model="scheduleEndAt" class="input" type="datetime-local" />
-              </label>
-            </div>
-          </div>
-          <footer class="modal__foot">
-            <span class="field__hint">{{ requiresApproval ? '该计划先进入审批，通过后后续周期自动执行' : '创建后按规则自动执行，可在定时任务列表暂停或结束' }}</span>
-            <div class="mg-modal-head__actions">
-              <button class="btn" type="button" @click="scheduleOpen = false">取消</button>
-              <button class="btn btn--primary" type="button" :disabled="sendBlocked || scheduling" @click="submitSchedule">
-                {{ scheduling ? '创建中…' : '创建任务' }}
-              </button>
-            </div>
-          </footer>
-        </div>
-      </div>
-
       <footer class="send-footer">
         <div class="send-footer__left">
           <span v-if="lastSendResult" :class="['send-result', `send-result--${lastSendResult.tone}`]">
@@ -3887,6 +3821,72 @@ onMounted(async () => {
         </div>
       </footer>
     </section>
+
+    <!-- 定时发送：点击「定时发送」弹窗设置（放在 section 外部，避免被 .panel 的 overflow:hidden 裁掉） -->
+    <div v-if="scheduleOpen" class="modal-mask" v-mask-close="() => (scheduleOpen = false)">
+      <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="定时发送设置">
+        <header class="modal__head">
+          <div>
+            <span class="modal__title">安排定时 / 循环发送</span>
+            <p class="mg-batch-modal__sub">任务创建后到点自动生成发送批次，复用同一套投递与回执链路</p>
+          </div>
+          <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="scheduleOpen = false"><X :size="18" /></button>
+        </header>
+        <div class="modal__body">
+          <div class="send-schedule__grid">
+            <label class="field">
+              <span class="field__label">任务名称</span>
+              <input v-model="scheduleName" class="input" type="text" maxlength="64" placeholder="留空则按事件与规则自动生成" />
+            </label>
+            <label class="field">
+              <span class="field__label">重复方式</span>
+              <select v-model="scheduleRepeatType" class="select">
+                <option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ key === 'once' ? '单次发送' : label + '发送' }}</option>
+              </select>
+            </label>
+            <label v-if="scheduleRepeatType === 'once'" class="field">
+              <span class="field__label">发送时间</span>
+              <input v-model="scheduleAt" class="input" type="datetime-local" />
+            </label>
+            <template v-else>
+              <label v-if="scheduleRepeatType === 'daily' || scheduleRepeatType === 'weekly'" class="field">
+                <span class="field__label">执行时间</span>
+                <input v-model="scheduleTime" class="input" type="time" />
+              </label>
+              <div v-if="scheduleRepeatType === 'weekly'" class="field send-schedule__weekdays">
+                <span class="field__label">每周星期</span>
+                <div class="notice-chip-row">
+                  <button v-for="(label, day) in ['日', '一', '二', '三', '四', '五', '六']" :key="day" type="button"
+                    :class="['notice-chip', { 'is-on': scheduleWeekdays.includes(Number(day)) }]"
+                    @click="toggleScheduleWeekday(Number(day))">{{ label }}</button>
+                </div>
+              </div>
+              <label v-if="scheduleRepeatType === 'interval'" class="field">
+                <span class="field__label">间隔（分钟）</span>
+                <input v-model.number="scheduleEveryMinutes" class="input" type="number" min="1" />
+              </label>
+            </template>
+            <label class="field">
+              <span class="field__label">最多执行次数</span>
+              <input v-model.number="scheduleMaxRuns" class="input" type="number" min="1" placeholder="不限" />
+            </label>
+            <label class="field">
+              <span class="field__label">结束日期（可选）</span>
+              <input v-model="scheduleEndAt" class="input" type="datetime-local" />
+            </label>
+          </div>
+        </div>
+        <footer class="modal__foot">
+          <span class="field__hint">{{ requiresApproval ? '该计划先进入审批，通过后后续周期自动执行' : '创建后按规则自动执行，可在定时任务列表暂停或结束' }}</span>
+          <div class="mg-modal-head__actions">
+            <button class="btn" type="button" @click="scheduleOpen = false">取消</button>
+            <button class="btn btn--primary" type="button" :disabled="sendBlocked || scheduling" @click="submitSchedule">
+              {{ scheduling ? '创建中…' : '创建任务' }}
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
 
     <!-- 发送管理：任务表与投递明细分层；点击批次进入二级详情 -->
     <section v-if="tab === 'management'" class="mg-workspace">
@@ -4295,7 +4295,7 @@ onMounted(async () => {
       </div>
 
       <!-- 定时任务编辑：只改调度规则，不动 config / 接收人 -->
-      <div v-if="scheduleEditOpen" class="modal-mask" v-mask-close="scheduleEditOpen = false">
+      <div v-if="scheduleEditOpen" class="modal-mask" v-mask-close="() => (scheduleEditOpen = false)">
         <div class="modal modal--md" role="dialog" aria-modal="true" aria-label="编辑定时任务规则">
           <header class="modal__head">
             <div>
