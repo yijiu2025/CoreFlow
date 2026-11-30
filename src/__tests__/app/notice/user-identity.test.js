@@ -33,9 +33,9 @@ const { toPublicUserIds } = await import('../../../app/notice/dao/user-identity.
 
 beforeEach(() => {
   state.users = [
-    { id: 7, uid: 'uid-zhangsan', username: '张三' },
-    { id: 8, uid: 'uid-lisi', username: '李四' },
-    { id: 9, uid: 'uid-wangwu', username: '王五' }
+    { id: 7, uid: 'uid-zhangsan', username: '张三', email: 'zhangsan@example.com' },
+    { id: 8, uid: 'uid-lisi', username: '李四', email: 'lisi@example.com' },
+    { id: 9, uid: 'uid-wangwu', username: '王五', email: 'wangwu@example.com' }
   ];
   state.queryCount = 0;
 });
@@ -71,12 +71,15 @@ describe('toPublicUserIds 出参脱敏', () => {
     expect(data.rows[0].sender).toBeUndefined();
     expect(data.rows[0].senderUid).toBe('uid-zhangsan');
     expect(data.rows[0].senderName).toBe('张三');
+    expect(data.rows[0].senderEmail).toBe('zhangsan@example.com');
     expect(data.rows[1].editor).toBeUndefined();
     expect(data.rows[1].editorUid).toBe('uid-lisi');
     expect(data.rows[1].editorName).toBe('李四');
-    // sender 查不到用户时不回退成数字 id
+    expect(data.rows[1].editorEmail).toBe('lisi@example.com');
+    // sender 查不到用户时不回退成数字 id，邮箱也留空
     expect(data.rows[1].senderUid).toBeNull();
     expect(data.rows[1].senderName).toBe('');
+    expect(data.rows[1].senderEmail).toBe('');
   });
 
   it('嵌套的 batch.createdBy 也脱敏，一次批量查询', async () => {

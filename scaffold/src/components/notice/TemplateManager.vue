@@ -211,7 +211,7 @@ defineExpose({ refresh: refreshList });
             <span :class="['tag', TEMPLATE_STATUS_META[tpl.status || 'draft'].tag]">
               {{ TEMPLATE_STATUS_META[tpl.status || 'draft'].label }}
             </span>
-            <span class="tmpl-card__editor" :title="tpl.editorUid || ''">{{ tpl.editorName || '未编辑' }}</span>
+            <span class="tmpl-card__editor" :title="tpl.editorEmail || tpl.editorUid || ''">{{ tpl.editorEmail || tpl.editorName || '未编辑' }}</span>
             <span class="tmpl-card__version">v{{ tpl.version || 1 }}</span>
           </span>
           <span class="tmpl-card__vars">{{ (tpl.variables || []).length ? `${(tpl.variables || []).length} 个变量` : '无变量' }}</span>
@@ -238,8 +238,8 @@ defineExpose({ refresh: refreshList });
             </span>
           </header>
           <div class="tmpl-detail__body">
-            <p class="tmpl-detail__editor" :title="selectedTemplate.editorUid || ''">
-              编辑人：{{ selectedTemplate.editorName || '—' }}{{ selectedTemplate.editorUid ? ` (${selectedTemplate.editorUid})` : '' }}
+            <p class="tmpl-detail__editor" :title="selectedTemplate.editorEmail || selectedTemplate.editorUid || ''">
+              编辑人：{{ selectedTemplate.editorEmail || selectedTemplate.editorName || '—' }}{{ selectedTemplate.editorEmail && selectedTemplate.editorName ? ` (${selectedTemplate.editorName})` : '' }}
             </p>
             <section class="tmpl-detail__section">
               <header>邮件主题</header>

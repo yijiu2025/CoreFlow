@@ -61,6 +61,8 @@ export interface NoticeBatchRow {
   createdByUid: string | null;
   /** 发送人用户名；后端关联用户表补齐，查不到时为空串 */
   createdByName: string;
+  /** 发送人邮箱；人员列主展示 */
+  createdByEmail?: string;
   config: NoticeSendConfig;
   summary: NoticeBatchSummary;
   startedAt: string | null;
@@ -164,8 +166,10 @@ export interface NoticeBatchApprovalRow {
   reviewNote: string | null;
   requestedByUid: string | null;
   requestedByName: string;
+  requestedByEmail?: string;
   reviewedByUid: string | null;
   reviewedByName: string;
+  reviewedByEmail?: string;
   eventCode: string;
   source: string;
   batch: {
@@ -196,8 +200,10 @@ export interface NoticeTemplateApprovalRow {
   /** 提交者（来自提交时的版本快照）与审批者，只对外暴露 uid + 姓名 */
   submittedByUid: string | null;
   submittedByName: string;
+  submittedByEmail?: string;
   reviewedByUid: string | null;
   reviewedByName: string;
+  reviewedByEmail?: string;
   submittedAt: string | null;
   publishedAt: string | null;
   createdAt: string;
@@ -279,6 +285,7 @@ export interface NoticeSchedule {
   config: NoticeSendConfig;
   createdByUid: string | null;
   createdByName: string;
+  createdByEmail?: string;
   createdAt: string;
 }
 

@@ -7,17 +7,19 @@
  * 本工具只在 **API 出参边界** 调用：service 层的自审校验仍用数字 id，
  * 不改内部对象，不触碰写入链路。
  *
- * 口径：
- *  - `createdBy`    → `createdByUid` + `createdByName`
- *  - `requestedBy`  → `requestedByUid` + `requestedByName`
- *  - `reviewedBy`   → `reviewedByUid` + `reviewedByName`
- *  - `approvedBy`   → `approvedByUid` + `approvedByName`
- *  - `submittedBy`  → `submittedByUid` + `submittedByName`
- *  - `userId`       → `userUid` + `username`（回执/投递日志已有 username 就保留）
- *  - `sender`       → `senderUid` + `senderName`（投递明细的批次发送人）
- *  - `editor`       → `editorUid` + `editorName`（模板的最后编辑人）
- *  - 数字主键一律从出参里删掉；查不到用户时 uid=null、姓名为空串，
+ * 口径（每个操作人字段都输出 uid / 姓名 / 邮箱三件套）：
+ *  - `createdBy`    → `createdByUid` + `createdByName` + `createdByEmail`
+ *  - `requestedBy`  → `requestedByUid` + `requestedByName` + `requestedByEmail`
+ *  - `reviewedBy`   → `reviewedByUid` + `reviewedByName` + `reviewedByEmail`
+ *  - `approvedBy`   → `approvedByUid` + `approvedByName` + `approvedByEmail`
+ *  - `submittedBy`  → `submittedByUid` + `submittedByName` + `submittedByEmail`
+ *  - `userId`       → `userUid` + `username` + `userEmail`（回执/投递日志已有 username/userEmail 就保留）
+ *  - `sender`       → `senderUid` + `senderName` + `senderEmail`（投递明细的批次发送人）
+ *  - `editor`       → `editorUid` + `editorName` + `editorEmail`（模板的最后编辑人）
+ *  - 数字主键一律从出参里删掉；查不到用户时 uid=null、姓名/邮箱为空串，
  *    绝不因为"查不到"就把内部 id 漏出去。
+ *
+ * 🔴 前端人员列「主要显示邮箱」：uid 只留在 title 供审计排查，不做主展示。
  *
  * @author yijiu2025
  * @since 2026-11-30
@@ -82,7 +84,7 @@ async function toPublicUserIds(data) {
       users =
         (await getModel('User').findAll({
           where: { id: ids },
-          attributes: ['id', 'uid', 'username'],
+          attributes: ['id', 'uid', 'username', 'email'],
           raw: true
         })) || [];
     } catch {
@@ -100,6 +102,9 @@ async function toPublicUserIds(data) {
       obj[`${stem}Uid`] = user?.uid || null;
       const nameKey = field === 'userId' ? 'username' : `${field}Name`;
       if (field !== 'userId' || !obj[nameKey]) obj[nameKey] = user?.username || '';
+      // 邮箱是人员列的主展示标识：uid 只留 title 供审计，主视觉走邮箱
+      const emailKey = field === 'userId' ? 'userEmail' : `${field}Email`;
+      if (!obj[emailKey]) obj[emailKey] = user?.email || '';
       delete obj[field];
     }
   }

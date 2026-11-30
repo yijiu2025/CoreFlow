@@ -178,9 +178,10 @@ export interface NoticeTemplate {
   reviewedByUid?: string | null;
   reviewedByName?: string;
   reviewNote?: string | null;
-  /** 最后编辑人：取最新版本快照的创建人，出参为 uid + 姓名 */
+  /** 最后编辑人：取最新版本快照的创建人，主展示邮箱、uid 只作审计 */
   editorUid?: string | null;
   editorName?: string;
+  editorEmail?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -242,9 +243,10 @@ export interface NoticeLogRow {
   error: string | null;
   /** 批次号；历史记录（迁移前）可能为 null */
   batchId?: number | null;
-  /** 发送人：取所属批次的创建人，出参为 uid + 姓名 */
+  /** 发送人：取所属批次的创建人，主展示邮箱、uid 只作审计 */
   senderUid?: string | null;
   senderName?: string;
+  senderEmail?: string;
   /** 发送来源：manual=手动 / auto=自动事件 / module=业务模块（预留，暂无写入方） */
   source: 'manual' | 'auto' | 'module';
   createdAt: string;

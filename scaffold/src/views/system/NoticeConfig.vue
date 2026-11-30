@@ -3849,9 +3849,9 @@ onMounted(async () => {
                     <strong class="mg-task-event">{{ eventLabel(batch.eventCode) }}</strong>
                     <span class="mg-task-sub">{{ channelLabels(batch.config.channels || []) || '按事件路由' }}</span>
                   </td>
-                  <td>
-                    <strong class="mg-task-event">{{ batch.createdByName || '系统触发' }}</strong>
-                    <span class="mg-task-sub">{{ batch.createdByUid || '—' }}</span>
+                  <td :title="batch.createdByEmail || batch.createdByUid || ''">
+                    <strong class="mg-task-event">{{ batch.createdByEmail || batch.createdByName || '系统触发' }}</strong>
+                    <span class="mg-task-sub">{{ batch.createdByEmail && batch.createdByName ? batch.createdByName : '' }}</span>
                   </td>
                   <td class="mono">{{ batch.scheduledAt ? formatTime(batch.scheduledAt) : '即时发送' }}</td>
                   <td>
@@ -3934,9 +3934,9 @@ onMounted(async () => {
                     <strong class="mg-task-event">{{ schedule.name }}</strong>
                     <span class="mg-task-sub">{{ eventLabel(schedule.eventCode) }}</span>
                   </td>
-                  <td>
-                    <strong class="mg-task-event">{{ schedule.createdByName || '系统触发' }}</strong>
-                    <span class="mg-task-sub">{{ schedule.createdByUid || '—' }}</span>
+                  <td :title="schedule.createdByEmail || schedule.createdByUid || ''">
+                    <strong class="mg-task-event">{{ schedule.createdByEmail || schedule.createdByName || '系统触发' }}</strong>
+                    <span class="mg-task-sub">{{ schedule.createdByEmail && schedule.createdByName ? schedule.createdByName : '' }}</span>
                   </td>
                   <td>
                     <span :class="['tag', scheduleStatusMeta(schedule.status).tag]">{{ scheduleStatusMeta(schedule.status).label }}</span>
@@ -4069,9 +4069,9 @@ onMounted(async () => {
                   <td>{{ log.eventLabel }}</td>
                   <td>{{ log.channelLabel }}</td>
                   <td :title="log.target || ''">{{ log.target || '—' }}</td>
-                  <td>
-                    <strong class="mg-task-event">{{ log.senderName || '系统触发' }}</strong>
-                    <span class="mg-task-sub">{{ log.senderUid || '—' }}</span>
+                  <td :title="log.senderEmail || log.senderUid || ''">
+                    <strong class="mg-task-event">{{ log.senderEmail || log.senderName || '系统触发' }}</strong>
+                    <span class="mg-task-sub">{{ log.senderEmail && log.senderName ? log.senderName : '' }}</span>
                   </td>
                   <td>
                     <button v-if="log.batchId && canSend" class="linkbtn linkbtn--cell" type="button"
@@ -4180,7 +4180,7 @@ onMounted(async () => {
               <div><span>发送渠道</span><strong>{{ channelLabels(selectedBatch.config.channels || []) || '按事件路由' }}</strong></div>
               <div><span>接收范围</span><strong>{{ selectedBatch.config.allUsers ? '全体正常用户' : `${selectedBatch.config.userIds?.length || 0} 位指定用户` }}</strong></div>
               <div><span>内容模板</span><strong>{{ selectedBatch.config.templateId ? `模板 #${selectedBatch.config.templateId}` : '兜底正文' }}</strong></div>
-              <div><span>操作人</span><strong>{{ selectedBatch.createdByName || '系统触发' }}{{ selectedBatch.createdByUid ? ` (${selectedBatch.createdByUid})` : '' }}</strong></div>
+              <div><span>操作人</span><strong :title="selectedBatch.createdByEmail || selectedBatch.createdByUid || ''">{{ selectedBatch.createdByEmail || selectedBatch.createdByName || '系统触发' }}</strong></div>
               <div><span>最近更新</span><strong>{{ selectedBatch.finishedAt ? formatTime(selectedBatch.finishedAt) : '—' }}</strong></div>
             </div>
             <div class="mg-batch-modal__summary">
@@ -4549,9 +4549,9 @@ onMounted(async () => {
                       <td>{{ row.eventLabel || eventLabel(row.eventCode) }}</td>
                       <td>{{ row.channelLabel || row.channel }}</td>
                       <td class="mono" :title="row.userUid || ''">{{ row.username || row.target || row.userUid || '—' }}</td>
-                      <td>
-                        <strong class="mg-task-event">{{ row.senderName || '系统触发' }}</strong>
-                        <span class="mg-task-sub">{{ row.senderUid || '—' }}</span>
+                      <td :title="row.senderEmail || row.senderUid || ''">
+                        <strong class="mg-task-event">{{ row.senderEmail || row.senderName || '系统触发' }}</strong>
+                        <span class="mg-task-sub">{{ row.senderEmail && row.senderName ? row.senderName : '' }}</span>
                       </td>
                       <td><span :class="['tag', row.status === 'sent' ? 'tag--ok' : 'tag--off']">{{ row.status === 'sent' ? '成功' : '失败' }}</span></td>
                       <td class="notice-log__error" :title="row.error || ''">{{ row.error || '—' }}</td>
