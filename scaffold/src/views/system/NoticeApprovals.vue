@@ -243,7 +243,7 @@ async function load(): Promise<void> {
 async function reviewBatch(row: NoticeBatchApprovalRow, approved: boolean): Promise<void> {
   const ok = await confirm.ask({
     title: approved ? '通过通知发送' : '驳回通知发送',
-    message: `确认${approved ? '通过' : '驳回'}批次 #${row.batchId}？${approved ? '审批通过后会按计划发送。' : '驳回后该批次不会发送。'}`,
+    message: `确认${approved ? '通过' : '驳回'}批次 #${row.batchId}？${approved ? '审批通过后立即发送，无需再到草稿箱手动发送。' : '驳回后该批次不会发送。'}`,
     confirmText: approved ? '通过并放行' : '驳回',
     danger: !approved
   });
