@@ -56,7 +56,7 @@ import { useAuthStore } from '@/stores/auth';
 import { renderNoticeMarkdown, renderNoticePlainText, substituteNoticeVariables, type NoticeVariableDef } from '@/utils/notice-markdown';
 import { sanitizeNoticeHtml } from '@/utils/notice-html';
 import { useConfirmStore } from '@/stores/confirm';
-import { deptTree, listRoles } from '@/api/system';
+import { deptTree, listRoles, userOptions } from '@/api/system';
 import type { DeptNode, RoleRow } from '@/api/types';
 import {
   approveNoticeSchedule,
@@ -463,14 +463,99 @@ const audiencePickerOpen = ref(false);
 const audiencePickerLoading = ref(false);
 const applyingAudienceId = ref<number | null>(null);
 
+/** 部门/角色选项：弹窗里按名称选，保存的仍是 id（用户不需要知道 id） */
+const audienceOptions = ref<{
+  depts: Array<{ id: number; parent_id: number; name: string }>;
+  roles: Array<{ id: number; name: string }>;
+}>({ depts: [], roles: [] });
+const audienceOptionsLoaded = ref(false);
+const audiencePreviewTotal = ref<number | null>(null);
+const audiencePreviewLoading = ref(false);
+
+/** 部门完整路径（含上级），同名部门也能分清 */
+const audienceDeptOptions = computed(() => {
+  const byId = new Map<number, { id: number; parent_id: number; name: string }>();
+  for (const dept of audienceOptions.value.depts) byId.set(dept.id, dept);
+  return audienceOptions.value.depts.map(dept => {
+    const parts: string[] = [];
+    const seen = new Set<number>();
+    let cur: { id: number; parent_id: number; name: string } | undefined = dept;
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      parts.unshift(cur.name);
+      cur = cur.parent_id ? byId.get(cur.parent_id) : undefined;
+    }
+    return { id: dept.id, label: parts.join(' / ') };
+  });
+});
+
+/** 选项按需加载；拉不到时下拉为空但不阻塞保存（仍可用关键词筛选） */
+async function loadAudienceOptions(): Promise<void> {
+  if (audienceOptionsLoaded.value) return;
+  try {
+    const res = await userOptions();
+    audienceOptions.value = {
+      depts: res.depts || [],
+      roles: (res.roles || []).map(role => ({ id: role.id, name: role.name }))
+    };
+    audienceOptionsLoaded.value = true;
+  } catch {
+    // 静默降级：没有部门/角色选项时，关键词与全员筛选仍可用
+  }
+}
+
+function audienceDeptName(id: number | null | undefined): string {
+  return audienceDeptOptions.value.find(item => item.id === Number(id))?.label || '';
+}
+
+function audienceRoleName(id: number | null | undefined): string {
+  return audienceOptions.value.roles.find(item => item.id === Number(id))?.name || '';
+}
+
+/** 条件一变就清掉上次的人数预览，避免看到过期数字 */
+watch(
+  () => [
+    audienceForm.filter.keyword,
+    audienceForm.filter.deptId,
+    audienceForm.filter.roleId,
+    audienceForm.filter.allUsers
+  ],
+  () => {
+    audiencePreviewTotal.value = null;
+  }
+);
+
+/** 按当前草稿条件查一次命中人数（复用发送页候选接口，不落库） */
+async function previewAudience(): Promise<void> {
+  audiencePreviewLoading.value = true;
+  audiencePreviewTotal.value = null;
+  try {
+    // 全员优先：后端 resolveRecipients 在 allUsers 时忽略其他条件，预览走同一口径
+    const res = audienceForm.filter.allUsers
+      ? await listNoticeSendRecipients({ pageNum: 1, pageSize: 1 })
+      : await listNoticeSendRecipients({
+          keyword: audienceForm.filter.keyword || undefined,
+          deptId: audienceForm.filter.deptId || undefined,
+          roleId: audienceForm.filter.roleId || undefined,
+          pageNum: 1,
+          pageSize: 1
+        });
+    audiencePreviewTotal.value = Number(res.total || 0);
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '人数预览失败', 'danger');
+  } finally {
+    audiencePreviewLoading.value = false;
+  }
+}
+
 /** 人群包筛选条件的中文摘要 */
 function describeAudienceFilter(audience: NoticeAudience): string {
   const filter = audience.filter || {};
   if (filter.allUsers) return '全员';
   if (filter.userIds?.length) return `指定 ${filter.userIds.length} 人`;
   const parts: string[] = [];
-  if (filter.deptId) parts.push('部门筛选');
-  if (filter.roleId) parts.push('角色筛选');
+  if (filter.deptId) parts.push(`部门：${audienceDeptName(filter.deptId) || '部门筛选'}`);
+  if (filter.roleId) parts.push(`角色：${audienceRoleName(filter.roleId) || '角色筛选'}`);
   if (filter.keyword) parts.push(`关键词「${filter.keyword}」`);
   return parts.join(' / ') || '未设置';
 }
@@ -479,7 +564,11 @@ function describeAudienceFilter(audience: NoticeAudience): string {
 async function loadGovernance(): Promise<void> {
   governanceLoading.value = true;
   try {
-    const [audienceRes, ruleRes] = await Promise.all([listNoticeAudiences(), listNoticeRateRules()]);
+    const [audienceRes, ruleRes] = await Promise.all([
+      listNoticeAudiences(),
+      listNoticeRateRules(),
+      loadAudienceOptions()
+    ]);
     audiences.value = audienceRes.rows;
     rateRules.value = ruleRes.rows;
     for (const rule of ruleRes.rows) rateRuleDraft[rule.eventCode] = rule.maxPerDay;
@@ -498,6 +587,9 @@ function openAudienceDialog(row?: NoticeAudience): void {
   audienceForm.filter = row?.filter
     ? { ...row.filter }
     : { keyword: '', deptId: null, roleId: null, allUsers: false };
+  audiencePreviewTotal.value = null;
+  audiencePreviewLoading.value = false;
+  void loadAudienceOptions();
   audienceDialog.value = true;
 }
 
@@ -4725,19 +4817,34 @@ onMounted(async () => {
               <input v-model="audienceForm.filter.keyword" class="input" type="text" />
             </div>
             <div class="field">
-              <label class="field__label">部门 ID</label>
-              <input v-model.number="audienceForm.filter.deptId" class="input" type="number" min="1" />
+              <label class="field__label">部门</label>
+              <select v-model.number="audienceForm.filter.deptId" class="input">
+                <option :value="null">不限部门</option>
+                <option v-for="dept in audienceDeptOptions" :key="dept.id" :value="dept.id">{{ dept.label }}</option>
+              </select>
             </div>
             <div class="field">
-              <label class="field__label">角色 ID</label>
-              <input v-model.number="audienceForm.filter.roleId" class="input" type="number" min="1" />
+              <label class="field__label">角色</label>
+              <select v-model.number="audienceForm.filter.roleId" class="input">
+                <option :value="null">不限角色</option>
+                <option v-for="role in audienceOptions.roles" :key="role.id" :value="role.id">{{ role.name }}</option>
+              </select>
             </div>
           </div>
           <div class="notice-channel-checks">
             <label class="notice-check">
               <input v-model="audienceForm.filter.allUsers" type="checkbox" />
-              全员（状态正常的所有用户）
+              全员（状态正常的所有用户；勾选后忽略上面的部门/角色/关键词）
             </label>
+          </div>
+          <div class="notice-audience-preview">
+            <button class="btn btn--sm" type="button" :disabled="audiencePreviewLoading" @click="previewAudience">
+              {{ audiencePreviewLoading ? '预览中…' : '预览命中人数' }}
+            </button>
+            <span v-if="audiencePreviewTotal !== null" class="notice-audience-preview__result">
+              当前条件命中 <strong>{{ audiencePreviewTotal }}</strong> 人
+            </span>
+            <span v-else class="notice-note">按当前条件实时查询，不会保存名单</span>
           </div>
           <p class="notice-note">这里保存的是可复用的筛选条件（部门 / 角色 / 关键词），不是固定名单；固定几个具体用户请在发送页直接勾选。</p>
         </div>
@@ -4900,9 +5007,25 @@ onMounted(async () => {
 .notice-subhead {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   margin: 14px 0 8px;
   font-weight: 600;
+}
+.notice-audience-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.notice-audience-preview__result {
+  font-size: 13px;
+  color: var(--mauth-text-mid);
+}
+.notice-audience-preview__result strong {
+  color: var(--mauth-accent);
+  font-size: 16px;
 }
 .notice-channel-checks {
   display: flex;
