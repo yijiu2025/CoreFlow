@@ -311,7 +311,20 @@ async function sendBatch(id, { origin = '' } = {}) {
   const config = { ...batch.config };
   config.origin = config.origin || origin;
   const summary = await deliveryService.send({ ...config, batchId: batch.id });
-  const next = summary.error && summary.total === 0 ? 'failed' : 'sent';
+  /*
+   * 🔴 批次终态按「有没有真正发出去」判定，不能只看 summary.error：
+   * delivery 把逐条失败写进 failed 日志而不是 summary.error（收件人全无邮箱、
+   * 通道全未接入、模板渲染全异常都是这样），此时 total>0 但 sent=0、error 为空。
+   * 旧写法 `error && total===0` 会把这种"一条没到"的批次标成 sent，
+   * 发送记录显示"已发送"却全失败，统计与排障被彻底带偏。
+   *   · sent>0（哪怕部分失败）→ sent
+   *   · sent=0 且无失败无 error（如全员落在免打扰被 skip）→ sent（正常执行，无投递）
+   *   · sent=0 且有失败或有 error → failed
+   */
+  const sentCount = Number(summary?.sent) || 0;
+  const failedCount = Number(summary?.failed) || 0;
+  const hasError = Boolean(summary?.error);
+  const next = sentCount > 0 || (!hasError && failedCount === 0) ? 'sent' : 'failed';
   await sendGovernanceDao.transitionStatus(batch.id, 'processing', next);
   return sendGovernanceDao.findBatch(batch.id);
 }

@@ -182,6 +182,15 @@ describe('创建与审批', () => {
     const done = await service.approve(row.id, { reviewedBy: 9, note: 'ok' });
     expect(done).toMatchObject({ status: 'active', approvalStatus: 'approved', approvedBy: 9 });
   });
+
+  it('createdBy 为字符串时同样拦截自审（BIGINT 驱动返回字符串，不得绕过）', async () => {
+    const row = makeSchedule({ approvalStatus: 'pending', status: 'pending_approval', createdBy: '7' });
+    // 旧判据用严格相等：'7' === 7 为 false，会让创建者自己审过
+    await expect(service.approve(row.id, { reviewedBy: 7 })).rejects.toThrow('不能审批自己创建的计划');
+    // 换人审批仍正常放行
+    const done = await service.approve(row.id, { reviewedBy: 9 });
+    expect(done).toMatchObject({ status: 'active', approvalStatus: 'approved' });
+  });
 });
 
 describe('到期触发', () => {

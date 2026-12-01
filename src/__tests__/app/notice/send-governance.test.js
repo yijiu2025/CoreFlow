@@ -18,7 +18,9 @@ const state = {
   stats: null,
   dueIds: [],
   denyClaimFor: new Set(),
-  sendCalls: []
+  sendCalls: [],
+  // 注入投递汇总：默认部分成功；测试可覆盖为「全失败/error 为空」等边界
+  sendSummary: null
 };
 
 jest.unstable_mockModule('../../../framework/support/log/index.js', () => ({
@@ -46,7 +48,7 @@ jest.unstable_mockModule('../../../app/notice/services/delivery.service.js', () 
   normalizeCardActions: actions => (Array.isArray(actions) ? actions.slice(0, 8) : []),
   send: async options => {
     state.sendCalls.push(options);
-    return { total: 2, sent: 1, failed: 1, skipped: 0, batchId: options.batchId };
+    return state.sendSummary || { total: 2, sent: 1, failed: 1, skipped: 0, batchId: options.batchId };
   }
 }));
 
@@ -125,6 +127,7 @@ beforeEach(() => {
   state.dueIds = [];
   state.denyClaimFor = new Set();
   state.sendCalls = [];
+  state.sendSummary = null;
 });
 
 describe('草稿与定时批次', () => {
@@ -181,6 +184,33 @@ describe('执行 / 重发 / 撤回', () => {
       [draft.id, 'draft', 'processing'],
       [draft.id, 'processing', 'sent']
     ]);
+  });
+
+  it('全失败（error 为空）的批次标 failed，不能再显示已发送', async () => {
+    const draft = await service.createDraft(validConfig);
+    // delivery 把逐条失败写进 failed 日志，summary.error 为空 —— 旧判据会误标 sent
+    state.sendSummary = { total: 3, sent: 0, failed: 3, skipped: 0, batchId: draft.id };
+    const result = await service.sendBatch(draft.id);
+
+    expect(result.status).toBe('failed');
+    expect(state.ctx.dao.transitions).toEqual([
+      [draft.id, 'draft', 'processing'],
+      [draft.id, 'processing', 'failed']
+    ]);
+  });
+
+  it('全员落在免打扰被跳过（无成功也无失败）仍算正常执行 sent', async () => {
+    const draft = await service.createDraft(validConfig);
+    state.sendSummary = { total: 0, sent: 0, failed: 0, skipped: 3, batchId: draft.id };
+    const result = await service.sendBatch(draft.id);
+    expect(result.status).toBe('sent');
+  });
+
+  it('明确 error 且零投递仍标 failed', async () => {
+    const draft = await service.createDraft(validConfig);
+    state.sendSummary = { total: 0, sent: 0, failed: 0, skipped: 0, batchId: draft.id, error: 'userIds 为空' };
+    const result = await service.sendBatch(draft.id);
+    expect(result.status).toBe('failed');
   });
 
   it('重发只带失败 (userId, channel) 组合', async () => {

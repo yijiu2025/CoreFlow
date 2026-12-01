@@ -170,7 +170,12 @@ async function approve(id, { approved = true, note = '', reviewedBy = null, allo
   const schedule = await scheduleDao.findById(id);
   if (!schedule) throw new Error('计划不存在');
   if (schedule.approvalStatus !== 'pending') throw new Error(`计划审批状态 ${schedule.approvalStatus} 不需要审批`);
-  if (!allowSelfApproval && schedule.createdBy && schedule.createdBy === reviewedBy) {
+  // 🔴 自审判定必须双侧 Number 化：MySQL BIGINT 常以字符串返回 createdBy，
+  //    严格相等 ('7' === 7) 为 false 会让创建者绕过「不能自审自发」。
+  //    与 send-governance.service.js 的 approveBatch 用同一套判据。
+  const reviewerId = Number(reviewedBy);
+  const creatorId = Number(schedule.createdBy);
+  if (!allowSelfApproval && Number.isInteger(reviewerId) && reviewerId > 0 && reviewerId === creatorId) {
     throw new Error('不能审批自己创建的计划');
   }
   await scheduleDao.update(id, {
