@@ -59,6 +59,11 @@ class FakeModel {
     const row = this.rows.find(item => Number(item.id) === Number(id));
     return row ? this.make(row) : null;
   }
+
+  async findOne({ where = {} } = {}) {
+    const row = this.rows.find(item => match(item, where));
+    return row ? this.make(row) : null;
+  }
 }
 
 /** 模拟 Sequelize 的 where 条件 */
@@ -110,7 +115,9 @@ const models = {
   NoticeDeliveryLog: deliveryLogModel,
   // DAO 用带命名空间的名字取投递日志模型；两者必须指向同一实例
   'notice.NoticeDeliveryLog': deliveryLogModel,
-  User: new FakeModel('User')
+  User: new FakeModel('User'),
+  SysDept: new FakeModel('SysDept'),
+  UserRole: new FakeModel('UserRole')
 };
 
 jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => ({
@@ -195,6 +202,10 @@ function seedMessages() {
 
 beforeEach(() => {
   seedMessages();
+  // 变量补全相关模型：每个用例自己灌行，避免相互污染
+  models.User.rows = [];
+  models.SysDept.rows = [];
+  models.UserRole.rows = [];
 });
 
 describe('listMessages：筛选与返回字段', () => {
@@ -280,6 +291,36 @@ describe('稍后处理与高级筛选', () => {
     expect((await dao.listConversations(1, { keyword: '欢迎' })).total).toBe(1);
     await dao.saveMessages(1, [4]);
     expect((await dao.listConversations(1, { savedOnly: true })).total).toBe(1);
+  });
+
+  it('会话超过旧的 500 条上限时：total 为真实会话数，且能翻到最早的历史会话', async () => {
+    // 构造 600 个各自独立的历史会话（旧实现只取最近 500 条，翻不到更早的 100 个）
+    const base = Date.now();
+    models.NoticeMessage.rows = Array.from({ length: 600 }, (_, index) => ({
+      id: index + 1,
+      userId: 1,
+      eventCode: 'system.alert',
+      title: `会话 ${index + 1}`,
+      body: 'x',
+      readAt: null,
+      deletedAt: null,
+      images: [],
+      conversationId: `system.alert|batch-${index + 1}`,
+      savedAt: null,
+      cardActions: [],
+      createdAt: new Date(base - (600 - index) * 1000)
+    }));
+
+    const first = await dao.listConversations(1, { pageNum: 1, pageSize: 20 });
+    expect(first.total).toBe(600);
+    expect(first.rows).toHaveLength(20);
+    expect(first.rows[0].title).toBe('会话 600'); // 最新在前
+
+    // 翻到最后一页，能取到最早的历史会话（旧实现永远取不到）
+    const last = await dao.listConversations(1, { pageNum: 30, pageSize: 20 });
+    expect(last.rows).toHaveLength(20);
+    const titles = last.rows.map(row => row.title);
+    expect(titles).toContain('会话 1');
   });
 });
 
@@ -440,5 +481,64 @@ describe('消息有效期：过期消息各入口都拉不到', () => {
     // 时间窗单独生效（不带批次）
     const recent = await dao.pageDeliveryLogs({ dateFrom: from, pageSize: 20 });
     expect(recent.rows.map(row => row.id)).toEqual([2, 1]);
+  });
+});
+
+describe('findUserForVariables：多应用 appId 口径', () => {
+  function seedUser(userId = 7) {
+    models.User.rows = [
+      {
+        id: userId,
+        uid: 'uid-7',
+        username: '张三',
+        email: 'zhangsan@example.com',
+        dept_id: null,
+        createdAt: new Date('2026-11-23T10:00:00Z')
+      }
+    ];
+  }
+
+  it('无应用授权：appId 兜底 GLOBAL、appIds 为空', async () => {
+    seedUser();
+    const plain = await dao.findUserForVariables(7);
+    expect(plain.appId).toBe('GLOBAL');
+    expect(plain.appIds).toEqual([]);
+  });
+
+  it('单应用用户：appId 取该应用 id，appIds 列出单项', async () => {
+    seedUser();
+    models.UserRole.rows = [{ id: 1, user_id: 7, app_id: 'retroweb' }];
+    const plain = await dao.findUserForVariables(7);
+    expect(plain.appId).toBe('retroweb');
+    expect(plain.appIds).toEqual(['retroweb']);
+  });
+
+  it('多应用用户：不武断取第一个角色，appId 兜底 GLOBAL 且 appIds 抛出全量', async () => {
+    seedUser();
+    // 故意让第一个是 admin：旧实现 findOne 会把 appId 误判成 admin，且依赖行顺序
+    models.UserRole.rows = [
+      { id: 1, user_id: 7, app_id: 'admin' },
+      { id: 2, user_id: 7, app_id: 'retroweb' }
+    ];
+    const plain = await dao.findUserForVariables(7);
+    expect(plain.appId).toBe('GLOBAL');
+    expect(plain.appIds).toEqual(['admin', 'retroweb']);
+  });
+
+  it('多应用去重、去空后只剩一个有效 app 时按单应用口径', async () => {
+    seedUser();
+    models.UserRole.rows = [
+      { id: 1, user_id: 7, app_id: 'retroweb' },
+      { id: 2, user_id: 7, app_id: 'retroweb' },
+      { id: 3, user_id: 7, app_id: null },
+      { id: 4, user_id: 7, app_id: '   ' }
+    ];
+    const plain = await dao.findUserForVariables(7);
+    expect(plain.appIds).toEqual(['retroweb']);
+    expect(plain.appId).toBe('retroweb');
+  });
+
+  it('用户不存在返回 null', async () => {
+    expect(await dao.findUserForVariables(999)).toBeNull();
   });
 });

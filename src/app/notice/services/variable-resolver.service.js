@@ -11,11 +11,13 @@
  *   · 库里查到的只填空缺，绝不覆盖调用方
  *   · 任一查询失败都降级为空对象，不让"补变量"把主投递链路搞崩
  *
- * 🔴 app 口径：注册到系统本身的用户没有具体 app 授权（无 UserRole 记录），
- *    此时 `appId` 兜底为 `GLOBAL`、`app` 兜底为「全局」。这一步是必须的：
- *    渲染层遇到 payload 里缺失的变量会直接抛「模板变量缺失」，不兜底会让
- *    注册欢迎邮件（主题含 {{app}}）在无具体 app 时整封发不出去。
- *    要支持真实来源需先加字段并改注册链路（本轮不做）。
+ * 🔴 app 口径：
+ *    · 无具体 app 授权（注册到系统本身，无 UserRole）→ appId 兜底 GLOBAL、app 兜底「全局」；
+ *    · 单应用用户 → appId 用该应用 id；
+ *    · 多应用用户 → 变量引擎拿不到「当前是哪个应用」的上下文，选谁都是武断，
+ *      因此 appId 同样兜底 GLOBAL，并把全量 appIds 抛出供模板自行消费。
+ *    具体 app 的场景（OAuth 授权欢迎）由事件方显式 payload 覆盖 appId/app，
+ *    不受此兜底影响。不兜底会让注册欢迎邮件（主题含 {{app}}）整封发不出去。
  *
  * @author yijiu2025
  * @since 2026-11-24
@@ -82,10 +84,14 @@ async function resolveUserVariables(userId, userRow = null) {
     if (plain.dept) result.dept = plain.dept;
   }
 
-  // 🔴 无具体 app 授权也要给确定值，否则 {{app}} 渲染抛错 → 整封欢迎邮件发不出去
+  // 🔴 无具体 app / 多应用也要给确定值，否则 {{app}} 渲染抛错 → 整封欢迎邮件发不出去
   const appId = String(plain.appId || 'GLOBAL');
   result.appId = appId;
   result.app = APP_LABELS[appId] || appId;
+  // 多应用用户的全量应用 id（DAO 抛出），供模板按需消费；单应用也列出便于统一写法
+  if (Array.isArray(plain.appIds) && plain.appIds.length) {
+    result.appIds = plain.appIds;
+  }
 
   return result;
 }

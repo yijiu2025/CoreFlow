@@ -99,6 +99,14 @@ describe('resolveUserVariables', () => {
     const { renderTemplate } = await import('../../../app/notice/services/template.service.js');
     expect(renderTemplate('欢迎加入 {{app}}，{{username}}！', vars)).toBe('欢迎加入 全局，张三！');
   });
+
+  it('多应用用户：appIds 全量透传，appId 仍确定性兜底 GLOBAL', async () => {
+    state.enriched = { ...baseRow, appId: 'GLOBAL', appIds: ['admin', 'retroweb'] };
+    const vars = await resolveUserVariables(7);
+    expect(vars.appId).toBe('GLOBAL');
+    expect(vars.app).toBe('全局');
+    expect(vars.appIds).toEqual(['admin', 'retroweb']);
+  });
 });
 
 describe('mergeVariables / resolveVariablesForUser', () => {
@@ -116,5 +124,14 @@ describe('mergeVariables / resolveVariablesForUser', () => {
       email: 'zhangsan@example.com',
       reason: '系统维护'
     });
+  });
+
+  it('OAuth 授权场景：显式 appId/app 覆盖 GLOBAL 兜底，appIds 保留全量', async () => {
+    state.enriched = { ...baseRow, appId: 'GLOBAL', appIds: ['admin', 'retroweb'] };
+    const payload = await resolveVariablesForUser(7, { appId: 'retroweb', app: 'retroweb' });
+    expect(payload.appId).toBe('retroweb');
+    expect(payload.app).toBe('retroweb');
+    // appIds 是库里的全量事实，不被单次事件的显式值覆盖，模板仍可消费
+    expect(payload.appIds).toEqual(['admin', 'retroweb']);
   });
 });

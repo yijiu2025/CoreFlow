@@ -798,11 +798,22 @@ async function send({
     }
 
     const bypassPreferences = (event.tier || 'normal') !== 'normal';
+    // 🔴 批量取偏好：非必达事件全员发送最多 200 人，逐人 listPreferences 就是 N 次 DB 往返。
+    //    一次 IN 查询拿全按 userId 分组；老测试桩没有新方法时回退逐人查，不破坏既有链路。
+    const preferencesByUser =
+      !bypassPreferences && typeof noticeCenterDao.listPreferencesByUsers === 'function'
+        ? await noticeCenterDao.listPreferencesByUsers(recipients, eventCode)
+        : null;
     for (const userId of recipients) {
-      // 必达 / 强制弹窗事件绕过偏好，逐人查偏好是白费的 N 次查询 —— 直接空表
-      const preferences = bypassPreferences
-        ? []
-        : (await noticeCenterDao.listPreferences(userId, eventCode)).map(row => row.get({ plain: true }));
+      let preferences;
+      if (bypassPreferences) {
+        // 必达 / 强制弹窗事件绕过偏好，连批量查询都不做
+        preferences = [];
+      } else if (preferencesByUser) {
+        preferences = (preferencesByUser.get(Number(userId)) || []).map(row => row.get({ plain: true }));
+      } else {
+        preferences = (await noticeCenterDao.listPreferences(userId, eventCode)).map(row => row.get({ plain: true }));
+      }
       const deliveries =
         retryPairMap.size > 0
           ? (retryPairMap.get(userId) || []).map(channel => ({

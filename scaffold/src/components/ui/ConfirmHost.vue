@@ -96,6 +96,8 @@ watch(
   color: var(--mauth-text-mid);
   font-size: 13px;
   line-height: 1.65;
+  /* 后果说明可能分多行（如撤回要区分站内与外部渠道），保留调用方写的换行 */
+  white-space: pre-line;
 }
 
 .confirm-enter-active,

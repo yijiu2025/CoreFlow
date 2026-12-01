@@ -2103,7 +2103,9 @@ async function doRetryBatch(batch: NoticeBatchRow): Promise<void> {
 async function doRecallBatch(batch: NoticeBatchRow): Promise<void> {
   const ok = await confirm.ask({
     title: '撤回批次',
-    message: `确认撤回批次 ${batch.id}？该批次尚未查看的站内消息会被收起，收件人将无法再打开。`,
+    message:
+      `确认撤回批次 ${batch.id}？尚未查看的站内消息会被收起；草稿 / 定时 / 待审批的批次会被直接取消。\n` +
+      '注意：邮件、飞书、Webhook 一旦发出无法撤回，收件人仍能在邮箱或第三方系统里看到。',
     confirmText: '撤回',
     danger: true
   });

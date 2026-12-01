@@ -340,6 +340,34 @@ class NoticeCenterDao {
   }
 
   /**
+   * 批量取多个用户的个人偏好（投递层消除逐人 N+1）
+   *
+   * 🔴 非必达事件全员发送最多 200 人，逐人 listPreferences 就是 200 次 DB 往返。
+   *    一次 `user_id IN (...)` 拿全再按 userId 分组，行仍是 Sequelize 实例，
+   *    调用方照旧 `.get({ plain: true })`，与单查返回口径一致。
+   *
+   * @param {Array<number|string>} userIds 用户数字主键数组
+   * @param {string} [eventCode] 事件 code
+   * @returns {Promise<Map<number, Array>>} key=userId，value=该用户偏好行数组（无偏好也返回空数组）
+   */
+  async listPreferencesByUsers(userIds, eventCode) {
+    const ids = [...new Set((userIds || []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+    if (ids.length === 0) return new Map();
+    const NoticeUserPreference = getModel('notice.NoticeUserPreference');
+    const where = { userId: { [Op.in]: ids } };
+    if (eventCode) where.eventCode = eventCode;
+    const rows = await NoticeUserPreference.findAll({ where, order: [['id', 'ASC']] });
+    const map = new Map(ids.map(id => [id, []]));
+    for (const row of rows) {
+      const plain = typeof row.get === 'function' ? row.get({ plain: true }) : row;
+      const key = Number(plain.userId);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(row);
+    }
+    return map;
+  }
+
+  /**
    * 批量写入个人偏好（逐条 upsert）
    *
    * 为什么不用 bulkCreate + updateOnDuplicate：这里最多几十行，逐条 upsert 的
@@ -651,8 +679,14 @@ class NoticeCenterDao {
   /**
    * 会话聚合视图：同 conversation_id 的消息算一个会话
    *
-   * 取最近 500 条在内存里分组（消息中心是"最近发生什么"的视图，不是归档检索），
-   * 避免按 conversation_id 做 GROUP_CONCAT 把正文拼爆。
+   * 🔴 曾经只取最近 500 条消息在内存里分组，导致两个错误：
+   *    · total 只是这 500 条里分出的会话数，不是真实总数；
+   *    · 更早的历史会话永远翻不到（分页只能在这 500 条对应的会话里翻）。
+   * 现在改为扫描该用户**全部**未过期、符合筛选的消息，但只取聚合必需的轻量列，
+   * 刻意排除 body（正文是最占内存的字段）。站内消息发给单用户、带 TTL 过期、
+   * 且用户可删除，量级可控；而"准确 total + 翻到任意历史会话"必须看到全部会话键，
+   * 只有 DB 层 GROUP BY + 每组代表行（窗口函数）能避免全扫，跨环境不稳，故走内存分组。
+   * rows 已按 createdAt/id 倒序，首次遇到某会话即其最新消息，分组插入顺序即 latestAt 倒序。
    *
    * @param {number} userId 收件人
    * @param {object} [options] 筛选
@@ -673,13 +707,14 @@ class NoticeCenterDao {
       andConditions.push({ [Op.or]: [{ title: { [Op.like]: `%${kw}%` } }, { body: { [Op.like]: `%${kw}%` } }] });
     }
 
+    // 只取会话聚合所需列，body 不进内存（keyword 筛 body 由 where 完成，不依赖返回列）
     const rows = await NoticeMessage.findAll({
       where: { ...where, [Op.and]: andConditions },
+      attributes: ['id', 'conversationId', 'eventCode', 'title', 'createdAt', 'readAt', 'images', 'savedAt'],
       order: [
         ['createdAt', 'DESC'],
         ['id', 'DESC']
-      ],
-      limit: 500
+      ]
     });
     const groups = new Map();
     for (const row of rows) {
@@ -1025,11 +1060,27 @@ class NoticeCenterDao {
       }
       const UserRole = getModel('UserRole');
       if (UserRole) {
-        const link = await UserRole.findOne({ where: { user_id: id } });
-        if (link) {
-          const linkPlain = typeof link.get === 'function' ? link.get({ plain: true }) : link;
-          plain.appId = String(linkPlain?.app_id || 'GLOBAL');
+        // 🔴 多应用用户不能用 findOne 武断取第一个角色：一是行顺序不稳定，二是
+        //    变量引擎拿不到「当前是哪个应用」的上下文，选谁都是错的。
+        //    口径：单应用→用该 app_id（准确）；多应用/无应用→GLOBAL 兜底，
+        //    同时把全量 appIds 抛出供模板自行消费。具体 app 的场景（OAuth 授权）
+        //    由事件方显式 payload 覆盖，不受此兜底影响。
+        let appIds = [];
+        if (typeof UserRole.findAll === 'function') {
+          const links = await UserRole.findAll({ where: { user_id: id } });
+          const plainLinks = (links || [])
+            .map(link => (link && typeof link.get === 'function' ? link.get({ plain: true }) : link))
+            .filter(Boolean);
+          appIds = [...new Set(plainLinks.map(link => String(link?.app_id || '').trim()).filter(Boolean))];
+        } else if (typeof UserRole.findOne === 'function') {
+          // 兼容只有 findOne 的老测试桩：保持单值口径，不因改造炸掉旧链路
+          const link = await UserRole.findOne({ where: { user_id: id } });
+          const linkPlain = link && typeof link.get === 'function' ? link.get({ plain: true }) : link;
+          const single = String(linkPlain?.app_id || '').trim();
+          if (single) appIds = [single];
         }
+        plain.appIds = appIds;
+        plain.appId = appIds.length === 1 ? appIds[0] : 'GLOBAL';
       }
     } catch {
       /* 部门/角色查询失败不影响基础变量（用户名/邮箱/uid） */
