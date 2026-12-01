@@ -17,7 +17,7 @@
  * @author yijiu2025
  * @since 2026-11-23
  */
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import {
   Bold,
   Braces,
@@ -29,6 +29,8 @@ import {
   Link2,
   List,
   ListOrdered,
+  Maximize2,
+  Minimize2,
   Plus,
   Quote,
   Trash2
@@ -547,6 +549,25 @@ type EditorViewMode = 'split' | 'source' | 'preview';
 const viewMode = ref<EditorViewMode>('split');
 const previewZoom = ref(1);
 
+/** 全屏编辑：把编辑台从弹窗里提到 body 层铺满视口；Esc 先退出全屏，不关编辑台 */
+const fullscreen = ref(false);
+const editorHeight = computed(() => (fullscreen.value ? 'calc(100vh - 300px)' : '320px'));
+
+function toggleFullscreen(): void {
+  fullscreen.value = !fullscreen.value;
+  if (fullscreen.value) nextTick(() => bodyEditor.value?.focus());
+}
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !fullscreen.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  fullscreen.value = false;
+}
+
+onMounted(() => window.addEventListener('keydown', onGlobalKeydown, true));
+onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown, true));
+
 /** HTML 结构提示：与 CodeMirror 行内 lint 共用同一判据 */
 const htmlIssues = computed(() => (form.format === 'html' ? checkHtmlStructure(form.body) : []));
 const visibleHtmlIssues = computed(() => htmlIssues.value.slice(0, 4));
@@ -679,8 +700,21 @@ async function doRollback(version: number): Promise<void> {
 </script>
 
 <template>
-  <div class="modal-mask" @mousedown="mask.mousedown" @click="mask.click">
-    <div class="modal modal--xl" role="dialog" aria-modal="true" aria-label="模板编辑">
+  <!-- 全屏编辑时把整棵弹窗搬到 body，脱离 .modal-mask 的层叠上下文；关闭时原地归还，组件状态不丢 -->
+  <Teleport to="body" :disabled="!fullscreen">
+  <div
+    class="modal-mask"
+    :class="{ 'tpl-fullscreen-mask': fullscreen }"
+    @mousedown="mask.mousedown"
+    @click="mask.click"
+  >
+    <div
+      class="modal modal--xl"
+      :class="{ 'tpl-fullscreen-modal': fullscreen }"
+      role="dialog"
+      aria-modal="true"
+      aria-label="模板编辑"
+    >
       <header class="modal__head">
         <span class="modal__title">{{ props.template ? '编辑模板' : '新建模板' }}</span>
         <span v-if="props.template" class="tag tpl-status" :class="`tpl-status--${form.status}`">
@@ -701,6 +735,16 @@ async function doRollback(version: number): Promise<void> {
             <button type="button" :class="{ 'is-on': viewMode === 'preview' }" :aria-pressed="viewMode === 'preview'" @click="viewMode = 'preview'">预览</button>
           </div>
           <div class="tpl-editor__view-tools">
+            <button
+              class="btn btn--ghost btn--sm"
+              type="button"
+              :title="fullscreen ? '退出全屏（Esc）' : '全屏编辑'"
+              @click="toggleFullscreen"
+            >
+              <Minimize2 v-if="fullscreen" :size="14" />
+              <Maximize2 v-else :size="14" />
+              {{ fullscreen ? '退出全屏' : '全屏编辑' }}
+            </button>
             <button v-if="form.format === 'html'" class="btn btn--ghost btn--sm" type="button" title="整理块级标签的缩进与换行" @click="tidyHtml">整理代码</button>
             <span class="tpl-editor__zoom">
               <button type="button" aria-label="缩小预览" :disabled="previewZoom <= 0.7" @click="previewZoom = Math.max(0.7, previewZoom - 0.1)">−</button>
@@ -812,7 +856,7 @@ async function doRollback(version: number): Promise<void> {
                 ref="bodyEditor"
                 v-model="form.body"
                 :format="form.format"
-                height="260px"
+                :height="editorHeight"
                 placeholder="在这里写正文；需要替换的内容用双花括号包住变量名"
               />
               <textarea
@@ -1039,9 +1083,25 @@ async function doRollback(version: number): Promise<void> {
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
+/* 全屏编辑：弹窗本体铺满视口；width/height 用百分比，避开弹窗宽度守卫 */
+.tpl-fullscreen-mask {
+  z-index: 1500;
+  padding: 12px;
+}
+.tpl-fullscreen-modal {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+}
+.tpl-fullscreen-modal .modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .tpl-editor__head-note {
   color: var(--mauth-text-soft);
   font-size: 12px;
