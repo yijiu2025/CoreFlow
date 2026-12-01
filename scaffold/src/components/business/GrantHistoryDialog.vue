@@ -387,7 +387,7 @@ watch(
         <section v-if="timeline.length > 0" class="grant-timeline">
           <header class="grant-timeline__head">
             <span class="grant-timeline__title">生效时间线</span>
-            <span class="grant-timeline__hint">按角色聚合 · 空白处表示当时没有这个角色</span>
+
           </header>
 
           <div class="tl-axis">

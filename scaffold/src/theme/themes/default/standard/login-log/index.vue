@@ -299,7 +299,7 @@ const {
       <input v-model="query.startTime" class="input" style="width: 180px" type="datetime-local" @change="search" />
       <span class="filter-tilde">~</span>
       <input v-model="query.endTime" class="input" style="width: 180px" type="datetime-local" @change="search" />
-      <span class="filter-hint">精确到分钟，留空表示不限</span>
+
     </div>
 
     <p v-if="errorMessage" class="tag tag--off">{{ errorMessage }}</p>

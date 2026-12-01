@@ -262,10 +262,6 @@ onMounted(() => {
         </table>
       </div>
 
-      <p class="apps__note">
-        应用由代码声明（<code>src/app/&lt;app&gt;/config.js</code>），清单只读；新增应用或调整准入策略走代码评审。
-        「权限命名空间」与「默认角色」也是代码级声明 —— 授权数据统计已算进这一行；命名空间本身不单独成行。
-      </p>
     </section>
   </div>
 </template>

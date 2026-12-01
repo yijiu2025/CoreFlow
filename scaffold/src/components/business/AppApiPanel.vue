@@ -1035,7 +1035,7 @@ onBeforeUnmount(() => {
           />
           <span class="switch__track" />
         </label>
-        <span v-else class="policy__hint">仅超管可调整</span>
+
       </footer>
 
       <!-- 二次认证：内联展开，不走弹窗（弹窗会盖住"到底要关哪个接口"） -->

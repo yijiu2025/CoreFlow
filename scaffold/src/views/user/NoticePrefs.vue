@@ -283,7 +283,7 @@ onUnmounted(() => {
     <section class="panel prefs-quiet">
       <header class="panel__head">
         <span class="panel__title">免打扰时段</span>
-        <span class="prefs-note">可跨天（如 22:00–08:00）；开始与结束时间相同表示不限制</span>
+
       </header>
       <div class="panel__body prefs-quiet__body">
         <div class="field">
@@ -314,7 +314,7 @@ onUnmounted(() => {
           </div>
         </div>
         <button class="btn btn--ghost btn--sm" type="button" @click="clearQuiet">清除</button>
-        <span class="field__hint">点击「保存偏好」后应用。</span>
+
       </div>
     </section>
 
@@ -322,7 +322,7 @@ onUnmounted(() => {
     <section class="panel">
       <header class="panel__head">
         <span class="panel__title">接收方式</span>
-        <span class="prefs-note">消息会送到哪里，由这里决定；个人渠道的绑定只对当前账号生效</span>
+
       </header>
       <div class="panel__body">
         <div class="channel-grid">
@@ -392,7 +392,7 @@ onUnmounted(() => {
     <section class="panel">
       <header class="panel__head">
         <span class="panel__title">事件通知</span>
-        <span class="prefs-note">按分类找到事件，再决定它走哪些接收方式；改动后点「保存偏好」</span>
+
       </header>
 
       <div v-for="group in groupedEvents" :key="group.category" class="event-group">

@@ -85,17 +85,17 @@ const {
       <div class="stat">
         <div class="stat__label">成员合计</div>
         <div class="stat__value">{{ summary.members }}</div>
-        <div class="stat__hint">含下属成员</div>
+
       </div>
       <div class="stat">
         <div class="stat__label">最大层级</div>
         <div class="stat__value">{{ summary.depth }}</div>
-        <div class="stat__hint">层数越深，数据权限越窄</div>
+
       </div>
       <div class="stat">
         <div class="stat__label">停用部门</div>
         <div class="stat__value">{{ summary.disabled }}</div>
-        <div class="stat__hint">停用后不可选</div>
+
       </div>
     </div>
 
@@ -479,7 +479,7 @@ const {
                 {{ '　'.repeat(opt.depth) }}{{ opt.label }}
               </option>
             </select>
-            <span v-if="editingId" class="field__hint">不能选自己或自己的下级（会造成循环）</span>
+
           </label>
           <label class="field">
             <span class="field__label">部门名称 *</span>
@@ -501,7 +501,7 @@ const {
               placeholder="搜索账号或邮箱选人"
               @pick="onLeaderPicked"
             />
-            <span class="field__hint">只能从系统账号里选；负责人的邮箱会自动带到下方</span>
+
           </div>
           <label class="field">
             <span class="field__label">联系电话</span>

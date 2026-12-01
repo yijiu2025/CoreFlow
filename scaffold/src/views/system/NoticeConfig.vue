@@ -2984,7 +2984,6 @@ onMounted(async () => {
         <div>
           <span class="notice-overview__eyebrow"><Activity :size="14" /> 通知运营概览</span>
           <h3>把通知送到正确的人手中</h3>
-          <p>从新建通知开始；发送后的草稿、定时任务和失败记录都可在发送管理中继续处理。</p>
         </div>
         <button v-if="canSend" class="btn btn--primary" type="button" @click="startNewNotice"><Plus :size="16" /> 发通知</button>
       </div>
@@ -3042,7 +3041,7 @@ onMounted(async () => {
     <section v-if="tab === 'settings' && settingsSubTab === 'routes' && canManageConfig" class="panel">
       <header class="panel__head">
         <span class="panel__title">事件默认订阅</span>
-        <span class="notice-note">这里是「用户没设置过」时的默认值；同类通知按分类折叠，但每条仍各自独立配置</span>
+
         <div class="filterbar__actions">
           <button v-if="canConfigUpdate" class="btn btn--primary btn--sm" type="button" @click="addEvent()">
             <Plus :size="14" aria-hidden="true" /> 增加事件
@@ -3217,7 +3216,7 @@ onMounted(async () => {
     <section v-if="tab === 'settings' && settingsSubTab === 'governance' && canManageConfig" class="panel">
       <header class="panel__head">
         <span class="panel__title">发送治理</span>
-        <span class="notice-note">人群包保存筛选条件而非名单快照；全员与强弹发送需先存草稿再审批</span>
+
       </header>
 
       <div class="panel__body">
@@ -3251,7 +3250,7 @@ onMounted(async () => {
         </div>
 
         <div class="notice-subhead">频率上限</div>
-        <p class="notice-note">按事件设置每人每日最多收到几条；0 表示不限。超限的那条会记为跳过并留下原因。</p>
+
         <div class="table-wrap">
           <table class="table">
             <thead><tr><th>事件</th><th>分类</th><th>每日上限</th><th>状态</th><th>操作</th></tr></thead>
@@ -3301,7 +3300,7 @@ onMounted(async () => {
       <header class="panel__head">
         <div class="send-heading">
           <span class="panel__title">创建发送任务</span>
-          <span class="notice-note">按顺序完成内容、接收人和发送设置；右侧预览会持续更新</span>
+
         </div>
         <div class="filterbar__actions">
           <span class="tag tag--info">场景定规则 · 模板定内容</span>
@@ -3333,7 +3332,6 @@ onMounted(async () => {
               <span class="send-card__step">1</span>
               <div>
                 <h3>发送内容</h3>
-                <p>先写通知内容；场景会匹配发送规则和模板</p>
               </div>
             </header>
             <div class="send-card__body">
@@ -3364,9 +3362,8 @@ onMounted(async () => {
                     </optgroup>
                   </select>
                   <span v-if="sendEvent?.description" class="field__hint">{{ sendEvent.description }}</span>
-                  <span class="field__hint">场景会影响渠道、模板匹配、频率限制和通知优先级。</span>
+
                   <div class="send-scene__manage">
-                    <span>编辑路径：设置 → 事件路由 → 点事件行的「编辑」；修改需要通知配置权限。</span>
                     <button v-if="canManageConfig" class="linkbtn" type="button" @click="tab = 'settings'; settingsSubTab = 'routes'">
                       打开事件路由设置 <ArrowRight :size="13" />
                     </button>
@@ -3403,7 +3400,7 @@ onMounted(async () => {
                     {{ channel.label }}
                   </button>
                 </div>
-                <p v-if="sendChannels.length" class="send-hint">已勾选的渠道会直接收到，不受个人设置影响。</p>
+
               </div>
 
               <div class="field">
@@ -3652,7 +3649,6 @@ onMounted(async () => {
               <span class="send-card__step">3</span>
               <div>
                 <h3>变量与送达策略</h3>
-                <p>系统自动填每位接收人的资料；这里只处理业务参数和送达策略</p>
               </div>
             </header>
             <div class="send-card__body">
@@ -3678,8 +3674,7 @@ onMounted(async () => {
                     </button>
                   </div>
                 </div>
-                <p v-if="autoVariableHint" class="send-hint send-hint--auto">{{ autoVariableHint }}</p>
-                <p v-if="sendVarFields.length" class="field__hint">下面填写的值会用于本次发送的所有接收人；每个人各不相同的业务数据应由业务事件自动提供。</p>
+
                 <div v-if="payloadMode === 'form'" class="send-vars">
                   <div v-for="field in sendVarFields" :key="field.key" class="field send-var">
                     <span class="field__label send-var__label">
@@ -3705,7 +3700,6 @@ onMounted(async () => {
                     <div class="send-variable-empty__icon"><CheckCircle2 :size="18" aria-hidden="true" /></div>
                     <div class="send-variable-empty__text">
                       <strong>无需填写业务参数</strong>
-                      <span>{{ previewTemplate ? '接收人的姓名、邮箱、注册应用等资料由系统按人自动填入。' : '当前事件未匹配模板，可在 JSON 高级模式手动补充业务参数。' }}</span>
                     </div>
                     <button v-if="payloadMode === 'form'" class="send-variable-empty__link" type="button" @click="setPayloadMode('json')">
                       手动填 JSON <ArrowRight :size="13" aria-hidden="true" />
@@ -3719,7 +3713,7 @@ onMounted(async () => {
                     rows="4"
                     placeholder='例如：{ "reason": "系统维护" }'
                   ></textarea>
-                  <span class="field__hint">只填事件/业务参数；用户资料变量由系统按接收人注入，JSON 中同名字段会被忽略。</span>
+
                 </div>
               </div>
 
@@ -3755,7 +3749,7 @@ onMounted(async () => {
                     @change="onPickImages"
                   />
                 </div>
-                <span class="send-option-tile__hint">{{ imageHint }}</span>
+
               </div>
 
               <div class="send-option-tile">
@@ -3790,7 +3784,7 @@ onMounted(async () => {
                 >
                   + 添加按钮
                 </button>
-                <span class="send-option-tile__hint">站内消息与强弹通知都会展示；站内 /path 跳转自动带登录态</span>
+
               </div>
               </div>
 
@@ -3856,15 +3850,7 @@ onMounted(async () => {
                 </div>
               </div>
             </div>
-            <p class="send-preview__note">
-              {{
-                sendTemplateChosen
-                  ? '这是按所选模板渲染的效果，变量已换成上面填写的内容。'
-                  : sendTemplateMode === 'auto'
-                    ? '这里用一封推荐模板示意；实际发送时，每个人会收到适用于自己的内容。'
-                    : '选好模板后，这里会显示实际效果。'
-              }}
-            </p>
+
           </section>
 
           <section class="send-summary">
@@ -3948,7 +3934,6 @@ onMounted(async () => {
         <header class="modal__head">
           <div>
             <span class="modal__title">安排定时 / 循环发送</span>
-            <p class="mg-batch-modal__sub">任务创建后到点自动生成发送批次，复用同一套投递与回执链路</p>
           </div>
           <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="scheduleOpen = false"><X :size="18" /></button>
         </header>
@@ -3997,7 +3982,7 @@ onMounted(async () => {
           </div>
         </div>
         <footer class="modal__foot">
-          <span class="field__hint">{{ requiresApproval ? '该计划先进入审批，通过后后续周期自动执行' : '创建后按规则自动执行，可在定时任务列表暂停或结束' }}</span>
+
           <div class="mg-modal-head__actions">
             <button class="btn" type="button" @click="scheduleOpen = false">取消</button>
             <button class="btn btn--primary" type="button" :disabled="sendBlocked || scheduling" @click="submitSchedule">
@@ -4025,11 +4010,7 @@ onMounted(async () => {
             <FileText :size="15" /> 投递明细 <b>{{ logTotal }}</b>
           </button>
         </div>
-        <span class="mg-switcher__hint">{{ managementView === 'tasks'
-          ? '点击批次查看完整详情，再决定重发、撤回或回执'
-          : managementView === 'schedules'
-            ? '一次配置循环执行；点任务查看历次生成的批次'
-            : '按来源、渠道、事件筛选逐条投递结果' }}</span>
+
       </header>
 
       <!-- 一级视图：发送任务 -->
@@ -4420,7 +4401,6 @@ onMounted(async () => {
           <header class="modal__head">
             <div>
               <span class="modal__title">编辑定时任务</span>
-              <p class="mg-batch-modal__sub">调整执行时间与上限，不改接收人和内容</p>
             </div>
             <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭" @click="scheduleEditOpen = false"><X :size="18" /></button>
           </header>
@@ -4467,7 +4447,7 @@ onMounted(async () => {
                 <input v-model="editEndAt" class="input" type="datetime-local" />
               </label>
             </div>
-            <p class="notice-note">保存后按新规则重新排期；历史执行次数保留，点「再次开启」才会清零。</p>
+
           </div>
           <footer class="modal__foot">
             <button class="btn" type="button" @click="scheduleEditOpen = false">取消</button>
@@ -4549,7 +4529,7 @@ onMounted(async () => {
               <span v-if="routeBuiltinCodeChanged" class="field__hint" style="color: var(--mauth-danger)">
                 内置事件码由业务钩子绑定，改码后业务事件将不再触发本事件；请确认已同步修改业务代码。
               </span>
-              <span v-else class="field__hint">改码时路由与个人偏好会一起迁移；历史投递日志保持原码。</span>
+
             </label>
             <label class="field">
               <span class="field__label">事件名称 <b>*</b></span>
@@ -4580,11 +4560,11 @@ onMounted(async () => {
               <input v-model.number="routeForm.sortOrder" class="input" type="number" />
             </label>
             <label class="field notice-route-field--full">
-              <span class="field__label">事件说明<small class="notice-route-field__tip">描述事件本身；下方「路由备注」只描述这一条规则</small></span>
+              <span class="field__label">事件说明</span>
               <input v-model="routeForm.eventDescription" class="input" type="text" />
             </label>
             <div class="field notice-route-field--full">
-              <span class="field__label">发送渠道 <b>*</b><small class="notice-route-field__tip">可多选 · 本条规则实际投递的渠道</small></span>
+              <span class="field__label">发送渠道 <b>*</b></span>
               <div class="notice-route-checks">
                 <label
                   v-for="channel in routeDialogChannels"
@@ -4601,10 +4581,10 @@ onMounted(async () => {
                   <span>{{ channel.label }}</span>
                 </label>
               </div>
-              <span v-if="routeForm.userConfigurable === false" class="field__hint">个人不可在偏好里修改；管理员可在此配置任意已接入渠道。</span>
+
             </div>
             <div class="field notice-route-field--full">
-              <span class="field__label">内容语言 <b>*</b><small class="notice-route-field__tip">可多选</small></span>
+              <span class="field__label">内容语言 <b>*</b></span>
               <div class="notice-route-checks">
                 <label
                   v-for="language in routeLanguageChoices"
@@ -4618,13 +4598,13 @@ onMounted(async () => {
               </div>
             </div>
             <label class="field notice-route-field--full">
-              <span class="field__label">路由备注<small class="notice-route-field__tip">只描述这一条规则；事件说明在上方维护</small></span>
+              <span class="field__label">路由备注</span>
               <input v-model="routeForm.description" class="input" type="text" maxlength="500" placeholder="例如：仅给内部员工发站内（可留空）" />
             </label>
             <label class="field">
               <span class="field__label">路由优先级</span>
               <input v-model.number="routeForm.priority" class="input" type="number" min="0" max="999" />
-              <span class="field__hint">数值越大，匹配优先级越高。</span>
+
             </label>
           </div>
 
@@ -4685,12 +4665,12 @@ onMounted(async () => {
                 <em v-if="variable.required">必填</em><small v-if="variable.example">例如 {{ variable.example }}</small>
               </span>
             </div>
-            <p v-else class="notice-route-fallback-note">当前{{ routeDialogContract.fromTemplate ? '模板' : '事件' }}未声明变量；模板里的变量占位符不会自动替换。</p>
+
           </section>
 
           <section class="notice-route-dialog__section">
             <div class="notice-route-dialog__section-head">
-              <div><strong>事件变量契约</strong><small>声明本事件可提供哪些变量（供模板引用），本身不提供值</small></div>
+              <div><strong>事件变量契约</strong></div>
               <button class="btn btn--sm" type="button" @click="addRouteVariable"><Plus :size="13" aria-hidden="true" /> 添加变量</button>
             </div>
             <div class="table-wrap">
@@ -4710,10 +4690,7 @@ onMounted(async () => {
                 </tbody>
               </table>
             </div>
-            <p class="notice-route-fallback-note">
-              契约只声明 key，不提供值：用户资料类（username、email、createdAt 等）由系统按收件人自动补齐；
-              事件参数类（如 reason、ip、app）必须由业务钩子或发送人显式传入，未传值的占位符会让模板渲染报错、整批发送失败。
-            </p>
+
           </section>
 
           <div class="notice-route-options">
@@ -4731,7 +4708,6 @@ onMounted(async () => {
           </div>
         </div>
         <footer class="modal__foot notice-route-dialog__foot">
-          <span>事件定义即时保存；路由请点路由页右上角「保存更改」写入。</span>
           <div>
             <button v-if="routeMode === 'route' && routeDialogEvent" class="btn btn--danger" type="button" @click="deleteEventDef(routeForm.code, routeForm.label, routeDialogEvent.builtin === true)">删除事件</button>
             <button class="btn" type="button" @click="routeDialogOpen = false">取消</button>
@@ -4786,7 +4762,7 @@ onMounted(async () => {
           </template>
         </div>
         <footer class="modal__foot">
-          <span class="notice-note">指定用户单次最多 200 人；超出请改用「全员」或分批发送</span>
+
           <button class="btn" type="button" @click="audiencePickerOpen = false">关闭</button>
         </footer>
       </div>
@@ -4798,7 +4774,7 @@ onMounted(async () => {
         <header class="modal__head">
           <span class="modal__title">{{ editingAudienceId ? '编辑人群包' : '新建人群包' }}</span>
           <div class="mg-modal-head__actions">
-            <span class="notice-note">保存的是筛选条件；每次使用按当前用户状态重新解析</span>
+
             <button class="btn btn--ghost btn--icon" type="button" aria-label="关闭详情" @click="audienceDialog = false"><X :size="18" /></button>
           </div>
         </header>
@@ -4844,9 +4820,9 @@ onMounted(async () => {
             <span v-if="audiencePreviewTotal !== null" class="notice-audience-preview__result">
               当前条件命中 <strong>{{ audiencePreviewTotal }}</strong> 人
             </span>
-            <span v-else class="notice-note">按当前条件实时查询，不会保存名单</span>
+
           </div>
-          <p class="notice-note">这里保存的是可复用的筛选条件（部门 / 角色 / 关键词），不是固定名单；固定几个具体用户请在发送页直接勾选。</p>
+
         </div>
         <footer class="modal__foot">
           <button class="btn" type="button" @click="audienceDialog = false">取消</button>

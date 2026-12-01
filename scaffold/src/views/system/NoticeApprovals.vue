@@ -357,7 +357,7 @@ onMounted(() => { if (canApprove.value) void load(); });
     </section>
 
     <section v-if="kind !== 'send' && filteredTemplates.length" class="approval-section">
-      <header><span class="approval-section__icon approval-section__icon--template"><FileText :size="16" /></span><div><h3>模板审批</h3><p>发布后可共享并参与自动路由；模板管理员可先用草稿手动发送</p></div><b>{{ filteredTemplates.length }}</b></header>
+      <header><span class="approval-section__icon approval-section__icon--template"><FileText :size="16" /></span><div><h3>模板审批</h3></div><b>{{ filteredTemplates.length }}</b></header>
       <article
         v-for="row in filteredTemplates"
         :key="row.id"

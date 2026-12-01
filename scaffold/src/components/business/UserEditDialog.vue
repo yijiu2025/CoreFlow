@@ -1014,9 +1014,7 @@ async function submit(): Promise<void> {
             <h3 class="form-section__title">基本信息</h3>
           </header>
           <!-- 超管自改：状态 / 职级 / 角色只读，账号与联系信息可改 -->
-          <p v-if="selfSuperLimited" class="uec-hint">
-            超管默认拥有全部权限：自己的账号可修改账号名、邮箱、部门与岗位；状态、职级与角色只读。
-          </p>
+
           <div class="form-grid">
             <label class="field">
               <span class="field__label">账号</span>
@@ -1172,13 +1170,7 @@ async function submit(): Promise<void> {
             <span v-if="selfRoleLocked" class="tag tag--off">只读</span>
           </header>
           <!-- 只读原因只写一处：原先两段二选一分别贴在角色与岗位下面，等于说两遍 -->
-          <p v-if="selfRoleLocked" class="uec-hint">
-            {{
-              selfSuperLimited
-                ? '超管默认拥有全部权限，角色不需要在这里调整。'
-                : '不能修改自己账号的角色 —— 请让职级更高的管理员调整。'
-            }}
-          </p>
+
           <div class="field">
             <span class="field__label">角色</span>
             <!-- 自己的角色只读：超管默认全权限，普通用户需由更高职级的人调整 -->
@@ -1212,9 +1204,6 @@ async function submit(): Promise<void> {
             <span class="form-section__note">{{ formExceptions.length }} 条 · 角色之外</span>
             <span v-if="exceptionsDirty" class="uec-dirty-note">· 已改</span>
           </header>
-          <p class="uec-hint">
-            日常授权请改角色；这里只放必须的例外。「拒绝」优先于角色授予，用来临时收回某个权限。
-          </p>
 
           <!-- 骨架条而不是 40px 高的 .empty：这行高度最终会被真实行占掉，跳版越小越好 -->
           <div v-if="exceptionsLoading" class="uec-skeletons">
@@ -1224,7 +1213,7 @@ async function submit(): Promise<void> {
           <template v-else>
             <template v-if="exceptionsUnreadable">
               <p class="uec-loaderror">{{ exceptionsError }}</p>
-              <p class="uec-hint">读取成功前不能添加例外，避免与现有策略冲突</p>
+
             </template>
             <p v-else-if="!formExceptions.length" class="exc-empty">
               没有例外 —— 该账号的权限完全来自角色。

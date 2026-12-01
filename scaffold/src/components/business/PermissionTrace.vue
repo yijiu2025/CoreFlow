@@ -962,7 +962,7 @@ const entityLabel = computed(() => {
 
       <p v-if="loading" class="trace-hint">正在汇总授权关系…</p>
       <p v-else-if="errorMessage" class="trace-hint is-error">{{ errorMessage }}</p>
-      <p v-else-if="layer === 'module'" class="trace-hint">点击任一条目，展开它的完整授权链路</p>
+
     </RelationGraph>
   </div>
 </template>

@@ -91,7 +91,7 @@ async function submit(): Promise<void> {
       <footer class="modal__foot">
         <span class="batch-summary mono">已选 {{ pickedCount }} 个角色</span>
         <!-- 按钮禁用时给一句原因：灰掉的按钮不解释自己为什么灰 -->
-        <span v-if="pickedCount === 0" class="batch-hint">请先选择角色</span>
+
         <button class="btn btn--ghost" type="button" @click="emit('close')">取消</button>
         <button class="btn btn--primary" type="button" :disabled="submitting || pickedCount === 0" @click="submit">
           {{ submitting ? '提交中…' : mode === 'add' ? '追加授权' : '移除授权' }}

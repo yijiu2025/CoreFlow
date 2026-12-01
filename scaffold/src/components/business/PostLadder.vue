@@ -328,7 +328,7 @@ function onSelect(node: GraphNode): void {
           </div>
         </section>
       </template>
-      <p v-if="steps.length" class="trace-hint">点击台阶查看在岗人员 · 方向键切换</p>
+
     </RelationGraph>
 
     <div v-if="!loading && !steps.length" class="empty">还没有岗位</div>

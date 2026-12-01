@@ -720,7 +720,7 @@ async function doRollback(version: number): Promise<void> {
         <span v-if="props.template" class="tag tpl-status" :class="`tpl-status--${form.status}`">
           {{ STATUS_LABELS[form.status] }} · v{{ form.version }}
         </span>
-        <span class="tpl-editor__head-note">左边写，右边即时看效果</span>
+
         <div class="filterbar__actions">
           <button class="btn btn--sm" type="button" @click="openVersions">版本历史</button>
         </div>
@@ -772,7 +772,7 @@ async function doRollback(version: number): Promise<void> {
                 <span class="field__label">状态</span>
                 <div class="tpl-editor__switch">
                   <AppSwitch v-model="form.enabled" label="启用模板" />
-                  <span class="field__hint">停用后自动发送会回落到统一正文</span>
+
                 </div>
               </div>
 
@@ -891,7 +891,7 @@ async function doRollback(version: number): Promise<void> {
               <p v-if="undeclaredKeys.length" class="tpl-editor__error">
                 正文或标题用到了还没登记的变量：{{ undeclaredKeys.join('、') }}。请在下方变量表里补一行。
               </p>
-              <span v-else class="field__hint">用到的每个变量都要在下方变量表里登记，保存时才不会报错。</span>
+
             </div>
           </div>
 
@@ -906,9 +906,7 @@ async function doRollback(version: number): Promise<void> {
               <!-- v-html 只接受安全渲染器的输出，绝不直接塞模板原文 -->
               <div class="tpl-editor__rendered" :style="{ '--preview-scale': previewZoom }" v-html="previewHtml"></div>
             </div>
-            <p class="tpl-editor__preview-note">
-              变量已用示例值或默认值替换；没填示例的会保留原来的占位，方便看出哪里还缺内容。
-            </p>
+
           </aside>
         </div>
 
@@ -917,7 +915,7 @@ async function doRollback(version: number): Promise<void> {
           <header class="tpl-editor__refvars-head">
             <span>
               可用变量
-              <span class="field__hint">· 系统资料按收件人填充；业务变量由事件或本次发送提供</span>
+
             </span>
             <select v-model="referenceSource" class="select tpl-editor__refvars-select" aria-label="选择变量来源">
               <option value="">本模板声明的变量</option>
@@ -963,7 +961,7 @@ async function doRollback(version: number): Promise<void> {
         <!-- 变量表：横跨编辑台，给每列留够空间 -->
         <section class="tpl-editor__vars">
           <header class="tpl-editor__vars-head">
-            <span>模板变量<span class="field__hint"> · 正文占位符会自动登记；系统与事件变量会带入目录说明</span></span>
+            <span>模板变量</span>
             <button class="btn btn--ghost btn--sm" type="button" @click="addVariable">
               <Plus :size="14" /> 添加变量
             </button>
@@ -1051,7 +1049,7 @@ async function doRollback(version: number): Promise<void> {
       <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="模板版本历史">
         <header class="modal__head">
           <span class="modal__title">版本历史</span>
-          <span class="notice-note">回滚后会回到待审批，需重新发布才生效</span>
+
         </header>
         <div class="modal__body">
           <p v-if="versionsLoading" class="notice-state">正在加载版本…</p>

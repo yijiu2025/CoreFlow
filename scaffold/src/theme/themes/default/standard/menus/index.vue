@@ -364,9 +364,7 @@ const {
             <select v-model="form.appId" class="select" :disabled="editingId !== null" @change="onAppChange">
               <option v-for="app in writableApps" :key="app.id" :value="app.id">{{ app.name }}</option>
             </select>
-            <p v-if="editingId !== null" class="form-hint">
-              已有菜单不能直接更换应用（父子必须同属一个应用），需要更换请删除后重建。
-            </p>
+
           </label>
           <label class="field">
             <span class="field__label">上级菜单</span>
@@ -426,7 +424,7 @@ const {
               </option>
             </datalist>
             <span v-if="permissionWarning" class="field__error">{{ permissionWarning }}</span>
-            <span v-else class="field__hint">只能是本应用的权限码（admin: 开头），可从列表里选。</span>
+
           </label>
           <label class="field">
             <span class="field__label">排序</span>

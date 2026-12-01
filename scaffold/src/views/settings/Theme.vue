@@ -448,10 +448,7 @@ const availPackages = computed(() =>
         </button>
 
         <div v-if="open === 'custom'" class="lrow__body">
-          <p class="hint">
-            按「材质」分组，只列常用项（点底部「显示全部」看全部）。改动只影响你的账号，
-            优先级高于配色与主题色；改色时<b>半透明会被保留</b>。
-          </p>
+
           <TokenEditor />
         </div>
       </section>

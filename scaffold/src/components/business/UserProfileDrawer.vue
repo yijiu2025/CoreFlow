@@ -1033,7 +1033,7 @@ watch(
                     「点页签看明细」那句已删 —— 下划线页签本身就是"可点"的明示，
                     每屏常驻一句话，等于用一条噪音换零信息。
                   -->
-                  <p v-if="!data.canEdit" class="hint hint--panel">职级低于对方的账号看不到这里的任何内容。</p>
+
                 </div>
               </section>
 
@@ -1172,7 +1172,7 @@ watch(
               <section class="panel">
                 <header class="panel__head">
                   <span class="panel__title">权限码（{{ permCount }}）</span>
-                  <span v-if="!data.canEdit" class="panel__note">只读：只能调整职级低于自己的账号</span>
+
                 </header>
                 <div class="panel__body">
                   <!--
@@ -1205,10 +1205,7 @@ watch(
                   </div>
                   <!-- 文案只说**现在真能去的地方**。写"到编辑页处理"会指向一个
                        目前并不存在的入口（用户编辑弹窗里没有个人策略）。 -->
-                  <p v-if="permGroups.length" class="hint">
-                    权限来自角色授予；标「个人拒绝」的会覆盖角色，「个人允许」是角色之外的额外授权。
-                    要调整请到「角色管理」修改对应角色。
-                  </p>
+
                 </div>
               </section>
             </div>
@@ -1219,7 +1216,7 @@ watch(
             <section class="panel">
               <header class="panel__head">
                 <span class="panel__title">设备（{{ sessions.length }}）</span>
-                <span class="panel__note">同一设备在同一应用里只算一台</span>
+
               </header>
               <div class="panel__body">
                 <div v-if="sessionsLoading" class="empty">设备列表加载中…</div>
@@ -1274,11 +1271,6 @@ watch(
                     </button>
                   </li>
                 </ul>
-
-                <p v-if="sessions.length" class="hint">
-                  踢下线只影响这一台设备，该账号的其他设备不受影响。设备码是识别设备的依据；
-                  「活跃」表示会话仍有效，「已过期」表示记录还在但会话已到期 —— 点下线会清掉这条记录。
-                </p>
 
                 <p v-if="kickNotice" class="dev__notice">{{ kickNotice }}</p>
               </div>
@@ -1441,7 +1433,7 @@ watch(
           <UserX v-if="data?.user.status === 1" :size="16" />
           <UserCheck v-else :size="16" />
           <span>{{ data?.user.status === 1 ? '冻结账号' : '启用账号' }}</span>
-          <span class="sheet__note">{{ data?.user.status === 1 ? '会话立即失效，可随时恢复' : '恢复登录' }}</span>
+
         </button>
 
         <button
@@ -1456,7 +1448,7 @@ watch(
         >
           <ShieldCheck :size="16" />
           <span>授权记录</span>
-          <span class="sheet__note">谁在什么时候授了什么</span>
+
         </button>
 
         <button
@@ -1471,7 +1463,7 @@ watch(
         >
           <ShieldAlert :size="16" />
           <span>高危操作</span>
-          <span class="sheet__note">删除 / 应用注销 / 临时密码</span>
+
         </button>
 
         <button class="sheet__cancel" type="button" @click="sheetOpen = false">取消</button>

@@ -418,7 +418,7 @@ async function copyIssued(): Promise<void> {
               已重试 {{ kick.attempts }} 次<template v-if="kick.last_error"> · {{ kick.last_error }}</template>
             </span>
           </p>
-          <p class="danger-kick__hint">该用户下次登录时、以及每小时定时任务都会自动重试；成功后自动消失。</p>
+
         </div>
 
         <!-- ── 删除账号 ──────────────────────────────────────── -->
@@ -606,7 +606,7 @@ async function copyIssued(): Promise<void> {
                 <template v-if="row.created_by_name"> · {{ row.created_by_name }} 签发</template>
               </span>
             </p>
-            <p class="danger-temps__hint">再次生成会自动作废上面这些 —— 同时存在多把钥匙没有意义。</p>
+
           </div>
         </template>
 

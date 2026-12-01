@@ -730,14 +730,7 @@ onMounted(loadTokens);
       </header>
 
       <div class="panel__body">
-        <p class="hint">
-          用于脚本 / 第三方调用，权限等同你本人（除全局通配）。令牌一旦泄露等于账号泄露，请像密码一样保管。
-        </p>
-        <p class="hint">
-          调用方式：在请求头带上
-          <code class="mono">Authorization: Bearer &lt;令牌&gt;</code>。接口权限仍按你当前的角色判定，
-          角色被收回后令牌随之失效；令牌本身可在下方随时删除。
-        </p>
+
         <p v-if="tokensError" class="field__error">{{ tokensError }}</p>
 
         <div class="table-wrap">
@@ -807,7 +800,7 @@ onMounted(loadTokens);
     <section v-else-if="tab === 'password'" class="panel">
       <header class="panel__head">
         <span class="panel__title">修改密码</span>
-        <span class="panel__note">改密后其它设备仍保持登录，需要强制下线请在「个人资料」里操作</span>
+
       </header>
 
       <div class="panel__body">
@@ -908,7 +901,7 @@ onMounted(loadTokens);
               <Lock :size="14" aria-hidden="true" />
               {{ changingPwd ? '提交中…' : '更新密码' }}
             </button>
-            <span class="field__hint">密码强度由服务端判定（长度 / 字符类型）；这里只挡"两次不一致"这类明显错误。</span>
+
           </div>
         </template>
 
@@ -934,11 +927,6 @@ onMounted(loadTokens);
           </div>
         </template>
 
-        <p class="hint hint--foot">
-          登录设备与会话下线在
-          <RouterLink to="/settings/profile">个人资料</RouterLink>
-          页管理 —— 那里同时有手机版式，跨端都能用。
-        </p>
       </div>
 
       <!--
@@ -1080,7 +1068,7 @@ onMounted(loadTokens);
       <section class="panel">
         <header class="panel__head">
           <span class="panel__title">可绑定平台</span>
-          <span class="panel__note">未接入的平台会在配置后开放</span>
+
         </header>
         <div class="panel__body">
           <ul v-if="unboundProviders.length" class="provider-list">
@@ -1147,7 +1135,7 @@ onMounted(loadTokens);
                 </span>
               </label>
             </div>
-            <span class="field__hint">默认只勾选 profile；勾得越多，令牌能读到的信息越多。</span>
+
           </div>
 
           <label class="field">

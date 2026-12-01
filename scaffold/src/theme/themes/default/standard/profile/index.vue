@@ -117,7 +117,7 @@ const {
             <label class="field identity__field">
               <span class="field__label">昵称（显示名）</span>
               <input v-model="nickname" class="input" maxlength="64" :placeholder="userName || ''" />
-              <span class="identity__hint">只用来显示：顶栏、操作记录与通知收件人里看到的名字，改了不影响登录</span>
+
             </label>
 
             <div class="field identity__field">
@@ -137,9 +137,7 @@ const {
                 已保存：下次登录请使用新账号名「{{ username }}」
               </span>
               <span v-else-if="usernameError" class="identity__hint identity__hint--error">{{ usernameError }}</span>
-              <span v-else class="identity__hint">
-                登录用的唯一标识，可改但要做重名检查；会话不断开，下次登录用新账号名
-              </span>
+
             </div>
 
             <p v-if="avatarError" class="status--error identity__hint">{{ avatarError }}</p>
@@ -192,10 +190,6 @@ const {
       </header>
 
       <div class="panel__body">
-        <p class="hint">
-          同一设备在同一应用里只算一台。设备码用于识别设备（已打码）；「当前设备」就是你正在用的这一台，
-          对它下线等于立即退出登录。
-        </p>
 
         <div v-if="devicesLoading && devices.length === 0" class="empty">设备列表加载中…</div>
         <p v-else-if="devicesError" class="tag tag--off">{{ devicesError }}</p>

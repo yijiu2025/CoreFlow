@@ -911,7 +911,6 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
     <p v-if="lockedCount" class="rp-foot">其中 {{ lockedCount }} 个不在你的管理范围，保存时不会变更</p>
     <p v-if="unknownCount" class="rp-foot">有 {{ unknownCount }} 个角色不在当前选项里，会原样保留</p>
-    <p v-if="readonly" class="rp-note">只读：不能修改自己账号的角色</p>
 
     <p class="rp-sr" role="status" aria-live="polite">{{ liveText }}</p>
   </div>

@@ -257,9 +257,7 @@ const {
               在阶梯里就并排在同一层；填 1 和 2 则是上下两级。多一个"职级"字段就多一处
               会不一致（职级改了、排序没改，阶梯与列表各说一套）。
             -->
-            <span class="field__hint">
-              列表按它升序；<b>数字相同的岗位在「岗位阶梯」里并排为同一级</b>（如财务总经理与研发总经理都填 1）
-            </span>
+
           </label>
           <label class="field">
             <span class="field__label">状态</span>

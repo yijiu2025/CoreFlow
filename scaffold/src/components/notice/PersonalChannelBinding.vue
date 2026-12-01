@@ -163,8 +163,7 @@ async function unbind(): Promise<void> {
         这里只讲清楚地址从哪来，避免把用户引到无关的第三方账号授权页。
       -->
       <div v-if="channel === 'feishu'" class="pcb__oauth-guide">
-        <p>不用翻文档：在飞书群「设置 → 群机器人 → 添加自定义机器人」里复制 Webhook 地址，粘贴到下面即可。</p>
-        <p class="pcb__guide-note">这里不需要 OAuth 授权，也不要填 App ID / App Secret。</p>
+
       </div>
       <button v-if="!showForm" class="btn btn--sm" type="button" @click="openForm">
         <Link2 :size="14" /> {{ bindButtonText }}
@@ -192,7 +191,7 @@ async function unbind(): Promise<void> {
             :placeholder="targetPlaceholder"
             required
           />
-          <span class="field__hint">地址仅用于发送通知，不会在页面上回显明文。</span>
+
         </label>
         <div class="pcb__form-actions">
           <button class="btn btn--primary btn--sm" type="submit" :disabled="saving">

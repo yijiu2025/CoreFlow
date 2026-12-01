@@ -571,7 +571,7 @@ const {
               <span class="field__label">
                 权限码（由代码声明）· 共 <span class="mono">{{ permissionCount }}</span> 项
               </span>
-              <p class="form-hint">内置角色的权限码不可在此修改；名称、授予门槛、说明仍可维护。</p>
+
               <div class="perm-panel perm-panel--static">
                 <div v-if="catalogLoading" class="empty">权限码加载中…</div>
                 <section v-for="group in builtinGroups" :key="group.domain" class="perm-group">

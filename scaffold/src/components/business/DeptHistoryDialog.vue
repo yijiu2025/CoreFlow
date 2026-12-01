@@ -118,9 +118,6 @@ watch(
           </li>
         </ol>
 
-        <p v-if="!loading && rows.length > 0 && !hasChanges" class="dept-history__hint">
-          这里只记了「新建 / 删除」这类整体事件，没有字段级变更 —— 字段 diff 从上一次编辑开始才会有。
-        </p>
       </div>
     </div>
   </div>

@@ -181,10 +181,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
             :issue="issue"
             :disabled="busy || nothingToDelete"
           />
-          <p class="purge__hint">
-            <ShieldAlert :size="13" />
-            验证码只对这一组筛选条件有效；改了条件需要重新获取。
-          </p>
+
         </section>
 
         <p v-if="errorMessage" class="purge__error">{{ errorMessage }}</p>

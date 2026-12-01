@@ -298,7 +298,7 @@ defineExpose({ buildPayload, hint, reset, ready, reloadFactors: loadFactors });
         placeholder="你的登录密码"
         :disabled="disabled"
       />
-      <p class="stepup__hint">你设置过密码；若已忘记，可改用邮箱验证码。</p>
+
     </template>
 
     <p v-if="errorMessage" class="stepup__error">{{ errorMessage }}</p>

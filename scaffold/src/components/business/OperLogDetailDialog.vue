@@ -317,7 +317,7 @@ watch(
                  不能只给显示名：username 可改、重名，注销后还会变成「已注销用户#N」，
                  补上邮箱 / uid / 用户 ID 才能对应到具体账户 -->
             <div class="oper-account">
-              <dt>操作者<span class="oper-kv__hint">发起人</span></dt>
+              <dt>操作者</dt>
               <dd>
                 <span class="oper-account__name">{{ row.username || '—' }}</span>
                 <span v-if="row.email" class="oper-account__meta mono" :title="row.email">{{ row.email }}</span>
@@ -333,7 +333,7 @@ watch(
             <!-- 被操作账号：只在载荷里带了目标时出现。没有就不能凭空填一个 ——
                  有它才能回答"这是在改别人，还是他改自己" -->
             <div v-if="targetAccount" class="oper-account">
-              <dt>被操作账号<span class="oper-kv__hint">作用对象</span></dt>
+              <dt>被操作账号</dt>
               <dd>
                 <span class="oper-account__name">{{ targetAccount.name || `用户 #${targetAccount.id}` }}</span>
                 <span v-if="targetAccount.name && targetAccount.id" class="oper-account__meta mono">

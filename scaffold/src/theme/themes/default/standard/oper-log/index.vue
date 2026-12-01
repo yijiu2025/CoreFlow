@@ -337,9 +337,7 @@ const {
         :title="timeWindow === 'custom' ? '' : '请先把时间选为「自定义时间」'"
         @change="search"
       />
-      <span class="filter-hint">
-        {{ timeWindow === 'custom' ? '精确到分钟' : '起止时间由上面的「时间」档位决定' }}
-      </span>
+
     </div>
 
     <p v-if="errorMessage" class="tag tag--off">{{ errorMessage }}</p>

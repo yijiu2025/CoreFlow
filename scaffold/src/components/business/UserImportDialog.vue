@@ -364,11 +364,6 @@ async function submit(): Promise<void> {
         </template>
 
         <template v-else>
-          <p class="form-hint">
-            支持 UTF-8 编码的 CSV。列顺序：账号、邮箱、初始密码、部门、角色；有表头时按表头名称识别。
-            部门与角色写名称即可，多个角色用 <code class="mono">|</code> 分隔；
-            角色名在多个应用下重名（如「普通用户」）时，请改填角色编码，例如 <code class="mono">posecraft_user</code>。
-          </p>
 
           <div class="import-actions">
             <button class="btn btn--ghost btn--sm" type="button" @click="downloadTemplate">

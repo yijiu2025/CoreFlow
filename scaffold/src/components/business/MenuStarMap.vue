@@ -827,8 +827,7 @@ const orbits = computed(() => {
       </footer>
     </aside>
 
-    <p v-if="layer === 'hub' && scene.nodes.length" class="trace-hint">点击表盘展开分支 · 刻度为已授权页面占比</p>
-    <p v-else-if="layer === 'branch'" class="trace-hint">点击页面查看它的按钮与授权角色</p>
+
   </RelationGraph>
 </template>
 
