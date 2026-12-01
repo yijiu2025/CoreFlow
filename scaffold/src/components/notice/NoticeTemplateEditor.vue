@@ -737,13 +737,15 @@ async function doRollback(version: number): Promise<void> {
           <div class="tpl-editor__view-tools">
             <button
               class="btn btn--ghost btn--sm"
+              :class="{ 'is-active': fullscreen }"
               type="button"
-              :title="fullscreen ? '退出全屏（Esc）' : '全屏编辑'"
+              :aria-pressed="fullscreen"
+              :title="fullscreen ? '收起全屏（Esc）' : '展开全屏编辑'"
               @click="toggleFullscreen"
             >
               <Minimize2 v-if="fullscreen" :size="14" />
               <Maximize2 v-else :size="14" />
-              {{ fullscreen ? '退出全屏' : '全屏编辑' }}
+              {{ fullscreen ? '收起全屏' : '展开全屏' }}
             </button>
             <button v-if="form.format === 'html'" class="btn btn--ghost btn--sm" type="button" title="整理块级标签的缩进与换行" @click="tidyHtml">整理代码</button>
             <span class="tpl-editor__zoom">
@@ -1167,6 +1169,12 @@ async function doRollback(version: number): Promise<void> {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+}
+/* 展开/收起是同一按钮的两个状态：激活态用主色底明确标出，避免只靠图标猜 */
+.tpl-editor__view-tools .btn.is-active {
+  background: color-mix(in srgb, var(--mauth-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--mauth-accent) 40%, var(--mauth-border));
+  color: var(--mauth-accent);
 }
 
 .tpl-editor__zoom {

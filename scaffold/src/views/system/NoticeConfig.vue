@@ -4250,8 +4250,7 @@ onMounted(async () => {
             </div>
           </header>
 
-          <p class="mg-stats__note">统计口径：近 {{ statsDays }} 天 · 全部来源，不随下方筛选变化；明细按当前筛选逐条展示</p>
-          <div class="notice-stats mg-stats">
+          <div class="notice-stats mg-stats" title="统计不随下方筛选变化；明细按当前筛选逐条展示">
             <div class="notice-stat"><span>总投递</span><strong>{{ stats?.total ?? '—' }}</strong></div>
             <div class="notice-stat"><span>成功</span><strong>{{ stats?.sent ?? '—' }}</strong></div>
             <div class="notice-stat"><span>失败</span><strong>{{ stats?.failed ?? '—' }}</strong></div>
@@ -6782,7 +6781,6 @@ onMounted(async () => {
   gap: 10px; margin: 0;
   background: linear-gradient(180deg, color-mix(in srgb, var(--mauth-primary) 4%, transparent), transparent);
 }
-.mg-stats__note { margin: 0 0 7px; color: var(--mauth-text-soft); font-size: 11px; }
 .notice-log-warning {
   display: flex; align-items: flex-start; gap: 7px;
   margin: 10px 0; padding: 9px 12px;
