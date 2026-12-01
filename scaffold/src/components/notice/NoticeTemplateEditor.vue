@@ -549,9 +549,9 @@ type EditorViewMode = 'split' | 'source' | 'preview';
 const viewMode = ref<EditorViewMode>('split');
 const previewZoom = ref(1);
 
-/** 全屏编辑：把编辑台从弹窗里提到 body 层铺满视口；Esc 先退出全屏，不关编辑台 */
+/** 代码编辑区全屏：把正文编辑器提到 body 铺满视口，专注写代码；Esc 先退出全屏，不关编辑台 */
 const fullscreen = ref(false);
-const editorHeight = computed(() => (fullscreen.value ? 'calc(100vh - 300px)' : '320px'));
+const editorHeight = computed(() => (fullscreen.value ? 'calc(100vh - 132px)' : '320px'));
 
 function toggleFullscreen(): void {
   fullscreen.value = !fullscreen.value;
@@ -700,21 +700,8 @@ async function doRollback(version: number): Promise<void> {
 </script>
 
 <template>
-  <!-- 全屏编辑时把整棵弹窗搬到 body，脱离 .modal-mask 的层叠上下文；关闭时原地归还，组件状态不丢 -->
-  <Teleport to="body" :disabled="!fullscreen">
-  <div
-    class="modal-mask"
-    :class="{ 'tpl-fullscreen-mask': fullscreen }"
-    @mousedown="mask.mousedown"
-    @click="mask.click"
-  >
-    <div
-      class="modal modal--xl"
-      :class="{ 'tpl-fullscreen-modal': fullscreen }"
-      role="dialog"
-      aria-modal="true"
-      aria-label="模板编辑"
-    >
+  <div class="modal-mask" @mousedown="mask.mousedown" @click="mask.click">
+    <div class="modal modal--xl" role="dialog" aria-modal="true" aria-label="模板编辑">
       <header class="modal__head">
         <span class="modal__title">{{ props.template ? '编辑模板' : '新建模板' }}</span>
         <span v-if="props.template" class="tag tpl-status" :class="`tpl-status--${form.status}`">
@@ -814,8 +801,19 @@ async function doRollback(version: number): Promise<void> {
               </div>
             </div>
 
-            <div class="field">
-              <span class="field__label">正文<span class="field__required">*</span></span>
+            <!-- 代码编辑区：全屏时整块提到 body 铺满视口，层级高于弹窗；退出后原地归还 -->
+            <Teleport to="body" :disabled="!fullscreen">
+            <div class="field tpl-body-field" :class="{ 'tpl-body-field--full': fullscreen }">
+              <div v-if="fullscreen" class="tpl-body-field__head">
+                <span class="tpl-body-field__title"><Code2 :size="16" /> 正文编辑 · 全屏</span>
+                <div class="tpl-body-field__tools">
+                  <button v-if="form.format === 'html'" class="btn btn--ghost btn--sm" type="button" @click="tidyHtml">整理代码</button>
+                  <button class="btn btn--ghost btn--sm" type="button" @click="toggleFullscreen">
+                    <Minimize2 :size="14" /> 收起全屏
+                  </button>
+                </div>
+              </div>
+              <span v-if="!fullscreen" class="field__label">正文<span class="field__required">*</span></span>
               <div class="tpl-toolbar" role="toolbar" aria-label="正文排版工具">
                 <button type="button" class="tpl-tool" title="加粗（Ctrl+B）" aria-label="加粗" @click="formatBold">
                   <Bold :size="15" />
@@ -895,6 +893,7 @@ async function doRollback(version: number): Promise<void> {
               </p>
 
             </div>
+            </Teleport>
           </div>
 
           <!-- 右：实时预览 -->
@@ -1083,21 +1082,45 @@ async function doRollback(version: number): Promise<void> {
       </div>
     </div>
   </div>
-  </Teleport>
 </template>
 
 <style scoped>
-/* 全屏编辑：弹窗本体铺满视口；width/height 用百分比，避开弹窗宽度守卫 */
-.tpl-fullscreen-mask {
+/* 代码编辑区全屏：只把正文编辑器提到 body 铺满视口，表单/预览/变量表留在弹窗里 */
+.tpl-body-field--full {
+  position: fixed;
+  inset: 0;
   z-index: 1500;
-  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 16px 20px 20px;
+  background: var(--mauth-modal-bg, var(--mauth-surface));
+  overflow: hidden;
 }
-.tpl-fullscreen-modal {
-  width: 100%;
-  height: 100%;
-  max-height: none;
+.tpl-body-field__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--mauth-border);
 }
-.tpl-fullscreen-modal .modal__body {
+.tpl-body-field__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mauth-text);
+}
+.tpl-body-field__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tpl-body-field--full :deep(.code-editor) {
   flex: 1 1 auto;
   min-height: 0;
 }
