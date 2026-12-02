@@ -426,7 +426,7 @@ watch(
   overflow: auto;
   border-radius: var(--mauth-radius-sm);
   background: color-mix(in srgb, var(--mauth-text) 4%, transparent);
-  font-family: var(--mauth-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -816,7 +816,7 @@ watch(
 /* 英文键：淡一档 + 等宽，紧跟中文名之后 */
 .sess-kv__en {
   margin-left: 6px;
-  font-family: var(--mauth-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   color: var(--mauth-text-faint, #94a3b8);
 }

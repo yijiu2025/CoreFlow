@@ -50,7 +50,7 @@ const noticeTheme = EditorView.theme({
     fontSize: '13px'
   },
   '.cm-scroller': {
-    fontFamily: 'var(--mauth-font-mono, ui-monospace, monospace)',
+    fontFamily: 'var(--font-mono, ui-monospace, monospace)',
     lineHeight: '1.6'
   },
   '.cm-content': {

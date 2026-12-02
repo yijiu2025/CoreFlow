@@ -794,7 +794,7 @@ watch(
   padding: 0;
   border: 0;
   background: none;
-  font-family: var(--mauth-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   color: var(--mauth-text-faint, #94a3b8);
 }

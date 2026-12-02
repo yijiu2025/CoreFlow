@@ -1195,9 +1195,9 @@ async function doRollback(version: number): Promise<void> {
 }
 /* 展开/收起是同一按钮的两个状态：激活态用主色底明确标出，避免只靠图标猜 */
 .tpl-editor__view-tools .btn.is-active {
-  background: color-mix(in srgb, var(--mauth-accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--mauth-accent) 40%, var(--mauth-border));
-  color: var(--mauth-accent);
+  background: color-mix(in srgb, var(--mauth-primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--mauth-primary) 40%, var(--mauth-border));
+  color: var(--mauth-primary);
 }
 
 .tpl-editor__zoom {
@@ -1508,7 +1508,7 @@ async function doRollback(version: number): Promise<void> {
 }
 
 .tpl-editor__rendered :deep(.nmd-code) {
-  font-family: var(--mauth-font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 11.5px;
 }
 

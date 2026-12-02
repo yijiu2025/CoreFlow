@@ -4951,7 +4951,7 @@ onMounted(async () => {
   user-select: none;
 }
 .notice-category--toggle:hover {
-  background: color-mix(in srgb, var(--mauth-accent) 8%, transparent);
+  background: color-mix(in srgb, var(--mauth-primary) 8%, transparent);
 }
 .notice-category__count {
   margin-left: 8px;
@@ -5001,7 +5001,7 @@ onMounted(async () => {
   color: var(--mauth-text-mid);
 }
 .notice-audience-preview__result strong {
-  color: var(--mauth-accent);
+  color: var(--mauth-primary);
   font-size: 16px;
 }
 .notice-channel-checks {
@@ -5129,7 +5129,7 @@ onMounted(async () => {
 }
 
 .notice-category td {
-  background: color-mix(in srgb, var(--mauth-accent) 6%, var(--mauth-surface));
+  background: color-mix(in srgb, var(--mauth-primary) 6%, var(--mauth-surface));
   font-size: 13px;
   font-weight: 650;
   color: var(--mauth-text-mid);
@@ -5305,7 +5305,7 @@ onMounted(async () => {
   position: absolute; z-index: 12; top: calc(100% - 4px); left: 0; right: 0;
   display: grid; gap: 2px; max-height: 220px; overflow: auto; padding: 5px;
   border: 1px solid var(--mauth-border); border-radius: 8px;
-  background: var(--mauth-surface); box-shadow: 0 10px 24px var(--mauth-shadow, rgba(15, 23, 42, 0.12));
+  background: var(--mauth-surface); box-shadow: var(--e2, 0 10px 24px rgba(15, 23, 42, 0.12));
 }
 .notice-template-picker__option {
   display: flex; align-items: center; gap: 7px; width: 100%;
@@ -5331,7 +5331,7 @@ onMounted(async () => {
 .notice-route-content-preview__body :deep(.nmd-list) { margin: 4px 0; padding-left: 18px; }
 .notice-route-content-preview__body :deep(.nmd-quote) { margin: 5px 0; padding: 3px 8px; border-left: 2px solid var(--mauth-primary); background: var(--mauth-primary-soft); }
 .notice-route-content-preview__body :deep(.nmd-pre) { margin: 5px 0; padding: 6px 8px; border-radius: 6px; background: var(--mauth-surface-2); overflow: auto; }
-.notice-route-content-preview__body :deep(.nmd-code) { font: 10.5px/1.5 var(--mauth-font-mono, ui-monospace, monospace); }
+.notice-route-content-preview__body :deep(.nmd-code) { font: 10.5px/1.5 var(--font-mono, ui-monospace, monospace); }
 .notice-route-content-preview__body :deep(.nmd-link) { color: var(--mauth-primary); text-decoration: underline; }
 .notice-route-content-preview__vars, .notice-route-payload__list { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .notice-route-content-preview__vars > span { color: var(--mauth-text-soft); font-size: 10.5px; }
@@ -5909,7 +5909,7 @@ onMounted(async () => {
   text-decoration: underline;
 }
 
-.linkbtn--cell { font-family: var(--mauth-font-mono, ui-monospace, monospace); }
+.linkbtn--cell { font-family: var(--font-mono, ui-monospace, monospace); }
 
 /* 投递明细：筛选范围提示 + 批次下钻标记 */
 .notice-log-scope {
@@ -5972,7 +5972,7 @@ onMounted(async () => {
 }
 .send-variable-empty__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .send-variable-empty__text strong { font-size: 13px; font-weight: 650; color: var(--mauth-text); }
-.send-variable-empty__text span { font-size: 12px; color: var(--mauth-text-muted, #64748b); line-height: 1.5; }
+.send-variable-empty__text span { font-size: 12px; color: var(--mauth-text-soft, #64748b); line-height: 1.5; }
 .send-variable-empty__link {
   display: inline-flex;
   align-items: center;
@@ -6002,7 +6002,7 @@ onMounted(async () => {
 .send-option-tile__head svg { flex: 0 0 auto; color: var(--mauth-primary, #2563eb); }
 .send-option-tile__title { font-size: 13px; font-weight: 650; color: var(--mauth-text); }
 .send-option-tile__meta { margin-left: auto; font-size: 11px; color: var(--mauth-text-faint, #94a3b8); }
-.send-option-tile__hint { display: block; margin-top: 8px; font-size: 11.5px; color: var(--mauth-text-muted, #94a3b8); line-height: 1.5; }
+.send-option-tile__hint { display: block; margin-top: 8px; font-size: 11.5px; color: var(--mauth-text-soft, #94a3b8); line-height: 1.5; }
 
 .send-image {
   position: relative;
