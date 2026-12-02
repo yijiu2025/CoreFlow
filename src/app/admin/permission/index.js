@@ -127,11 +127,12 @@ const ADMIN_PERMISSIONS = createPermissionRegistry('admin', '管理后台', {
     ALL: { code: 'admin:log:*', label: '日志审计通配', type: 'wildcard' }
   },
 
-  // 防火墙只读监控
+  // 防火墙监控与安全策略
   FIREWALL: {
     READ: { code: 'admin:firewall:read', label: '查看防火墙', type: 'read' },
-    // 安全策略配置写入：高影响操作（能关掉整道防护），不复用 READ 权限
-    WRITE: { code: 'admin:firewall:write', label: '配置防火墙', type: 'write' }
+    // 配置写入 = 能关掉整道防护（enableFirewall=false 是整机旁路），按高危操作对待
+    WRITE: { code: 'admin:firewall:write', label: '配置防火墙（可关闭防护）', type: 'high_risk' },
+    ALL: { code: 'admin:firewall:*', label: '防火墙管理通配', type: 'wildcard' }
   },
 
   // 「代码生成」权限码已下线（2026-11-11）：对应页面与菜单都删了，没有接口可保护。

@@ -9,6 +9,8 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import { ADMIN_PERMISSIONS } from '../../app/admin/permission/index.js';
+import { actionMetaRegistry } from '../../framework/security/pbac/index.js';
+import { isWildcardMatch } from '../../framework/security/auth/permission/wildcard-match.js';
 import { toSettingsJsonProperties } from '../../framework/ingress/firewall/config/schema.js';
 
 describe('防火墙配置 API 契约', () => {
@@ -34,5 +36,31 @@ describe('防火墙配置 API 契约', () => {
     // 面板展示层两个键也在 schema 里
     expect(props.activeIpApi).toBeDefined();
     expect(props.showTrajectory).toBeDefined();
+  });
+});
+
+describe('防火墙权限码契约', () => {
+  it('读 / 写 / 通配三码齐备且互不相等', () => {
+    const { READ, WRITE, ALL } = ADMIN_PERMISSIONS.FIREWALL;
+    expect(READ).toBe('admin:firewall:read');
+    expect(WRITE).toBe('admin:firewall:write');
+    expect(ALL).toBe('admin:firewall:*');
+    expect(new Set([READ, WRITE, ALL]).size).toBe(3);
+  });
+
+  it('权限元数据语义正确：写入按高危、通配单独标注', () => {
+    const adminMeta = actionMetaRegistry.find(meta => meta.domain === 'admin');
+    const byCode = Object.fromEntries((adminMeta?.actions || []).map(action => [action.code, action]));
+    expect(byCode['admin:firewall:read']?.type).toBe('read');
+    expect(byCode['admin:firewall:write']?.type).toBe('high_risk');
+    expect(byCode['admin:firewall:*']?.type).toBe('wildcard');
+  });
+
+  it('通配码覆盖读写两码，但不越域匹配其它模块', () => {
+    const { READ, WRITE, ALL } = ADMIN_PERMISSIONS.FIREWALL;
+    expect(isWildcardMatch(ALL, READ)).toBe(true);
+    expect(isWildcardMatch(ALL, WRITE)).toBe(true);
+    expect(isWildcardMatch(ALL, ADMIN_PERMISSIONS.USER.READ)).toBe(false);
+    expect(isWildcardMatch(ADMIN_PERMISSIONS.ADMIN.ALL, WRITE)).toBe(true);
   });
 });
