@@ -29,6 +29,7 @@ import {
   MapPin,
   Monitor,
   RefreshCw,
+  Route,
   Settings2,
   ShieldAlert,
   WifiOff
@@ -55,10 +56,15 @@ interface Summary {
 }
 interface FireRecord {
   id?: string | number;
+  /** 后端遥测上报的唯一时间字段（ISO 字符串）。老数据可能带 createdAt/timestamp，读取侧三者都要认 */
+  time?: string;
   url?: string;
   ip?: string;
   region?: string;
   city?: string;
+  /** GeoIP 上报的来源地经纬度（geo.ll = [lat, lon]），攻击轨迹线的起点 */
+  lat?: number;
+  lon?: number;
   method?: string;
   statusCode?: number;
   blocked?: boolean;
@@ -308,7 +314,10 @@ function startBatchProcessor(): void {
       const color = event.blocked ? '#ef4444' : isDark.value ? '#ffffff' : '#4f46e5';
       filtered.push({
         timestamp: now,
-        coords: [getCoord(event.region), getCoord(node.value)],
+        // 🔴 传整个 event（含后端上报的 lat/lon）而不是 region 字符串：
+        //    region 是 GeoIP 英文/拼音代码（GD/BJ），查中文地图表会失败并 fallback 到「中国」
+        //    中心点，与防御节点默认坐标重合 → 轨迹线退化成点，动画完全看不见。
+        coords: [getCoord(event), getCoord(node.value)],
         lineStyle: { color, opacity: 0.1 },
         effect: {
           show: true, period: 3, trailLength: 0.8, color,
@@ -334,17 +343,29 @@ function resizeMap(): void {
 
 /* ── 数据 ────────────────────────────────────────────────── */
 function recordTs(row: FireRecord): number {
-  if (typeof row.timestamp === 'number') return row.timestamp;
-  const t = row.createdAt ? new Date(row.createdAt).getTime() : 0;
-  return Number.isFinite(t) ? t : 0;
+  // 🔴 后端遥测记录的时间字段是 `time`（ISO 字符串），不是 createdAt/timestamp。
+  //    只认后两者会把所有记录判成 ts=0 → 永远不 > lastSeenTs → eventBuffer 永不填充 → 轨迹动画全无。
+  const raw = row.time ?? row.createdAt ?? row.timestamp;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === 'string' && raw) {
+    const t = new Date(raw).getTime();
+    return Number.isFinite(t) ? t : 0;
+  }
+  return 0;
 }
 
 function bufferNewEvents(rows: FireRecord[]): void {
-  const fresh = rows.filter(r => recordTs(r) > lastSeenTs);
-  if (fresh.length) {
-    const max = Math.max(...fresh.map(recordTs));
-    lastSeenTs = max;
-    if (showTrajectory.value) eventBuffer.push(...fresh.slice(-6));
+  if (!rows.length) return;
+  // 后端记录是时间正序（尾部最新）。取本次快照里时间戳 > 上次水位的记录。
+  const fresh = rows.filter(r => {
+    const ts = recordTs(r);
+    return ts > 0 && ts > lastSeenTs;
+  });
+  if (!fresh.length) return;
+  lastSeenTs = Math.max(...fresh.map(recordTs));
+  if (showTrajectory.value) {
+    // 一次轮询最多补 6 条，避免冷启动/切后台回来后瞬间灌入 100 条
+    eventBuffer.push(...fresh.slice(-6));
   }
 }
 
@@ -409,10 +430,48 @@ function toggleTheme(): void {
   }
 }
 
+let nodeCenterBackup: [number, number] | null = null;
+
 function openNodeDialog(): void {
   nodeDraft.value = { ...node.value };
+  // 记录打开前的地图中心：预览时中心会跟随经纬度改动，取消时要还原视图，
+  // 否则「只是打开看了一眼」也会把大屏挪走。
+  nodeCenterBackup = null;
+  try {
+    const geo = (chart?.getOption() as unknown as { geo?: Array<{ center?: number[] }> } | undefined)?.geo?.[0];
+    if (geo?.center && geo.center.length === 2) nodeCenterBackup = [geo.center[0], geo.center[1]];
+  } catch {
+    // 图表未就绪时忽略
+  }
   showNodeDialog.value = true;
 }
+
+function closeNodeDialog(): void {
+  showNodeDialog.value = false;
+  if (nodeCenterBackup && chart && mapReady) {
+    chart.setOption({ geo: { center: nodeCenterBackup } });
+    nodeCenterBackup = null;
+    setTimeout(updateNodePixel, 50);
+  }
+}
+
+// 输入经纬度时实时预览：地图中心跟随，节点像素标签同步移动，改坐标即可看到落点。
+watch(
+  () => [nodeDraft.value.lat, nodeDraft.value.lon],
+  ([lat, lon]) => {
+    if (!showNodeDialog.value || !chart || !mapReady) return;
+    const la = Number(lat);
+    const lo = Number(lon);
+    if (!Number.isFinite(la) || !Number.isFinite(lo) || (la === 0 && lo === 0)) return;
+    chart.setOption({ geo: { center: [lo, la] } });
+    try {
+      const px = chart.convertToPixel('geo', [lo, la]);
+      if (px && !Number.isNaN(px[0]) && !Number.isNaN(px[1])) nodePixel.value = [px[0], px[1]];
+    } catch {
+      // 坐标尚未渲染时忽略
+    }
+  }
+);
 
 async function saveNode(): Promise<void> {
   savingNode.value = true;
@@ -426,6 +485,7 @@ async function saveNode(): Promise<void> {
     }
     node.value = (await updateFirewallNode(payload)) ?? {};
     showNodeDialog.value = false;
+    nodeCenterBackup = null; // 已落库的节点就是新中心，取消备份
     userHasRoamed = false;
     if (chart && mapReady) {
       chart.setOption({ geo: { center: getCoord(node.value), regions: getHighlightRegions() } });
@@ -536,6 +596,15 @@ onUnmounted(() => {
             <Monitor v-if="isDark" :size="16" />
             <Layout v-else :size="16" />
           </button>
+          <button
+            type="button"
+            class="fw-wall__icon-btn"
+            :class="{ 'is-active': showTrajectory }"
+            :title="showTrajectory ? '关闭攻击轨迹动画' : '开启攻击轨迹动画'"
+            @click="showTrajectory = !showTrajectory"
+          >
+            <Route :size="16" />
+          </button>
           <button v-if="canWrite" type="button" class="fw-wall__icon-btn" title="节点设置" @click="openNodeDialog">
             <Settings2 :size="16" />
           </button>
@@ -562,7 +631,7 @@ onUnmounted(() => {
             <div class="fw-wall__table-body">
               <div
                 v-for="log in logRows"
-                :key="log.id || `${log.timestamp}-${log.ip}`"
+                :key="log.id || `${log.time || log.createdAt || ''}-${log.ip}`"
                 class="fw-wall__log-row"
                 :class="{ 'is-bad': log.blocked || isErrorStatus(log.statusCode) }"
               >
@@ -653,11 +722,11 @@ onUnmounted(() => {
 
     <!-- 节点设置弹窗：Teleport 到 body，避免被 overflow 容器裁切 -->
     <Teleport to="body">
-      <div v-if="showNodeDialog" class="fw-wall__mask" :class="{ dark: isDark }" @click.self="showNodeDialog = false">
+      <div v-if="showNodeDialog" class="fw-wall__mask" :class="{ dark: isDark }" @click.self="closeNodeDialog">
         <div class="fw-wall__dialog" role="dialog" aria-modal="true" aria-label="节点设置">
           <div class="fw-wall__dialog-head">
             <span>防御节点定位</span>
-            <button type="button" aria-label="关闭" @click="showNodeDialog = false">×</button>
+            <button type="button" aria-label="关闭" @click="closeNodeDialog">×</button>
           </div>
           <div class="fw-wall__dialog-body">
             <label><span>名称</span><input v-model="nodeDraft.name" type="text" maxlength="100" /></label>
@@ -669,7 +738,7 @@ onUnmounted(() => {
             <label><span>经度</span><input v-model="nodeDraft.lon" type="number" step="any" min="-180" max="180" /></label>
           </div>
           <div class="fw-wall__dialog-foot">
-            <button type="button" @click="showNodeDialog = false">取消</button>
+            <button type="button" @click="closeNodeDialog">取消</button>
             <button type="button" class="is-primary" :disabled="savingNode" @click="saveNode">保存</button>
           </div>
         </div>
@@ -844,6 +913,7 @@ onUnmounted(() => {
   cursor: pointer; transition: all 0.2s;
 }
 .fw-wall__icon-btn:hover { color: var(--fw-indigo); border-color: var(--fw-indigo); }
+.fw-wall__icon-btn.is-active { color: var(--fw-cyan); border-color: var(--fw-cyan); background: rgba(6, 182, 212, 0.1); }
 
 .fw-wall__error {
   pointer-events: auto; margin-top: 10px; padding: 8px 14px; border-radius: 10px;

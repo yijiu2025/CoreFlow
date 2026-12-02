@@ -88,9 +88,15 @@ function resolveGeoInfo(ip) {
   try {
     const geo = geoip.lookup(ip);
     if (geo) {
+      // 🔴 轨迹动画需要来源地的「精确经纬度」：region 是 GeoIP 的英文/拼音代码（如 GD/BJ），
+      //    前端地图表的 key 是中文简称（广东/北京），直接查表会失败并 fallback 到「中国」中心点，
+      //    与防御节点默认坐标重合 → 轨迹线退化成一个点，动画完全看不见。
+      //    geo.ll = [纬度, 经度]，随遥测记录上报后前端 getCoord() 优先取用。
+      const ll = Array.isArray(geo.ll) ? geo.ll : null;
       return {
         region: geo.region || geo.country || '未知',
-        city: geo.city || '未知'
+        city: geo.city || '未知',
+        ...(ll && Number.isFinite(ll[0]) && Number.isFinite(ll[1]) ? { lat: ll[0], lon: ll[1] } : {})
       };
     }
   } catch (err) {

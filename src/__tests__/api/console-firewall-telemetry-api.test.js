@@ -8,7 +8,7 @@
  * @since 2026-12-02
  */
 import { describe, test, expect } from '@jest/globals';
-import registerConsoleFirewallRoutes, { csvCell, toCsv } from '../../api/admin/v1/firewall.js';
+import registerConsoleFirewallRoutes, { csvCell, toCsv, toRecordTime } from '../../api/admin/v1/firewall.js';
 import { ADMIN_PERMISSIONS } from '../../app/admin/permission/index.js';
 
 import { readFileSync } from 'node:fs';
@@ -34,6 +34,19 @@ describe('防火墙遥测 API 契约', () => {
 
   test('toCsv 输出表头与数据行（CRLF）', () => {
     expect(toCsv(['列A', '列B'], [['-x', 'y']])).toBe('"列A","列B"\r\n"\'-x","y"');
+  });
+
+  test('遥测时间字段归一：优先 time（ISO），兼容历史 createdAt/timestamp', () => {
+    // 后端热路径上报用的是 time（ISO 字符串）；旧列只认 createdAt/timestamp 会让导出时间列恒为空。
+    expect(toRecordTime({ time: '2026-12-02T10:00:00.000Z' })).toBe('2026-12-02T10:00:00.000Z');
+    expect(toRecordTime({ createdAt: '2026-12-01T09:00:00.000Z' })).toBe('2026-12-01T09:00:00.000Z');
+    expect(toRecordTime({ timestamp: 1764666000000 })).toBe(new Date(1764666000000).toISOString());
+    // time 优先于历史字段
+    expect(toRecordTime({ time: '2026-12-02T10:00:00.000Z', createdAt: '2020-01-01T00:00:00.000Z' })).toBe(
+      '2026-12-02T10:00:00.000Z'
+    );
+    expect(toRecordTime({})).toBe('');
+    expect(toRecordTime(null)).toBe('');
   });
 
   test('遥测接口沿用既有三档权限，不引入旧项目 fw:* 体系', () => {

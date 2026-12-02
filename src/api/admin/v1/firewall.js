@@ -64,6 +64,22 @@ function toBlockView(row) {
 }
 
 /**
+ * 归一遥测记录时间为 ISO 字符串（导出用）
+ *
+ * 热路径上报的记录时间字段是 `time`（ISO 字符串）；`createdAt`/`timestamp` 只在
+ * 旧数据和测试夹具里出现。集中在这里读，避免导出/接口各处口径不一。
+ */
+function toRecordTime(row) {
+  const raw = row?.time ?? row?.createdAt ?? row?.timestamp;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return new Date(raw).toISOString();
+  if (typeof raw === 'string' && raw) {
+    const ts = new Date(raw).getTime();
+    if (Number.isFinite(ts)) return new Date(ts).toISOString();
+  }
+  return '';
+}
+
+/**
  * CSV 单元格转义：防公式注入（=,+,-,@ 开头）+ 引号/换行
  *
  * 导出值可能来自攻击者控制的 IP / 路径 / User-Agent，直接拼进 CSV 会在
@@ -291,7 +307,9 @@ async function registerConsoleFirewallRoutes(fastify) {
         csv = toCsv(
           ['时间', 'IP', '地区', '城市', 'URL', '方法', '状态码', '是否拦截', '命中规则', 'API'],
           rows.map(r => [
-            r.createdAt || r.timestamp ? new Date(r.createdAt || r.timestamp).toISOString() : '',
+            // 🔴 后端遥测记录的时间字段是 `time`（ISO 字符串），createdAt/timestamp 是历史遗留名，
+            //    只认后两者会让导出时间列恒为空。
+            toRecordTime(r),
             r.ip,
             r.region,
             r.city,
@@ -348,6 +366,7 @@ async function registerConsoleFirewallRoutes(fastify) {
 }
 
 export default registerConsoleFirewallRoutes;
+export { toRecordTime };
 
 // 纯视图函数对外导出：管理前端的列（kind / value / createdAt）就是靠它对齐的
 export { toBlockView, csvCell, toCsv };
