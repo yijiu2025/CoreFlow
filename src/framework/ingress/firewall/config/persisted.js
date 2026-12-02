@@ -19,9 +19,9 @@
  */
 import fs from 'node:fs';
 import { DEFAULT_SECURITY_SETTINGS } from './defaults.js';
-import { dataFile } from '../../../config/paths.js';
+import { dataFile, ensureDataDir } from '../../../config/paths.js';
 import { dropMisplacedDefenseKeys } from './validate.js';
-import { sanitizeSecuritySettings } from './schema.js';
+import { sanitizeSecuritySettings, normalizeSettingsPatch } from './schema.js';
 import { registerSettingsReader } from '../interface/config-access.js';
 import { createLogger } from '../../../support/log/index.js';
 
@@ -121,4 +121,52 @@ function loadPersistedSettings() {
   return loaded;
 }
 
-export { FIREWALL_FILE, loadPersistedSettings };
+/**
+ * 更新安全策略并落盘（管理后台「安全策略配置」的唯一写入口）
+ *
+ * 🔴 三条硬约束：
+ *   1. **整文件读改写**：`firewall_config.json` 还有 `serverNode` 等顶层键，不能写成只有
+ *      `securitySettings` 的新文件（会把节点定位信息抹掉）；文件损坏时拒绝覆盖，避免
+ *      把运维手改的其他顶层键一起冲掉。
+ *   2. **读取点零延迟**：`settings` 是模块级单例，`registerSettingsReader` 注册的是返回它的
+ *      闭包 —— 替换引用后所有 `readSecuritySettings()` 调用点立刻拿到新值，无需重启。
+ *   3. **非法值不落盘**：走与加载期同一套归位 + 清洗，有问题直接抛错给 API 层报 400，
+ *      不写「看着成功、重启回退默认」的坏配置。
+ *
+ * @param {object} patch 请求体（`defense` 子对象，或忘套 defense 时摊在顶层的 defense 键）
+ * @returns {{value: object, misplaced: string[]}} 生效配置与被归位的错位键
+ */
+function updatePersistedSettings(patch) {
+  const normalized = normalizeSettingsPatch(patch);
+  if (!normalized.value || typeof normalized.value !== 'object' || Array.isArray(normalized.value)) {
+    throw new TypeError('配置必须是对象');
+  }
+
+  // 内存里的生效配置作为底：面板是「读全量 → 改几项 → 提交全量」，补丁覆盖对应键
+  const merged = deepMerge(settings, normalized.value);
+  const cleaned = sanitizeSecuritySettings(merged);
+  if (cleaned.problems.length > 0) {
+    throw new Error(`配置不合法：${cleaned.problems.map(p => `${p.key}（${p.message}）`).join('；')}`);
+  }
+  // 与加载期同一口径：清洗后再用默认值补齐被丢弃的非法键
+  const next = deepMerge(DEFAULT_SECURITY_SETTINGS, cleaned.value);
+
+  let raw = {};
+  if (fs.existsSync(FIREWALL_FILE)) {
+    try {
+      raw = JSON.parse(fs.readFileSync(FIREWALL_FILE, 'utf-8')) || {};
+    } catch (err) {
+      throw new Error(`读取 ${FIREWALL_FILE} 失败，已中止写入：${err.message}`, { cause: err });
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
+  }
+  const output = { ...raw, securitySettings: next };
+  ensureDataDir();
+  fs.writeFileSync(FIREWALL_FILE, `${JSON.stringify(output, null, 2)}\n`, 'utf-8');
+
+  // 替换单例引用：读取器闭包返回变量当前值，防护管道下一帧即按新策略运行
+  settings = next;
+  return { value: settings, misplaced: normalized.misplaced };
+}
+
+export { FIREWALL_FILE, loadPersistedSettings, updatePersistedSettings };

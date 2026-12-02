@@ -4,9 +4,10 @@
  * GET /admin/v1/firewall/summary    —— 流量与拦截汇总
  * GET /admin/v1/firewall/blocks     —— 生效中的封禁名单（分页）
  * GET /admin/v1/firewall/whitelist  —— 生效中的白名单
+ * GET /admin/v1/firewall/settings   —— 当前生效的安全策略（defense + 面板层）
+ * PATCH /admin/v1/firewall/settings —— 保存安全策略（唯一写入口，改完立即生效）
  *
- * 只读：写操作（加黑 / 解封 / 改策略）由防火墙配置接口承担，
- * 这里不复制一套写入口，避免两处策略状态不一致。
+ * 监控三接口只读；策略改写入口只有下面这一个，避免两处状态不一致。
  *
  * ── 数据来源（2026-11-21 调整）──
  * 汇总原先取自 `app/firewall/data/store.js`（面板应用的遥测实现）。面板被卸载后
@@ -27,6 +28,10 @@ import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
 import { getSummary } from '../../../framework/ingress/firewall/telemetry/store.js';
 import { getActiveBlocks, getActiveWhitelist } from '../../../framework/ingress/firewall/block-manager.js';
+import { readSecuritySettings } from '../../../framework/ingress/firewall/interface/config-access.js';
+import { updatePersistedSettings } from '../../../framework/ingress/firewall/config/persisted.js';
+import { toSettingsJsonProperties } from '../../../framework/ingress/firewall/config/schema.js';
+import { logAuditEvent } from '../../../framework/security/auth/index.js';
 import { withFail } from '../../../app/admin/utils/respond.js';
 
 /**
@@ -121,6 +126,49 @@ async function registerConsoleFirewallRoutes(fastify) {
     handler: withFail(async (request, reply) => {
       const rows = (await getActiveWhitelist()).map(toBlockView);
       return reply.result.success('获取成功', rows);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallSettings',
+    alias: '防火墙安全策略',
+    method: 'GET',
+    url: '/firewall/settings',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    handler: withFail(async (request, reply) => {
+      // 读取器闭包返回当前生效单例，面板读到的是内存真值，不是磁盘快照
+      return reply.result.success('获取成功', readSecuritySettings());
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallSettingsUpdate',
+    alias: '保存防火墙安全策略',
+    method: 'PATCH',
+    url: '/firewall/settings',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.WRITE,
+    schema: {
+      // 与加载期清洗同源：数值上下界 / 枚举 / 数组条目都由同一份 spec 生成
+      body: { type: 'object', properties: toSettingsJsonProperties() }
+    },
+    handler: withFail(async (request, reply) => {
+      const before = readSecuritySettings().defense;
+      const result = updatePersistedSettings(request.body);
+      const after = result.value.defense;
+      const changedKeys = Object.keys(after).filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+
+      // 审计只记「哪些键变了」，不落完整配置（alert.webhookUrl 等地址不宜进日志）
+      await logAuditEvent({
+        type: 'FIREWALL_SETTINGS_UPDATE',
+        userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] || '',
+        appId: 'admin',
+        details: { changedKeys, misplaced: result.misplaced }
+      });
+      return reply.result.success('保存成功', { changedKeys, misplaced: result.misplaced });
     })
   });
 }
