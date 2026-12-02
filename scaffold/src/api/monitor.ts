@@ -4,7 +4,7 @@
  * @author yijiu2025
  * @since 2026-11-09
  */
-import { del, download, get, post } from './http';
+import { del, download, get, patch, post } from './http';
 import type {
   DashboardSummary,
   LogFilters,
@@ -159,4 +159,16 @@ export function firewallSummary(): Promise<Record<string, unknown>> {
 /** 封禁名单 */
 export function firewallBlocks(query: Record<string, unknown>): Promise<PageResult<Record<string, unknown>>> {
   return get(`${BASE}/firewall/blocks`, query);
+}
+
+/** 当前生效的安全策略（defense + 面板展示层） */
+export function firewallSettings(): Promise<{ defense: Record<string, unknown> } & Record<string, unknown>> {
+  return get(`${BASE}/firewall/settings`);
+}
+
+/** 保存安全策略：返回实际变更的键与被归位的错位键 */
+export function updateFirewallSettings(
+  payload: { defense: Record<string, unknown> } & Record<string, unknown>
+): Promise<{ changedKeys: string[]; misplaced: string[] }> {
+  return patch(`${BASE}/firewall/settings`, payload);
 }

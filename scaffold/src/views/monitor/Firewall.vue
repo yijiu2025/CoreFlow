@@ -8,11 +8,18 @@
  * @author yijiu2025
  * @since 2026-11-09
  */
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { firewallBlocks, firewallSummary } from '@/api/monitor';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { ThemeView } from 'skinsuite/vue';
+import FirewallSettings from '@/components/firewall/FirewallSettings.vue';
 import type { FirewallViewContext } from '@/theme/views/firewall';
+
+/**
+ * 页面分两栏：监控（主题包版式，只读）与安全策略配置（容器直出）。
+ * 配置 UI 特意不放主题包 —— 它是业务操作不是版式，放容器里才能一套实现覆盖所有主题/设备。
+ */
+const tab = ref<'monitor' | 'settings'>('monitor');
 
 /**
  * 当前渲染设备
@@ -54,6 +61,12 @@ async function load(): Promise<void> {
 
 onMounted(load);
 
+// 从「安全策略」切回监控时刷新一次：配置面板的写操作可能影响封禁/限流计数，
+// 不刷新会让用户看到切换前的旧汇总，误以为"改了没生效"。
+watch(tab, next => {
+  if (next === 'monitor') void load();
+});
+
 /**
  * 版式上下文
  *
@@ -73,6 +86,27 @@ const ctx: FirewallViewContext = {
 </script>
 
 <template>
-  <!-- 页面长什么样在主题包里（`themes/<包>/<设备>/firewall/`），容器只准备 ctx -->
-  <ThemeView page="firewall" :device="device" :ctx="ctx" scope="inherit" />
+  <div>
+    <div class="tabbar" role="tablist" aria-label="防火墙视图">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="tab === 'monitor'"
+        :class="['tab', { 'is-on': tab === 'monitor' }]"
+        @click="tab = 'monitor'"
+      >监控</button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="tab === 'settings'"
+        :class="['tab', { 'is-on': tab === 'settings' }]"
+        @click="tab = 'settings'"
+      >安全策略</button>
+    </div>
+
+    <!-- 配置 UI 是业务操作不是版式，放容器直出，一套实现覆盖所有主题/设备 -->
+    <FirewallSettings v-if="tab === 'settings'" />
+    <!-- 监控页长什么样在主题包里（`themes/<包>/<设备>/firewall/`），容器只准备 ctx -->
+    <ThemeView v-else page="firewall" :device="device" :ctx="ctx" scope="inherit" />
+  </div>
 </template>
