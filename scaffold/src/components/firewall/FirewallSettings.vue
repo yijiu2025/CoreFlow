@@ -3,8 +3,12 @@
  * 防火墙安全策略配置面板
  *
  * 后端 `config/schema.js` 的 DEFENSE_SPEC 是"什么值合法"的唯一事实源；这里用一张
- * 声明式字段表把它逐项映射到表单（分组顺序与 defaults.js / schema.js 完全一致）。
+ * 声明式字段表把它逐项映射到表单。分组大体跟随 defaults.js，但 `enableChallenge`
+ * 收进「人机挑战」组 —— 它是挑战子系统的闸门，和 provider / 难度放一起才好找。
  * 表单只负责取值与提交，清洗与归位都在后端做 —— 前端不复制一套校验规则。
+ *
+ * 🔴 保存走 PATCH 语义：只提交与加载时快照不同的字段，不用整表覆盖。
+ *    整表覆盖会在多人同时配置时，把别人刚改的项悄悄回滚成自己加载时的旧值。
  *
  * 🔴 不渲染说明性小字：管理后台已统一清理，字段名本身就承担说明职责。
  *
@@ -41,8 +45,7 @@ const GROUPS: GroupDef[] = [
     title: '总开关',
     fields: [
       { key: 'enableFirewall', label: '启用防火墙', kind: 'bool' },
-      { key: 'enableGlobalBlock', label: '启用封禁拦截', kind: 'bool' },
-      { key: 'enableChallenge', label: '启用人机挑战', kind: 'bool' }
+      { key: 'enableGlobalBlock', label: '启用封禁拦截', kind: 'bool' }
     ]
   },
   {
@@ -124,6 +127,7 @@ const GROUPS: GroupDef[] = [
   {
     title: '人机挑战',
     fields: [
+      { key: 'enableChallenge', label: '启用人机挑战', kind: 'bool' },
       { key: 'challengeProvider', label: '验证方式', kind: 'enum', values: PROVIDERS },
       { key: 'challengeDifficulty', label: '基准难度', kind: 'int', min: 1, max: 5 },
       { key: 'challengeReputationEnabled', label: '启用递进难度', kind: 'bool' },
@@ -160,7 +164,8 @@ const confirm = useConfirmStore();
 const canWrite = computed(() => auth.hasPermission('admin:firewall:write'));
 const form = reactive<Record<string, any>>({});
 const arrayText = reactive<Record<string, string>>({});
-const raw = ref<Record<string, any>>({});
+/** 加载时的 defense 快照：保存时据此算出真正改动的字段（PATCH 语义） */
+const baseline = ref<Record<string, any>>({});
 const loading = ref(false);
 const saving = ref(false);
 const error = ref('');
@@ -200,14 +205,34 @@ function onArrayInput(field: FieldDef, event: Event): void {
   arrayText[field.key] = (event.target as HTMLTextAreaElement).value;
 }
 
+/** 字段当前值：数组字段从 textarea 解析成数组，其余按路径从 form 取 */
+function currentValue(field: FieldDef): any {
+  if (field.kind === 'stringArray') {
+    return (arrayText[field.key] || '')
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean);
+  }
+  return getPath(form, field.key);
+}
+
+/** 简单相等：本表单只有 bool / number / string / string[]，不需要深比较 */
+function equal(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((value, index) => value === b[index]);
+  }
+  return false;
+}
+
 async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
   notice.value = '';
   try {
     const data = await firewallSettings();
-    raw.value = data || {};
     const defense = (data?.defense || {}) as Record<string, any>;
+    baseline.value = JSON.parse(JSON.stringify(defense));
     for (const key of Object.keys(form)) delete form[key];
     for (const key of Object.keys(arrayText)) delete arrayText[key];
     Object.assign(form, JSON.parse(JSON.stringify(defense)));
@@ -227,9 +252,26 @@ async function load(): Promise<void> {
 
 async function save(): Promise<void> {
   if (!canWrite.value || saving.value) return;
+
+  // 先算 diff：只把真正改动的字段放进 PATCH，避免整表覆盖别人刚改的项
+  const defense: Record<string, any> = {};
+  const changedLabels: string[] = [];
+  for (const group of GROUPS) {
+    for (const field of group.fields) {
+      const current = currentValue(field);
+      if (equal(current, getPath(baseline.value, field.key))) continue;
+      setPath(defense, field.key, current);
+      changedLabels.push(field.label);
+    }
+  }
+  if (changedLabels.length === 0) {
+    notice.value = '无变更';
+    return;
+  }
+
   const ok = await confirm.ask({
     title: '保存防火墙安全策略',
-    message: '保存后立即生效，无需重启。关闭防护开关会让对应检测不再拦截，请确认后再保存。',
+    message: `将保存 ${changedLabels.length} 项：${changedLabels.join('、')}。保存后立即生效，无需重启。关闭防护开关会让对应检测不再拦截，请确认后再保存。`,
     confirmText: '保存'
   });
   if (!ok) return;
@@ -238,15 +280,7 @@ async function save(): Promise<void> {
   error.value = '';
   notice.value = '';
   try {
-    const defense = JSON.parse(JSON.stringify(form)) as Record<string, any>;
-    for (const group of GROUPS) {
-      for (const field of group.fields) {
-        if (field.kind !== 'stringArray') continue;
-        const lines = (arrayText[field.key] || '').split('\n');
-        setPath(defense, field.key, lines.map(line => line.trim()).filter(Boolean));
-      }
-    }
-    const result = await updateFirewallSettings({ ...raw.value, defense });
+    const result = await updateFirewallSettings({ defense });
     const changed = result.changedKeys || [];
     notice.value = changed.length ? `已保存 ${changed.length} 项配置` : '保存成功，无变更';
     if (result.misplaced?.length) {

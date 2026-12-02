@@ -83,8 +83,23 @@ try {
   const restoredStatus = await blockStatus(TEST_IP);
   check(restoredStatus === null, `恢复后测试 IP 不再被拦截（status=${restoredStatus}）`);
 
+  console.log('⑥ 验证部分字段 PATCH：只改一个键，其余键保持原值');
+  const beforePatch = readSecuritySettings().defense;
+  const originalChallenge = beforePatch.enableChallenge;
+  const originalMaxConn = beforePatch.maxConn;
+  const originalBlacklist = JSON.stringify(beforePatch.manualBlacklistIps);
+  updatePersistedSettings({ defense: { enableChallenge: !originalChallenge } });
+  const afterPatch = readSecuritySettings().defense;
+  check(afterPatch.enableChallenge === !originalChallenge, '提交的键已更新');
+  check(
+    afterPatch.maxConn === originalMaxConn &&
+      JSON.stringify(afterPatch.manualBlacklistIps) === originalBlacklist,
+    '未提交的键保持原值（PATCH 不丢配置）'
+  );
+  updatePersistedSettings({ defense: { enableChallenge: originalChallenge } });
+
   if (failed === 0) {
-    console.log('\n✅ 防火墙配置实际生效：写入 → 内存生效 → 防护拦截 → 落盘 → 恢复回退，全链路通过');
+    console.log('\n✅ 防火墙配置实际生效：写入 → 内存生效 → 防护拦截 → 落盘 → 恢复回退 → 部分 PATCH，全链路通过');
   } else {
     console.log(`\n❌ ${failed} 项验证失败`);
   }
