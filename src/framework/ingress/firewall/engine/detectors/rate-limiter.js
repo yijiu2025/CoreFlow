@@ -64,44 +64,58 @@ function trackRequestCount(ip) {
 }
 
 /**
- * 限流器工厂（按「键前缀 + 阈值 + 窗口」缓存）
+ * 限流器工厂（按「键前缀」缓存，阈值走动态 getter）
  *
  * 为什么缓存：`fastify.createRateLimit()` 每次调用都会 `store.child()` 出一个新 store 实例
- * （各自有内存降级表），放在请求路径上每请求创建一次会持续泄漏。同一组参数复用同一个即可。
+ * （各自带内存降级表，且注册进框架全局实例集合，只有 `app.close()` 才清理），
+ * 放在请求路径上每请求创建会持续泄漏。
+ *
+ * 🔴 2026-12-02 修复：旧实现把 max/windowMs 拼进缓存 key，面板每调一次阈值就新建实例；
+ * 缓存满 32 后 clear() 全部重建，旧 store 仍挂在全局集合里 —— 配置驱动的真泄漏。
+ * 库的 `applyRateLimit` 支持函数形式的 max/timeWindow（内部 `await params.max(req, key)`），
+ * 因此改为：每个 keyPrefix 只建一个 limiter，阈值从 `latestLimits` 动态读取。
+ * 收益：① 不再因改阈值创建新 store；② 阈值改动即时生效（此前需重启/重建）。
  *
  * @param {import('fastify').FastifyInstance} server Fastify 实例
- * @param {{keyPrefix: string, max: number, windowMs: number}} params 参数
+ * @param {{keyPrefix: string, max: number, windowMs: number}} params 参数（当前阈值）
  * @returns {Function} `(request) => Promise<{isAllowed:boolean,isExceeded:boolean,ttlInSeconds:number}>`
  */
 const limiterCache = new Map();
 
+/** 每个 keyPrefix 的最新阈值；keyPrefix 来自代码常量（IDC/OVERSEAS/…），有界 */
+const latestLimits = new Map();
+
 /**
- * 缓存的限流器上限
- *
- * 每个 `createRateLimit()` 都会 `store.child()` 出一个新的 store 实例（各自带内存降级表，
- * 且会注册进框架的全局实例集合，只有 `app.close()` 才清理）。参数键包含 max / window，
- * 面板反复调阈值时会不断产生新 key —— 必须封顶，否则是一处**配置驱动的泄漏**。
+ * 缓存的限流器上限（兜底：防止误传动态 keyPrefix 时无限增长；正常路径远达不到）
  */
 const MAX_LIMITERS = 32;
 
 function limiterFor(server, { keyPrefix, max, windowMs }) {
-  const cacheKey = `${keyPrefix}|${max}|${windowMs}`;
-  let limiter = limiterCache.get(cacheKey);
-  if (!limiter) {
-    if (limiterCache.size >= MAX_LIMITERS) {
-      log.warn(
-        `[Firewall] 限流器缓存达到上限 ${MAX_LIMITERS}，清空重建（阈值被频繁改动？旧实例的 store 仍挂在实例集合里，直到 app.close）`
-      );
-      limiterCache.clear();
-    }
-    limiter = server.createRateLimit({
-      max,
-      timeWindow: windowMs,
-      // 键 = 前缀 + 真实 IP：不同规则各自成桶，不会互相吃额度
-      keyGenerator: req => `${keyPrefix}:${req.ip}`
-    });
-    limiterCache.set(cacheKey, limiter);
+  let limiter = limiterCache.get(keyPrefix);
+  if (limiter) {
+    // 已存在的 prefix：只更新阈值（动态 getter 立刻读到），复用同一个实例
+    latestLimits.set(keyPrefix, { max, windowMs });
+    return limiter;
   }
+  if (limiterCache.size >= MAX_LIMITERS) {
+    // 🔴 满时**不 clear + 新建**：clear 只丢引用，旧 store 仍挂在框架全局集合里，
+    //    等于每个异常 keyPrefix 都泄漏一个实例（这正是配置驱动泄漏的根源）。
+    //    改为复用已有实例兜底；不写 latestLimits，避免这张表也随异常前缀无界增长。
+    // keyPrefix 正常来自代码常量（IDC/OVERSEAS/…），走到这里说明来源异常。
+    log.warn(
+      `[Firewall] 限流器缓存达到上限 ${MAX_LIMITERS}，复用已有实例，不再新建（keyPrefix=${keyPrefix} 来源异常？）`
+    );
+    return limiterCache.values().next().value;
+  }
+  latestLimits.set(keyPrefix, { max, windowMs });
+  limiter = server.createRateLimit({
+    // 动态 getter：每次请求读当前阈值，改配置无需重建实例（也不再产生新 store）
+    max: () => latestLimits.get(keyPrefix)?.max ?? max,
+    timeWindow: () => latestLimits.get(keyPrefix)?.windowMs ?? windowMs,
+    // 键 = 前缀 + 真实 IP：不同规则各自成桶，不会互相吃额度
+    keyGenerator: req => `${keyPrefix}:${req.ip}`
+  });
+  limiterCache.set(keyPrefix, limiter);
   return limiter;
 }
 

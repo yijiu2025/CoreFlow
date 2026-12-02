@@ -8,31 +8,36 @@
  * @author yijiu2025
  * @since 2026-11-09
  */
-import { onMounted, ref, watch } from 'vue';
-import { firewallBlocks, firewallSummary } from '@/api/monitor';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { firewallBlocks, firewallChallenge, firewallSummary } from '@/api/monitor';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { ThemeView } from 'skinsuite/vue';
-import FirewallSettings from '@/components/firewall/FirewallSettings.vue';
+import FirewallTabs from '@/components/firewall/FirewallTabs.vue';
 import FirewallTelemetry from '@/components/firewall/FirewallTelemetry.vue';
-import type { FirewallViewContext } from '@/theme/views/firewall';
+import type { FirewallSummary, FirewallViewContext } from '@/theme/views/firewall';
 
 /**
- * 页面分三栏：监控（主题包版式，只读）、遥测大盘（融合旧独立前端）、安全策略配置。
- * 配置 UI 与大盘都放容器直出 —— 它们是业务实现不是版式，一套实现覆盖所有主题/设备。
+ * 页面分两栏：监控（主题包版式，只读）、遥测大盘（融合旧独立前端）。
+ * 安全策略已拆成独立路由页（`/monitor/firewall/settings`），三页共用一组页签；
+ * 当前页签存在 URL query 里，从设置页切回来能恢复遥测/监控，不再"返回就丢"。
  */
-const tab = ref<'monitor' | 'telemetry' | 'settings'>('monitor');
+const route = useRoute();
+const router = useRouter();
+const tab = computed(() => (route.query.tab === 'telemetry' ? 'telemetry' : 'monitor'));
 
 /**
  * 当前渲染设备
  *
- * 封禁表 5 列（类型 / 对象 / 原因 / 剩余 / 创建时间），其中「对象」是长 IP 或指纹，
- * 手机上横滚会把"原因"挤成一条缝。手机上换成一行一条：对象当标题，其余压进第二行。
+ * 封禁表 4 列（维度 / 对象 / 原因 / 剩余）在手机上会横向挤压，首页只取前 8 条做紧凑列表；
+ * 完整名单与解封走安全策略黑名单区。
  */
 const device = useRenderDevice();
 
-const summary = ref<Record<string, number>>({});
+const summary = ref<FirewallSummary>({});
 const blocks = ref<Array<Record<string, unknown>>>([]);
 const total = ref(0);
+const challenge = ref<Record<string, unknown>>({});
 const loading = ref(false);
 const errorMessage = ref('');
 
@@ -41,18 +46,46 @@ function num(value: unknown): string {
   return typeof value === 'number' ? value.toLocaleString('zh-CN') : '—';
 }
 
+/** 拦截率（与全屏大屏同口径）：已拦截 / 总请求 */
+function blockRate(): string {
+  const requests = Number(summary.value?.totalRequests) || 0;
+  const blocked = Number(summary.value?.totalBlocked) || 0;
+  return requests ? ((blocked / requests) * 100).toFixed(1) : '0.0';
+}
+
+/** 挑战通过率：通过 /（通过 + 失败），分母不含"只打开没答"的签发数 */
+function challengeRate(): string {
+  const rate = challenge.value?.successRate;
+  return typeof rate === 'number' ? `${(rate * 100).toFixed(1)}%` : '—';
+}
+
+/** 从紧凑封禁表跳到安全策略黑名单区，带上来源页签 */
+function goBlacklist(): void {
+  void router.push({
+    name: 'firewall-settings',
+    params: { section: 'blacklist' },
+    query: { back: tab.value === 'telemetry' ? 'telemetry' : 'monitor' }
+  });
+}
+
 /** 加载汇总与封禁名单 */
 async function load(): Promise<void> {
   loading.value = true;
   errorMessage.value = '';
   try {
-    const [sum, list] = await Promise.all([firewallSummary(), firewallBlocks({ pageNum: 1, pageSize: 50 })]);
+    const [sum, list] = await Promise.all([firewallSummary(), firewallBlocks({ pageNum: 1, pageSize: 8 })]);
     // 后端异常时可能回 `data: null`（不是 {}）——直接赋给 ref 会让模板里的
     // `summary.totalRequests` 抛 TypeError，整页白屏且错误信息指向渲染栈，
     // 看着像"前端崩了"而不是"接口没拿到数"。这里兜成空对象，让页面显示 0。
-    summary.value = (sum as Record<string, number> | null) ?? {};
+    summary.value = (sum as FirewallSummary | null) ?? {};
     blocks.value = list?.rows ?? [];
     total.value = list?.total ?? 0;
+    // 挑战统计失败不该拖垮整个监控页：主数据已经拿到了，单独兜空即可
+    try {
+      challenge.value = ((await firewallChallenge()) as Record<string, unknown> | null) ?? {};
+    } catch {
+      challenge.value = {};
+    }
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '加载失败';
   } finally {
@@ -79,42 +112,23 @@ const ctx: FirewallViewContext = {
   summary,
   blocks,
   total,
+  challenge,
   loading,
   errorMessage,
   num,
-  load
+  blockRate,
+  challengeRate,
+  load,
+  goBlacklist
 };
 </script>
 
 <template>
   <div>
-    <div class="tabbar" role="tablist" aria-label="防火墙视图">
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'monitor'"
-        :class="['tab', { 'is-on': tab === 'monitor' }]"
-        @click="tab = 'monitor'"
-      >监控</button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'telemetry'"
-        :class="['tab', { 'is-on': tab === 'telemetry' }]"
-        @click="tab = 'telemetry'"
-      >遥测大盘</button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'settings'"
-        :class="['tab', { 'is-on': tab === 'settings' }]"
-        @click="tab = 'settings'"
-      >安全策略</button>
-    </div>
+    <FirewallTabs :active="tab" />
 
-    <!-- 配置 UI 与大盘是业务实现不是版式，放容器直出，一套实现覆盖所有主题/设备 -->
-    <FirewallSettings v-if="tab === 'settings'" />
-    <FirewallTelemetry v-else-if="tab === 'telemetry'" />
+    <!-- 大盘是业务实现不是版式，放容器直出，一套实现覆盖所有主题/设备 -->
+    <FirewallTelemetry v-if="tab === 'telemetry'" />
     <!-- 监控页长什么样在主题包里（`themes/<包>/<设备>/firewall/`），容器只准备 ctx -->
     <ThemeView v-else page="firewall" :device="device" :ctx="ctx" scope="inherit" />
   </div>

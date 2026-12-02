@@ -19,10 +19,13 @@
  * @author yijiu2025
  * @since 2026-08-17
  */
+import { isIP } from 'node:net';
+import { lookup } from 'node:dns/promises';
 import { createLogger } from '../../../support/log/index.js';
 import { setBlock } from '../block-manager.js';
 import { recordFirewallEvent } from '../telemetry-sink.js';
 import { getConfig } from '../util/shared.js';
+import { parseRecipientEntries } from './alert-recipients.js';
 
 const log = createLogger('framework.firewall.engine.auto-responder');
 
@@ -34,13 +37,16 @@ const log = createLogger('framework.firewall.engine.auto-responder');
 // 静默跳过（fail-open）：告警是旁路能力，不影响防护本身。
 // Webhook 告警不依赖任何 app，留在本模块直接发送。
 
-/** @type {((to: string, subject: string, html: string) => Promise<void>) | null} */
+/** @type {((targets: Array<{type:string, value?:string}>, subject: string, html: string) => Promise<void>) | null} */
 let emailAlertSender = null;
 
 /**
  * 注册邮件告警发送器（由 app/firewall/index.js 在初始化时调用）
  *
- * @param {(to: string, subject: string, html: string) => Promise<void>} sender 发送函数
+ * 第一参数是**收件人描述数组**而非单个地址：解析（用户/角色/权限/部门）
+ * 由 app 层注入的实现负责，framework 只把配置原样传出，不反向依赖 app。
+ *
+ * @param {(targets: Array<{type:string, value?:string}>, subject: string, html: string) => Promise<void>} sender 发送函数
  * @returns {void}
  */
 function registerEmailAlertSender(sender) {
@@ -54,7 +60,9 @@ function registerEmailAlertSender(sender) {
 const DEFAULT_ALERT = {
   enabled: true,
   email: '',
+  recipients: [],
   webhookUrl: '',
+  allowPrivateWebhook: false,
   cooldownMs: 300_000
 };
 
@@ -95,7 +103,9 @@ function readResponderConfig() {
  * @returns {void}
  */
 function rememberCooldown(key, now) {
-  if (alertCooldown.size >= ALERT_COOLDOWN_MAX) {
+  // 🔴 key 已存在时不必淘汰：原实现无条件按 size 淘汰，即使这次只是给同一个
+  //    (ip,type) 续期，也会无端删掉最早插入的无关 IP，让它的冷却提前失效。
+  if (!alertCooldown.has(key) && alertCooldown.size >= ALERT_COOLDOWN_MAX) {
     // Map 保持插入顺序，删掉最早的若干个即可（无需精确 LRU）
     const excess = alertCooldown.size - ALERT_COOLDOWN_MAX + 1;
     let i = 0;
@@ -105,6 +115,111 @@ function rememberCooldown(key, now) {
     }
   }
   alertCooldown.set(key, now);
+}
+
+/**
+ * 测试专用：冷却表当前状态（前缀 __test__ 明示非公开 API）。
+ * 用于压力测试断言 5000 上限与淘汰顺序，生产代码不应调用。
+ *
+ * @returns {{size: number, keys: string[]}}
+ */
+function __test__cooldownState() {
+  return { size: alertCooldown.size, keys: [...alertCooldown.keys()] };
+}
+
+/**
+ * 判断 IP 是否属于「不该被公网服务主动请求」的段（SSRF 目标）
+ *
+ * 重点挡住：环回、私网、链路本地（含云元数据 169.254.169.254）、
+ * CGNAT、组播、IPv6 ULA/链路本地、IPv4-mapped IPv6。
+ */
+function isPrivateIp(address) {
+  const version = isIP(address);
+  if (version === 4) {
+    const [a, b] = address.split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64/10
+    if (a >= 224) return true; // 组播与保留段
+    return false;
+  }
+  if (version === 6) {
+    const lower = address.toLowerCase();
+    if (lower === '::' || lower === '::1') return true;
+    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPrivateIp(mapped[1]);
+    const head = parseInt(lower.split(':')[0] || '0', 16);
+    if ((head & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((head & 0xffc0) === 0xfe80) return true; // fe80::/10 链路本地
+    if (lower.startsWith('ff')) return true; // 组播
+    return false;
+  }
+  return true; // 解析不出来一律按危险处理
+}
+
+/**
+ * 校验 Webhook 目标，返回错误说明；返回 null 表示允许发送。
+ *
+ * 🔴 深度防御：Webhook URL 来自管理后台配置，若不校验，任何能改配置的人
+ * 都能让服务器 POST 到 127.0.0.1 / 169.254.169.254 / 内网服务 —— 典型 SSRF。
+ * 这里做两道：① 协议限定 http(s) 且禁止 URL 内嵌凭据；② 字面量 IP 与域名
+ * 解析结果都不允许落在私网段。确需内网 Webhook 时由管理员显式打开
+ * `alert.allowPrivateWebhook`（默认 false），把风险变成一次明确的配置决定。
+ *
+ * 局限：检查后到 fetch 之间的 DNS 重绑定无法在这里彻底根除（需要自定义
+ * connector 锁定已解析 IP）；生产环境仍应以网络层出网白名单为最终边界。
+ *
+ * @param {string} rawUrl 配置里的 webhookUrl
+ * @param {boolean} allowPrivate 是否显式允许私网目标
+ * @returns {Promise<string|null>} 错误说明或 null
+ */
+async function validateWebhookUrl(rawUrl, allowPrivate) {
+  let url;
+  try {
+    url = new URL(String(rawUrl || ''));
+  } catch {
+    return 'Webhook 地址不是合法 URL';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'Webhook 仅支持 http/https';
+  if (url.username || url.password) return 'Webhook 地址不允许携带用户名/密码';
+
+  // URL.hostname 对 IPv6 字面量带方括号（[::1]），先去掉再做 IP 判定
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (isIP(host)) {
+    return !allowPrivate && isPrivateIp(host) ? 'Webhook 不允许指向内网/环回地址' : null;
+  }
+  if (allowPrivate) return null;
+
+  let addresses;
+  try {
+    addresses = await lookup(host, { all: true });
+  } catch {
+    return 'Webhook 域名解析失败';
+  }
+  if (!addresses.length) return 'Webhook 域名无解析结果';
+  if (addresses.some(entry => isPrivateIp(entry.address))) {
+    return 'Webhook 域名解析到内网/环回地址';
+  }
+  return null;
+}
+
+/**
+ * HTML 转义：告警详情里的 IP / path / User-Agent 全部来自请求，
+ * JSON.stringify 不转义 < > " '，直接拼进邮件 HTML 会形成注入面
+ * （追踪像素、伪造链接钓鱼）。邮件客户端多禁 JS，但纵深防御仍须转义。
+ *
+ * @param {unknown} value 任意值（对象会先 String 化）
+ * @returns {string} 可安全放进 HTML 文本节点的字符串
+ */
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -131,16 +246,30 @@ async function sendAlert(ip, type, details) {
   const message = `[安全告警] ${type} 攻击来自 ${ip}\n详情: ${JSON.stringify(details ?? {})}`;
 
   // 邮件告警（通道由 app 层注入；未注册时跳过）
-  if (alert.email && emailAlertSender) {
+  // 固定邮箱（兼容旧配置）与多源收件人合并后一次性交给注入的发送器；
+  // 具体「谁有效」由 app 层解析（它能查 User/Role/SysDept），framework 不碰 DB。
+  const targets = [
+    ...(alert.email ? [{ type: 'email', value: alert.email }] : []),
+    ...parseRecipientEntries(alert.recipients)
+  ];
+  if (emailAlertSender && targets.length) {
     try {
-      await emailAlertSender(alert.email, `[安全告警] ${type} 攻击检测`, `<p>${message.replace(/\n/g, '<br>')}</p>`);
+      // 🔴 先转义再换行：message 含攻击者可控的 path / User-Agent（经 JSON.stringify），
+      //    直接拼 HTML 会注入追踪像素 / 伪造链接。转义后 \n 仍是字面换行，再转 <br> 安全。
+      const html = `<p>${escapeHtml(message).replace(/\n/g, '<br>')}</p>`;
+      await emailAlertSender(targets, `[安全告警] ${type} 攻击检测`, html);
     } catch (err) {
       log.warn(`[AutoResponder] 邮件告警失败: ${err.message}`);
     }
   }
 
-  // Webhook 告警
+  // Webhook 告警：先做 SSRF 校验，不合法就只记告警，绝不发出请求
   if (alert.webhookUrl) {
+    const urlError = await validateWebhookUrl(alert.webhookUrl, alert.allowPrivateWebhook === true);
+    if (urlError) {
+      log.warn(`[AutoResponder] Webhook 告警被拒绝: ${urlError}（地址: ${alert.webhookUrl}）`);
+      return;
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
     try {
@@ -234,4 +363,4 @@ async function handleAttackEvent(params) {
   }
 }
 
-export { handleAttackEvent, notifyAttack, sendAlert, registerEmailAlertSender };
+export { handleAttackEvent, notifyAttack, sendAlert, registerEmailAlertSender, __test__cooldownState };

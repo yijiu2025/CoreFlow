@@ -276,22 +276,24 @@ function resolveBlockTtl(metadata, kind, id) {
  * 移除封禁（Redis：DEL + HDEL 原子；内存：删表）
  *
  * @param {{ip?:string, fingerprint?:string, deviceId?:string}} target 目标
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} 是否确实移除了条目（索引里原本不存在则为 false）
  */
 async function removeBlock(target) {
   const dim = dimOf(target);
   const id = DIMS[dim].id(target);
-  TABLES[dim].block.delete(id);
-  if (!redisAvailable()) return;
+  const removed = TABLES[dim].block.delete(id);
+  if (!redisAvailable()) return removed;
   try {
-    await store().call(client =>
+    const result = await store().call(client =>
       client.eval(LUA_REMOVE_ENTRY, {
         keys: [full(DIMS[dim].keyRel(id)), full(DIMS[dim].hashRel)],
         arguments: [id]
       })
     );
+    return removed || Number(result) > 0;
   } catch (err) {
     log.warn('removeBlock Redis 失败', err);
+    return removed;
   }
 }
 
@@ -351,22 +353,24 @@ async function writeWhitelist(target, durationSeconds) {
  * 移除白名单
  *
  * @param {{ip?:string, fingerprint?:string, deviceId?:string}} target 目标
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} 是否确实移除了条目（索引里原本不存在则为 false）
  */
 async function removeWhitelist(target) {
   const dim = dimOf(target);
   const id = DIMS[dim].id(target);
-  TABLES[dim].wl.delete(id);
-  if (!redisAvailable()) return;
+  const removed = TABLES[dim].wl.delete(id);
+  if (!redisAvailable()) return removed;
   try {
-    await store().call(client =>
+    const result = await store().call(client =>
       client.eval(LUA_REMOVE_ENTRY, {
         keys: [full(DIMS[dim].wlKeyRel(id)), full(DIMS[dim].wlHashRel)],
         arguments: [id]
       })
     );
+    return removed || Number(result) > 0;
   } catch (err) {
     log.warn('removeWhitelist Redis 失败', err);
+    return removed;
   }
 }
 

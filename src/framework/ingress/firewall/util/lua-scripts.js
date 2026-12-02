@@ -97,8 +97,9 @@ return 1
  */
 const LUA_REMOVE_ENTRY = `
 redis.call('DEL', KEYS[1])
-redis.call('HDEL', KEYS[2], ARGV[1])
-return 1
+-- 返回 HDEL 命中的 field 数：调用方据此区分「真删了」与「本来就不存在」，
+-- 避免面板/CLI 对不存在的封禁虚报删除成功。
+return redis.call('HDEL', KEYS[2], ARGV[1])
 `;
 
 // ============== 计数 / 限频 ==============

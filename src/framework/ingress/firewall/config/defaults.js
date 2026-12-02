@@ -426,7 +426,11 @@ const ALERT = {
   alert: {
     enabled: true,
     email: '',
+    // 多源收件人（与固定 email 合并）：email: / user: / role: / permission: / dept: / all
+    recipients: [],
     webhookUrl: '',
+    // Webhook 默认只允许公网 http(s) 目标；内网地址需显式打开（SSRF 防护）
+    allowPrivateWebhook: false,
     // 同一攻击源的最小告警间隔（毫秒），防告警风暴
     cooldownMs: 300000
   }

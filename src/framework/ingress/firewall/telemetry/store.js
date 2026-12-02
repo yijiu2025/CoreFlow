@@ -47,6 +47,8 @@ const MAX_RECORDS = 500;
 /** 统计分布表上限（攻击者可触发的 key 增长，必须有界） */
 const MAX_IP_STATS = 2000;
 const MAX_PATH_STATS = 500;
+/** 地域分布表上限（region-city 组合，攻击者可经代理/伪造地域放大 key 数） */
+const MAX_REGION_STATS = 500;
 /** 路径 key 的最大长度（超长 URL 不配当 key） */
 const MAX_PATH_KEY_LEN = 200;
 
@@ -222,6 +224,10 @@ function hydrate() {
     (raw?.regionStats || []).forEach(([k, v]) => regionStats.set(k, v));
     (raw?.pathStats || []).forEach(([k, v]) => pathStats.set(k, v));
     (raw?.ipStats || []).forEach(([k, v]) => ipStats.set(k, v));
+    // 恢复的历史文件可能来自上限更松的旧版本；读入后统一裁剪，别把旧的无界数据带进内存
+    if (regionStats.size > MAX_REGION_STATS) pruneToTop(regionStats, MAX_REGION_STATS);
+    if (pathStats.size > MAX_PATH_STATS) pruneToTop(pathStats, MAX_PATH_STATS);
+    if (ipStats.size > MAX_IP_STATS) pruneToTop(ipStats, MAX_IP_STATS);
   } catch (err) {
     log.warn(`⚠️ [Firewall] 遥测文件读取失败，从零开始统计: ${err.message}`);
   }
@@ -249,6 +255,7 @@ function pushRecord(record) {
   // 地域统计
   const regionKey = `${record.region || '未知'}-${record.city || '未知'}`;
   regionStats.set(regionKey, (regionStats.get(regionKey) || 0) + 1);
+  if (regionStats.size > MAX_REGION_STATS) pruneToTop(regionStats, MAX_REGION_STATS);
 
   // 路径统计：优先 apiKey，其次沿用已登记 apiName 的路径键，否则用路径基名
   const pathBase = (record.url?.split('?')[0] || '/').slice(0, MAX_PATH_KEY_LEN);
@@ -291,6 +298,7 @@ function pushRecord(record) {
     pendingDelta.requests++;
     if (record.blocked) pendingDelta.blocked++;
     pendingDelta.regions.set(regionKey, (pendingDelta.regions.get(regionKey) || 0) + 1);
+    if (pendingDelta.regions.size > MAX_REGION_STATS) pruneToTop(pendingDelta.regions, MAX_REGION_STATS);
 
     let pendingApiId = record.apiKey || pathBase;
     if (!record.apiKey) {
@@ -500,6 +508,11 @@ function resetTelemetry() {
   state.hydrated = false;
 }
 
+/** 测试驱动用：返回三张分布表的当前键数（用于验证上限，非公开 API） */
+function __test__statsSizes() {
+  return { regions: regionStats.size, paths: pathStats.size, ips: ipStats.size };
+}
+
 export {
   startTelemetry,
   stopTelemetry,
@@ -517,5 +530,6 @@ export {
   STATS_FILE,
   // 测试驱动用：非公开 API
   flushPendingStats as __test__flushStats,
-  stopStatsFlushTimer as __test__stopStatsFlushTimer
+  stopStatsFlushTimer as __test__stopStatsFlushTimer,
+  __test__statsSizes
 };

@@ -20,6 +20,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useConfirmStore } from '@/stores/confirm';
 import {
   clearFirewallTelemetry,
+  detectFirewallNode,
   exportFirewallData,
   firewallChallenge,
   firewallNode,
@@ -77,7 +78,9 @@ const showTrajectory = ref(true);
 const exportType = ref<'blocks' | 'whitelist' | 'records'>('blocks');
 const showNodeDialog = ref(false);
 const savingNode = ref(false);
+const detectingNode = ref(false);
 const nodeDraft = ref<Record<string, unknown>>({});
+const nodeDetectInfo = ref('');
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 /** 攻击轨迹增量缓冲：与全屏大屏口径一致，逐条流入而非每次 load 全量重画 */
@@ -409,9 +412,29 @@ function stopAutoRefresh(): void {
   }
 }
 
-function openNodeDialog(): void {
+/** 打开设置先刷新一次服务端节点，避免拿旧值改完把别人刚改的覆盖回去 */
+async function openNodeDialog(): Promise<void> {
+  await loadNode();
   nodeDraft.value = { ...node.value };
+  nodeDetectInfo.value = '';
   showNodeDialog.value = true;
+}
+
+/** 自动探测出口 IP：只回填草稿，不覆盖节点名、不落盘，保存仍需人工确认 */
+async function detectNode(): Promise<void> {
+  detectingNode.value = true;
+  nodeDetectInfo.value = '';
+  try {
+    const info = await detectFirewallNode();
+    for (const key of ['ip', 'country', 'region', 'city', 'lat', 'lon']) {
+      if (info[key] !== undefined && info[key] !== null) nodeDraft.value[key] = info[key];
+    }
+    nodeDetectInfo.value = `已获取 ${String(info.ip || '—')}（来源 ${String(info.source || '未知')}），请确认后保存`;
+  } catch (err) {
+    nodeDetectInfo.value = `自动获取失败：${err instanceof Error ? err.message : '未知错误'}；可手动填写`;
+  } finally {
+    detectingNode.value = false;
+  }
 }
 
 async function saveNode(): Promise<void> {
@@ -497,23 +520,32 @@ onUnmounted(() => {
     <div class="fw-toolbar">
       <div class="fw-toolbar__title">遥测大盘</div>
       <div class="fw-toolbar__actions">
-        <label class="fw-toggle">
-          <input v-model="autoRefresh" type="checkbox" />
-          自动刷新
-        </label>
-        <label class="fw-toggle">
-          <input v-model="showTrajectory" type="checkbox" />
-          攻击轨迹
-        </label>
-        <select v-model="exportType" class="fw-select" aria-label="导出类型">
-          <option value="blocks">封禁名单</option>
-          <option value="whitelist">白名单</option>
-          <option value="records">访问记录</option>
-        </select>
-        <button v-if="canWall" type="button" class="fw-btn fw-btn--primary" @click="openWall">全屏大屏 ↗</button>
-        <button type="button" class="fw-btn" @click="exportData">导出</button>
-        <button v-if="canWrite" type="button" class="fw-btn" @click="openNodeDialog">节点设置</button>
-        <button v-if="canWrite" type="button" class="fw-btn fw-btn--danger" @click="clearStats">清空统计</button>
+        <!-- 观察类：刷新与轨迹 -->
+        <div class="fw-toolbar__group">
+          <label class="fw-toggle">
+            <input v-model="autoRefresh" type="checkbox" />
+            自动刷新
+          </label>
+          <label class="fw-toggle">
+            <input v-model="showTrajectory" type="checkbox" />
+            攻击轨迹
+          </label>
+        </div>
+        <!-- 数据类：导出类型与导出 -->
+        <div class="fw-toolbar__group">
+          <select v-model="exportType" class="fw-select" aria-label="导出类型">
+            <option value="blocks">封禁名单</option>
+            <option value="whitelist">白名单</option>
+            <option value="records">访问记录</option>
+          </select>
+          <button type="button" class="fw-btn" @click="exportData">导出</button>
+        </div>
+        <!-- 操作类：高危操作放最后，和观察控件拉开距离防误点 -->
+        <div class="fw-toolbar__group">
+          <button v-if="canWall" type="button" class="fw-btn fw-btn--primary" @click="openWall">全屏大屏 ↗</button>
+          <button v-if="canWrite" type="button" class="fw-btn" @click="openNodeDialog">节点设置</button>
+          <button v-if="canWrite" type="button" class="fw-btn fw-btn--danger" @click="clearStats">清空统计</button>
+        </div>
       </div>
     </div>
 
@@ -569,7 +601,7 @@ onUnmounted(() => {
         </div>
         <div class="fw-log">
           <div v-if="!records.length" class="fw-empty">暂无访问记录</div>
-          <div v-for="(row, index) in [...records].reverse().slice(0, 40)" :key="index" class="fw-log__row">
+          <div v-for="(row, index) in [...records].reverse().slice(0, 40)" :key="`${row.time || row.createdAt || ''}-${row.ip || ''}-${index}`" class="fw-log__row">
             <span class="fw-log__flag" :class="{ 'is-blocked': row.blocked }"></span>
             <span class="fw-log__ip">{{ row.ip || '—' }}</span>
             <span class="fw-log__url" :title="String(row.url || '')">{{ row.url || '—' }}</span>
@@ -631,6 +663,12 @@ onUnmounted(() => {
             <button type="button" class="fw-dialog__close" aria-label="关闭" @click="showNodeDialog = false">×</button>
           </div>
           <div class="fw-dialog__body">
+            <div class="fw-dialog__detect">
+              <button type="button" class="fw-btn fw-btn--primary" :disabled="detectingNode" @click="detectNode">
+                {{ detectingNode ? '获取中…' : '自动获取当前 IP' }}
+              </button>
+              <span v-if="nodeDetectInfo" class="fw-dialog__hint">{{ nodeDetectInfo }}</span>
+            </div>
             <label class="fw-field">
               <span>名称</span>
               <input v-model="nodeDraft.name" type="text" maxlength="100" />
@@ -696,6 +734,17 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
 }
+.fw-toolbar__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+  border-right: 1px solid var(--mauth-border);
+}
+.fw-toolbar__group:last-child {
+  padding-right: 0;
+  border-right: none;
+}
 .fw-toggle {
   display: inline-flex;
   align-items: center;
@@ -744,7 +793,7 @@ onUnmounted(() => {
 
 .fw-card {
   background: var(--mauth-surface, rgba(255, 255, 255, 0.6));
-  border: 1px solid var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+  border: 1px solid var(--mauth-border);
   border-radius: 14px;
   backdrop-filter: blur(12px);
   overflow: hidden;
@@ -755,7 +804,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+  border-bottom: 1px solid var(--mauth-border);
   font-size: 12px;
   font-weight: 700;
   color: var(--mauth-text-mid, inherit);
@@ -963,7 +1012,7 @@ onUnmounted(() => {
 .fw-rank__bar {
   height: 5px;
   border-radius: 4px;
-  background: var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+  background: var(--mauth-border);
   overflow: hidden;
 }
 .fw-rank__bar i {
@@ -978,7 +1027,7 @@ onUnmounted(() => {
   gap: 8px;
 }
 .fw-path-card {
-  border: 1px solid var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+  border: 1px solid var(--mauth-border);
   background: var(--mauth-surface, transparent);
   border-radius: 10px;
   padding: 9px 10px;
@@ -1016,7 +1065,7 @@ onUnmounted(() => {
   font-family: ui-monospace, monospace;
   text-transform: uppercase;
   letter-spacing: 0;
-  background: var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+  background: var(--mauth-border);
 }
 .fw-path-card__info b {
   font-family: ui-monospace, monospace;
@@ -1080,7 +1129,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+  border-bottom: 1px solid var(--mauth-border);
   font-weight: 700;
 }
 .fw-dialog__close {
@@ -1094,6 +1143,21 @@ onUnmounted(() => {
 .fw-dialog__body {
   padding: 12px 18px;
   overflow-y: auto;
+}
+.fw-dialog__detect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--mauth-border);
+}
+.fw-dialog__hint {
+  flex: 1;
+  min-width: 160px;
+  font-size: 11px;
+  color: var(--mauth-text-mid, inherit);
 }
 .fw-field {
   display: grid;
@@ -1119,7 +1183,7 @@ onUnmounted(() => {
   justify-content: flex-end;
   gap: 10px;
   padding: 12px 18px;
-  border-top: 1px solid var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+  border-top: 1px solid var(--mauth-border);
 }
 
 @media (max-width: 1000px) {

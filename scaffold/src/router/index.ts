@@ -182,6 +182,18 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '防火墙监控', permission: 'admin:firewall:read' }
       },
       {
+        /*
+         * 安全策略按功能区拆成独立页面（`/monitor/firewall/settings/blacklist` 等）。
+         * 不给写权限：能看监控的人就能看配置，改配置的按钮由页面按 admin:firewall:write 自己控制。
+         * `stack: true` 让手机端显示返回箭头。页内保留两个返回入口：主「返回」按钮按 URL 的
+         * `back` 参数直接回到监控/遥测大盘，另一个「功能区首页」按钮用于继续挑配置区。
+         */
+        path: 'monitor/firewall/settings/:section?',
+        name: 'firewall-settings',
+        component: () => import('@/views/monitor/FirewallSettingsView.vue'),
+        meta: { title: '防火墙安全策略', permission: 'admin:firewall:read', stack: true }
+      },
+      {
         // 1:1 复刻旧独立前端的全屏安全大屏：组件内部 fixed 覆盖视口，仅从遥测大盘入口打开。
         // 🔴 独立权限码 admin:firewall:wall：不能因为能看普通监控就自动能开大屏。
         path: 'monitor/firewall-wall',

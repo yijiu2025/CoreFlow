@@ -8,6 +8,9 @@
  * GET    /admin/v1/firewall/whitelist  —— 生效中的白名单
  * GET    /admin/v1/firewall/node       —— 防御节点定位信息
  * PATCH  /admin/v1/firewall/node       —— 更新节点定位（遥测大盘地图用）
+ * POST   /admin/v1/firewall/node/detect —— 自动探测本机出口 IP 与归属地（不落盘）
+ * POST   /admin/v1/firewall/list       —— 名单移入 / 移出（手动配置 + 动态封禁）
+ * GET    /admin/v1/firewall/audit      —— 防火墙专属操作日志
  * GET    /admin/v1/firewall/settings   —— 当前生效的安全策略
  * PATCH  /admin/v1/firewall/settings   —— 保存安全策略（唯一策略写入口）
  * GET    /admin/v1/firewall/export     —— CSV 导出（blocks / whitelist / records）
@@ -24,6 +27,7 @@
  * @since 2026-11-09
  * @since 2026-12-02 融合旧独立项目遥测大盘能力
  */
+import net from 'node:net';
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
 import {
@@ -32,11 +36,31 @@ import {
   getRecentRecordsAggregated,
   clearAll
 } from '../../../framework/ingress/firewall/telemetry/store.js';
-import { getActiveBlocks, getActiveWhitelist } from '../../../framework/ingress/firewall/block-manager.js';
+import {
+  getActiveBlocks,
+  getActiveWhitelist,
+  removeBlock,
+  removeBlockFp,
+  removeBlockDevice,
+  removeWhitelist,
+  removeWhitelistFp,
+  removeWhitelistDevice,
+  setWhitelist,
+  setWhitelistFp,
+  setWhitelistDevice
+} from '../../../framework/ingress/firewall/block-manager.js';
 import { readSecuritySettings } from '../../../framework/ingress/firewall/interface/config-access.js';
 import { getServerNode, updateServerNodeMetadata } from '../../../framework/ingress/firewall/config/persisted.js';
 import { updatePersistedSettings } from '../../../framework/ingress/firewall/config/persisted.js';
+import {
+  applyListChange,
+  MANUAL_LIST_KEYS,
+  DYNAMIC_LISTS
+} from '../../../framework/ingress/firewall/config/manual-lists.js';
+import { parseKeys, pickDefensePaths } from '../../../framework/ingress/firewall/config/projection.js';
+import { detectPublicNode } from '../../../framework/ingress/firewall/util/public-ip.js';
 import { toSettingsJsonProperties } from '../../../framework/ingress/firewall/config/schema.js';
+import { listFirewallAudit } from '../../../app/firewall/dao/firewall-audit.dao.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
 import { withFail } from '../../../app/admin/utils/respond.js';
 
@@ -241,6 +265,163 @@ async function registerConsoleFirewallRoutes(fastify) {
     })
   });
 
+  /**
+   * 自动获取本机出口 IP 并回填节点字段
+   *
+   * 只返回探测结果，**不落盘** —— 管理员在弹窗里看到后仍可改（例如给节点起名），
+   * 点保存才写配置。这样"自动获取"是一次建议，不会绕过人工确认。
+   */
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallNodeDetect',
+    alias: '自动获取防御节点信息',
+    method: 'POST',
+    url: '/firewall/node/detect',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.WRITE,
+    handler: withFail(async (request, reply) => {
+      const info = await detectPublicNode();
+      await logAuditEvent({
+        type: 'FIREWALL_NODE_DETECT',
+        userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] || '',
+        appId: 'admin',
+        details: { detectedIp: info.ip, source: info.source }
+      });
+      return reply.result.success('获取成功', info);
+    })
+  });
+
+  /**
+   * 名单移入 / 移出
+   *
+   * 手动名单（blackIps / blackUsers / whiteIps）落到 `defense` 数组；动态名单
+   * （blocked / activeWhitelist）落在 Redis，解封/移除按 kind 分派到对应维度。
+   * 每一笔都记审计（含操作者、名单、动作、对象），不因为"只是加个 IP"就没痕。
+   */
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallListChange',
+    alias: '防火墙名单移入移出',
+    method: 'POST',
+    url: '/firewall/list',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.WRITE,
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['list', 'op', 'values'],
+        properties: {
+          list: { type: 'string', enum: [...Object.keys(MANUAL_LIST_KEYS), ...DYNAMIC_LISTS] },
+          op: { type: 'string', enum: ['add', 'remove'] },
+          kind: { type: 'string', enum: ['ip', 'fingerprint', 'device'], default: 'ip' },
+          values: { type: 'array', items: { type: 'string', maxLength: 200 }, minItems: 1, maxItems: 200 },
+          durationSeconds: { type: 'integer', minimum: 1, maximum: 2592000, default: 86400 }
+        }
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      const { list, op, kind = 'ip', values, durationSeconds = 86400 } = request.body;
+
+      if (MANUAL_LIST_KEYS[list]) {
+        const before = readSecuritySettings().defense;
+        const result = applyListChange(before, list, op, values);
+        if (result.applied.length === 0) {
+          return reply.result.success('无变更', {
+            list,
+            op,
+            applied: [],
+            invalid: result.invalid,
+            total: result.total
+          });
+        }
+        updatePersistedSettings({ defense: result.defense });
+        await logAuditEvent({
+          type: 'FIREWALL_LIST_CHANGE',
+          userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
+          ip: request.ip,
+          userAgent: request.headers['user-agent'] || '',
+          appId: 'admin',
+          details: { list, op, count: result.applied.length, values: result.applied }
+        });
+        return reply.result.success('保存成功', {
+          list,
+          op,
+          applied: result.applied,
+          invalid: result.invalid,
+          total: result.total
+        });
+      }
+
+      // 动态名单：只处理 IP 维度以外按 kind 分派；值已在 schema 限制长度，
+      // 这里再挡一层空白，避免把空串写进 Redis 造成永远命中的封禁键。
+      const targets = values.map(value => String(value || '').trim()).filter(Boolean);
+      // 动态名单是 Redis 精确键：IP 维度必须是真 IP，中文 / 空串写进去只会变成永远命不中的死键
+      const usable = kind === 'ip' ? targets.filter(value => net.isIP(value) > 0) : targets;
+      const applied = [];
+      for (const value of usable) {
+        if (list === 'blocked' && op === 'remove') {
+          let removed;
+          if (kind === 'fingerprint') removed = await removeBlockFp(value);
+          else if (kind === 'device') removed = await removeBlockDevice(value);
+          else removed = await removeBlock(value);
+          // 只报真正删掉的：条目可能已过期/被其它实例解封，虚报会让前端以为操作成功
+          if (removed) applied.push(value);
+        } else if (list === 'blocked' && op === 'add') {
+          // 把已封禁对象固化成手动黑名单 IP：解封 + 写配置，两步都留痕
+          if (kind !== 'ip') throw new Error('只有 IP 维度支持移入手动黑名单');
+          const result = applyListChange(readSecuritySettings().defense, 'blackIps', 'add', [value]);
+          // 即使该 IP 早已在手动黑名单里，也要解封 —— 用户的意图是"从封禁列表移走"
+          if (result.applied.length) updatePersistedSettings({ defense: result.defense });
+          await removeBlock(value);
+          applied.push(value);
+        } else if (list === 'activeWhitelist' && op === 'remove') {
+          let removed;
+          if (kind === 'fingerprint') removed = await removeWhitelistFp(value);
+          else if (kind === 'device') removed = await removeWhitelistDevice(value);
+          else removed = await removeWhitelist(value);
+          if (removed) applied.push(value);
+        } else if (list === 'activeWhitelist' && op === 'add') {
+          if (kind === 'fingerprint') await setWhitelistFp(value, durationSeconds);
+          else if (kind === 'device') await setWhitelistDevice(value, durationSeconds);
+          else await setWhitelist(value, durationSeconds);
+          applied.push(value);
+        }
+      }
+      if (applied.length) {
+        await logAuditEvent({
+          type: 'FIREWALL_LIST_CHANGE',
+          userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
+          ip: request.ip,
+          userAgent: request.headers['user-agent'] || '',
+          appId: 'admin',
+          details: { list, op, kind, count: applied.length, values: applied }
+        });
+      }
+      return reply.result.success('保存成功', { list, op, applied, invalid: [], total: applied.length });
+    })
+  });
+
+  /** 防火墙专属操作日志（本模块权限即可看，不要求 admin:log:read） */
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallAudit',
+    alias: '防火墙操作日志',
+    method: 'GET',
+    url: '/firewall/audit',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: { limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 } }
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      const rows = await listFirewallAudit(Number(request.query?.limit) || 50);
+      return reply.result.success('获取成功', rows);
+    })
+  });
+
   registerSecureRoute(fastify, {
     name: 'adminFirewallSettings',
     alias: '防火墙安全策略',
@@ -248,8 +429,19 @@ async function registerConsoleFirewallRoutes(fastify) {
     url: '/firewall/settings',
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: { keys: { type: 'string', maxLength: 1000 } }
+      }
+    },
     handler: withFail(async (request, reply) => {
-      return reply.result.success('获取成功', readSecuritySettings());
+      const settings = readSecuritySettings();
+      // 按区拉取：前端只传本页字段的路径，后端做纯投影。不传 keys 时仍返回全量，
+      // 保持旧调用方（含测试）兼容。
+      const keys = parseKeys(request.query?.keys);
+      const view = keys.length ? { ...settings, defense: pickDefensePaths(settings.defense, keys) } : settings;
+      return reply.result.success('获取成功', view);
     })
   });
 
@@ -261,7 +453,8 @@ async function registerConsoleFirewallRoutes(fastify) {
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.FIREWALL.WRITE,
     schema: {
-      body: { type: 'object', properties: toSettingsJsonProperties() }
+      // 未知字段必须拒绝：否则拼错的配置键会被 200 静默吞掉，用户以为改了其实没生效
+      body: { type: 'object', properties: toSettingsJsonProperties(), additionalProperties: false }
     },
     handler: withFail(async (request, reply) => {
       const before = readSecuritySettings().defense;

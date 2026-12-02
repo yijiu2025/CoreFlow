@@ -29,6 +29,7 @@ import { dropMisplacedDefenseKeys } from './validate.js';
 import { sanitizeSecuritySettings, normalizeSettingsPatch } from './schema.js';
 import { registerSettingsReader } from '../interface/config-access.js';
 import { createLogger } from '../../../support/log/index.js';
+import { noteLocalWrite, writeSharedState } from './shared-state.js';
 
 const log = createLogger('framework.firewall.config.persisted');
 
@@ -154,14 +155,49 @@ function readPersistedConfig() {
 }
 
 /**
+ * 把完整配置落到本地文件并更新内存单例（**不碰共享状态**）
+ *
+ * 本地写入与远端同步共用这一段，保证两条路径的落盘格式、整文件读改写语义完全一致。
+ * `nextNode` 为 null 时保留当前 serverNode（改策略不该动节点信息，反之亦然）。
+ *
+ * @param {object} nextSettings 已清洗的生效策略
+ * @param {object|null} nextNode 新的节点信息（null = 不变）
+ */
+function persistLocally(nextSettings, nextNode) {
+  let raw = {};
+  if (fs.existsSync(FIREWALL_FILE)) {
+    try {
+      raw = JSON.parse(fs.readFileSync(FIREWALL_FILE, 'utf-8')) || {};
+    } catch (err) {
+      throw new Error(`读取 ${FIREWALL_FILE} 失败，已中止写入：${err.message}`, { cause: err });
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
+  }
+  const output = { ...raw, securitySettings: nextSettings };
+  if (nextNode) output.serverNode = nextNode;
+  ensureDataDir();
+  // 🔴 原子替换：先写同目录临时文件再 rename。直接 writeFileSync 覆盖时，
+  //    进程若在写入中途退出会留下半截 JSON —— 下次启动读取失败回退默认策略，
+  //    防火墙静默失效且没有任何报错。临时文件名带 pid，避免共享卷上多实例踩踏。
+  const tmp = `${FIREWALL_FILE}.tmp.${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(output, null, 2)}\n`, 'utf-8');
+  fs.renameSync(tmp, FIREWALL_FILE);
+
+  settings = nextSettings;
+  if (nextNode) serverNode = nextNode;
+}
+
+/**
  * 更新安全策略并落盘（管理后台「安全策略配置」的唯一写入口）
  *
- * 🔴 三条硬约束：
+ * 🔴 四条硬约束：
  *   1. **整文件读改写**：`firewall_config.json` 还有 `serverNode` 等顶层键，不能写成只有
  *      `securitySettings` 的新文件。
  *   2. **读取点零延迟**：`settings` 是模块级单例，`registerSettingsReader` 注册的是返回它的
  *      闭包 —— 替换引用后所有 `readSecuritySettings()` 调用点立刻拿到新值。
  *   3. **非法值不落盘**：走与加载期同一套归位 + 清洗，有问题直接抛错给 API 层报 400。
+ *   4. **先记本地版本再写共享状态**：Redis 失败时本地配置仍生效，且轮询不会把旧配置
+ *      拉回来覆盖本次改动（见 shared-state.js 的约束 1）。
  *
  * @param {object} patch 请求体（`defense` 子对象，或忘套 defense 时摊在顶层的 defense 键）
  * @returns {{value: object, misplaced: string[]}} 生效配置与被归位的错位键
@@ -179,21 +215,58 @@ function updatePersistedSettings(patch) {
   }
   const next = deepMerge(DEFAULT_SECURITY_SETTINGS, cleaned.value);
 
-  let raw = {};
-  if (fs.existsSync(FIREWALL_FILE)) {
-    try {
-      raw = JSON.parse(fs.readFileSync(FIREWALL_FILE, 'utf-8')) || {};
-    } catch (err) {
-      throw new Error(`读取 ${FIREWALL_FILE} 失败，已中止写入：${err.message}`, { cause: err });
-    }
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
-  }
-  const output = { ...raw, securitySettings: next };
-  ensureDataDir();
-  fs.writeFileSync(FIREWALL_FILE, `${JSON.stringify(output, null, 2)}\n`, 'utf-8');
-
-  settings = next;
+  const version = noteLocalWrite();
+  persistLocally(next, null);
+  // fire-and-forget：Redis 抖动不能让已经校验通过的本地配置写入失败
+  void writeSharedState(next, serverNode, version);
   return { value: settings, misplaced: normalized.misplaced };
+}
+
+/**
+ * 把其他实例的配置变更应用到本实例（供 shared-state 轮询回调）
+ *
+ * 🔴 与 `updatePersistedSettings` 的区别：这里**不写共享状态**（否则实例间互相广播形成
+ * 写放大/版本震荡），只做清洗 + 本地落盘 + 覆盖内存单例。非法远端值逐项跳过，
+ * 绝不因为一个实例写坏了配置就把其他实例也带崩。
+ *
+ * @param {{version:number, settings:object, serverNode:object}} state 共享配置状态
+ * @returns {void}
+ */
+function applyRemoteState(state) {
+  if (!state || typeof state !== 'object') return;
+
+  let nextSettings = settings;
+  if (state.settings && typeof state.settings === 'object' && !Array.isArray(state.settings)) {
+    const { settings: normalized } = dropMisplacedDefenseKeys(state.settings);
+    const sanitized = sanitizeSecuritySettings(deepMerge(DEFAULT_SECURITY_SETTINGS, normalized));
+    if (sanitized.problems.length === 0) {
+      nextSettings = deepMerge(DEFAULT_SECURITY_SETTINGS, sanitized.value);
+    } else {
+      log.warn(
+        `⚠️ [Firewall] 远端配置含 ${sanitized.problems.length} 处非法值，本实例保留现有策略：` +
+          sanitized.problems.map(p => `${p.key}（${p.message}）`).join('；')
+      );
+    }
+  }
+
+  let nextNode = serverNode;
+  if (state.serverNode && typeof state.serverNode === 'object' && !Array.isArray(state.serverNode)) {
+    nextNode = { ...DEFAULT_SERVER_NODE };
+    for (const key of ['name', 'country', 'region', 'city', 'ip', 'lat', 'lon']) {
+      if (!Object.hasOwn(state.serverNode, key)) continue;
+      const value = state.serverNode[key];
+      if (key === 'lat' || key === 'lon') {
+        const num = Number(value);
+        const limit = key === 'lat' ? 90 : 180;
+        if (value !== null && value !== '' && Number.isFinite(num) && Math.abs(num) <= limit) nextNode[key] = num;
+      } else if (typeof value === 'string') {
+        nextNode[key] = value.slice(0, 100);
+      }
+    }
+    nextNode.lastUpdate = new Date().toISOString();
+  }
+
+  persistLocally(nextSettings, nextNode);
 }
 
 /**
@@ -233,20 +306,9 @@ function updateServerNodeMetadata(patch) {
     }
   }
   next.lastUpdate = new Date().toISOString();
-  serverNode = next;
-
-  let raw = {};
-  if (fs.existsSync(FIREWALL_FILE)) {
-    try {
-      raw = JSON.parse(fs.readFileSync(FIREWALL_FILE, 'utf-8')) || {};
-    } catch (err) {
-      throw new Error(`读取 ${FIREWALL_FILE} 失败，已中止写入：${err.message}`, { cause: err });
-    }
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
-  }
-  const output = { ...raw, serverNode };
-  ensureDataDir();
-  fs.writeFileSync(FIREWALL_FILE, `${JSON.stringify(output, null, 2)}\n`, 'utf-8');
+  const version = noteLocalWrite();
+  persistLocally(settings, next);
+  void writeSharedState(settings, next, version);
   return clone(serverNode);
 }
 
@@ -255,6 +317,7 @@ export {
   DEFAULT_SERVER_NODE,
   loadPersistedSettings,
   updatePersistedSettings,
+  applyRemoteState,
   getServerNode,
   readPersistedConfig,
   updateServerNodeMetadata

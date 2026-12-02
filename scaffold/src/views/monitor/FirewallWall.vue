@@ -554,8 +554,8 @@ onUnmounted(() => {
 
     <!-- UI 层 -->
     <div class="fw-wall__ui">
-      <!-- 顶部导航 -->
-      <header class="fw-wall__header">
+      <!-- 顶部导航：跟着 HUD 一起显隐，隐藏后只留右下角 HUD 按钮可恢复 -->
+      <header v-show="uiVisible" class="fw-wall__header">
         <div class="fw-wall__brand">
           <button type="button" class="fw-wall__icon-btn" title="返回管理后台" @click="goBack">
             <ArrowLeft :size="18" />
@@ -568,24 +568,16 @@ onUnmounted(() => {
         </div>
         <div class="fw-wall__header-stats">
           <div class="fw-wall__hstat">
-            <span class="fw-wall__hstat-label"><Activity :size="12" />总请求</span>
             <strong class="fw-wall__hstat-value">{{ num(summary.totalRequests) }}</strong>
-            <small class="fw-wall__hstat-unit">REQUESTS</small>
           </div>
           <div class="fw-wall__hstat fw-wall__hstat--danger">
-            <span class="fw-wall__hstat-label"><ShieldAlert :size="12" />已拦截</span>
             <strong class="fw-wall__hstat-value">{{ num(summary.totalBlocked) }}</strong>
-            <small class="fw-wall__hstat-unit">BLOCKED</small>
           </div>
           <div class="fw-wall__hstat">
-            <span class="fw-wall__hstat-label"><Activity :size="12" />拦截率</span>
             <strong class="fw-wall__hstat-value">{{ blockRate() }}<em>%</em></strong>
-            <small class="fw-wall__hstat-unit">BLOCK RATE</small>
           </div>
           <div class="fw-wall__hstat">
-            <span class="fw-wall__hstat-label"><ShieldAlert :size="12" />挑战通过</span>
             <strong class="fw-wall__hstat-value">{{ challengeRate() }}</strong>
-            <small class="fw-wall__hstat-unit">CHALLENGE PASS</small>
           </div>
         </div>
         <div class="fw-wall__header-actions">
@@ -609,6 +601,17 @@ onUnmounted(() => {
           </button>
         </div>
       </header>
+
+      <!-- HUD 隐藏时的独立数字条：只留观察用的四个数，不恢复整排控件 -->
+      <div v-if="!uiVisible" class="fw-wall__hud-stats" aria-label="防火墙关键指标">
+        <span class="fw-wall__hud-stat" :title="`总请求 ${num(summary.totalRequests)}`">{{ num(summary.totalRequests) }}</span>
+        <i></i>
+        <span class="fw-wall__hud-stat is-danger" :title="`已拦截 ${num(summary.totalBlocked)}`">{{ num(summary.totalBlocked) }}</span>
+        <i></i>
+        <span class="fw-wall__hud-stat" :title="`拦截率 ${blockRate()}%`">{{ blockRate() }}<em>%</em></span>
+        <i></i>
+        <span class="fw-wall__hud-stat" :title="`挑战通过 ${challengeRate()}`">{{ challengeRate() }}</span>
+      </div>
 
       <div v-if="errorMessage" class="fw-wall__error" role="alert">{{ errorMessage }}</div>
 
@@ -870,38 +873,23 @@ onUnmounted(() => {
 .fw-wall__brand-text { display: flex; flex-direction: column; gap: 2px; }
 .fw-wall__brand-text strong { font-size: 15px; letter-spacing: 0.02em; }
 .fw-wall__brand-text span { font-size: 8px; letter-spacing: 0.18em; color: var(--fw-slate-400); text-transform: uppercase; }
-.fw-wall__header-stats { display: flex; align-items: stretch; gap: 0; }
+.fw-wall__header-stats { display: flex; align-items: center; gap: 0; }
 .fw-wall__hstat {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 1px; padding: 2px 22px; position: relative; min-width: 112px;
+  display: flex; align-items: center; justify-content: center;
+  padding: 4px 16px; position: relative; min-width: 82px;
 }
 .fw-wall__hstat + .fw-wall__hstat::before {
-  content: ''; position: absolute; left: 0; top: 12%; bottom: 12%;
+  content: ''; position: absolute; left: 0; top: 25%; bottom: 25%;
   width: 1px; background: var(--fw-card-border);
 }
-.fw-wall__hstat-label {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: 10px; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.15em; color: var(--fw-slate-400);
-}
+/* 顶部只留数字、弱化视觉权重：纯色 + 低透明度，不再用大字号渐变发光抢注意力 */
 .fw-wall__hstat-value {
-  font-size: 32px; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em;
+  font-size: 22px; line-height: 1; font-weight: 600; letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
-  background: linear-gradient(180deg, var(--fw-text), var(--fw-slate-500));
-  -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 18px rgba(148, 163, 184, 0.25));
+  color: var(--fw-slate-400); opacity: 0.72;
 }
-.fw-wall__hstat-value em { font-size: 16px; font-style: normal; margin-left: 2px; opacity: 0.75; }
-.fw-wall__hstat-unit {
-  font-size: 8px; letter-spacing: 0.18em; color: var(--fw-slate-400); opacity: 0.7;
-}
-.fw-wall__hstat--danger .fw-wall__hstat-label { color: #f87171; }
-.fw-wall__hstat--danger .fw-wall__hstat-value {
-  background: linear-gradient(180deg, #fca5a5, #ef4444);
-  -webkit-background-clip: text; background-clip: text;
-  filter: drop-shadow(0 0 20px rgba(239, 68, 68, 0.45));
-}
+.fw-wall__hstat-value em { font-size: 12px; font-style: normal; margin-left: 1px; opacity: 0.75; }
+.fw-wall__hstat--danger .fw-wall__hstat-value { color: #f87171; opacity: 0.72; }
 .fw-wall__header-actions { display: flex; align-items: center; gap: 8px; min-width: 260px; justify-content: flex-end; }
 .fw-wall__live { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--fw-slate-500); }
 .fw-wall__live i { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; animation: fwPulse 1.5s ease-in-out infinite; }
@@ -1040,6 +1028,26 @@ onUnmounted(() => {
 .fw-wall__advice-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; color: var(--fw-indigo); }
 .fw-wall__advice-head + p { font-size: 11px; line-height: 1.7; margin: 0; color: var(--fw-slate-600); }
 
+/* HUD 隐藏时的独立数字条：紧凑胶囊，pointer-events 关闭，不挡地图交互 */
+.fw-wall__hud-stats {
+  pointer-events: none; align-self: center; flex-shrink: 0;
+  display: inline-flex; align-items: center; gap: 20px;
+  padding: 12px 28px; border-radius: 50%;
+  border: 1px solid var(--fw-card-border); background: var(--fw-card-bg);
+  backdrop-filter: blur(14px); box-shadow: var(--e2);
+  opacity: 0.9;
+}
+.fw-wall__hud-stat {
+  font-size: 30px; font-weight: 800; line-height: 1; letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums; color: var(--fw-slate-400);
+  text-shadow: var(--e1);
+}
+.fw-wall__hud-stat.is-danger { color: var(--mauth-danger); text-shadow: var(--e1); }
+.fw-wall__hud-stat em { font-size: 15px; font-style: normal; margin-left: 2px; opacity: 0.7; }
+.fw-wall__hud-stats i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--fw-slate-600); opacity: 0.5;
+}
 /* HUD */
 .fw-wall__hud {
   position: fixed; right: 24px; bottom: 24px; z-index: 20; pointer-events: auto;

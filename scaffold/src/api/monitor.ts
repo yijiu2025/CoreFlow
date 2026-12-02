@@ -149,7 +149,7 @@ export function exportLoginLogs(query: Record<string, unknown>): Promise<void> {
   return download(`${BASE}/login-logs/export`, 'login-logs.csv', query);
 }
 
-/* ── 防火墙（只读） ───────────────────────────────────────── */
+/* ── 防火墙（监控 + 安全策略） ─────────────────────────── */
 
 /** 防火墙汇总 */
 export function firewallSummary(): Promise<Record<string, unknown>> {
@@ -161,9 +161,9 @@ export function firewallBlocks(query: Record<string, unknown>): Promise<PageResu
   return get(`${BASE}/firewall/blocks`, query);
 }
 
-/** 当前生效的安全策略（defense + 面板展示层） */
-export function firewallSettings(): Promise<{ defense: Record<string, unknown> } & Record<string, unknown>> {
-  return get(`${BASE}/firewall/settings`);
+/** 当前生效的安全策略：传 keys 时后端只投影本区字段，不传才拉全量 */
+export function firewallSettings(keys?: string[]): Promise<{ defense: Record<string, unknown> } & Record<string, unknown>> {
+  return get(`${BASE}/firewall/settings`, keys?.length ? { keys: keys.join(',') } : undefined);
 }
 
 /** 保存安全策略：返回实际变更的键与被归位的错位键 */
@@ -191,6 +191,32 @@ export function firewallNode(): Promise<Record<string, unknown>> {
 /** 更新防御节点定位（PATCH 语义，只传要改的字段） */
 export function updateFirewallNode(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   return patch(`${BASE}/firewall/node`, payload);
+}
+
+/** 自动探测本机出口 IP 与归属地（只返回建议值，不落盘） */
+export function detectFirewallNode(): Promise<Record<string, unknown>> {
+  return post(`${BASE}/firewall/node/detect`);
+}
+
+/** 生效中的白名单（移入移出页用） */
+export function firewallWhitelist(): Promise<Array<Record<string, unknown>>> {
+  return get(`${BASE}/firewall/whitelist`);
+}
+
+/** 名单移入 / 移出（手动配置 + 动态封禁都走这里，后端统一记审计） */
+export function changeFirewallList(payload: {
+  list: 'blackIps' | 'blackUsers' | 'whiteIps' | 'blocked' | 'activeWhitelist';
+  op: 'add' | 'remove';
+  values: string[];
+  kind?: 'ip' | 'fingerprint' | 'device';
+  durationSeconds?: number;
+}): Promise<{ list: string; op: string; applied: string[]; invalid: string[]; total: number }> {
+  return post(`${BASE}/firewall/list`, payload);
+}
+
+/** 防火墙专属操作日志（不要求 admin:log:read） */
+export function firewallAudit(limit = 50): Promise<Array<Record<string, unknown>>> {
+  return get(`${BASE}/firewall/audit`, { limit });
 }
 
 /** 导出防火墙数据（blocks / whitelist / records） */

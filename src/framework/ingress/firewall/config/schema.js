@@ -18,8 +18,9 @@
  * 全靠业务代码里 `Number.isFinite(x) && x > 0 ? x : 默认值` 兜着。
  *
  * 键集合的权威仍是 `defaults.js`（持久化 schema 契约）；本文件的覆盖度由
- * `__tests__/firewall-config-schema.test.js` 双向钉死：defaults 有的 spec 必须有，
- * spec 有的 defaults 必须存在。
+ * `__tests__/firewall/settings-validation.test.js` 双向钉死：defaults 有的 spec 必须有，
+ * spec 有的 defaults 必须存在。字段"设置→生效"（含真实消费点）的回归表在
+ * `__tests__/firewall/settings-effectiveness.test.js`。
  *
  * 排版约定（2026-11-05）：本文件的**分组与顺序**必须与 `defaults.js` 的功能块一一对应
  * （① 开关 ② 名单 ③ 扫描与豁免 ④ 限频 ⑤ 暴破 ⑥ 连接 ⑦ 地理 ⑧ Bot 与挑战 ⑨ 设备
@@ -169,7 +170,11 @@ const DEFENSE_SPEC = {
     spec: {
       enabled: { type: 'bool' },
       email: { type: 'string', minLength: 0 }, // 空串 = 不发邮件，允许
+      // 多源收件人：<类型>:<值>；支持 email / user / role / permission / dept / all
+      recipients: { type: 'stringArray' },
       webhookUrl: { type: 'string', minLength: 0 },
+      // 默认禁止 Webhook 指向内网/环回；只有管理员显式打开才允许（SSRF 边界）
+      allowPrivateWebhook: { type: 'bool' },
       cooldownMs: { type: 'int', min: 0 } // 0 = 不限流（允许，用于只发一条的调试场景）
     }
   }

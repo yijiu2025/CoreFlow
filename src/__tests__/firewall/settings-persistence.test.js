@@ -95,3 +95,22 @@ describe('updatePersistedSettings', () => {
     expect(readSecuritySettings().defense.maxConn).not.toBe(1);
   });
 });
+
+describe('写入原子性（热更新竞态）', () => {
+  it('先写带 pid 的临时文件再 rename，避免中途退出留下半截 JSON', () => {
+    const writeSpy = jest.spyOn(fs, 'writeFileSync');
+    const renameSpy = jest.spyOn(fs, 'renameSync');
+    try {
+      updatePersistedSettings({ defense: { maxConn: 456 } });
+
+      const targets = writeSpy.mock.calls.map(c => String(c[0]));
+      // 🔴 修复前直接 writeFileSync(FIREWALL_FILE)：既没有临时文件也没有 rename
+      expect(targets.some(p => p.includes(`${FIREWALL_FILE}.tmp.`))).toBe(true);
+      expect(renameSpy).toHaveBeenCalledWith(expect.stringContaining(`${FIREWALL_FILE}.tmp.`), FIREWALL_FILE);
+      expect(JSON.parse(fs.readFileSync(FIREWALL_FILE, 'utf-8')).securitySettings.defense.maxConn).toBe(456);
+    } finally {
+      writeSpy.mockRestore();
+      renameSpy.mockRestore();
+    }
+  });
+});

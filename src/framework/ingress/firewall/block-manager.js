@@ -60,10 +60,10 @@ async function setBlock(ip, metadata) {
  * 移除 IP 封禁（同时清理封禁键与 Hash 索引）
  *
  * @param {string} ip 要解封的 IP 地址
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} 是否确实移除（原本不存在则 false）
  */
 async function removeBlock(ip) {
-  await removeBlockEntry({ ip });
+  return removeBlockEntry({ ip });
 }
 
 // ============== IP 白名单操作 ==============
@@ -84,10 +84,10 @@ async function setWhitelist(ip, durationSeconds) {
  * 移除 IP 白名单
  *
  * @param {string} ip 要移除白名单的 IP 地址
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} 是否确实移除（原本不存在则 false）
  */
 async function removeWhitelist(ip) {
-  await removeWhitelistEntry({ ip });
+  return removeWhitelistEntry({ ip });
 }
 
 // ============== 指纹封禁操作 ==============
@@ -114,10 +114,10 @@ async function setBlockFp(fingerprint, metadata) {
  * 移除指纹封禁
  *
  * @param {string} fingerprint 设备指纹
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} 是否确实移除（原本不存在则 false）
  */
 async function removeBlockFp(fingerprint) {
-  await removeBlockEntry({ fingerprint });
+  return removeBlockEntry({ fingerprint });
 }
 
 // ============== 指纹白名单操作 ==============
@@ -138,10 +138,10 @@ async function setWhitelistFp(fingerprint, durationSeconds) {
  * 移除指纹白名单
  *
  * @param {string} fingerprint 设备指纹
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} 是否确实移除（原本不存在则 false）
  */
 async function removeWhitelistFp(fingerprint) {
-  await removeWhitelistEntry({ fingerprint });
+  return removeWhitelistEntry({ fingerprint });
 }
 
 // ============== 设备维度封禁 / 白名单操作 ==============
@@ -164,10 +164,10 @@ async function setBlockDevice(deviceId, metadata) {
  * 移除设备封禁
  *
  * @param {string} deviceId 结构化设备 ID
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} 是否确实移除（原本不存在则 false）
  */
 async function removeBlockDevice(deviceId) {
-  await removeBlockEntry({ deviceId });
+  return removeBlockEntry({ deviceId });
 }
 
 /**
@@ -187,10 +187,10 @@ async function setWhitelistDevice(deviceId, durationSeconds) {
  * 移除设备白名单
  *
  * @param {string} deviceId 结构化设备 ID
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} 是否确实移除（原本不存在则 false）
  */
 async function removeWhitelistDevice(deviceId) {
-  await removeWhitelistEntry({ deviceId });
+  return removeWhitelistEntry({ deviceId });
 }
 
 /**
@@ -361,26 +361,34 @@ const checkGlobalBlock = async (ip, fingerprint, deviceId) => {
 
   if (devWhitelisted || fpWhitelisted || ipWhitelisted) return;
 
+  // 配置里的手动名单：与 Redis 状态无关，恒检查（纯内存数组比对，零 I/O）。
+  //
+  // 🔴 手动白名单 `manualWhitelistIps` 必须在这里判定 —— 此前它只在配置层出现，
+  //    防护核心从不读它：面板"移入白名单"看着成功，被封禁时照样被拦。
+  //    白名单优先级高于一切封禁来源（Redis / 手动黑名单），用户显式加白就该放行。
+  //
+  // 历史缺陷：手动黑名单只在「Redis 未配置 / 未连接」时执行，而 readAccessState 在
+  // 「Redis 慢、命令超时（本层 OP_TIMEOUT_MS=2000）」时是 fail-open（返回空状态），
+  // 此时 isRedisReady() 仍为 true —— 最便宜的一道兜底恰好被跳过。
+  //
+  // 配置读取器未注册（纯 guard 单测 / firewall 应用被卸载的极端环境）时
+  // 保持 fail-open：读不到配置就当没有手动名单，继续按 Redis 判定，
+  // 不让一个可选能力拥有 fail-closed 的破坏力。
+  let defense = null;
+  try {
+    defense = getConfig()?.defense || null;
+  } catch (err) {
+    logManualConfigFailure(err);
+  }
+
+  const manualWhitelist = defense?.manualWhitelistIps;
+  if (Array.isArray(manualWhitelist) && manualWhitelist.includes(ip)) return;
+
   if (devBlock) throw buildBlockError(devBlock);
   if (fpBlock) throw buildBlockError(fpBlock);
   if (ipBlock) throw buildBlockError(ipBlock);
 
-  // 配置里的手动黑名单：**恒检查**，不再门控在 `!redisAvailable()` 之后。
-  //
-  // 历史缺陷：它只在「Redis 未配置 / 未连接」时执行，而 `readAccessState` 在
-  // 「Redis 慢、命令超时（本层 OP_TIMEOUT_MS=2000）」时是 fail-open（返回空状态），
-  // 此时 `isRedisReady()` 仍为 true —— 于是最便宜的一道兜底（纯内存数组比对，零 I/O）
-  // 恰好被跳过，永久手工封禁在 Redis 抖动窗口内全部失效。
-  //
-  // 配置读取器未注册（纯 guard 单测 / firewall 应用被卸载的极端环境）时
-  // 保持 fail-open：读不到配置就拦人，等于让一个可选能力拥有 fail-closed 的破坏力。
-  let manualIps;
-  try {
-    manualIps = getConfig()?.defense?.manualBlacklistIps;
-  } catch (err) {
-    logManualConfigFailure(err);
-    manualIps = null;
-  }
+  const manualIps = defense?.manualBlacklistIps;
   if (Array.isArray(manualIps) && manualIps.includes(ip)) {
     const err = new Error('Manually blocked');
     err.statusCode = 403;
@@ -401,7 +409,7 @@ let manualConfigWarned = false;
 function logManualConfigFailure(err) {
   if (manualConfigWarned) return;
   manualConfigWarned = true;
-  log.warn(`⚠️ [Firewall] 读取 defense 配置失败，手动黑名单本次跳过（仅告警一次）: ${err?.message || err}`);
+  log.warn(`⚠️ [Firewall] 读取 defense 配置失败，手动名单本次跳过（仅告警一次）: ${err?.message || err}`);
 }
 
 /**

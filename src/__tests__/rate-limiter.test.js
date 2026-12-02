@@ -118,11 +118,28 @@ describe('checkRateLimit：库计数 + 超限落封禁', () => {
     await expect(checkRateLimit(req, { keyPrefix: 'OK', limit: 5, window: 30 })).resolves.toBe(true);
 
     expect(capture).toHaveLength(1);
-    expect(capture[0].max).toBe(5);
-    expect(capture[0].timeWindow).toBe(30_000);
+    // 阈值走动态 getter（避免每次调阈值都 createRateLimit 新建 store 实例）
+    expect(typeof capture[0].max).toBe('function');
+    expect(capture[0].max()).toBe(5);
+    expect(typeof capture[0].timeWindow).toBe('function');
+    expect(capture[0].timeWindow()).toBe(30_000);
     // 键 = 前缀 + 真实 IP（不同规则各成一桶）
     expect(capture[0].keyGenerator({ ip: '1.2.3.4' })).toBe('OK:1.2.3.4');
     expect(calls.setBlock).toHaveLength(0);
+  });
+
+  test('阈值变化复用同一个 limiter：不再新建 store，动态 getter 返回最新值', async () => {
+    const capture = [];
+    const req = makeRequest({ capture });
+
+    await expect(checkRateLimit(req, { keyPrefix: 'DYN', limit: 5, window: 30 })).resolves.toBe(true);
+    expect(capture).toHaveLength(1);
+
+    await expect(checkRateLimit(req, { keyPrefix: 'DYN', limit: 9, window: 60 })).resolves.toBe(true);
+    // 关键回归：阈值变了也不再创建新实例（旧实现会 clear + 重建，旧 store 驻留到 app.close）
+    expect(capture).toHaveLength(1);
+    expect(capture[0].max()).toBe(9);
+    expect(capture[0].timeWindow()).toBe(60_000);
   });
 
   test('超出上限：按**真实 IP** 落一条有时限的封禁，并抛 429 + Retry-After', async () => {
