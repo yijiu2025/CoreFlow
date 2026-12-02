@@ -89,6 +89,11 @@ function num(value: unknown): string {
   return typeof value === 'number' ? value.toLocaleString('zh-CN') : '—';
 }
 
+/** 在新标签打开 1:1 复刻的全屏安全大屏（组件内部 fixed 覆盖视口） */
+function openWall(): void {
+  window.open(`${import.meta.env.BASE_URL}monitor/firewall-wall`, '_blank', 'noopener,noreferrer');
+}
+
 function pct(value: unknown): string {
   const total = Number(summary.value?.totalRequests) || 0;
   if (!total || typeof value !== 'number') return '—';
@@ -344,6 +349,7 @@ onUnmounted(() => {
           <option value="whitelist">白名单</option>
           <option value="records">访问记录</option>
         </select>
+        <button type="button" class="fw-btn fw-btn--primary" @click="openWall">全屏大屏 ↗</button>
         <button type="button" class="fw-btn" @click="exportData">导出</button>
         <button v-if="canWrite" type="button" class="fw-btn" @click="openNodeDialog">节点设置</button>
         <button v-if="canWrite" type="button" class="fw-btn fw-btn--danger" @click="clearStats">清空统计</button>
@@ -609,10 +615,15 @@ onUnmounted(() => {
   height: 400px;
   width: 100%;
 }
+.fw-map-card {
+  height: 440px;
+}
 .fw-log-card {
   display: flex;
   flex-direction: column;
-  min-height: 440px;
+  /* 固定高度：日志行数增长时只在内部滚动，不撑高 grid row 连带把地图卡片拉高 */
+  height: 440px;
+  min-height: 0;
 }
 .fw-log {
   flex: 1;
@@ -779,6 +790,10 @@ onUnmounted(() => {
     grid-template-columns: minmax(0, 1fr);
   }
   .fw-map {
+    height: 280px;
+  }
+  .fw-map-card,
+  .fw-log-card {
     height: 320px;
   }
 }
