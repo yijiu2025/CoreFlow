@@ -20,8 +20,9 @@
  * @author yijiu2025
  * @since 2026-11-22
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useMessagesStore } from '@/stores/messages';
+import { createFocusTrap } from '@/composables/useFocusTrap';
 import { renderStoredNoticeBody } from '@/utils/notice-body';
 import type { NoticeCardAction } from '@/api/notice-center';
 
@@ -30,8 +31,41 @@ const current = computed(() => messages.popupQueue[0] || null);
 /** 正文兜底：历史 markdown 消息里的 ![图片](path) 补渲染成 <img>，新消息已是安全 HTML */
 const bodyHtml = computed(() => renderStoredNoticeBody(current.value?.body || '（无正文）'));
 
+/**
+ * 强弹是 role="alertdialog" + aria-modal，必须真的把焦点圈在卡片里，
+ * 否则 Tab 会跑到被遮罩挡住的后台页面（无障碍契约不能只写在标签上）。
+ * current 由无到有时 activate、出队消失时 deactivate（焦点还给触发元素）。
+ */
+const popupMask = ref<HTMLElement | null>(null);
+const popupTrap = createFocusTrap();
+watch(current, async value => {
+  if (!value) {
+    // 预览层压在主弹窗之上：按栈顶顺序先卸预览 trap 再卸主 trap，焦点才能逐层回退。
+    // watch(previewImage) 稍后还会再调一次 deactivate（幂等），这里同步卸一次保证顺序。
+    if (previewImage.value) {
+      previewTrap.deactivate();
+      previewImage.value = null;
+    }
+    popupTrap.deactivate();
+    return;
+  }
+  await nextTick();
+  popupTrap.activate(popupMask.value);
+});
+
 /** 图片放大预览：多图时缩略图点击看大图，层级高于强弹遮罩 */
 const previewImage = ref<string | null>(null);
+/** 预览层也是 aria-modal 浮层：trap 压在主 trap 之上成为栈顶，关闭后焦点回到主弹窗 */
+const previewMask = ref<HTMLElement | null>(null);
+const previewTrap = createFocusTrap();
+watch(previewImage, async value => {
+  if (!value) {
+    previewTrap.deactivate();
+    return;
+  }
+  await nextTick();
+  previewTrap.activate(previewMask.value);
+});
 function closePreview(): void {
   previewImage.value = null;
 }
@@ -93,7 +127,7 @@ const timeText = computed(() => {
 <template>
   <!-- 队列为空不渲染；遮罩 z-index 压过所有业务弹窗（业务弹窗约在 1000~3000 段） -->
   <Teleport to="body">
-    <div v-if="current" class="popup-mask" role="alertdialog" aria-modal="true" :aria-label="current.title">
+    <div v-if="current" ref="popupMask" class="popup-mask" role="alertdialog" aria-modal="true" :aria-label="current.title">
       <div class="popup-card">
         <header class="popup-card__head">
           <span class="popup-card__tag">强制通知</span>
@@ -144,7 +178,7 @@ const timeText = computed(() => {
             </select>
           </label>
           <button class="popup-card__btn popup-card__btn--ghost" type="button" @click="snooze">稍后提醒</button>
-          <button class="popup-card__btn" type="button" @click="messages.confirmPopup(current.id)">
+          <button class="popup-card__btn" type="button" autofocus @click="messages.confirmPopup(current.id)">
             我知道了
           </button>
         </footer>
@@ -153,13 +187,14 @@ const timeText = computed(() => {
     <!-- 图片大图预览：层级高于强弹遮罩，点遮罩/右上角/ESC 关闭 -->
     <div
       v-if="previewImage"
+      ref="previewMask"
       class="image-preview"
       role="dialog"
       aria-modal="true"
       aria-label="图片预览"
-      @click.self="closePreview"
+      v-mask-close="closePreview"
     >
-      <button class="image-preview__close" type="button" aria-label="关闭预览" @click="closePreview">×</button>
+      <button class="image-preview__close" type="button" aria-label="关闭预览" autofocus @click="closePreview">×</button>
       <img :src="previewImage" alt="通知图片大图" />
     </div>
   </Teleport>

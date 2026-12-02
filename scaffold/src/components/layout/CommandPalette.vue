@@ -20,7 +20,7 @@
 <template>
   <Teleport to="body">
     <Transition name="palette">
-      <div v-if="open" class="palette-mask" @click.self="closePalette">
+      <div v-if="open" class="palette-mask" v-mask-close="closePalette">
         <div
           ref="panel"
           class="palette"

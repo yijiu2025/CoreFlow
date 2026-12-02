@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Check, Code2, Eye, FileText, RefreshCw, Search, Send, TriangleAlert, X } from 'lucide-vue-next';
 import { approveNoticeBatch, listNoticeApprovals } from '@/api/notice-batches';
 import type { NoticeBatchApprovalRow, NoticeTemplateApprovalRow } from '@/api/notice-batches';
@@ -9,6 +9,7 @@ import { useToastStore } from '@/stores/toast';
 import { useAuthStore } from '@/stores/auth';
 import { renderNoticeMarkdown, renderNoticePlainText } from '@/utils/notice-markdown';
 import { sanitizeNoticeHtml } from '@/utils/notice-html';
+import { createFocusTrap } from '@/composables/useFocusTrap';
 
 const confirm = useConfirmStore();
 const toast = useToastStore();
@@ -51,6 +52,34 @@ const previewTemplateHtml = computed(() => {
   return renderNoticePlainText(previewTemplate.value.body);
 });
 const previewVariables = computed(() => [...new Set(previewTemplate.value?.body.match(/\{\{\s*[\w.]+\s*\}\}/g) || [])]);
+
+/**
+ * 两个审批详情弹窗都声明了 role="dialog" + aria-modal，必须真的做焦点约束，
+ * 否则 Tab 会跑到弹窗背后（无障碍契约虚假承诺）。
+ * 用两个独立 trap：同一时刻只会打开其中一个；栈实现也不会和 ConfirmHost 的确认框互相踩。
+ */
+const batchDialog = ref<HTMLElement | null>(null);
+const templateDialog = ref<HTMLElement | null>(null);
+const batchTrap = createFocusTrap();
+const templateTrap = createFocusTrap();
+
+watch(previewBatch, async value => {
+  if (!value) {
+    batchTrap.deactivate();
+    return;
+  }
+  await nextTick();
+  batchTrap.activate(batchDialog.value);
+});
+watch(previewTemplate, async value => {
+  if (!value) {
+    templateTrap.deactivate();
+    return;
+  }
+  await nextTick();
+  templateTrap.activate(templateDialog.value);
+});
+
 const pendingCount = computed(() => batches.value.length + templates.value.length);
 
 /** 待办 / 历史记录两种视图（历史包含已通过与已驳回） */
@@ -439,8 +468,8 @@ onMounted(() => { if (canApprove.value) void load(); });
     </template>
     </template>
 
-    <div v-if="previewBatch" class="modal-mask approval-preview-mask" role="presentation" @click.self="previewBatch = null">
-      <section class="modal modal--lg approval-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="approval-batch-preview-title">
+    <div v-if="previewBatch" class="modal-mask approval-preview-mask" role="presentation" v-mask-close="() => (previewBatch = null)">
+      <section ref="batchDialog" class="modal modal--lg approval-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="approval-batch-preview-title">
         <header class="modal__head">
           <div class="approval-preview-title-wrap">
             <span class="approval-section__icon approval-section__icon--send"><Send :size="16" /></span>
@@ -490,8 +519,8 @@ onMounted(() => { if (canApprove.value) void load(); });
       </section>
     </div>
 
-    <div v-if="previewTemplate" class="modal-mask approval-preview-mask" role="presentation" @click.self="previewTemplate = null">
-      <section class="modal modal--lg approval-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="approval-preview-title">
+    <div v-if="previewTemplate" class="modal-mask approval-preview-mask" role="presentation" v-mask-close="() => (previewTemplate = null)">
+      <section ref="templateDialog" class="modal modal--lg approval-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="approval-preview-title">
         <header class="modal__head">
           <div class="approval-preview-title-wrap">
             <span class="approval-section__icon approval-section__icon--template"><FileText :size="16" /></span>
