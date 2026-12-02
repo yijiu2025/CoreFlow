@@ -1,34 +1,40 @@
 /**
- * 防火墙只读监控接口
+ * 防火墙管理后台接口
  *
- * GET /admin/v1/firewall/summary    —— 流量与拦截汇总
- * GET /admin/v1/firewall/blocks     —— 生效中的封禁名单（分页）
- * GET /admin/v1/firewall/whitelist  —— 生效中的白名单
- * GET /admin/v1/firewall/settings   —— 当前生效的安全策略（defense + 面板层）
- * PATCH /admin/v1/firewall/settings —— 保存安全策略（唯一写入口，改完立即生效）
+ * GET    /admin/v1/firewall/summary    —— 流量与拦截汇总（地域/路径/IP 分布，跨实例聚合）
+ * GET    /admin/v1/firewall/records    —— 最近访问记录（跨实例聚合）
+ * GET    /admin/v1/firewall/challenge  —— 人机挑战链路统计
+ * GET    /admin/v1/firewall/blocks     —— 生效中的封禁名单（分页）
+ * GET    /admin/v1/firewall/whitelist  —— 生效中的白名单
+ * GET    /admin/v1/firewall/node       —— 防御节点定位信息
+ * PATCH  /admin/v1/firewall/node       —— 更新节点定位（遥测大盘地图用）
+ * GET    /admin/v1/firewall/settings   —— 当前生效的安全策略
+ * PATCH  /admin/v1/firewall/settings   —— 保存安全策略（唯一策略写入口）
+ * GET    /admin/v1/firewall/export     —— CSV 导出（blocks / whitelist / records）
+ * POST   /admin/v1/firewall/clear      —— 清空遥测统计（高危）
  *
- * 监控三接口只读；策略改写入口只有下面这一个，避免两处状态不一致。
+ * 读接口统一要求 FIREWALL.READ，写接口统一要求 FIREWALL.WRITE（high_risk），
+ * 通配 `admin:firewall:*` 覆盖全部。不引入旧独立项目的 `fw:*` 权限体系。
  *
- * ── 数据来源（2026-11-21 调整）──
- * 汇总原先取自 `app/firewall/data/store.js`（面板应用的遥测实现）。面板被卸载后
- * 这条 import 直接让整个 API 加载器失败（连坐整个 admin 后台的路由加载）。
- * 现在汇总改读 framework 自带的遥测存储（`framework/ingress/firewall/telemetry/store.js`）：
- * 记录本来就在防护核心里产生，计数器跟核心同层才不会被「装不装面板」左右。
- *
- * 封禁 / 白名单来自 `framework/ingress/firewall/block-manager.js`，本就是框架能力。
- * 这里额外做一层**视图归一**：底层按维度给出 `ip / fingerprint / deviceId`，
- * 而管理前端只认 `kind`（维度）+ `value`（对象），归一放在接口层，前端就不必
- * 认识后端的三种维度字段（也避免每加一个维度就要改一次页面）。
+ * ── 数据来源 ──
+ * 汇总/明细/挑战来自 framework 遥测（记录就在防护核心里产生，计数器同层）；
+ * 封禁/白名单来自 `block-manager.js`；节点与策略来自 `config/persisted.js`。
  *
  * @author yijiu2025
  * @since 2026-11-09
- * @since 2026-11-21 汇总改读 framework 遥测；封禁记录归一为 kind/value
+ * @since 2026-12-02 融合旧独立项目遥测大盘能力
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
-import { getSummary } from '../../../framework/ingress/firewall/telemetry/store.js';
+import {
+  getSummaryAggregated,
+  getChallengeStatsAggregated,
+  getRecentRecordsAggregated,
+  clearAll
+} from '../../../framework/ingress/firewall/telemetry/store.js';
 import { getActiveBlocks, getActiveWhitelist } from '../../../framework/ingress/firewall/block-manager.js';
 import { readSecuritySettings } from '../../../framework/ingress/firewall/interface/config-access.js';
+import { getServerNode, updateServerNodeMetadata } from '../../../framework/ingress/firewall/config/persisted.js';
 import { updatePersistedSettings } from '../../../framework/ingress/firewall/config/persisted.js';
 import { toSettingsJsonProperties } from '../../../framework/ingress/firewall/config/schema.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
@@ -40,12 +46,6 @@ import { withFail } from '../../../app/admin/utils/respond.js';
  * 底层形状（block-manager 的 flattenDimension）：
  *   `{ ip|fingerprint|deviceId, type, status, permanent, createdAt(ms), expiresAt, remainingSeconds }`
  * 视图形状：`{ id, kind, value, reason, remainingSeconds, createdAt(ISO) }`
- *
- * `createdAt` 统一成 ISO 字符串：底层存的是毫秒时间戳，前端 `new Date(String(ms))`
- * 在多数运行时会得到 Invalid Date（数字串不是合法日期格式），表现为整列都是「—」。
- *
- * @param {object} row 底层记录
- * @returns {object} 视图记录
  */
 function toBlockView(row) {
   const value = row.ip ?? row.fingerprint ?? row.deviceId ?? '';
@@ -53,7 +53,6 @@ function toBlockView(row) {
   const createdAt = Number.isFinite(row.createdAt) ? new Date(row.createdAt).toISOString() : null;
 
   return {
-    // id 只用于列表 key：同一维度同一对象在一屏内唯一即可
     id: `${kind}:${value}`,
     kind,
     value: String(value),
@@ -64,11 +63,27 @@ function toBlockView(row) {
   };
 }
 
+/**
+ * CSV 单元格转义：防公式注入（=,+,-,@ 开头）+ 引号/换行
+ *
+ * 导出值可能来自攻击者控制的 IP / 路径 / User-Agent，直接拼进 CSV 会在
+ * Excel 里被当公式执行。前置单引号是最稳妥的中和方式。
+ */
+function csvCell(value) {
+  let text = value == null ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+function toCsv(headers, rows) {
+  return [headers.map(csvCell).join(','), ...rows.map(row => row.map(csvCell).join(','))].join('\r\n');
+}
+
 async function registerConsoleFirewallRoutes(fastify) {
   registerGroupMetadata({
     name: 'adminFirewall',
     alias: '管理后台防火墙监控',
-    description: '防火墙汇总、封禁名单、白名单（只读）',
+    description: '防火墙遥测大盘、封禁名单、白名单、安全策略',
     prefix: '/v1',
     enabled: true,
     requireLogin: true
@@ -82,8 +97,38 @@ async function registerConsoleFirewallRoutes(fastify) {
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
     handler: withFail(async (request, reply) => {
-      // 同步方法：计数器与环形缓冲都在内存里，不需要 await
-      return reply.result.success('获取成功', getSummary());
+      return reply.result.success('获取成功', await getSummaryAggregated());
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallRecords',
+    alias: '防火墙访问记录',
+    method: 'GET',
+    url: '/firewall/records',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: { limit: { type: 'integer', minimum: 1, maximum: 500, default: 100 } }
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      const limit = Number(request.query?.limit) || 100;
+      return reply.result.success('获取成功', await getRecentRecordsAggregated(limit));
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallChallenge',
+    alias: '防火墙挑战统计',
+    method: 'GET',
+    url: '/firewall/challenge',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    handler: withFail(async (request, reply) => {
+      return reply.result.success('获取成功', await getChallengeStatsAggregated());
     })
   });
 
@@ -130,6 +175,56 @@ async function registerConsoleFirewallRoutes(fastify) {
   });
 
   registerSecureRoute(fastify, {
+    name: 'adminFirewallNode',
+    alias: '防御节点信息',
+    method: 'GET',
+    url: '/firewall/node',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    handler: withFail(async (request, reply) => {
+      return reply.result.success('获取成功', getServerNode());
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallNodeUpdate',
+    alias: '更新防御节点信息',
+    method: 'PATCH',
+    url: '/firewall/node',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.WRITE,
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string', maxLength: 100 },
+          country: { type: 'string', maxLength: 100 },
+          region: { type: 'string', maxLength: 100 },
+          city: { type: 'string', maxLength: 100 },
+          ip: { type: 'string', maxLength: 100 },
+          lat: { type: ['number', 'null'], minimum: -90, maximum: 90 },
+          lon: { type: ['number', 'null'], minimum: -180, maximum: 180 }
+        }
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      const before = getServerNode();
+      const node = updateServerNodeMetadata(request.body);
+      const changedKeys = Object.keys(node).filter(key => JSON.stringify(before[key]) !== JSON.stringify(node[key]));
+      await logAuditEvent({
+        type: 'FIREWALL_NODE_UPDATE',
+        userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] || '',
+        appId: 'admin',
+        details: { changedKeys }
+      });
+      return reply.result.success('保存成功', node);
+    })
+  });
+
+  registerSecureRoute(fastify, {
     name: 'adminFirewallSettings',
     alias: '防火墙安全策略',
     method: 'GET',
@@ -137,7 +232,6 @@ async function registerConsoleFirewallRoutes(fastify) {
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
     handler: withFail(async (request, reply) => {
-      // 读取器闭包返回当前生效单例，面板读到的是内存真值，不是磁盘快照
       return reply.result.success('获取成功', readSecuritySettings());
     })
   });
@@ -150,7 +244,6 @@ async function registerConsoleFirewallRoutes(fastify) {
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.FIREWALL.WRITE,
     schema: {
-      // 与加载期清洗同源：数值上下界 / 枚举 / 数组条目都由同一份 spec 生成
       body: { type: 'object', properties: toSettingsJsonProperties() }
     },
     handler: withFail(async (request, reply) => {
@@ -159,7 +252,6 @@ async function registerConsoleFirewallRoutes(fastify) {
       const after = result.value.defense;
       const changedKeys = Object.keys(after).filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 
-      // 审计只记「哪些键变了」，不落完整配置（alert.webhookUrl 等地址不宜进日志）
       await logAuditEvent({
         type: 'FIREWALL_SETTINGS_UPDATE',
         userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
@@ -171,10 +263,90 @@ async function registerConsoleFirewallRoutes(fastify) {
       return reply.result.success('保存成功', { changedKeys, misplaced: result.misplaced });
     })
   });
+
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallExport',
+    alias: '导出防火墙数据',
+    method: 'GET',
+    url: '/firewall/export',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['blocks', 'whitelist', 'records'], default: 'blocks' },
+          limit: { type: 'integer', minimum: 1, maximum: 1000, default: 500 }
+        }
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      const type = request.query?.type || 'blocks';
+      const limit = Number(request.query?.limit) || 500;
+      let csv;
+      let filename;
+      if (type === 'records') {
+        const rows = await getRecentRecordsAggregated(limit);
+        csv = toCsv(
+          ['时间', 'IP', '地区', '城市', 'URL', '方法', '状态码', '是否拦截', '命中规则', 'API'],
+          rows.map(r => [
+            r.createdAt || r.timestamp ? new Date(r.createdAt || r.timestamp).toISOString() : '',
+            r.ip,
+            r.region,
+            r.city,
+            r.url,
+            r.method,
+            r.statusCode,
+            r.blocked ? '是' : '否',
+            r.reason || r.rule || '',
+            r.apiName || r.apiKey || ''
+          ])
+        );
+        filename = 'firewall-records.csv';
+      } else {
+        const rows = (type === 'blocks' ? await getActiveBlocks() : await getActiveWhitelist()).map(toBlockView);
+        csv = toCsv(
+          ['维度', '对象', '原因', '是否永久', '剩余秒数', '创建时间'],
+          rows.map(r => [
+            r.kind,
+            r.value,
+            r.reason,
+            r.permanent ? '是' : '否',
+            r.remainingSeconds ?? '',
+            r.createdAt || ''
+          ])
+        );
+        filename = `firewall-${type}.csv`;
+      }
+      reply.header('Content-Type', 'text/csv; charset=utf-8');
+      reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+      return reply.send(`\uFEFF${csv}`);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallClear',
+    alias: '清空防火墙统计',
+    method: 'POST',
+    url: '/firewall/clear',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.FIREWALL.WRITE,
+    handler: withFail(async (request, reply) => {
+      await clearAll();
+      await logAuditEvent({
+        type: 'FIREWALL_TELEMETRY_CLEAR',
+        userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] || '',
+        appId: 'admin',
+        details: {}
+      });
+      return reply.result.success('统计已清空');
+    })
+  });
 }
 
 export default registerConsoleFirewallRoutes;
 
-// 纯视图函数对外导出：管理前端的列（kind / value / createdAt）就是靠它对齐的，
-// 单独可测比"起一个带鉴权的真服务"便宜（见 __tests__/api/console-firewall-view.test.js）。
-export { toBlockView };
+// 纯视图函数对外导出：管理前端的列（kind / value / createdAt）就是靠它对齐的
+export { toBlockView, csvCell, toCsv };

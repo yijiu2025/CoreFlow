@@ -13,13 +13,14 @@ import { firewallBlocks, firewallSummary } from '@/api/monitor';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { ThemeView } from 'skinsuite/vue';
 import FirewallSettings from '@/components/firewall/FirewallSettings.vue';
+import FirewallTelemetry from '@/components/firewall/FirewallTelemetry.vue';
 import type { FirewallViewContext } from '@/theme/views/firewall';
 
 /**
- * 页面分两栏：监控（主题包版式，只读）与安全策略配置（容器直出）。
- * 配置 UI 特意不放主题包 —— 它是业务操作不是版式，放容器里才能一套实现覆盖所有主题/设备。
+ * 页面分三栏：监控（主题包版式，只读）、遥测大盘（融合旧独立前端）、安全策略配置。
+ * 配置 UI 与大盘都放容器直出 —— 它们是业务实现不是版式，一套实现覆盖所有主题/设备。
  */
-const tab = ref<'monitor' | 'settings'>('monitor');
+const tab = ref<'monitor' | 'telemetry' | 'settings'>('monitor');
 
 /**
  * 当前渲染设备
@@ -98,14 +99,22 @@ const ctx: FirewallViewContext = {
       <button
         type="button"
         role="tab"
+        :aria-selected="tab === 'telemetry'"
+        :class="['tab', { 'is-on': tab === 'telemetry' }]"
+        @click="tab = 'telemetry'"
+      >遥测大盘</button>
+      <button
+        type="button"
+        role="tab"
         :aria-selected="tab === 'settings'"
         :class="['tab', { 'is-on': tab === 'settings' }]"
         @click="tab = 'settings'"
       >安全策略</button>
     </div>
 
-    <!-- 配置 UI 是业务操作不是版式，放容器直出，一套实现覆盖所有主题/设备 -->
+    <!-- 配置 UI 与大盘是业务实现不是版式，放容器直出，一套实现覆盖所有主题/设备 -->
     <FirewallSettings v-if="tab === 'settings'" />
+    <FirewallTelemetry v-else-if="tab === 'telemetry'" />
     <!-- 监控页长什么样在主题包里（`themes/<包>/<设备>/firewall/`），容器只准备 ctx -->
     <ThemeView v-else page="firewall" :device="device" :ctx="ctx" scope="inherit" />
   </div>

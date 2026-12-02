@@ -25,6 +25,7 @@
     "admin-scaffold": "file:",
     "axios": "^1.7.9",
     "codemirror": "^6.0.2",
+    "echarts": "^6.1.0",
     "gsap": "^3.12.5",
     "lucide-vue-next": "^0.468.0",
     "pinia": "^3.0.1",

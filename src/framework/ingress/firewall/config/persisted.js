@@ -14,8 +14,13 @@
  *     的覆盖语义是刻意的），随后负责面板写入 / 落盘 / 名单同步。
  * 两者读同一个文件，值一致；app 被卸载时本文件仍能给出完整策略。
  *
+ * ── 节点信息（2026-12-02）──
+ * 同一个 `firewall_config.json` 的顶层 `serverNode` 保存防御节点定位信息，
+ * 供遥测大盘地图渲染。与 securitySettings 一样走整文件读改写，互不覆盖。
+ *
  * @author yijiu2025
  * @since 2026-11-02
+ * @since 2026-12-02 增加节点信息读写
  */
 import fs from 'node:fs';
 import { DEFAULT_SECURITY_SETTINGS } from './defaults.js';
@@ -30,13 +35,25 @@ const log = createLogger('framework.firewall.config.persisted');
 /**
  * 持久化文件路径（`data/firewall_config.json`，仓库根的运行期数据目录）
  *
- * 单一来源：app 层的 `config/config.js` 从这里 re-export，避免两处各写一份相对路径
- * （写错一层 `../` 就会静默读不到文件、回退默认策略）。
+ * 单一来源：app 层的 `config/config.js` 从这里 re-export，避免两处各写一份相对路径。
  */
 const FIREWALL_FILE = dataFile('firewall_config.json');
 
-/** 当前生效的安全策略（初值为出厂默认；加载成功后是在其上的深合并结果） */
+/** 当前生效的安全策略 */
 let settings = clone(DEFAULT_SECURITY_SETTINGS);
+
+/** 防御节点定位信息（遥测大盘地图用；管理员可在后台改） */
+const DEFAULT_SERVER_NODE = {
+  name: '核心防御节点',
+  country: '中国',
+  region: '河南',
+  city: '郑州',
+  ip: '127.0.0.1',
+  lat: 34.75,
+  lon: 113.65,
+  lastUpdate: null
+};
+let serverNode = { ...DEFAULT_SERVER_NODE };
 
 /** 深拷贝（仅处理 plain object / array；其余按值返回） */
 function clone(value) {
@@ -78,8 +95,7 @@ function deepMerge(target, source) {
 /**
  * 从磁盘加载持久化策略并注册配置读取器
  *
- * 幂等：可重复调用（app 层加载后再次调用会以文件为准重建）。
- * 文件缺失 / 解析失败都不抛错 —— 防护核心必须能带默认策略启动，只是会少掉面板配置。
+ * 幂等：可重复调用。文件缺失 / 解析失败都不抛错 —— 防护核心必须能带默认策略启动。
  *
  * @returns {boolean} 是否成功读到磁盘配置
  */
@@ -88,9 +104,11 @@ function loadPersistedSettings() {
   try {
     if (fs.existsSync(FIREWALL_FILE)) {
       const raw = JSON.parse(fs.readFileSync(FIREWALL_FILE, 'utf-8'));
+      if (raw?.serverNode && typeof raw.serverNode === 'object' && !Array.isArray(raw.serverNode)) {
+        serverNode = { ...DEFAULT_SERVER_NODE, ...raw.serverNode };
+      }
       if (raw?.securitySettings) {
         // 形状校验：属于 defense 的键写在顶层 → 剔除 + 告警一次（不迁移、不兼容）。
-        // 这类值没有任何读取点，留着只会让人以为它生效了。
         const { settings: normalized, misplaced } = dropMisplacedDefenseKeys(raw.securitySettings);
         if (misplaced.length > 0) {
           log.warn(
@@ -99,8 +117,7 @@ function loadPersistedSettings() {
               `请把它们移到 defense 下`
           );
         }
-        // 值级校验：形状对了不代表值能用（`connStaleAfterMs: 0`、`maxConn: "abc"` 这类
-        // 会直接把机制弄坏）。非法键在这里丢弃 → 合并时由默认值补回。
+        // 值级校验：形状对了不代表值能用
         const sanitized = sanitizeSecuritySettings(deepMerge(DEFAULT_SECURITY_SETTINGS, normalized));
         if (sanitized.problems.length > 0) {
           log.warn(
@@ -121,17 +138,30 @@ function loadPersistedSettings() {
   return loaded;
 }
 
+/** 读取当前生效的节点信息（副本，调用方改了不影响内存单例） */
+function getServerNode() {
+  return clone(serverNode);
+}
+
+/**
+ * 读取当前磁盘上的完整配置（settings + serverNode），供面板整文件展示
+ *
+ * 敏感地址（alert.webhookUrl 等）不在这里过滤 —— 该接口要求 FIREWALL.READ，
+ * 与 settings 接口同一权限级别。
+ */
+function readPersistedConfig() {
+  return { securitySettings: clone(settings), serverNode: clone(serverNode) };
+}
+
 /**
  * 更新安全策略并落盘（管理后台「安全策略配置」的唯一写入口）
  *
  * 🔴 三条硬约束：
  *   1. **整文件读改写**：`firewall_config.json` 还有 `serverNode` 等顶层键，不能写成只有
- *      `securitySettings` 的新文件（会把节点定位信息抹掉）；文件损坏时拒绝覆盖，避免
- *      把运维手改的其他顶层键一起冲掉。
+ *      `securitySettings` 的新文件。
  *   2. **读取点零延迟**：`settings` 是模块级单例，`registerSettingsReader` 注册的是返回它的
- *      闭包 —— 替换引用后所有 `readSecuritySettings()` 调用点立刻拿到新值，无需重启。
- *   3. **非法值不落盘**：走与加载期同一套归位 + 清洗，有问题直接抛错给 API 层报 400，
- *      不写「看着成功、重启回退默认」的坏配置。
+ *      闭包 —— 替换引用后所有 `readSecuritySettings()` 调用点立刻拿到新值。
+ *   3. **非法值不落盘**：走与加载期同一套归位 + 清洗，有问题直接抛错给 API 层报 400。
  *
  * @param {object} patch 请求体（`defense` 子对象，或忘套 defense 时摊在顶层的 defense 键）
  * @returns {{value: object, misplaced: string[]}} 生效配置与被归位的错位键
@@ -142,13 +172,11 @@ function updatePersistedSettings(patch) {
     throw new TypeError('配置必须是对象');
   }
 
-  // 内存里的生效配置作为底：面板是「读全量 → 改几项 → 提交全量」，补丁覆盖对应键
   const merged = deepMerge(settings, normalized.value);
   const cleaned = sanitizeSecuritySettings(merged);
   if (cleaned.problems.length > 0) {
     throw new Error(`配置不合法：${cleaned.problems.map(p => `${p.key}（${p.message}）`).join('；')}`);
   }
-  // 与加载期同一口径：清洗后再用默认值补齐被丢弃的非法键
   const next = deepMerge(DEFAULT_SECURITY_SETTINGS, cleaned.value);
 
   let raw = {};
@@ -164,9 +192,70 @@ function updatePersistedSettings(patch) {
   ensureDataDir();
   fs.writeFileSync(FIREWALL_FILE, `${JSON.stringify(output, null, 2)}\n`, 'utf-8');
 
-  // 替换单例引用：读取器闭包返回变量当前值，防护管道下一帧即按新策略运行
   settings = next;
   return { value: settings, misplaced: normalized.misplaced };
 }
 
-export { FIREWALL_FILE, loadPersistedSettings, updatePersistedSettings };
+/**
+ * 更新节点定位信息并落盘（PATCH 语义：只合并显式传入的字段）
+ *
+ * 坐标做范围校验（lat ±90 / lon ±180），避免地图组件拿到非法坐标画到画布外。
+ * 名称/地区/城市强制字符串，防止把对象塞进去污染面板渲染。
+ *
+ * @param {object} patch 节点字段
+ * @returns {object} 更新后的节点信息
+ */
+function updateServerNodeMetadata(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new TypeError('节点信息必须是对象');
+  }
+  const allowed = ['name', 'country', 'region', 'city', 'ip', 'lat', 'lon'];
+  const next = { ...serverNode };
+  for (const key of allowed) {
+    if (!Object.hasOwn(patch, key)) continue;
+    const value = patch[key];
+    if (key === 'lat' || key === 'lon') {
+      if (value === null || value === '') {
+        next[key] = null;
+        continue;
+      }
+      const num = Number(value);
+      const limit = key === 'lat' ? 90 : 180;
+      if (!Number.isFinite(num) || Math.abs(num) > limit) {
+        throw new Error(`${key} 超出合法范围（-${limit} ~ ${limit}）`);
+      }
+      next[key] = num;
+    } else {
+      if (value !== null && typeof value !== 'string') {
+        throw new Error(`${key} 必须是字符串`);
+      }
+      next[key] = value == null ? '' : value.slice(0, 100);
+    }
+  }
+  next.lastUpdate = new Date().toISOString();
+  serverNode = next;
+
+  let raw = {};
+  if (fs.existsSync(FIREWALL_FILE)) {
+    try {
+      raw = JSON.parse(fs.readFileSync(FIREWALL_FILE, 'utf-8')) || {};
+    } catch (err) {
+      throw new Error(`读取 ${FIREWALL_FILE} 失败，已中止写入：${err.message}`, { cause: err });
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
+  }
+  const output = { ...raw, serverNode };
+  ensureDataDir();
+  fs.writeFileSync(FIREWALL_FILE, `${JSON.stringify(output, null, 2)}\n`, 'utf-8');
+  return clone(serverNode);
+}
+
+export {
+  FIREWALL_FILE,
+  DEFAULT_SERVER_NODE,
+  loadPersistedSettings,
+  updatePersistedSettings,
+  getServerNode,
+  readPersistedConfig,
+  updateServerNodeMetadata
+};

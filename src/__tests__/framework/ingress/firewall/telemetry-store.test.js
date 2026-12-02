@@ -25,8 +25,8 @@ process.env.FW_TRAFFIC_STATS_FILE = STATS_FILE;
 const store = await import('../../../../framework/ingress/firewall/telemetry/store.js');
 const { recordFirewallEvent } = await import('../../../../framework/ingress/firewall/telemetry-sink.js');
 
-afterAll(() => {
-  store.stopTelemetry();
+afterAll(async () => {
+  await store.stopTelemetry();
   fs.rmSync(TMP_DIR, { recursive: true, force: true });
 });
 
@@ -106,7 +106,11 @@ describe('持久化：原子写 + 重启续算', () => {
       totalRequests: 0,
       totalBlocked: 0,
       bufferedCount: 0,
-      recordLimit: store.MAX_RECORDS
+      bufferCapacity: store.MAX_RECORDS,
+      recordLimit: store.MAX_RECORDS,
+      topRegions: [],
+      topPaths: [],
+      topIps: []
     });
 
     store.hydrate();
@@ -121,5 +125,83 @@ describe('持久化：原子写 + 重启续算', () => {
     store.resetTelemetry();
     expect(() => store.hydrate()).not.toThrow();
     expect(store.getSummary().totalRequests).toBe(0);
+  });
+});
+
+describe('遥测大盘数据：分布、脱敏与清空', () => {
+  test('真实记录产出地域/路径/IP 分布，且 URL 查询串被脱敏', () => {
+    store.resetTelemetry();
+    recordFirewallEvent({
+      url: '/api/login?code=SECRET&token=ABC',
+      region: '河南',
+      city: '郑州',
+      ip: '203.0.113.21',
+      blocked: true,
+      statusCode: 403,
+      apiKey: 'login'
+    });
+    recordFirewallEvent({
+      url: '/api/login?token=XYZ',
+      region: '河南',
+      city: '郑州',
+      ip: '203.0.113.22',
+      blocked: false,
+      statusCode: 200,
+      apiKey: 'login'
+    });
+    recordFirewallEvent({
+      url: '/api/orders',
+      region: '广东',
+      city: '深圳',
+      ip: '203.0.113.23',
+      blocked: false,
+      statusCode: 200
+    });
+
+    const summary = store.getSummary();
+    expect(summary.totalRequests).toBe(3);
+    expect(summary.totalBlocked).toBe(1);
+    expect(summary.topRegions).toEqual([
+      { region: '河南-郑州', count: 2 },
+      { region: '广东-深圳', count: 1 }
+    ]);
+    expect(summary.topIps).toEqual(
+      expect.arrayContaining([
+        { ip: '203.0.113.21', count: 1 },
+        { ip: '203.0.113.22', count: 1 }
+      ])
+    );
+    expect(summary.topPaths.some(p => p.path === '/api/login' && p.count === 2 && p.apiName === 'login')).toBe(true);
+    // PII 脱敏：授权码 / token 绝不能随遥测落盘或进 Redis
+    expect(store.getRecentRecords(10).every(r => !r.url.includes('?'))).toBe(true);
+  });
+
+  test('无 Redis 时聚合读取退回本实例视图（降级不报错）', async () => {
+    const rows = await store.getRecentRecordsAggregated(3);
+    expect(rows).toHaveLength(3);
+    expect(rows.at(-1).url).toBe('/api/orders');
+    const summary = await store.getSummaryAggregated();
+    expect(summary.totalRequests).toBe(3);
+    expect(summary.topRegions).toHaveLength(2);
+  });
+
+  test('挑战统计标出数据口径 source=local，并给出可展示汇总', async () => {
+    const stats = await store.getChallengeStatsAggregated();
+    expect(stats.source).toBe('local');
+    expect(stats).toHaveProperty('issued');
+    expect(stats).toHaveProperty('successRate');
+    expect(stats).toHaveProperty('solveMs');
+  });
+
+  test('clearAll 同时清空计数、明细与三张分布表', async () => {
+    await store.clearAll();
+    const summary = store.getSummary();
+    expect(summary.totalRequests).toBe(0);
+    expect(summary.totalBlocked).toBe(0);
+    expect(summary.bufferedCount).toBe(0);
+    expect(summary.topRegions).toEqual([]);
+    expect(summary.topPaths).toEqual([]);
+    expect(summary.topIps).toEqual([]);
+    expect(store.getRecentRecords()).toHaveLength(0);
   });
 });

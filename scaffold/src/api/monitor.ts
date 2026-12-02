@@ -172,3 +172,33 @@ export function updateFirewallSettings(
 ): Promise<{ changedKeys: string[]; misplaced: string[] }> {
   return patch(`${BASE}/firewall/settings`, payload);
 }
+
+/** 最近访问记录（跨实例聚合；单实例部署等价本地明细） */
+export function firewallRecords(limit = 100): Promise<Array<Record<string, unknown>>> {
+  return get(`${BASE}/firewall/records`, { limit });
+}
+
+/** 人机挑战链路统计（签发/通过/失败原因/耗时分位） */
+export function firewallChallenge(): Promise<Record<string, unknown>> {
+  return get(`${BASE}/firewall/challenge`);
+}
+
+/** 防御节点定位信息（遥测大盘地图锚点） */
+export function firewallNode(): Promise<Record<string, unknown>> {
+  return get(`${BASE}/firewall/node`);
+}
+
+/** 更新防御节点定位（PATCH 语义，只传要改的字段） */
+export function updateFirewallNode(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return patch(`${BASE}/firewall/node`, payload);
+}
+
+/** 导出防火墙数据（blocks / whitelist / records） */
+export function exportFirewallData(type: 'blocks' | 'whitelist' | 'records', limit = 500): Promise<void> {
+  return download(`${BASE}/firewall/export`, `firewall-${type}.csv`, { type, limit });
+}
+
+/** 清空遥测统计（高危操作，要求 admin:firewall:write） */
+export function clearFirewallTelemetry(): Promise<null> {
+  return post(`${BASE}/firewall/clear`);
+}
