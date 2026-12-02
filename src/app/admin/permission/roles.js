@@ -48,7 +48,9 @@ const VIEWER_READ_ACTIONS = [
   ADMIN_PERMISSIONS.SYSTEM.LOG,
   // 应用清单（「应用管理」页）也是只读页：漏了它，观察者账号点进去会被踢到 /no-access
   ADMIN_PERMISSIONS.APP.READ,
-  ADMIN_PERMISSIONS.FIREWALL.READ
+  ADMIN_PERMISSIONS.FIREWALL.READ,
+  // 全屏安全大屏同样是只读展示页（独立权限码）：观察者是全站只读，漏了会点不进去
+  ADMIN_PERMISSIONS.FIREWALL.WALL
 ];
 
 defineRoles([

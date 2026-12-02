@@ -95,7 +95,8 @@ async function registerConsoleFirewallRoutes(fastify) {
     method: 'GET',
     url: '/firewall/summary',
     requireLogin: true,
-    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    // 普通监控页用 READ，全屏大屏用独立 WALL；两者都可读这份汇总
+    requirePermission: { any: [ADMIN_PERMISSIONS.FIREWALL.READ, ADMIN_PERMISSIONS.FIREWALL.WALL] },
     handler: withFail(async (request, reply) => {
       return reply.result.success('获取成功', await getSummaryAggregated());
     })
@@ -107,7 +108,7 @@ async function registerConsoleFirewallRoutes(fastify) {
     method: 'GET',
     url: '/firewall/records',
     requireLogin: true,
-    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    requirePermission: { any: [ADMIN_PERMISSIONS.FIREWALL.READ, ADMIN_PERMISSIONS.FIREWALL.WALL] },
     schema: {
       querystring: {
         type: 'object',
@@ -126,7 +127,7 @@ async function registerConsoleFirewallRoutes(fastify) {
     method: 'GET',
     url: '/firewall/challenge',
     requireLogin: true,
-    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    requirePermission: { any: [ADMIN_PERMISSIONS.FIREWALL.READ, ADMIN_PERMISSIONS.FIREWALL.WALL] },
     handler: withFail(async (request, reply) => {
       return reply.result.success('获取成功', await getChallengeStatsAggregated());
     })
@@ -180,7 +181,7 @@ async function registerConsoleFirewallRoutes(fastify) {
     method: 'GET',
     url: '/firewall/node',
     requireLogin: true,
-    requirePermission: ADMIN_PERMISSIONS.FIREWALL.READ,
+    requirePermission: { any: [ADMIN_PERMISSIONS.FIREWALL.READ, ADMIN_PERMISSIONS.FIREWALL.WALL] },
     handler: withFail(async (request, reply) => {
       return reply.result.success('获取成功', getServerNode());
     })

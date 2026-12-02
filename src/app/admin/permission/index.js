@@ -130,6 +130,8 @@ const ADMIN_PERMISSIONS = createPermissionRegistry('admin', '管理后台', {
   // 防火墙监控与安全策略
   FIREWALL: {
     READ: { code: 'admin:firewall:read', label: '查看防火墙', type: 'read' },
+    // 全屏安全大屏是独立展示页：需要单独授权，不能因为能看普通监控就自动能开大屏
+    WALL: { code: 'admin:firewall:wall', label: '查看防火墙安全大屏', type: 'read' },
     // 配置写入 = 能关掉整道防护（enableFirewall=false 是整机旁路），按高危操作对待
     WRITE: { code: 'admin:firewall:write', label: '配置防火墙（可关闭防护）', type: 'high_risk' },
     ALL: { code: 'admin:firewall:*', label: '防火墙管理通配', type: 'wildcard' }

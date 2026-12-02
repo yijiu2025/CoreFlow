@@ -182,11 +182,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '防火墙监控', permission: 'admin:firewall:read' }
       },
       {
-        // 1:1 复刻旧独立前端的全屏安全大屏：组件内部 fixed 覆盖视口，仅从遥测大盘入口打开
+        // 1:1 复刻旧独立前端的全屏安全大屏：组件内部 fixed 覆盖视口，仅从遥测大盘入口打开。
+        // 🔴 独立权限码 admin:firewall:wall：不能因为能看普通监控就自动能开大屏。
         path: 'monitor/firewall-wall',
         name: 'monitor-firewall-wall',
         component: () => import('@/views/monitor/FirewallWall.vue'),
-        meta: { title: '防火墙安全大屏', permission: 'admin:firewall:read' }
+        meta: { title: '防火墙安全大屏', permission: 'admin:firewall:wall' }
       },
       {
         // 个人设置：只改自己的界面偏好，不挂权限码 —— 任何登录用户都该能改自己的主题色

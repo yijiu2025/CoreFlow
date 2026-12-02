@@ -61,6 +61,7 @@ interface FireRecord {
 const auth = useAuthStore();
 const confirmDialog = useConfirmStore();
 const canWrite = computed(() => auth.hasPermission('admin:firewall:write'));
+const canWall = computed(() => auth.hasPermission('admin:firewall:wall'));
 
 const summary = ref<Summary>({});
 const records = ref<FireRecord[]>([]);
@@ -84,6 +85,60 @@ const mapEl = ref<HTMLElement | null>(null);
 let chart: any = null;
 let chartReady = false;
 let userRoamed = false;
+/** 防御节点在地图上的屏幕像素坐标（HTML overlay 涟漪标记，与全屏大屏一致） */
+const nodePixel = ref<[number, number] | null>(null);
+
+/** 中国省份：与 GeoJSON feature.properties.name 完全一致才高亮 */
+const CHINA_PROVINCES = [
+  '北京市', '天津市', '河北省', '山西省', '内蒙古自治区', '辽宁省', '吉林省', '黑龙江省',
+  '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省',
+  '湖北省', '湖南省', '广东省', '广西壮族自治区', '海南省', '重庆市', '四川省', '贵州省',
+  '云南省', '西藏自治区', '陕西省', '甘肃省', '青海省', '宁夏回族自治区',
+  '新疆维吾尔自治区', '台湾省', '香港特别行政区', '澳门特别行政区'
+];
+
+/**
+ * 中国省份高亮样式（暗色用青色渐变，亮色用靛蓝渐变）
+ *
+ * 🔴 暗色下底图必须靠这组高亮 + 更亮的边框才能看清，否则整张地图融进背景。
+ */
+function highlightRegions(): any[] {
+  const names = [...CHINA_PROVINCES];
+  const country = String(node.value?.country || '');
+  if (country && country !== '中国') {
+    const map: Record<string, string> = {
+      日本: 'Japan', 美国: 'United States', 德国: 'Germany', 俄罗斯: 'Russia',
+      英国: 'United Kingdom', 法国: 'France', 新加坡: 'Singapore'
+    };
+    names.push(map[country] || country);
+  }
+  return names.map(name => ({
+    name,
+    itemStyle: {
+      areaColor: {
+        type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+        colorStops: dark
+          ? [{ offset: 0, color: 'rgba(6,182,212,.28)' }, { offset: 1, color: 'rgba(6,182,212,.08)' }]
+          : [{ offset: 0, color: 'rgba(99,102,241,.28)' }, { offset: 1, color: 'rgba(165,180,252,.12)' }]
+      },
+      borderColor: dark ? 'rgba(34,211,238,.65)' : 'rgba(79,70,229,.6)',
+      borderWidth: 1.5,
+      shadowBlur: 18,
+      shadowColor: dark ? 'rgba(6,182,212,.4)' : 'rgba(79,70,229,.2)'
+    }
+  }));
+}
+
+/** 把防御节点经纬度换算成屏幕像素，驱动 HTML 涟漪标记 */
+function updateNodePixel(): void {
+  if (!chart || !chartReady || !node.value || !Object.keys(node.value).length) return;
+  try {
+    const px = chart.convertToPixel('geo', nodeCoord());
+    if (px && !Number.isNaN(px[0]) && !Number.isNaN(px[1])) nodePixel.value = [px[0], px[1]];
+  } catch {
+    // 图表未就绪时 convertToPixel 可能抛错，忽略
+  }
+}
 
 function num(value: unknown): string {
   return typeof value === 'number' ? value.toLocaleString('zh-CN') : '—';
@@ -116,6 +171,13 @@ function rankWidth(count: number): number {
   return Math.max(3, Math.round(((Number(count) || 0) / max) * 100));
 }
 
+/** 路径简化（与全屏大屏 PathList 一致）：去掉 /api/v1 前缀，空路径显示 / */
+function simplifyPath(path?: string): string {
+  if (!path) return '---';
+  const p = String(path).replace(/^\/api\/v1/, '');
+  return p === '' ? '/' : p;
+}
+
 /** 地域字符串（如「河南-郑州」）→ 经纬度；节点有显式坐标时优先用坐标 */
 function coordOf(value?: string, lat?: unknown, lon?: unknown): [number, number] {
   const la = Number(lat);
@@ -133,6 +195,21 @@ function nodeCoord(): [number, number] {
 
 function syncDark(): void {
   dark = document.documentElement.classList.contains('dark');
+  // 主题切换时同步刷新地图配色，否则暗色下底图仍是亮色配置（或反之）
+  if (chart && chartReady) {
+    chart.setOption({
+      geo: {
+        itemStyle: {
+          areaColor: dark ? 'rgba(30,41,59,.85)' : 'rgba(240,244,248,.75)',
+          borderColor: dark ? 'rgba(148,163,184,.35)' : 'rgba(148,163,184,.4)'
+        },
+        emphasis: { itemStyle: { borderColor: dark ? '#22d3ee' : '#4f46e5' } },
+        regions: highlightRegions()
+      },
+      series: [{ name: '轨迹', effect: { color: dark ? '#22d3ee' : '#4f46e5' } }]
+    });
+    setTimeout(updateNodePixel, 50);
+  }
 }
 
 /** 地图底图 + 节点涟漪 + 攻击轨迹线 */
@@ -156,15 +233,23 @@ async function initMap(): Promise<void> {
       geo: {
         map: 'firewall-world',
         roam: true,
-        zoom: 1.15,
+        zoom: 1.2,
         center: nodeCoord(),
         label: { show: false },
         itemStyle: {
-          areaColor: dark ? 'rgba(15,23,42,.55)' : 'rgba(240,244,248,.7)',
-          borderColor: dark ? 'rgba(255,255,255,.08)' : 'rgba(148,163,184,.35)',
+          // 暗色下底图必须够亮：原 rgba(15,23,42,.55) 与深色面板融在一起，几乎看不见
+          areaColor: dark ? 'rgba(30,41,59,.85)' : 'rgba(240,244,248,.75)',
+          borderColor: dark ? 'rgba(148,163,184,.35)' : 'rgba(148,163,184,.4)',
           borderWidth: 1
         },
-        emphasis: { itemStyle: { areaColor: dark ? '#0f172a' : '#eef2ff' } }
+        emphasis: {
+          itemStyle: {
+            areaColor: dark ? '#0f172a' : '#eef2ff',
+            borderColor: dark ? '#22d3ee' : '#4f46e5',
+            borderWidth: 2
+          }
+        },
+        regions: highlightRegions()
       },
       series: [
         {
@@ -180,7 +265,7 @@ async function initMap(): Promise<void> {
             symbolSize: 4,
             loop: false
           },
-          lineStyle: { width: 1, opacity: 0.15, curveness: 0.3 },
+          lineStyle: { width: 1, opacity: 0.25, curveness: 0.3 },
           silent: true,
           data: []
         }
@@ -188,7 +273,10 @@ async function initMap(): Promise<void> {
     });
     chart.on('georoam', () => {
       userRoamed = true;
+      updateNodePixel();
     });
+    chart.on('finished', updateNodePixel);
+    setTimeout(updateNodePixel, 150);
   } catch (err) {
     // 地图是增强展示：加载失败不影响其余遥测数据
     errorMessage.value = `地图加载失败：${err instanceof Error ? err.message : '未知错误'}`;
@@ -213,6 +301,7 @@ function refreshLines(): void {
 
 function resizeMap(): void {
   chart?.resize();
+  setTimeout(updateNodePixel, 50);
 }
 
 /** 拉取遥测数据（summary / records / challenge） */
@@ -273,7 +362,9 @@ async function saveNode(): Promise<void> {
     }
     node.value = (await updateFirewallNode(payload)) ?? {};
     showNodeDialog.value = false;
-    if (chart && chartReady) chart.setOption({ geo: { center: nodeCoord() } });
+    userRoamed = false;
+    if (chart && chartReady) chart.setOption({ geo: { center: nodeCoord(), regions: highlightRegions() } });
+    updateNodePixel();
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '保存失败';
   } finally {
@@ -308,7 +399,8 @@ async function exportData(): Promise<void> {
 watch(autoRefresh, startAutoRefresh);
 watch(showTrajectory, refreshLines);
 watch(node, () => {
-  if (chart && chartReady && !userRoamed) chart.setOption({ geo: { center: nodeCoord() } });
+  if (chart && chartReady && !userRoamed) chart.setOption({ geo: { center: nodeCoord(), regions: highlightRegions() } });
+  updateNodePixel();
 });
 
 onMounted(async () => {
@@ -349,7 +441,7 @@ onUnmounted(() => {
           <option value="whitelist">白名单</option>
           <option value="records">访问记录</option>
         </select>
-        <button type="button" class="fw-btn fw-btn--primary" @click="openWall">全屏大屏 ↗</button>
+        <button v-if="canWall" type="button" class="fw-btn fw-btn--primary" @click="openWall">全屏大屏 ↗</button>
         <button type="button" class="fw-btn" @click="exportData">导出</button>
         <button v-if="canWrite" type="button" class="fw-btn" @click="openNodeDialog">节点设置</button>
         <button v-if="canWrite" type="button" class="fw-btn fw-btn--danger" @click="clearStats">清空统计</button>
@@ -383,7 +475,22 @@ onUnmounted(() => {
           <span>攻击来源分布</span>
           <span class="fw-card__meta">{{ node.region || '—' }} · {{ node.ip || '—' }}</span>
         </div>
-        <div ref="mapEl" class="fw-map"></div>
+        <div class="fw-map-wrap">
+          <div ref="mapEl" class="fw-map"></div>
+          <!-- 背景光晕 + 防御节点涟漪（与全屏大屏一致，绕开 ECharts 多 canvas 同步） -->
+          <div class="fw-map-glow"></div>
+          <div v-if="nodePixel" class="fw-map-node" :style="{ transform: `translate(${nodePixel[0]}px, ${nodePixel[1]}px)` }">
+            <div class="fw-map-node__core">
+              <i class="fw-map-node__ripple"></i>
+              <i class="fw-map-node__ripple fw-map-node__ripple--delay"></i>
+              <i class="fw-map-node__dot"></i>
+            </div>
+            <div class="fw-map-node__label">
+              <span class="fw-map-node__code">{{ String(node.name || 'CORE') }}</span>
+              <span>{{ String(node.country || '未知') }} · {{ String(node.region || '未知') }}</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="fw-card fw-log-card">
@@ -417,12 +524,20 @@ onUnmounted(() => {
       </div>
       <div class="fw-card fw-rank">
         <div class="fw-card__head">高频路径</div>
-        <div class="fw-rank__body">
+        <div class="fw-rank__body fw-rank__body--path">
           <div v-if="!(summary.topPaths || []).length" class="fw-empty">暂无数据</div>
-          <div v-for="(item, i) in summary.topPaths || []" :key="`p-${i}`" class="fw-rank__row">
-            <span class="fw-rank__name" :title="item.path">{{ item.path }}</span>
+          <div v-for="(item, i) in summary.topPaths || []" :key="`p-${i}`" class="fw-path-card">
+            <div class="fw-path-card__line">
+              <div class="fw-path-card__info">
+                <span class="fw-path-card__label">
+                  接口
+                  <em v-if="item.apiName">{{ item.apiName }}</em>
+                </span>
+                <b :title="String(item.path || '')">{{ simplifyPath(item.path) }}</b>
+              </div>
+              <div class="fw-path-card__hits"><span>次数</span><b>{{ item.count }}</b></div>
+            </div>
             <span class="fw-rank__bar"><i :style="{ width: `${rankWidth(item.count)}%` }"></i></span>
-            <span class="fw-rank__count">{{ item.count }}</span>
           </div>
         </div>
       </div>
@@ -611,12 +726,98 @@ onUnmounted(() => {
   grid-template-columns: minmax(0, 1fr) 360px;
   gap: 12px;
 }
+.fw-map-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
 .fw-map {
-  height: 400px;
+  height: 100%;
   width: 100%;
 }
 .fw-map-card {
   height: 440px;
+  display: flex;
+  flex-direction: column;
+}
+.fw-map-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.09), transparent 70%);
+}
+.fw-map-node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.fw-map-node__core {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  transform: translate(-50%, -50%);
+}
+.fw-map-node__ripple {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid #fbbf24;
+  transform: translate(-50%, -50%) scale(0.3);
+  animation: fw-node-ripple 2.4s ease-out infinite;
+  opacity: 0;
+}
+.fw-map-node__ripple--delay {
+  animation-delay: 1.2s;
+}
+@keyframes fw-node-ripple {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0.8; }
+  100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; }
+}
+.fw-map-node__dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fbbf24;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 14px #fbbf24, 0 0 28px rgba(251, 191, 36, 0.6);
+}
+.fw-map-node__label {
+  position: absolute;
+  left: 24px;
+  top: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(79, 70, 229, 0.35);
+  background: rgba(255, 255, 255, 0.92);
+  color: #4f46e5;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
+}
+:global(.dark) .fw-map-node__label {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(34, 211, 238, 0.45);
+  color: #22d3ee;
+  box-shadow: 0 0 20px rgba(6, 182, 212, 0.15);
+}
+.fw-map-node__code {
+  opacity: 0.55;
+  margin-right: 6px;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .fw-log-card {
   display: flex;
@@ -701,6 +902,77 @@ onUnmounted(() => {
   height: 100%;
   border-radius: 4px;
   background: var(--mauth-accent, #6366f1);
+}
+.fw-rank__body--path {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fw-path-card {
+  border: 1px solid var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+  background: var(--mauth-surface, transparent);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.fw-path-card__line {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.fw-path-card__info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fw-path-card__label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.65;
+}
+.fw-path-card__label em {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 8px;
+  font-style: normal;
+  font-family: ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0;
+  background: var(--mauth-border-soft, rgba(127, 127, 127, 0.18));
+}
+.fw-path-card__info b {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fw-path-card__hits {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.fw-path-card__hits span {
+  font-size: 9px;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+.fw-path-card__hits b {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--mauth-accent, #6366f1);
 }
 .fw-rank__count {
   text-align: right;
@@ -788,9 +1060,6 @@ onUnmounted(() => {
   .fw-main,
   .fw-bottom {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .fw-map {
-    height: 280px;
   }
   .fw-map-card,
   .fw-log-card {

@@ -509,20 +509,24 @@ onUnmounted(() => {
         </div>
         <div class="fw-wall__header-stats">
           <div class="fw-wall__hstat">
-            <span>总请求</span>
-            <strong>{{ num(summary.totalRequests) }}</strong>
+            <span class="fw-wall__hstat-label"><Activity :size="12" />总请求</span>
+            <strong class="fw-wall__hstat-value">{{ num(summary.totalRequests) }}</strong>
+            <small class="fw-wall__hstat-unit">REQUESTS</small>
           </div>
           <div class="fw-wall__hstat fw-wall__hstat--danger">
-            <span>已拦截</span>
-            <strong>{{ num(summary.totalBlocked) }}</strong>
+            <span class="fw-wall__hstat-label"><ShieldAlert :size="12" />已拦截</span>
+            <strong class="fw-wall__hstat-value">{{ num(summary.totalBlocked) }}</strong>
+            <small class="fw-wall__hstat-unit">BLOCKED</small>
           </div>
           <div class="fw-wall__hstat">
-            <span>拦截率</span>
-            <strong>{{ blockRate() }}%</strong>
+            <span class="fw-wall__hstat-label"><Activity :size="12" />拦截率</span>
+            <strong class="fw-wall__hstat-value">{{ blockRate() }}<em>%</em></strong>
+            <small class="fw-wall__hstat-unit">BLOCK RATE</small>
           </div>
           <div class="fw-wall__hstat">
-            <span>挑战通过</span>
-            <strong>{{ challengeRate() }}</strong>
+            <span class="fw-wall__hstat-label"><ShieldAlert :size="12" />挑战通过</span>
+            <strong class="fw-wall__hstat-value">{{ challengeRate() }}</strong>
+            <small class="fw-wall__hstat-unit">CHALLENGE PASS</small>
           </div>
         </div>
         <div class="fw-wall__header-actions">
@@ -785,7 +789,7 @@ onUnmounted(() => {
 }
 .fw-wall__header {
   pointer-events: auto; display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; padding: 12px 18px; border-radius: 20px; flex-shrink: 0;
+  gap: 16px; padding: 10px 18px; border-radius: 20px; flex-shrink: 0;
   backdrop-filter: blur(20px); box-shadow: 0 25px 50px -20px rgba(0, 0, 0, 0.25);
   background: var(--fw-card-bg); border: 1px solid var(--fw-card-border);
   transition: background 0.5s, border-color 0.5s;
@@ -798,11 +802,38 @@ onUnmounted(() => {
 .fw-wall__brand-text { display: flex; flex-direction: column; gap: 2px; }
 .fw-wall__brand-text strong { font-size: 15px; letter-spacing: 0.02em; }
 .fw-wall__brand-text span { font-size: 8px; letter-spacing: 0.18em; color: var(--fw-slate-400); text-transform: uppercase; }
-.fw-wall__header-stats { display: flex; align-items: center; gap: 28px; }
-.fw-wall__hstat { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.fw-wall__hstat span { font-size: 9px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--fw-slate-400); }
-.fw-wall__hstat strong { font-size: 18px; font-variant-numeric: tabular-nums; }
-.fw-wall__hstat--danger strong { color: #ef4444; }
+.fw-wall__header-stats { display: flex; align-items: stretch; gap: 0; }
+.fw-wall__hstat {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; padding: 2px 22px; position: relative; min-width: 112px;
+}
+.fw-wall__hstat + .fw-wall__hstat::before {
+  content: ''; position: absolute; left: 0; top: 12%; bottom: 12%;
+  width: 1px; background: var(--fw-card-border);
+}
+.fw-wall__hstat-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.15em; color: var(--fw-slate-400);
+}
+.fw-wall__hstat-value {
+  font-size: 32px; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, var(--fw-text), var(--fw-slate-500));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 18px rgba(148, 163, 184, 0.25));
+}
+.fw-wall__hstat-value em { font-size: 16px; font-style: normal; margin-left: 2px; opacity: 0.75; }
+.fw-wall__hstat-unit {
+  font-size: 8px; letter-spacing: 0.18em; color: var(--fw-slate-400); opacity: 0.7;
+}
+.fw-wall__hstat--danger .fw-wall__hstat-label { color: #f87171; }
+.fw-wall__hstat--danger .fw-wall__hstat-value {
+  background: linear-gradient(180deg, #fca5a5, #ef4444);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 0 20px rgba(239, 68, 68, 0.45));
+}
 .fw-wall__header-actions { display: flex; align-items: center; gap: 8px; min-width: 260px; justify-content: flex-end; }
 .fw-wall__live { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--fw-slate-500); }
 .fw-wall__live i { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; animation: fwPulse 1.5s ease-in-out infinite; }
@@ -982,9 +1013,15 @@ onUnmounted(() => {
 
 /* 自适应：窄屏折叠左右卡片 */
 @media (max-width: 1200px) {
-  .fw-wall__header-stats { gap: 14px; }
   .fw-wall__left { width: 320px; }
   .fw-wall__right { width: 300px; }
+  .fw-wall__hstat { padding: 2px 14px; min-width: auto; }
+  .fw-wall__hstat-value { font-size: 25px; }
+}
+@media (max-width: 900px) {
+  .fw-wall__hstat { padding: 2px 9px; }
+  .fw-wall__hstat-value { font-size: 20px; }
+  .fw-wall__hstat-unit { display: none; }
 }
 @media (max-width: 900px) {
   .fw-wall__left { width: 260px; }

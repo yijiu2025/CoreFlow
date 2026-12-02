@@ -11,6 +11,13 @@ import { describe, test, expect } from '@jest/globals';
 import registerConsoleFirewallRoutes, { csvCell, toCsv } from '../../api/admin/v1/firewall.js';
 import { ADMIN_PERMISSIONS } from '../../app/admin/permission/index.js';
 
+import { readFileSync } from 'node:fs';
+
+const SOURCE = readFileSync(new URL('../../api/admin/v1/firewall.js', import.meta.url), 'utf8');
+/** 按 registerSecureRoute 切块，块内含路由 name，便于断言单条路由的权限口径 */
+const blocks = SOURCE.split('registerSecureRoute(fastify, {').slice(1);
+const blockOf = name => blocks.find(block => block.includes(`name: '${name}'`)) || '';
+
 describe('防火墙遥测 API 契约', () => {
   test('CSV 单元格中和公式注入（= / + / - / @ 开头）', () => {
     expect(csvCell('=1+1')).toBe(`"'=1+1"`);
@@ -34,5 +41,24 @@ describe('防火墙遥测 API 契约', () => {
     expect(ADMIN_PERMISSIONS.FIREWALL.READ).toBe('admin:firewall:read');
     expect(ADMIN_PERMISSIONS.FIREWALL.WRITE).toBe('admin:firewall:write');
     expect(ADMIN_PERMISSIONS.FIREWALL.ALL).toBe('admin:firewall:*');
+    expect(ADMIN_PERMISSIONS.FIREWALL.WALL).toBe('admin:firewall:wall');
+  });
+
+  test('大屏依赖的四个只读接口 READ / WALL 双放行，写接口仍只认 WRITE', () => {
+    for (const name of [
+      'adminFirewallSummary',
+      'adminFirewallRecords',
+      'adminFirewallChallenge',
+      'adminFirewallNode'
+    ]) {
+      const block = blockOf(name);
+      expect(block).not.toBe('');
+      expect(block).toContain('requirePermission');
+      expect(block).toContain('{ any: [ADMIN_PERMISSIONS.FIREWALL.READ, ADMIN_PERMISSIONS.FIREWALL.WALL] }');
+    }
+    // 节点写入是高危操作，不能被只读的大屏码放行
+    const writeBlock = blockOf('adminFirewallNodeUpdate');
+    expect(writeBlock).toContain('ADMIN_PERMISSIONS.FIREWALL.WRITE');
+    expect(writeBlock).not.toContain('FIREWALL.WALL');
   });
 });
