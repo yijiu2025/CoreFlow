@@ -6,15 +6,16 @@
   "description": "通用后台脚手架（Vue 3 + Vite + skinsuite 主题 + 珍珠玻璃视觉）",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && npm run check:sfc && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "typecheck": "vue-tsc --noEmit && npm run check:sfc && npm run check:tokens && npm run check:color && npm run check:accent && npm run check:table && npm run check:modal",
+    "typecheck": "vue-tsc --noEmit && npm run check:sfc && npm run check:tokens && npm run check:color && npm run check:accent && npm run check:table && npm run check:modal && npm run check:styles",
     "check:tokens": "node scripts/check-token-manifest.mjs",
     "check:color": "node scripts/check-color.mjs",
     "check:sfc": "node scripts/check-sfc-components.mjs src",
     "check:accent": "node scripts/check-accent-tokens.mjs",
     "check:table": "node scripts/check-table-columns.mjs",
-    "check:modal": "node scripts/check-modal-widths.mjs"
+    "check:modal": "node scripts/check-modal-widths.mjs",
+    "check:styles": "node scripts/check-styles.mjs"
   },
   "dependencies": {
     "@codemirror/lang-html": "^6.4.12",

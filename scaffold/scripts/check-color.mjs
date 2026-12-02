@@ -10,8 +10,12 @@
  *
  * 用法：node scripts/check-color.mjs
  */
+import { readFileSync } from 'node:fs';
 import { contrastRatio, deriveAccent, normalizeHex, toPickerHex, withOriginalAlpha } from '../src/theme/color.ts';
 import { isValidOverride, normalizeOverrides } from '../src/theme/overrides.ts';
+
+/** 与 `theme/color.ts` 的 `MIN_CONTRAST` 保持一致（主色当文字色的 WCAG AA 正文线） */
+const MIN_CONTRAST = 4.5;
 
 let failed = 0;
 let total = 0;
@@ -39,16 +43,16 @@ check(normalizeHex('red') === null, '颜色关键字应拒绝（只收 hex）');
 const light = deriveAccent('#ffe066', 'light');
 check(light !== null, '浅黄应能派生');
 check(
-  light && contrastRatio(light.primary, '#ffffff') >= 4.4,
-  `浅色下主色对白底应 ≥ 4.4（实际 ${light && contrastRatio(light.primary, '#ffffff').toFixed(2)}）`
+  light && contrastRatio(light.primary, '#ffffff') >= MIN_CONTRAST,
+  `浅色下主色对白底应 ≥ ${MIN_CONTRAST}（实际 ${light && contrastRatio(light.primary, '#ffffff').toFixed(2)}）`
 );
 check(light && light.tint === '#ffe066', 'tint 应保留原色（大面积浅底用鲜色）');
 check(light && light.adjusted === true, '浅黄应被标记为"已调整"');
 
 const dark = deriveAccent('#ffe066', 'dark');
 check(
-  dark && contrastRatio(dark.primary, '#161a1d') >= 4.4,
-  `深色下主色对暗底应 ≥ 4.4（实际 ${dark && contrastRatio(dark.primary, '#161a1d').toFixed(2)}）`
+  dark && contrastRatio(dark.primary, '#161a1d') >= MIN_CONTRAST,
+  `深色下主色对暗底应 ≥ ${MIN_CONTRAST}（实际 ${dark && contrastRatio(dark.primary, '#161a1d').toFixed(2)}）`
 );
 check(dark && dark.onPrimary === '#101418', '亮主色上的字应是深墨（白字只有 1.3:1）');
 
@@ -94,6 +98,39 @@ const clean = normalizeOverrides({
 check(Object.keys(clean).length === 2, `脏数据应被过滤（实际 ${Object.keys(clean).join(',')}）`);
 check(clean['--mauth-panel-bg'] === '#ff0000', '合法项应保留');
 check(normalizeOverrides(null) && Object.keys(normalizeOverrides(null)).length === 0, 'null 应归一成空表');
+
+/* ── ⑤ 预设主色对比度（默认只报告，不擅自改预设） ─────────── */
+/*
+ * `accent.ts` 里有 8 支手调预设，它们的 `primary` 也要能当**文字色**（链接、选中文字）。
+ * 之前这道关卡只查 `deriveAccent` 的现场派生值，预设表是另一套静态值，从未被查过 ——
+ * 实测「微信绿」`#0b8f45` 只有 4.18:1，低于 4.5 却一路绿灯。
+ *
+ * 为什么读源码而不是 `import { ACCENTS }`：`accent.ts` 用了无扩展名的相对导入
+ * (`from './color'`)，Node 的类型剥离加载不了（同目录的 `accent-tokens.ts` 特意不 import
+ * 就是因为这条限制）。这里沿用 `check-token-manifest.mjs` 的源码正则反查办法。
+ *
+ * 🔴 默认**只报告、不拦截**：改预设色会改变视觉，决策权留给主理人。
+ *    设置 `ENFORCE_ACCENT_CONTRAST=1` 可把本报告转成硬性失败。
+ */
+const ACCENT_SOURCE = readFileSync(new URL('../src/theme/accent.ts', import.meta.url), 'utf8');
+const presetIds = [...ACCENT_SOURCE.matchAll(/id:[ \t]*'([^']+)'/g)].map(m => m[1]);
+const presetPrimaries = [...ACCENT_SOURCE.matchAll(/primary:[ \t]*'([^']*)'/g)].map(m => m[1]);
+const enforcePreset = process.env.ENFORCE_ACCENT_CONTRAST === '1';
+const lowPresets = [];
+for (let i = 0; i < presetIds.length; i += 1) {
+  const hex = normalizeHex(presetPrimaries[i] ?? '');
+  if (!hex) continue; // `auto` 预设继承配色，没有自己的主色
+  const ratio = contrastRatio(hex, '#ffffff');
+  if (ratio >= MIN_CONTRAST) continue;
+  lowPresets.push(`${presetIds[i]} ${hex} = ${ratio.toFixed(2)}:1`);
+}
+if (lowPresets.length) {
+  const message = `预设主色对白底 < ${MIN_CONTRAST}：${lowPresets.join('，')}`;
+  if (enforcePreset) check(false, message);
+  else console.warn(`  ⚠ 报告（未拦截，ENFORCE_ACCENT_CONTRAST=1 可转失败）：${message}`);
+} else {
+  console.log(`OK · 预设主色对比度全部 ≥ ${MIN_CONTRAST}（${presetIds.length} 支）`);
+}
 
 if (failed === 0) {
   console.log(`OK · 颜色派生与覆盖校验 ${total} 项通过`);
