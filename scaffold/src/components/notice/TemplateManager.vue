@@ -413,7 +413,7 @@ defineExpose({ refresh: refreshList });
   background: transparent; color: var(--mauth-text-faint); cursor: pointer;
 }
 .tmpl-search__clear:hover {
-  color: var(--mauth-text-strong);
+  color: var(--mauth-text);
   background: color-mix(in srgb, var(--mauth-border) 45%, transparent);
 }
 

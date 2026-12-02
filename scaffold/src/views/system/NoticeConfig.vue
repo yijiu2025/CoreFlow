@@ -6792,7 +6792,7 @@ onMounted(async () => {
   color: var(--mauth-text-mid); font-size: 11.5px; line-height: 1.55;
 }
 .notice-log-warning svg { flex: none; margin-top: 2px; color: var(--mauth-warning, #996600); }
-.notice-log-warning strong { color: var(--mauth-text-strong); font-weight: 600; }
+.notice-log-warning strong { color: var(--mauth-text); font-weight: 600; }
 .mg-stats .notice-stat {
   border: 1px solid color-mix(in srgb, #fff 52%, var(--mauth-border));
   background: color-mix(in srgb, var(--mauth-surface) 76%, transparent);

@@ -714,7 +714,7 @@ function rangeOf(key: string): { min: number; max: number; step: number } {
 
 /* 没有静态值 = 默认由表达式现算（如登录脉搏卡跟着主色走） */
 .tok__val--inherit {
-  font-family: var(--font-sans);
+  font-family: inherit;
   font-style: italic;
   opacity: 0.8;
 }
