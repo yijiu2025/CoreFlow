@@ -34,7 +34,7 @@ import {
   ShieldAlert,
   WifiOff
 } from 'lucide-vue-next';
-import { chinaGeoCoordMap, globalGeoCoordMap } from '@/utils/firewall-geo';
+import { chinaGeoCoordMap, globalGeoCoordMap, sourceCoordOf } from '@/utils/firewall-geo';
 import worldUrl from '@/assets/maps/world.json?url';
 import chinaUrl from '@/assets/maps/china_full.json?url';
 import { useAuthStore } from '@/stores/auth';
@@ -314,10 +314,9 @@ function startBatchProcessor(): void {
       const color = event.blocked ? '#ef4444' : isDark.value ? '#ffffff' : '#4f46e5';
       filtered.push({
         timestamp: now,
-        // 🔴 传整个 event（含后端上报的 lat/lon）而不是 region 字符串：
-        //    region 是 GeoIP 英文/拼音代码（GD/BJ），查中文地图表会失败并 fallback 到「中国」
-        //    中心点，与防御节点默认坐标重合 → 轨迹线退化成点，动画完全看不见。
-        coords: [getCoord(event), getCoord(node.value)],
+        // 🔴 起点用 sourceCoordOf(event)：真实经纬度优先，内网/未知来源用确定性伪坐标，
+        //    避免都 fallback 到「中国」中心点与节点重合、轨迹线退化成点。
+        coords: [sourceCoordOf(event), getCoord(node.value)],
         lineStyle: { color, opacity: 0.1 },
         effect: {
           show: true, period: 3, trailLength: 0.8, color,

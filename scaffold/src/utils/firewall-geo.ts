@@ -43,3 +43,47 @@ export const globalGeoCoordMap: Record<string, [number, number]> = {
   新加坡: [103.819836, 1.352083],
   中国: [113.665412, 34.757975]
 };
+
+/**
+ * 内网/未知来源的确定性「示意」落点
+ *
+ * GeoIP 对内网 IP（127./10./192.168.）和查不到的 IP 不返回经纬度，
+ * 若直接 fallback 到「中国」中心点，会与防御节点默认坐标重合 →
+ * 攻击轨迹线退化成一个点，看起来像「动画没反应」。
+ * 这里用 IP/region 的 hash 在中国范围内生成稳定的伪坐标，让每条线都有可见长度。
+ *
+ * 🔴 仅用于攻击轨迹的视觉呈现，不代表真实地理位置；真实坐标一律优先用 geo.ll。
+ *    同一 IP 每次刷新得到同一个点，不会跳动。
+ */
+export function pseudoCoordFor(seed?: string): [number, number] {
+  const text = String(seed || 'unknown');
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) {
+    hash = ((hash << 5) - hash + text.charCodeAt(i)) | 0;
+  }
+  const u = ((hash >>> 0) % 10000) / 10000;
+  const v = ((Math.abs(hash) >>> 3) % 10000) / 10000;
+  // 中国大致经纬度范围：lon 100~125, lat 22~45
+  return [100 + u * 25, 22 + v * 23];
+}
+
+/**
+ * 攻击轨迹「起点」坐标统一解析（两个防火墙页面共用）
+ *
+ * 优先级：真实经纬度 > 中文地名表 > 内网/未知的确定性伪坐标。
+ * 传入整个事件对象而不是只传 region 字符串 —— region 是 GeoIP 的英文/拼音代码
+ * （GD/BJ），查中文地图表必失败，必须靠 lat/lon 或伪坐标兜底。
+ */
+export function sourceCoordOf(event: unknown): [number, number] {
+  if (!event || typeof event !== 'object') return pseudoCoordFor('unknown');
+  const e = event as { lat?: unknown; lon?: unknown; region?: unknown; ip?: unknown };
+  const la = Number(e.lat);
+  const lo = Number(e.lon);
+  if (Number.isFinite(la) && Number.isFinite(lo) && (la !== 0 || lo !== 0)) return [lo, la];
+  const base = String(e.region ?? '')
+    .split('-')[0]
+    .replace(/省|市|自治区|壮族|回族|维吾尔|特别行政区/g, '');
+  if (chinaGeoCoordMap[base]) return chinaGeoCoordMap[base];
+  if (globalGeoCoordMap[base]) return globalGeoCoordMap[base];
+  return pseudoCoordFor(String(e.ip ?? e.region ?? 'unknown'));
+}

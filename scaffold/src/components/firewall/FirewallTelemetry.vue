@@ -13,7 +13,7 @@
  * @since 2026-12-02
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { chinaGeoCoordMap, globalGeoCoordMap } from '@/utils/firewall-geo';
+import { chinaGeoCoordMap, globalGeoCoordMap, sourceCoordOf } from '@/utils/firewall-geo';
 import worldUrl from '@/assets/maps/world.json?url';
 import chinaUrl from '@/assets/maps/china_full.json?url';
 import { useAuthStore } from '@/stores/auth';
@@ -49,11 +49,14 @@ interface FireRecord {
   ip?: string;
   region?: string;
   city?: string;
+  lat?: number;
+  lon?: number;
   method?: string;
   statusCode?: number;
   blocked?: boolean;
   reason?: string;
   apiName?: string;
+  time?: string;
   createdAt?: string;
   timestamp?: number;
 }
@@ -77,6 +80,10 @@ const savingNode = ref(false);
 const nodeDraft = ref<Record<string, unknown>>({});
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
+/** 攻击轨迹增量缓冲：与全屏大屏口径一致，逐条流入而非每次 load 全量重画 */
+const eventBuffer: FireRecord[] = [];
+let lastSeenTs = 0;
+let batchTimer: ReturnType<typeof setInterval> | null = null;
 let dark = false;
 let darkObserver: MutationObserver | null = null;
 
@@ -283,20 +290,76 @@ async function initMap(): Promise<void> {
   }
 }
 
-/** 用最近记录刷新攻击轨迹（关闭轨迹时清空） */
-function refreshLines(): void {
-  if (!chart || !chartReady) return;
-  if (!showTrajectory.value) {
-    chart.setOption({ series: [{ data: [] }] });
-    return;
+/** 记录时间归一（后端遥测字段是 time ISO 字符串） */
+function recordTs(row: FireRecord): number {
+  const raw = row.time ?? row.createdAt ?? row.timestamp;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === 'string' && raw) {
+    const t = new Date(raw).getTime();
+    return Number.isFinite(t) ? t : 0;
   }
-  const target = nodeCoord();
-  const data = records.value.slice(-8).map(r => ({
-    coords: [coordOf(r.region), target],
-    lineStyle: { color: r.blocked ? '#ef4444' : dark ? '#ffffff' : '#6366f1', opacity: 0.5 },
-    effect: { color: r.blocked ? '#ef4444' : dark ? '#22d3ee' : '#4f46e5', symbolSize: 4 }
-  }));
-  chart.setOption({ series: [{ data }] });
+  return 0;
+}
+
+/** 把本次快照里的新记录放进缓冲（时间正序，尾部最新） */
+function bufferNewEvents(rows: FireRecord[]): void {
+  if (!rows.length) return;
+  const fresh = rows.filter(r => {
+    const ts = recordTs(r);
+    return ts > 0 && ts > lastSeenTs;
+  });
+  if (!fresh.length) return;
+  lastSeenTs = Math.max(...fresh.map(recordTs));
+  if (showTrajectory.value) eventBuffer.push(...fresh.slice(-6));
+}
+
+/** 关闭轨迹时立刻清空画布与缓冲 */
+function clearTrajectory(): void {
+  eventBuffer.length = 0;
+  if (chart && chartReady) chart.setOption({ series: [{ name: '轨迹', data: [] }] });
+}
+
+/** 300ms 批量把缓冲里的新事件补成轨迹线，并淘汰 3.5s 前的旧线 */
+function startBatchProcessor(): void {
+  stopBatchProcessor();
+  batchTimer = setInterval(() => {
+    if (!chart || !chartReady) return;
+    type LineItem = {
+      timestamp?: number;
+      coords?: Array<[number, number]>;
+      lineStyle?: Record<string, unknown>;
+      effect?: Record<string, unknown>;
+    };
+    const lines = (chart.getOption()?.series?.[0]?.data as LineItem[]) || [];
+    if (!eventBuffer.length && !lines.length) return;
+    const now = Date.now();
+    const kept: LineItem[] = lines.filter(l => now - Number(l.timestamp || 0) < 3500);
+    if (!showTrajectory.value) {
+      if (kept.length) chart.setOption({ series: [{ name: '轨迹', data: [] }] });
+      eventBuffer.length = 0;
+      return;
+    }
+    const target = nodeCoord();
+    while (eventBuffer.length) {
+      const event = eventBuffer.shift();
+      if (!event) continue;
+      const color = event.blocked ? '#ef4444' : dark ? '#ffffff' : '#6366f1';
+      kept.push({
+        timestamp: now,
+        coords: [sourceCoordOf(event), target],
+        lineStyle: { color, opacity: 0.5 },
+        effect: { show: true, color: event.blocked ? '#ef4444' : dark ? '#22d3ee' : '#4f46e5', symbolSize: 4, loop: false }
+      });
+    }
+    chart.setOption({ series: [{ name: '轨迹', data: kept }] });
+  }, 300);
+}
+
+function stopBatchProcessor(): void {
+  if (batchTimer) {
+    clearInterval(batchTimer);
+    batchTimer = null;
+  }
 }
 
 function resizeMap(): void {
@@ -311,9 +374,10 @@ async function load(showSpinner = false): Promise<void> {
   try {
     const [sum, rows, chal] = await Promise.all([firewallSummary(), firewallRecords(100), firewallChallenge()]);
     summary.value = (sum as Summary) ?? {};
-    records.value = Array.isArray(rows) ? rows : [];
+    const next = Array.isArray(rows) ? (rows as FireRecord[]) : [];
+    records.value = next;
+    bufferNewEvents(next);
     challenge.value = (chal as Record<string, unknown>) ?? {};
-    refreshLines();
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '加载失败';
   } finally {
@@ -382,6 +446,8 @@ async function clearStats(): Promise<void> {
   if (!ok) return;
   try {
     await clearFirewallTelemetry();
+    lastSeenTs = 0;
+    clearTrajectory();
     await load();
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '清空失败';
@@ -397,7 +463,9 @@ async function exportData(): Promise<void> {
 }
 
 watch(autoRefresh, startAutoRefresh);
-watch(showTrajectory, refreshLines);
+watch(showTrajectory, value => {
+  if (!value) clearTrajectory();
+});
 watch(node, () => {
   if (chart && chartReady && !userRoamed) chart.setOption({ geo: { center: nodeCoord(), regions: highlightRegions() } });
   updateNodePixel();
@@ -410,12 +478,13 @@ onMounted(async () => {
   window.addEventListener('resize', resizeMap);
   await Promise.all([load(true), loadNode()]);
   await initMap();
-  refreshLines();
+  startBatchProcessor();
   startAutoRefresh();
 });
 
 onUnmounted(() => {
   stopAutoRefresh();
+  stopBatchProcessor();
   darkObserver?.disconnect();
   window.removeEventListener('resize', resizeMap);
   chart?.dispose();
