@@ -1306,6 +1306,9 @@ async function registerUserRoutes(fastify) {
     url: '/users/:id/temp-password',
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.USER.TEMP_PASSWORD,
+    // 签发临时密码等于把账号钥匙交出去：权限一旦被撤销必须立即失效，不能等会话指纹过期。
+    // 与 step-up challenge 保护面不同：后者防会话劫持，本层防"权限已撤、旧会话仍持有"。
+    freshPermission: true,
     config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } },

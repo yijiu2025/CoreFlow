@@ -55,9 +55,9 @@ export function removeNoticeAudience(id: number): Promise<null> {
   return del(`/notice/v1/audiences/${id}`);
 }
 
-/** 按当前用户状态解析人群包，得到本次实际收件人 */
+/** 按当前用户状态解析人群包，得到本次实际收件人（纯读，GET） */
 export function resolveNoticeAudience(id: number): Promise<{ userIds: number[]; total: number }> {
-  return post(`/notice/v1/audiences/${id}/resolve`, {});
+  return get(`/notice/v1/audiences/${id}/resolve`);
 }
 
 export function listNoticeRateRules(): Promise<{ rows: NoticeRateRule[] }> {

@@ -183,3 +183,42 @@ describe('防复发：反例验证（确认检测器真的会红）', () => {
     expect(grab(`const RUNTIME_FIELDS = ['enabled', 'requireLogin'];`)).not.toContain('freshPermission');
   });
 });
+
+describe('审查闭环：高影响路由加固与语义修正（2026-12-03）', () => {
+  /** 取具名路由的声明块（从它的 registerSecureRoute 到下一个 registerSecureRoute） */
+  const routeBlock = (rel, name) => {
+    const body = read(rel);
+    const at = body.indexOf(`name: '${name}'`);
+    if (at < 0) return '';
+    const start = body.lastIndexOf('registerSecureRoute(', at);
+    const next = body.indexOf('registerSecureRoute(', at);
+    return body.slice(start < 0 ? 0 : start, next < 0 ? body.length : next);
+  };
+
+  test('签发临时密码声明 freshPermission（交出账号钥匙，权限撤销须即时失效）', () => {
+    const block = stripComments(routeBlock('api/admin/v1/users.js', 'adminUserTempPassword'));
+    expect(block).toMatch(/freshPermission:\s*true/);
+  });
+
+  test('清除操作/登录日志声明 freshPermission（毁灭审计证据须即时失效）', () => {
+    for (const name of ['adminOperLogPurge', 'adminLoginLogPurge']) {
+      const block = stripComments(routeBlock('api/admin/v1/logs.js', name));
+      expect(block).toMatch(/freshPermission:\s*true/);
+    }
+  });
+
+  test('人群包 resolve 改为纯读 GET（不再用有歧义的 POST）', () => {
+    const block = stripComments(routeBlock('api/notice/v1/audiences.js', 'noticeResolveAudience'));
+    expect(block).toMatch(/method:\s*'GET'/);
+    expect(block).not.toMatch(/method:\s*'POST'/);
+  });
+
+  test('admin:user:delete 标注 deprecated 并指向替代码 PURGE', () => {
+    const body = read('app/admin/permission/index.js');
+    const at = body.indexOf("code: 'admin:user:delete'");
+    expect(at).toBeGreaterThan(-1);
+    const around = body.slice(Math.max(0, at - 400), at);
+    expect(around).toMatch(/@deprecated/);
+    expect(around).toMatch(/PURGE/);
+  });
+});

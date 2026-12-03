@@ -132,7 +132,8 @@ async function registerAudienceRoutes(fastify) {
   registerSecureRoute(fastify, {
     name: 'noticeResolveAudience',
     alias: '解析人群包',
-    method: 'POST',
+    // 纯读：只按当前用户状态解析筛选条件，无 DB 写 / 发信副作用，故用 GET（可缓存、可安全重试）
+    method: 'GET',
     url: '/audiences/:id/resolve',
     requireLogin: true,
     requirePermission: NOTICE_PERMISSIONS.CONFIG.READ,

@@ -385,6 +385,8 @@ async function registerLogRoutes(fastify) {
     url: '/oper-logs/purge',
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.LOG.REMOVE,
+    // 清除操作日志 = 毁灭审计证据：权限一旦被撤销必须立即失效，不能等会话指纹过期。
+    freshPermission: true,
     schema: { body: purgeSchema },
     handler: withFail(async (request, reply) => {
       const filters = pickFilters(request.body.filters);
@@ -572,6 +574,8 @@ async function registerLogRoutes(fastify) {
     url: '/login-logs/purge',
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.LOG.REMOVE,
+    // 清除登录日志 = 毁灭审计证据：权限一旦被撤销必须立即失效，不能等会话指纹过期。
+    freshPermission: true,
     schema: { body: purgeSchema },
     handler: withFail(async (request, reply) => {
       const filters = pickFilters(request.body.filters);

@@ -17,6 +17,11 @@ const ADMIN_PERMISSIONS = createPermissionRegistry('admin', '管理后台', {
     READ: { code: 'admin:user:read', label: '查看用户', type: 'read' },
     CREATE: { code: 'admin:user:create', label: '创建用户', type: 'write' },
     UPDATE: { code: 'admin:user:update', label: '编辑用户', type: 'write' },
+    /**
+     * @deprecated 立即删除在本仓不存在：真正的删号走下方 PURGE（缓冲期、可撤销、可审计）。
+     * 本码保留仅为兼容历史角色策略里已授予的授权；新建角色请改用 PURGE，勿再新授本码。
+     * 审查结论见 permission-audit-2026-12-03.md 第五节。
+     */
     DELETE: { code: 'admin:user:delete', label: '删除用户', type: 'high_risk' },
     // 删除账号走缓冲期（发起注销申请），到期才清数据 —— 与单纯的 DELETE 区分开：
     // 前者可撤销、可审计，后者在本仓不存在（立刻抹数据只留运维口子）

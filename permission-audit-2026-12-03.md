@@ -139,19 +139,25 @@
 
 ---
 
-## 九、待办与建议（按优先级）
+## 九、待办与建议 —— 已于 2026-12-03 全部修复（commit 见下）
 
-- **P2**：评估对少数"撤销即失效"的高影响路由补 `freshPermission: true`（不建议全开）。
-- **P3**：给 `admin:user:delete` 加 `@deprecated` 注释，说明已被 `admin:user:purge` 取代。
-- **P3**：`POST /audiences/:id/resolve` 语义上应改 GET（纯读、无 body）；当前 POST 不构成安全问题，仅 REST 规范瑕疵。
-- **无 P0/P1**：未发现需要立即修复的越权或绕过漏洞。
+| 项 | 原建议 | 修复动作 |
+|---|---|---|
+| **P2** | 对少数"撤销即失效"的高影响路由补 `freshPermission` | 已为 `POST /users/:id/temp-password`（交出账号钥匙）、`POST /oper-logs/purge`、`POST /login-logs/purge`（毁灭审计证据）补 `freshPermission: true`。**未全开**——避免 M2M client_token 无用户主键被 403，且避免每次请求多 3 表查询。 |
+| **P3** | `admin:user:delete` 加 deprecated 注释 | 已在权限定义处加 `@deprecated` JSDoc，说明已被 `admin:user:purge` 取代、勿再新授。 |
+| **P3** | `POST /audiences/:id/resolve` 改 GET | 后端改 `method: 'GET'`，前端 `notice-governance.ts` 由 `post(url,{})` 改 `get(url)`。纯读、无副作用，GET 可安全缓存/重试。 |
+
+以上三项均补了契约回归断言（`perm-cache-contract.test.js`），防止回退。
+
+**无剩余 P0/P1/P2/P3 未修复项。**
 
 ---
 
 ## 十、验证状态
 
 - ✅ 新增级联集成测试：10/10 通过。
-- ✅ 全量 Jest 回归：**263 suites / 2789 tests 通过**（4 suites / 20 tests 跳过），退出码 0。
+- ✅ 审查闭环契约测试（3 条 freshPermission + resolve GET + deprecated 注释）：4/4 通过。
+- ✅ 全量 Jest 回归：**263 suites / 2793 tests 通过**（4 suites / 20 tests 跳过），退出码 0。
   - 退出时 `Jest did not exit one second...` + Redis CLI 重连告警为既有异步连接清理问题，非本轮引入。
+- ✅ 前端 `npm run typecheck`（8 步门禁）exit 0。
 - ✅ `git diff --check`：通过，无行尾/空白错误。
-- ℹ️ 本轮未改动前端源码，前端 typecheck/build 不在本次变更的必要性范围内（上一轮 showTrajectory 已验证通过）。
