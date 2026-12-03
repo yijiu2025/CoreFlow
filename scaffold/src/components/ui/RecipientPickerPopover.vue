@@ -268,8 +268,13 @@ const selectedSet = computed(() => new Set(props.selected));
 const candidateCount = computed(() =>
   isUserKind.value ? Math.max(baseItems.value.length, total.value, apiTotal.value) : baseItems.value.length
 );
-/** 候选 < 9 条不显示搜索框；用户列表 total 很大时即使首屏只回 20 条也保留搜索入口 */
-const showSearch = computed(() => candidateCount.value >= 9);
+/**
+ * 搜索框显隐：email/user 走服务端分页搜索（首屏只回前 20 条），
+ * 必须始终显示搜索入口——否则搜索结果不足 9 条时 candidateCount 掉到阈值下，
+ * 搜索框会在用户输入一次后消失，导致无法改词/清空（"清空搜索"只在空态出现）。
+ * role/permission/dept 本地全量加载，候选 < 9 条不显示搜索框。
+ */
+const showSearch = computed(() => isUserKind.value || candidateCount.value >= 9);
 
 const summaryItems = computed(() =>
   props.selected.slice(0, 3).map(value => ({ value, label: props.resolveDisplay(props.kind, value) }))
