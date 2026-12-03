@@ -422,7 +422,7 @@ const FIELD_HELP: Record<string, string> = {
   skipDeepCheckForAnonymous: '性能取舍：匿名请求跳过深度检测，只走基础封禁与限流。',
   'alert.enabled': '攻击告警总开关。',
   'alert.email': '接收告警邮件的地址，留空不发；发信走通知系统的统一 SMTP 配置。',
-  'alert.recipients': '多源收件人，每条一个标签：email:地址 / user:用户ID / role:角色ID / permission:权限码 / dept:部门ID / all（全员）。裸邮箱合法；permission 码含冒号合法；all 不区分大小写。按权限会命中拥有该权限的角色与个人授权；部门含其下级；只发给当前正常的账号。',
+  'alert.recipients': '多源收件人，每条一个标签：email:地址 / user:用户ID / role:角色ID / permission:权限码 / dept:部门ID / all（全员）。裸邮箱合法；permission 码含冒号合法；all 不区分大小写。按权限会命中拥有该权限的角色与个人授权；部门范围以服务端实际解析为准；只发给当前正常的账号。',
   'alert.webhookUrl': '告警 Webhook 地址，留空不调用，由系统直接外发；默认只允许公网 http(s) 地址。',
   'alert.allowPrivateWebhook': '默认拦截指向内网的告警地址，防止告警被诱导打到内网服务（SSRF）。只有目标确实是你自己的内网服务时才开启，开启后请自行保证该地址可信。',
   'alert.cooldownMs': '同类告警多久合并一次；填 0 表示不限流（用于只发一条的调试场景）。'
