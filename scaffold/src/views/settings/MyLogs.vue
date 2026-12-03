@@ -193,10 +193,10 @@ onMounted(() => {
               <col style="width: 90px" />
               <col style="width: 150px" />
               <col />
-              <col style="width: 150px" />
-              <col style="width: 72px" />
-              <col style="width: 66px" />
-              <col style="width: 100px" />
+              <col style="width: 128px" />
+              <col style="width: 70px" />
+              <col style="width: 90px" />
+              <col style="width: 120px" />
             </colgroup>
             <thead>
               <tr>
