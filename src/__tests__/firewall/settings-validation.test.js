@@ -181,10 +181,10 @@ describe('面板接口 schema：从 spec 生成', () => {
     expect(props.defense.properties.safePaths).toEqual({ type: 'array', items: { type: 'string', minLength: 1 } });
   });
 
-  it('activeIpApi 是枚举：4 个真实源 + auto，旧面板值仅兼容保留', () => {
+  it('activeIpApi 是枚举：可用源 + auto，旧面板值仅兼容保留', () => {
     expect(props.activeIpApi).toEqual({
       type: 'string',
-      enum: ['auto', 'ip-api', 'ipinfo', 'ipify', 'sohu', 'ipapi', 'baidu']
+      enum: ['auto', 'ip-api', 'ipwho', 'ipip', 'ipinfo', 'ipify', 'sohu', 'ipapi', 'baidu']
     });
   });
 

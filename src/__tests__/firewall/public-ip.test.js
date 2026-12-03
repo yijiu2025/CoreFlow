@@ -96,14 +96,22 @@ describe('节点自动探测 fallback', () => {
   test('第一源失败自动切第二源', async () => {
     globalThis.fetch = jest.fn(async url => {
       if (String(url).includes('ip-api.com')) throw new Error('ECONNRESET');
-      if (String(url).includes('ipinfo.io')) {
-        return jsonResponse({ ip: '4.4.4.4', country: 'CN', region: 'SH', city: 'Shanghai', loc: '31.2,121.5' });
+      if (String(url).includes('ipwho.is')) {
+        return jsonResponse({
+          success: true,
+          ip: '4.4.4.4',
+          country: 'United States',
+          region: 'California',
+          city: 'San Jose',
+          latitude: 37.3,
+          longitude: -121.9
+        });
       }
       throw new Error('不该请求到第三个源');
     });
     const info = await detectPublicNode();
-    expect(info.source).toBe('ipinfo');
-    expect(info.country).toBe('中国');
+    expect(info.source).toBe('ipwho');
+    expect(info.city).toBe('San Jose');
   });
 
   test('全部失败时抛错，由前端提示手动填写', async () => {
@@ -115,8 +123,8 @@ describe('节点自动探测 fallback', () => {
 });
 
 describe('定位数据源选择', () => {
-  test('导出的数据源 id 与前端下拉契约一致', () => {
-    expect([...IP_SOURCE_IDS]).toEqual(['auto', 'ip-api', 'ipinfo', 'ipify']);
+  test('导出的数据源 id 与后端候选一致', () => {
+    expect([...IP_SOURCE_IDS]).toEqual(['auto', 'ip-api', 'ipwho', 'ipip', 'ipinfo', 'ipify']);
   });
 
   test('指定源时只请求该源，不回退', async () => {
@@ -151,6 +159,24 @@ describe('定位数据源选择', () => {
     const info = await detectPublicNode('sohu');
     expect(info.source).toBe('ip-api');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('国内源 ipip 无坐标时由 GeoIP 兜底', async () => {
+    geoResult = { country: 'CN', region: 'SH', city: 'Shanghai', ll: [31.2, 121.5] };
+    const fetchMock = jest.fn(async url => {
+      if (String(url).includes('myip.ipip.net')) {
+        return jsonResponse({
+          ret: 'ok',
+          data: { ip: '5.6.7.8', location: ['中国', '上海', '上海', '', '移动'] }
+        });
+      }
+      throw new Error('不该请求到别的源');
+    });
+    globalThis.fetch = fetchMock;
+    const info = await detectPublicNode('ipip');
+    expect(info.source).toBe('ipip');
+    expect(info.city).toBe('上海');
+    expect(info.lat).toBe(31.2);
   });
 
   test('指定源失败时直接报错，不偷偷换源', async () => {

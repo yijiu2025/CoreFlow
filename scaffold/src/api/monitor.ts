@@ -171,7 +171,7 @@ export function updateFirewallSettings(
   payload: {
     defense?: Record<string, unknown>;
     showTrajectory?: boolean;
-    activeIpApi?: 'auto' | 'ip-api' | 'ipinfo' | 'ipify' | 'sohu' | 'ipapi' | 'baidu';
+    activeIpApi?: 'auto' | 'ip-api' | 'ipwho' | 'ipip' | 'ipinfo' | 'ipify' | 'sohu' | 'ipapi' | 'baidu';
   } & Record<string, unknown>
 ): Promise<{ changedKeys: string[]; misplaced: string[] }> {
   return patch(`${BASE}/firewall/settings`, payload);

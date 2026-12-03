@@ -13,6 +13,7 @@
  * @since 2026-12-02
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { Globe, MapPin, RefreshCw } from 'lucide-vue-next';
 import { chinaGeoCoordMap, globalGeoCoordMap, sourceCoordOf } from '@/utils/firewall-geo';
 import worldUrl from '@/assets/maps/world.json?url';
 import chinaUrl from '@/assets/maps/china_full.json?url';
@@ -86,6 +87,17 @@ const savingNode = ref(false);
 const detectingNode = ref(false);
 const nodeDraft = ref<Record<string, unknown>>({});
 const nodeDetectInfo = ref('');
+/** 节点弹窗：定位数据源与切换反馈 */
+const activeIpApi = ref('auto');
+const savingSource = ref(false);
+const IP_SOURCES = [
+  { id: 'auto', label: '自动选择', desc: '依次尝试可用源，最稳' },
+  { id: 'ip-api', label: 'ip-api.com', desc: '国内中文归属地，字段最全' },
+  { id: 'ipwho', label: 'ipwho.is', desc: '免费无 Key，字段齐全' },
+  { id: 'ipip', label: '国内出口', desc: 'ipip.net 视角，无坐标' },
+  { id: 'ipify', label: 'ipify', desc: '只给 IP，本地库补归属地' }
+] as const;
+type IpSourceId = (typeof IP_SOURCES)[number]['id'];
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 /** 攻击轨迹增量缓冲：与全屏大屏口径一致，逐条流入而非每次 load 全量重画 */
@@ -410,6 +422,9 @@ async function loadPanel(): Promise<void> {
       savedTrajectory = panel.showTrajectory;
       showTrajectory.value = panel.showTrajectory;
     }
+    // 旧面板值（sohu / ipapi / baidu）与失效的 ipinfo 统一归一为 auto
+    const rawSource = String(panel?.activeIpApi || 'auto');
+    activeIpApi.value = IP_SOURCES.some(item => item.id === rawSource) ? (rawSource as IpSourceId) : 'auto';
   } catch {
     // 面板配置读取失败：保留本地默认值，大盘其余功能不受影响
   } finally {
@@ -445,15 +460,37 @@ async function detectNode(): Promise<void> {
   detectingNode.value = true;
   nodeDetectInfo.value = '';
   try {
-    const info = await detectFirewallNode();
+    const info = await detectFirewallNode(activeIpApi.value);
     for (const key of ['ip', 'country', 'region', 'city', 'lat', 'lon']) {
-      if (info[key] !== undefined && info[key] !== null) nodeDraft.value[key] = info[key];
+      const value = info[key];
+      if (value === undefined || value === null || value === '') continue;
+      // 0 不是合法经纬度：探测失败时后端可能给 0，不能拿它覆盖已有坐标
+      if ((key === 'lat' || key === 'lon') && Number(value) === 0) continue;
+      nodeDraft.value[key] = value;
     }
-    nodeDetectInfo.value = `已获取 ${String(info.ip || '—')}（来源 ${String(info.source || '未知')}），请确认后保存`;
+    const label = IP_SOURCES.find(item => item.id === info.source)?.label || String(info.source || '未知源');
+    nodeDetectInfo.value = `已获取 ${String(info.ip || '—')}（来源 ${label}），请确认后保存`;
   } catch (err) {
-    nodeDetectInfo.value = `自动获取失败：${err instanceof Error ? err.message : '未知错误'}；可手动填写`;
+    nodeDetectInfo.value = `自动获取失败：${err instanceof Error ? err.message : '未知错误'}；可手动填写或切换数据源`;
   } finally {
     detectingNode.value = false;
+  }
+}
+
+/** 切换定位数据源：立即写回服务端，下次自动获取即按新源查询 */
+async function selectSource(id: IpSourceId): Promise<void> {
+  if (id === activeIpApi.value) return;
+  const previous = activeIpApi.value;
+  activeIpApi.value = id;
+  savingSource.value = true;
+  try {
+    await updateFirewallSettings({ activeIpApi: id });
+    nodeDetectInfo.value = `数据源已切换为 ${IP_SOURCES.find(item => item.id === id)?.label || id}`;
+  } catch (err) {
+    activeIpApi.value = previous;
+    nodeDetectInfo.value = err instanceof Error ? `数据源保存失败：${err.message}` : '数据源保存失败，已还原';
+  } finally {
+    savingSource.value = false;
   }
 }
 
@@ -690,48 +727,86 @@ onUnmounted(() => {
       <div v-if="showNodeDialog" class="fw-mask" @click.self="showNodeDialog = false">
         <div class="fw-dialog" role="dialog" aria-modal="true" aria-label="节点设置">
           <div class="fw-dialog__head">
-            <span>节点设置</span>
+            <div class="fw-dialog__title">
+              <span class="fw-dialog__icon"><MapPin :size="18" /></span>
+              <div>
+                <strong>节点设置</strong>
+                <small>设置地图锚点与定位数据源</small>
+              </div>
+            </div>
             <button type="button" class="fw-dialog__close" aria-label="关闭" @click="showNodeDialog = false">×</button>
           </div>
           <div class="fw-dialog__body">
-            <div class="fw-dialog__detect">
-              <button type="button" class="fw-btn fw-btn--primary" :disabled="detectingNode" @click="detectNode">
-                {{ detectingNode ? '获取中…' : '自动获取当前 IP' }}
+            <div class="fw-dialog__section">
+              <div class="fw-dialog__section-head"><Globe :size="14" />定位数据源</div>
+              <div class="fw-dialog__sources">
+                <button
+                  v-for="source in IP_SOURCES"
+                  :key="source.id"
+                  type="button"
+                  class="fw-dialog__source"
+                  :class="{ 'is-active': activeIpApi === source.id }"
+                  :disabled="savingSource"
+                  @click="selectSource(source.id)"
+                >
+                  <span class="fw-dialog__source-top">
+                    <strong>{{ source.label }}</strong>
+                    <i v-if="activeIpApi === source.id" class="fw-dialog__source-dot"></i>
+                  </span>
+                  <small>{{ source.desc }}</small>
+                </button>
+              </div>
+              <button
+                type="button"
+                class="fw-btn fw-btn--primary fw-dialog__detect"
+                :disabled="detectingNode"
+                @click="detectNode"
+              >
+                <RefreshCw :size="15" :class="{ 'is-spin': detectingNode }" />
+                {{ detectingNode ? '正在获取…' : '自动获取当前 IP' }}
               </button>
-              <span v-if="nodeDetectInfo" class="fw-dialog__hint">{{ nodeDetectInfo }}</span>
+              <p v-if="nodeDetectInfo" class="fw-dialog__hint" role="status">{{ nodeDetectInfo }}</p>
             </div>
-            <label class="fw-field">
-              <span>名称</span>
-              <input v-model="nodeDraft.name" type="text" maxlength="100" />
-            </label>
-            <label class="fw-field">
-              <span>国家</span>
-              <input v-model="nodeDraft.country" type="text" maxlength="100" />
-            </label>
-            <label class="fw-field">
-              <span>省份</span>
-              <input v-model="nodeDraft.region" type="text" maxlength="100" />
-            </label>
-            <label class="fw-field">
-              <span>城市</span>
-              <input v-model="nodeDraft.city" type="text" maxlength="100" />
-            </label>
-            <label class="fw-field">
-              <span>公网 IP</span>
-              <input v-model="nodeDraft.ip" type="text" maxlength="100" />
-            </label>
-            <label class="fw-field">
-              <span>纬度</span>
-              <input v-model="nodeDraft.lat" type="number" step="any" min="-90" max="90" />
-            </label>
-            <label class="fw-field">
-              <span>经度</span>
-              <input v-model="nodeDraft.lon" type="number" step="any" min="-180" max="180" />
-            </label>
+
+            <div class="fw-dialog__section">
+              <div class="fw-dialog__section-head"><MapPin :size="14" />节点信息</div>
+              <div class="fw-dialog__fields">
+                <label class="fw-field">
+                  <span>名称</span>
+                  <input v-model="nodeDraft.name" type="text" maxlength="100" placeholder="例如：核心防御节点" />
+                </label>
+                <label class="fw-field">
+                  <span>公网 IP</span>
+                  <input v-model="nodeDraft.ip" type="text" maxlength="100" placeholder="自动获取或手动填写" />
+                </label>
+                <label class="fw-field">
+                  <span>国家</span>
+                  <input v-model="nodeDraft.country" type="text" maxlength="100" />
+                </label>
+                <label class="fw-field">
+                  <span>省份</span>
+                  <input v-model="nodeDraft.region" type="text" maxlength="100" />
+                </label>
+                <label class="fw-field">
+                  <span>城市</span>
+                  <input v-model="nodeDraft.city" type="text" maxlength="100" />
+                </label>
+                <label class="fw-field">
+                  <span>经纬度</span>
+                  <span class="fw-dialog__coord">
+                    <input v-model="nodeDraft.lat" type="number" step="any" min="-90" max="90" placeholder="纬度" />
+                    <input v-model="nodeDraft.lon" type="number" step="any" min="-180" max="180" placeholder="经度" />
+                  </span>
+                </label>
+              </div>
+              <p class="fw-dialog__note">自动获取只回填表单，不会直接保存；确认无误后点「保存」才写入配置。</p>
+            </div>
           </div>
           <div class="fw-dialog__foot">
             <button type="button" class="fw-btn" @click="showNodeDialog = false">取消</button>
-            <button type="button" class="fw-btn fw-btn--primary" :disabled="savingNode" @click="saveNode">保存</button>
+            <button type="button" class="fw-btn fw-btn--primary" :disabled="savingNode" @click="saveNode">
+              {{ savingNode ? '保存中…' : '保存' }}
+            </button>
           </div>
         </div>
       </div>
@@ -1145,7 +1220,7 @@ onUnmounted(() => {
   backdrop-filter: blur(3px);
 }
 .fw-dialog {
-  width: min(480px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
   overflow: hidden;
   display: flex;
@@ -1157,65 +1232,54 @@ onUnmounted(() => {
 }
 .fw-dialog__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--mauth-border);
-  font-weight: 700;
-}
-.fw-dialog__close {
-  border: 0;
-  background: transparent;
-  color: var(--mauth-text-mid, inherit);
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-}
-.fw-dialog__body {
-  padding: 12px 18px;
-  overflow-y: auto;
-}
-.fw-dialog__detect {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding-bottom: 10px;
+  gap: 12px;
+  padding: 18px 20px;
   border-bottom: 1px solid var(--mauth-border);
 }
-.fw-dialog__hint {
-  flex: 1;
-  min-width: 160px;
-  font-size: 11px;
-  color: var(--mauth-text-mid, inherit);
+.fw-dialog__title { display: flex; align-items: center; gap: 10px; }
+.fw-dialog__icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; flex: none;
+  border-radius: var(--mauth-radius-lg);
+  color: var(--mauth-primary);
+  background: var(--mauth-muted, transparent);
 }
-.fw-field {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-  font-size: 12px;
+.fw-dialog__title strong { display: block; font-size: 14px; }
+.fw-dialog__title small { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--mauth-text-mid, inherit); }
+.fw-dialog__close { border: 0; background: transparent; color: var(--mauth-text-mid, inherit); font-size: 20px; line-height: 1; cursor: pointer; }
+.fw-dialog__body { padding: 16px 20px; overflow-y: auto; }
+.fw-dialog__section { margin-bottom: 18px; }
+.fw-dialog__section:last-child { margin-bottom: 0; }
+.fw-dialog__section-head { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; font-weight: 700; color: var(--mauth-text-strong, inherit); }
+.fw-dialog__sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fw-dialog__source {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  padding: 10px 12px; text-align: left; font: inherit; cursor: pointer;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg);
+  background: transparent; color: var(--mauth-text, inherit);
+  transition: border-color 0.15s, background 0.15s;
 }
-.fw-field input {
-  width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-  font-size: 12px;
-  padding: 6px 8px;
-  border-radius: var(--mauth-radius-sm, 6px);
-  border: 1px solid var(--mauth-border, rgba(127, 127, 127, 0.3));
-  background: var(--mauth-surface, transparent);
-  color: var(--mauth-text, inherit);
-}
-.fw-dialog__foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--mauth-border);
-}
+.fw-dialog__source:hover { border-color: var(--mauth-primary); }
+.fw-dialog__source.is-active { border-color: var(--mauth-primary); background: var(--mauth-muted, transparent); }
+.fw-dialog__source:disabled { cursor: not-allowed; opacity: 0.7; }
+.fw-dialog__source-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
+.fw-dialog__source strong { font-size: 12px; }
+.fw-dialog__source small { font-size: 10px; line-height: 1.4; color: var(--mauth-text-mid, inherit); }
+.fw-dialog__source-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--mauth-primary); }
+.fw-dialog__detect { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; margin-top: 10px; }
+.fw-dialog__detect .is-spin { animation: fw-dialog-spin 0.8s linear infinite; }
+@keyframes fw-dialog-spin { to { transform: rotate(360deg); } }
+.fw-dialog__hint { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--mauth-text-mid, inherit); }
+.fw-dialog__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.fw-field { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: center; gap: 8px; margin: 0; font-size: 12px; }
+.fw-field input { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; padding: 7px 9px; border-radius: var(--mauth-radius-md); border: 1px solid var(--mauth-border); background: var(--mauth-surface, transparent); color: var(--mauth-text, inherit); }
+.fw-field input:focus { outline: none; border-color: var(--mauth-primary); }
+.fw-dialog__coord { display: flex; gap: 6px; min-width: 0; }
+.fw-dialog__note { margin: 10px 0 0; font-size: 10px; line-height: 1.5; color: var(--mauth-text-mid, inherit); }
+.fw-dialog__foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--mauth-border); }
 
 @media (max-width: 1000px) {
   .fw-kpis {

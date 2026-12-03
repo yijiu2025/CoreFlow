@@ -124,9 +124,10 @@ const savingSource = ref(false);
 const nodeHint = ref('');
 const activeIpApi = ref('auto');
 const IP_SOURCES = [
-  { id: 'auto', label: '自动选择', desc: '依次尝试全部数据源，最稳' },
+  { id: 'auto', label: '自动选择', desc: '依次尝试可用源，最稳' },
   { id: 'ip-api', label: 'ip-api.com', desc: '国内中文归属地，字段最全' },
-  { id: 'ipinfo', label: 'ipinfo.io', desc: '境外源，可能受限流影响' },
+  { id: 'ipwho', label: 'ipwho.is', desc: '免费无 Key，字段齐全' },
+  { id: 'ipip', label: '国内出口', desc: 'ipip.net 视角，无坐标' },
   { id: 'ipify', label: 'ipify', desc: '只给 IP，本地库补归属地' }
 ] as const;
 type IpSourceId = (typeof IP_SOURCES)[number]['id'];
@@ -523,7 +524,10 @@ async function detectNode(): Promise<void> {
     const info = await detectFirewallNode(activeIpApi.value);
     for (const key of ['ip', 'country', 'region', 'city', 'lat', 'lon']) {
       const value = info[key];
-      if (value !== undefined && value !== null && value !== '') nodeDraft.value[key] = value;
+      if (value === undefined || value === null || value === '') continue;
+      // 0 不是合法经纬度：探测失败时后端可能给 0，不能拿它覆盖已有坐标
+      if ((key === 'lat' || key === 'lon') && Number(value) === 0) continue;
+      nodeDraft.value[key] = value;
     }
     const label = IP_SOURCES.find(item => item.id === info.source)?.label || String(info.source || '未知源');
     nodeHint.value = `已获取 ${String(info.ip || '')}（来源 ${label}），确认后点保存`;

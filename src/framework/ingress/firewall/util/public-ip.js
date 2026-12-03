@@ -5,13 +5,18 @@
  * 并不知道这台机器的出口 IP 落在哪里，填错后地图上的「防御节点」会飘到别处，
  * 攻击轨迹的起点/终点判断也跟着错。本模块提供一个「点一下就回填」的能力。
  *
- * ── 为什么三个数据源而不是一个 ──
+ * ── 为什么是多个数据源而不是一个 ──
  * 国内网络对境外 IP 查询站的连通性不稳定：ip-api.com 的中文接口在部分机房不通，
- * ipinfo.io 偶发限流，ipify 只给 IP 不给归属地。所以按「信息量从多到少」依次尝试，
- * 任何一个成功就返回；全失败才报错给前端（不静默塞假坐标）。
+ * ipinfo.io 偶发限流甚至超时，ipify 只给 IP 不给归属地。所以按「信息量 + 可达性」
+ * 依次尝试，任何一个成功就返回；全失败才报错给前端（不静默塞假坐标）。
  *   1. ip-api.com —— 一次给中文国家/省/市 + 经纬度 + IP（fields 白名单，最小请求）
- *   2. ipinfo.io  —— 给英文国家码/州/城市 + loc 字符串 + IP
- *   3. ipify      —— 只给 IP，归属地交本地 geoip-lite 解析
+ *   2. ipwho.is   —— 免费无 Key，英文国家/州/市 + 经纬度 + IP
+ *   3. ipip       —— myip.ipip.net，国内出口视角，给 IP + 归属地（无坐标，GeoIP 兜底）
+ *   4. ipinfo.io  —— 英文国家码/州/城市 + loc 字符串 + IP（国内常超时，仅作兼容）
+ *   5. ipify      —— 只给 IP，归属地交本地 geoip-lite 解析
+ *
+ * 🔴 旧面板的 sohu / ipapi / baidu 已实测失效（环回地址 / Cloudflare 403 / 404），
+ *    不再列入候选；存量配置值映射到 ip-api.com，见 LEGACY_SOURCE_MAP。
  *
  * ── 安全约束 ──
  * · URL 是硬编码常量，不接受任何用户输入 ⇒ 不存在 SSRF 面。
@@ -55,6 +60,32 @@ const SOURCES = [
     }
   },
   {
+    id: 'ipwho',
+    url: 'https://ipwho.is/',
+    parse(data) {
+      if (data?.success !== true || !data?.ip) return null;
+      return {
+        ip: data.ip,
+        country: data.country,
+        region: data.region,
+        city: data.city,
+        lat: data.latitude,
+        lon: data.longitude
+      };
+    }
+  },
+  {
+    // 国内出口视角：与境外源看到的公网 IP 可能不同（走的是不同网络路径），
+    // 无经纬度，交给 normalizeDetection 的本地 GeoIP 兜底。
+    id: 'ipip',
+    url: 'https://myip.ipip.net/json',
+    parse(data) {
+      if (data?.ret !== 'ok' || !data?.data?.ip) return null;
+      const [country, region, city] = Array.isArray(data.data.location) ? data.data.location : [];
+      return { ip: data.data.ip, country, region, city };
+    }
+  },
+  {
     id: 'ipinfo',
     url: 'https://ipinfo.io/json',
     parse(data) {
@@ -83,8 +114,8 @@ const SOURCES = [
 /**
  * 对外可选的数据源 id
  *
- * `auto` 不是具体端点，而是「按信息量从多到少依次回退」的默认策略；
- * 其余三项对应 SOURCES 里的真实端点，前端下拉只展示这四个。
+ * `auto` 不是具体端点，而是「按信息量 + 可达性依次回退」的默认策略；
+ * 其余项对应 SOURCES 里的真实端点，前端下拉只展示其中实测可用的五个。
  */
 const IP_SOURCE_IDS = Object.freeze(['auto', ...SOURCES.map(item => item.id)]);
 
