@@ -59,7 +59,7 @@ import {
   DYNAMIC_LISTS
 } from '../../../framework/ingress/firewall/config/manual-lists.js';
 import { parseKeys, pickDefensePaths } from '../../../framework/ingress/firewall/config/projection.js';
-import { detectPublicNode } from '../../../framework/ingress/firewall/util/public-ip.js';
+import { detectPublicNode, IP_SOURCE_IDS } from '../../../framework/ingress/firewall/util/public-ip.js';
 import { toSettingsJsonProperties } from '../../../framework/ingress/firewall/config/schema.js';
 import { listFirewallAudit } from '../../../app/firewall/dao/firewall-audit.dao.js';
 import { PANEL_DEFAULTS, readFirewallPanel } from '../../../app/firewall/config/panel.js';
@@ -272,6 +272,8 @@ async function registerConsoleFirewallRoutes(fastify) {
    *
    * 只返回探测结果，**不落盘** —— 管理员在弹窗里看到后仍可改（例如给节点起名），
    * 点保存才写配置。这样"自动获取"是一次建议，不会绕过人工确认。
+   *
+   * 数据源可显式传 `source`；不传则跟随面板配置 activeIpApi（切换后自动生效）。
    */
   registerSecureRoute(fastify, {
     name: 'adminFirewallNodeDetect',
@@ -280,15 +282,25 @@ async function registerConsoleFirewallRoutes(fastify) {
     url: '/firewall/node/detect',
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.FIREWALL.WRITE,
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          source: { type: 'string', enum: [...IP_SOURCE_IDS] }
+        }
+      }
+    },
     handler: withFail(async (request, reply) => {
-      const info = await detectPublicNode();
+      const requested = request.body?.source || readFirewallPanel().activeIpApi;
+      const info = await detectPublicNode(requested);
       await logAuditEvent({
         type: 'FIREWALL_NODE_DETECT',
         userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
         ip: request.ip,
         userAgent: request.headers['user-agent'] || '',
         appId: 'admin',
-        details: { detectedIp: info.ip, source: info.source }
+        details: { detectedIp: info.ip, source: info.source, requested }
       });
       return reply.result.success('获取成功', info);
     })

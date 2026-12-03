@@ -16,7 +16,7 @@ jest.unstable_mockModule('geoip-lite', () => ({
   default: { lookup: () => geoResult }
 }));
 
-const { normalizeDetection, detectPublicNode, COUNTRY_ZH, REGION_ZH } =
+const { normalizeDetection, detectPublicNode, IP_SOURCE_IDS, COUNTRY_ZH, REGION_ZH } =
   await import('../../framework/ingress/firewall/util/public-ip.js');
 
 const originalFetch = globalThis.fetch;
@@ -111,5 +111,52 @@ describe('节点自动探测 fallback', () => {
       throw new Error('offline');
     });
     await expect(detectPublicNode()).rejects.toThrow(/自动获取失败/);
+  });
+});
+
+describe('定位数据源选择', () => {
+  test('导出的数据源 id 与前端下拉契约一致', () => {
+    expect([...IP_SOURCE_IDS]).toEqual(['auto', 'ip-api', 'ipinfo', 'ipify']);
+  });
+
+  test('指定源时只请求该源，不回退', async () => {
+    const fetchMock = jest.fn(async url => {
+      if (String(url).includes('ipinfo.io')) {
+        return jsonResponse({ ip: '5.5.5.5', country: 'CN', region: 'GD', city: 'Shenzhen', loc: '22.5,114.0' });
+      }
+      throw new Error('不该请求到别的源');
+    });
+    globalThis.fetch = fetchMock;
+    const info = await detectPublicNode('ipinfo');
+    expect(info.source).toBe('ipinfo');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('旧面板值 sohu 映射到现役 ip-api，不静默失效', async () => {
+    const fetchMock = jest.fn(async url => {
+      if (String(url).includes('ip-api.com')) {
+        return jsonResponse({
+          status: 'success',
+          query: '6.6.6.6',
+          country: '中国',
+          regionName: '上海',
+          city: '上海',
+          lat: 31.2,
+          lon: 121.5
+        });
+      }
+      throw new Error('不该请求到别的源');
+    });
+    globalThis.fetch = fetchMock;
+    const info = await detectPublicNode('sohu');
+    expect(info.source).toBe('ip-api');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('指定源失败时直接报错，不偷偷换源', async () => {
+    globalThis.fetch = jest.fn(async () => {
+      throw new Error('offline');
+    });
+    await expect(detectPublicNode('ipify')).rejects.toThrow(/数据源 ipify 暂不可用/);
   });
 });

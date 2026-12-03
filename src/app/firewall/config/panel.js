@@ -17,7 +17,7 @@ import { readSecuritySettings } from '../../../framework/ingress/firewall/interf
 
 /** 面板展示层默认值（键与 PANEL_SPEC 一一对应） */
 const PANEL_DEFAULTS = Object.freeze({
-  activeIpApi: 'sohu',
+  activeIpApi: 'auto',
   showTrajectory: true
 });
 

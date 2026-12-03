@@ -38,7 +38,16 @@ import { chinaGeoCoordMap, globalGeoCoordMap, sourceCoordOf } from '@/utils/fire
 import worldUrl from '@/assets/maps/world.json?url';
 import chinaUrl from '@/assets/maps/china_full.json?url';
 import { useAuthStore } from '@/stores/auth';
-import { firewallChallenge, firewallNode, firewallPanel, firewallRecords, firewallSummary, updateFirewallNode, updateFirewallSettings } from '@/api/monitor';
+import {
+  detectFirewallNode,
+  firewallChallenge,
+  firewallNode,
+  firewallPanel,
+  firewallRecords,
+  firewallSummary,
+  updateFirewallNode,
+  updateFirewallSettings
+} from '@/api/monitor';
 
 interface TopItem {
   region?: string;
@@ -109,6 +118,18 @@ const errorMessage = ref('');
 const showNodeDialog = ref(false);
 const savingNode = ref(false);
 const nodeDraft = ref<Record<string, unknown>>({});
+/** 节点弹窗：定位数据源与自动探测反馈 */
+const detectingNode = ref(false);
+const savingSource = ref(false);
+const nodeHint = ref('');
+const activeIpApi = ref('auto');
+const IP_SOURCES = [
+  { id: 'auto', label: '自动选择', desc: '依次尝试全部数据源，最稳' },
+  { id: 'ip-api', label: 'ip-api.com', desc: '国内中文归属地，字段最全' },
+  { id: 'ipinfo', label: 'ipinfo.io', desc: '境外源，可能受限流影响' },
+  { id: 'ipify', label: 'ipify', desc: '只给 IP，本地库补归属地' }
+] as const;
+type IpSourceId = (typeof IP_SOURCES)[number]['id'];
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let lastSeenTs = 0;
@@ -408,6 +429,9 @@ async function loadPanel(): Promise<void> {
       savedTrajectory = panel.showTrajectory;
       showTrajectory.value = panel.showTrajectory;
     }
+    // 旧面板值（sohu / ipapi / baidu）已失效：展示上归一为 auto，后端仍兼容旧配置
+    const rawSource = String(panel?.activeIpApi || 'auto');
+    activeIpApi.value = IP_SOURCES.some(item => item.id === rawSource) ? (rawSource as IpSourceId) : 'auto';
   } catch {
     // 面板配置读取失败：保留本地默认值，大屏其余功能不受影响
   } finally {
@@ -451,6 +475,7 @@ let nodeCenterBackup: [number, number] | null = null;
 
 function openNodeDialog(): void {
   nodeDraft.value = { ...node.value };
+  nodeHint.value = '';
   // 记录打开前的地图中心：预览时中心会跟随经纬度改动，取消时要还原视图，
   // 否则「只是打开看了一眼」也会把大屏挪走。
   nodeCenterBackup = null;
@@ -489,6 +514,42 @@ watch(
     }
   }
 );
+
+/** 自动获取当前出口 IP：只回填草稿，不落盘，确认后由用户点保存 */
+async function detectNode(): Promise<void> {
+  detectingNode.value = true;
+  nodeHint.value = '';
+  try {
+    const info = await detectFirewallNode(activeIpApi.value);
+    for (const key of ['ip', 'country', 'region', 'city', 'lat', 'lon']) {
+      const value = info[key];
+      if (value !== undefined && value !== null && value !== '') nodeDraft.value[key] = value;
+    }
+    const label = IP_SOURCES.find(item => item.id === info.source)?.label || String(info.source || '未知源');
+    nodeHint.value = `已获取 ${String(info.ip || '')}（来源 ${label}），确认后点保存`;
+  } catch (err) {
+    nodeHint.value = err instanceof Error ? err.message : '获取失败，请手动填写或切换数据源';
+  } finally {
+    detectingNode.value = false;
+  }
+}
+
+/** 切换定位数据源：立即写回服务端，下次自动获取即按新源查询 */
+async function selectSource(id: IpSourceId): Promise<void> {
+  if (id === activeIpApi.value) return;
+  const previous = activeIpApi.value;
+  activeIpApi.value = id;
+  savingSource.value = true;
+  try {
+    await updateFirewallSettings({ activeIpApi: id });
+    nodeHint.value = `数据源已切换为 ${IP_SOURCES.find(item => item.id === id)?.label || id}`;
+  } catch (err) {
+    activeIpApi.value = previous;
+    nodeHint.value = err instanceof Error ? `数据源保存失败：${err.message}` : '数据源保存失败，已还原';
+  } finally {
+    savingSource.value = false;
+  }
+}
 
 async function saveNode(): Promise<void> {
   savingNode.value = true;
@@ -755,21 +816,68 @@ onUnmounted(() => {
       <div v-if="showNodeDialog" class="fw-wall__mask" :class="{ dark: isDark }" @click.self="closeNodeDialog">
         <div class="fw-wall__dialog" role="dialog" aria-modal="true" aria-label="节点设置">
           <div class="fw-wall__dialog-head">
-            <span>防御节点定位</span>
+            <div class="fw-wall__dialog-title">
+              <span class="fw-wall__dialog-icon"><MapPin :size="18" /></span>
+              <div>
+                <strong>防御节点定位</strong>
+                <small>设置大屏地图锚点与定位数据源</small>
+              </div>
+            </div>
             <button type="button" aria-label="关闭" @click="closeNodeDialog">×</button>
           </div>
+
           <div class="fw-wall__dialog-body">
-            <label><span>名称</span><input v-model="nodeDraft.name" type="text" maxlength="100" /></label>
-            <label><span>国家</span><input v-model="nodeDraft.country" type="text" maxlength="100" /></label>
-            <label><span>省份</span><input v-model="nodeDraft.region" type="text" maxlength="100" /></label>
-            <label><span>城市</span><input v-model="nodeDraft.city" type="text" maxlength="100" /></label>
-            <label><span>公网 IP</span><input v-model="nodeDraft.ip" type="text" maxlength="100" /></label>
-            <label><span>纬度</span><input v-model="nodeDraft.lat" type="number" step="any" min="-90" max="90" /></label>
-            <label><span>经度</span><input v-model="nodeDraft.lon" type="number" step="any" min="-180" max="180" /></label>
+            <div class="fw-wall__section">
+              <div class="fw-wall__section-head"><Globe :size="14" />定位数据源</div>
+              <div class="fw-wall__source-grid">
+                <button
+                  v-for="source in IP_SOURCES"
+                  :key="source.id"
+                  type="button"
+                  class="fw-wall__source"
+                  :class="{ 'is-active': activeIpApi === source.id }"
+                  :disabled="savingSource"
+                  @click="selectSource(source.id)"
+                >
+                  <span class="fw-wall__source-top">
+                    <strong>{{ source.label }}</strong>
+                    <i v-if="activeIpApi === source.id" class="fw-wall__source-dot"></i>
+                  </span>
+                  <small>{{ source.desc }}</small>
+                </button>
+              </div>
+              <button type="button" class="fw-wall__detect" :disabled="detectingNode" @click="detectNode">
+                <RefreshCw :size="15" :class="{ 'is-spin': detectingNode }" />
+                {{ detectingNode ? '正在获取…' : '自动获取当前 IP' }}
+              </button>
+              <p v-if="nodeHint" class="fw-wall__hint" role="status">{{ nodeHint }}</p>
+            </div>
+
+            <div class="fw-wall__section">
+              <div class="fw-wall__section-head"><MapPin :size="14" />节点信息</div>
+              <div class="fw-wall__fields">
+                <label><span>名称</span><input v-model="nodeDraft.name" type="text" maxlength="100" placeholder="例如：主节点" /></label>
+                <label><span>公网 IP</span><input v-model="nodeDraft.ip" type="text" maxlength="100" placeholder="自动获取或手动填写" /></label>
+                <label><span>国家</span><input v-model="nodeDraft.country" type="text" maxlength="100" /></label>
+                <label><span>省份</span><input v-model="nodeDraft.region" type="text" maxlength="100" /></label>
+                <label><span>城市</span><input v-model="nodeDraft.city" type="text" maxlength="100" /></label>
+                <label>
+                  <span>经纬度</span>
+                  <span class="fw-wall__coord">
+                    <input v-model="nodeDraft.lat" type="number" step="any" min="-90" max="90" placeholder="纬度" />
+                    <input v-model="nodeDraft.lon" type="number" step="any" min="-180" max="180" placeholder="经度" />
+                  </span>
+                </label>
+              </div>
+              <p class="fw-wall__note">自动获取只回填表单，不会直接保存；确认无误后点「保存」才写入配置。</p>
+            </div>
           </div>
+
           <div class="fw-wall__dialog-foot">
             <button type="button" @click="closeNodeDialog">取消</button>
-            <button type="button" class="is-primary" :disabled="savingNode" @click="saveNode">保存</button>
+            <button type="button" class="is-primary" :disabled="savingNode" @click="saveNode">
+              {{ savingNode ? '保存中…' : '保存' }}
+            </button>
           </div>
         </div>
       </div>
@@ -1096,24 +1204,75 @@ onUnmounted(() => {
 
 /* 弹窗（层级低于全局 confirm 2000） */
 .fw-wall__mask {
+  /* Teleport 到 body，脱离 .fw-wall 作用域：在此重挂色板，下方选择器才能取到组件内变量 */
+  --fw-text: #0f172a;
+  --fw-slate-700: #334155;
+  --fw-slate-600: #475569;
+  --fw-slate-500: #64748b;
+  --fw-slate-400: #94a3b8;
+  --fw-slate-200: #e2e8f0;
+  --fw-slate-100: #f1f5f9;
+  --fw-indigo: #4f46e5;
+  --fw-card-bg: #fff;
+  --fw-inset: rgba(255, 255, 255, 0.9);
+  --fw-on-primary: #fff;
+  --fw-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
   position: fixed; inset: 0; z-index: 1500; display: flex; align-items: center; justify-content: center;
   background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(3px);
 }
-.fw-wall__dialog {
-  width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: hidden;
-  display: flex; flex-direction: column; border-radius: 16px; background: #fff; color: #0f172a;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+.fw-wall__mask.dark {
+  --fw-text: #e2e8f0;
+  --fw-slate-700: #cbd5e1;
+  --fw-slate-600: #94a3b8;
+  --fw-slate-500: #64748b;
+  --fw-slate-400: #475569;
+  --fw-slate-200: rgba(255, 255, 255, 0.08);
+  --fw-slate-100: rgba(255, 255, 255, 0.05);
+  --fw-indigo: #818cf8;
+  --fw-card-bg: #0f172a;
+  --fw-inset: rgba(15, 23, 42, 0.6);
+  --fw-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
 }
-.dark .fw-wall__dialog,
-.fw-wall__mask.dark .fw-wall__dialog { background: #0f172a; color: #e2e8f0; }
-.fw-wall__dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid rgba(127, 127, 127, 0.2); font-weight: 700; }
-.fw-wall__dialog-head button { border: 0; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; color: inherit; }
-.fw-wall__dialog-body { padding: 12px 18px; overflow-y: auto; }
-.fw-wall__dialog-body label { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12px; }
-.fw-wall__dialog-body input { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; padding: 6px 8px; border-radius: 6px; border: 1px solid rgba(127, 127, 127, 0.3); background: transparent; color: inherit; }
-.fw-wall__dialog-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 18px; border-top: 1px solid rgba(127, 127, 127, 0.2); }
-.fw-wall__dialog-foot button { font: inherit; font-size: 12px; padding: 6px 14px; border-radius: 6px; border: 1px solid rgba(127, 127, 127, 0.3); background: transparent; color: inherit; cursor: pointer; }
-.fw-wall__dialog-foot .is-primary { background: #4f46e5; color: #fff; border-color: transparent; }
+.fw-wall__dialog {
+  width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: hidden;
+  display: flex; flex-direction: column; border-radius: var(--mauth-radius-xl);
+  background: var(--fw-card-bg); color: var(--fw-text); box-shadow: var(--fw-shadow);
+}
+.fw-wall__dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--fw-slate-200); }
+.fw-wall__dialog-title { display: flex; align-items: center; gap: 10px; }
+.fw-wall__dialog-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex: none; border-radius: var(--mauth-radius-lg); color: var(--fw-indigo); background: var(--fw-slate-100); }
+.fw-wall__dialog-title strong { display: block; font-size: 14px; }
+.fw-wall__dialog-title small { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--fw-slate-500); }
+.fw-wall__dialog-head > button { border: 0; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; color: var(--fw-slate-400); padding: 0 2px; }
+.fw-wall__dialog-body { padding: 16px 20px; overflow-y: auto; }
+.fw-wall__section { margin-bottom: 18px; }
+.fw-wall__section:last-child { margin-bottom: 0; }
+.fw-wall__section-head { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; font-weight: 700; color: var(--fw-slate-700); }
+.fw-wall__source-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fw-wall__source { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; text-align: left; font: inherit; cursor: pointer; border: 1px solid var(--fw-slate-200); border-radius: var(--mauth-radius-lg); background: transparent; color: var(--fw-text); transition: border-color 0.15s, background 0.15s; }
+.fw-wall__source:hover { border-color: var(--fw-indigo); }
+.fw-wall__source.is-active { border-color: var(--fw-indigo); background: var(--fw-slate-100); }
+.fw-wall__source:disabled { cursor: not-allowed; opacity: 0.7; }
+.fw-wall__source-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
+.fw-wall__source strong { font-size: 12px; }
+.fw-wall__source small { font-size: 10px; line-height: 1.4; color: var(--fw-slate-500); }
+.fw-wall__source-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--fw-indigo); }
+.fw-wall__detect { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; margin-top: 10px; padding: 10px 14px; font: inherit; font-size: 12px; font-weight: 700; color: var(--fw-on-primary); background: var(--fw-indigo); border: 0; border-radius: var(--mauth-radius-lg); cursor: pointer; transition: filter 0.15s, transform 0.1s; }
+.fw-wall__detect:hover { filter: brightness(1.08); }
+.fw-wall__detect:active { transform: scale(0.99); }
+.fw-wall__detect:disabled { opacity: 0.6; cursor: not-allowed; }
+.fw-wall__detect .is-spin { animation: fw-spin 0.8s linear infinite; }
+@keyframes fw-spin { to { transform: rotate(360deg); } }
+.fw-wall__hint { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--mauth-radius-md); background: var(--fw-slate-100); color: var(--fw-slate-600); font-size: 11px; line-height: 1.5; }
+.fw-wall__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.fw-wall__fields label { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; }
+.fw-wall__fields input { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; padding: 7px 9px; border-radius: var(--mauth-radius-md); border: 1px solid var(--fw-slate-200); background: var(--fw-inset); color: var(--fw-text); }
+.fw-wall__fields input:focus { outline: none; border-color: var(--fw-indigo); }
+.fw-wall__coord { display: flex; gap: 6px; min-width: 0; }
+.fw-wall__note { margin: 10px 0 0; font-size: 10px; line-height: 1.5; color: var(--fw-slate-400); }
+.fw-wall__dialog-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--fw-slate-200); }
+.fw-wall__dialog-foot button { font: inherit; font-size: 12px; padding: 8px 16px; border-radius: var(--mauth-radius-md); border: 1px solid var(--fw-slate-200); background: transparent; color: var(--fw-text); cursor: pointer; }
+.fw-wall__dialog-foot .is-primary { color: var(--fw-on-primary); background: var(--fw-indigo); border-color: transparent; }
 .fw-wall__dialog-foot button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* 自适应：窄屏折叠左右卡片 */

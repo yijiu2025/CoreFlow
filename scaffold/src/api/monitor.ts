@@ -171,7 +171,7 @@ export function updateFirewallSettings(
   payload: {
     defense?: Record<string, unknown>;
     showTrajectory?: boolean;
-    activeIpApi?: 'sohu' | 'ipinfo' | 'ipapi' | 'baidu';
+    activeIpApi?: 'auto' | 'ip-api' | 'ipinfo' | 'ipify' | 'sohu' | 'ipapi' | 'baidu';
   } & Record<string, unknown>
 ): Promise<{ changedKeys: string[]; misplaced: string[] }> {
   return patch(`${BASE}/firewall/settings`, payload);
@@ -202,9 +202,13 @@ export function updateFirewallNode(payload: Record<string, unknown>): Promise<Re
   return patch(`${BASE}/firewall/node`, payload);
 }
 
-/** 自动探测本机出口 IP 与归属地（只返回建议值，不落盘） */
-export function detectFirewallNode(): Promise<Record<string, unknown>> {
-  return post(`${BASE}/firewall/node/detect`);
+/**
+ * 自动探测本机出口 IP 与归属地（只返回建议值，不落盘）
+ *
+ * `source` 不传时后端跟随面板配置 activeIpApi；传了则用指定源，便于「换源重试」。
+ */
+export function detectFirewallNode(source?: string): Promise<Record<string, unknown>> {
+  return post(`${BASE}/firewall/node/detect`, source ? { source } : undefined);
 }
 
 /** 生效中的白名单（移入移出页用） */

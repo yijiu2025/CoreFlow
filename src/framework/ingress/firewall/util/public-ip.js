@@ -80,6 +80,22 @@ const SOURCES = [
   }
 ];
 
+/**
+ * 对外可选的数据源 id
+ *
+ * `auto` 不是具体端点，而是「按信息量从多到少依次回退」的默认策略；
+ * 其余三项对应 SOURCES 里的真实端点，前端下拉只展示这四个。
+ */
+const IP_SOURCE_IDS = Object.freeze(['auto', ...SOURCES.map(item => item.id)]);
+
+/**
+ * 旧前端历史 id → 新源映射
+ *
+ * 旧面板的 sohu / ipapi / baidu 三个端点已失效（分别返回环回地址 / 403 / 404），
+ * 存量配置里仍可能是这些值；映射到信息量最全的 ip-api.com 中文接口，避免升级后静默失效。
+ */
+const LEGACY_SOURCE_MAP = Object.freeze({ sohu: 'ip-api', ipapi: 'ip-api', baidu: 'ip-api' });
+
 /** 国家/地区代码 → 中文（境外常见码 + 中国行政区按规范写法） */
 const COUNTRY_ZH = {
   CN: '中国',
@@ -199,17 +215,30 @@ async function trySource(source) {
 /**
  * 探测本机出口 IP 与归属地
  *
+ * @param {string} [source] 数据源 id：`auto`（默认，依次回退全部）或 IP_SOURCE_IDS 里的单一源。
+ *                          旧面板值 sohu / ipapi / baidu 会映射到等效的现役源。
  * @returns {Promise<object>} `{ ip, country, region, city, lat?, lon?, source }`
- * @throws {Error} 所有数据源都失败时抛错，前端据此提示「请手动填写」
+ * @throws {Error} 指定源不可用或所有数据源都失败时抛错，前端据此提示「请手动填写 / 换源」
  */
-async function detectPublicNode() {
-  const failures = [];
-  for (const source of SOURCES) {
-    const result = await trySource(source);
+async function detectPublicNode(source) {
+  const requested = String(source || 'auto').toLowerCase();
+  const mapped = LEGACY_SOURCE_MAP[requested] || requested;
+
+  if (mapped !== 'auto') {
+    const one = SOURCES.find(item => item.id === mapped);
+    if (!one) throw new Error(`未知的定位数据源：${requested}`);
+    const result = await trySource(one);
     if (result) return result;
-    failures.push(source.id);
+    throw new Error(`自动获取失败：数据源 ${requested} 暂不可用，请切换数据源或手动填写`);
+  }
+
+  const failures = [];
+  for (const item of SOURCES) {
+    const result = await trySource(item);
+    if (result) return result;
+    failures.push(item.id);
   }
   throw new Error(`自动获取失败，请手动填写（数据源不可用：${failures.join('、')}）`);
 }
 
-export { detectPublicNode, normalizeDetection, COUNTRY_ZH, REGION_ZH, IP_API_FIELDS };
+export { detectPublicNode, normalizeDetection, IP_SOURCE_IDS, COUNTRY_ZH, REGION_ZH, IP_API_FIELDS };

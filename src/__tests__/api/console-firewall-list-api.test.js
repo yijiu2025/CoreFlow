@@ -48,7 +48,7 @@ describe('防火墙名单管理 API 契约', () => {
     expect(detect).toContain("method: 'POST'");
     expect(detect).toContain("url: '/firewall/node/detect'");
     expect(detect).toContain('ADMIN_PERMISSIONS.FIREWALL.WRITE');
-    expect(detect).toContain('detectPublicNode()');
+    expect(detect).toContain('detectPublicNode(requested)');
     expect(detect).toContain("type: 'FIREWALL_NODE_DETECT'");
     // 探测接口不能自己调 updateServerNodeMetadata（保存必须经人工确认）
     expect(detect).not.toContain('updateServerNodeMetadata');

@@ -187,7 +187,7 @@ const DEFENSE_SPEC = {
  */
 const PANEL_SPEC = {
   // 公网 IP 归属查询数据源（面板「当前节点 IP」展示用）
-  activeIpApi: { type: 'enum', values: ['sohu', 'ipinfo', 'ipapi', 'baidu'] },
+  activeIpApi: { type: 'enum', values: ['auto', 'ip-api', 'ipinfo', 'ipify', 'sohu', 'ipapi', 'baidu'] },
   // 面板是否展示访问轨迹（省份热力图）
   showTrajectory: { type: 'bool' }
 };

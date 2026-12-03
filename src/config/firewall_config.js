@@ -8,16 +8,17 @@
  *
  * 可用键（顶层）：**defense** + **activeIpApi / showTrajectory**（兼容保留）
  *   `defense`           防护策略（52 个键），core 按它执行。
- *   `activeIpApi`       ⚠️ 历史面板键（节点 IP 数据源）。2026-11-21 面板应用移出本仓后
- *                       **框架内已无消费方**，仅为兼容存量 data/firewall_config.json 继续接受；
- *                       新部署不必写，写了也不会驱动任何内置页面。
+ *   `activeIpApi`       节点定位数据源（auto | ip-api | ipinfo | ipify）。2026-12-03 起重新接线：
+ *                       GET /admin/v1/firewall/panel 下发，全屏大屏选择后经 PATCH /firewall/settings
+ *                       写回；POST /firewall/node/detect 按它选源。旧值 sohu / ipapi / baidu
+ *                       仍接受并映射为 ip-api.com，兼容存量 data/firewall_config.json。
  *   `showTrajectory`    ⚠️ 历史面板键（轨迹开关）。2026-12-03 起已重新接线：
  *                       app/firewall/config/panel.js 提供默认值与读取门面，
  *                       GET /admin/v1/firewall/panel 下发，遥测大盘与全屏大屏
  *                       切换时经 PATCH /firewall/settings 写回（需 WRITE 权限）。
  *
- *   ⚠️ `activeIpApi` 是「兼容占位」：校验通过、原样保留，但无内置消费方。
- *      `showTrajectory` 仅控制面板观感，不参与任何防护判定；真正的防护策略只看 defense。
+ *   ⚠️ `activeIpApi` 只决定节点定位走哪个数据源，不参与任何防护判定；
+ *      `showTrajectory` 仅控制面板观感。真正的防护策略只看 defense。
  *
  * defense 下的键（52 个）—— 分组与顺序和 `defaults.js`、`config/schema.js` 完全一致：
  *   ① 开关    enableFirewall（总开关）/ enableGlobalBlock / enableChallenge

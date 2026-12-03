@@ -32,7 +32,7 @@ describe('防火墙面板层配置', () => {
 
   it('配置里没有面板键时回落默认值', () => {
     currentSettings = { defense: { maxConn: 10 } };
-    expect(readFirewallPanel()).toEqual({ activeIpApi: 'sohu', showTrajectory: true });
+    expect(readFirewallPanel()).toEqual({ activeIpApi: 'auto', showTrajectory: true });
   });
 
   it('显式保存的 false 必须保留（不能被 || 默认值覆盖）', () => {
@@ -42,11 +42,11 @@ describe('防火墙面板层配置', () => {
 
   it('类型不符的值按默认值处理，不放行脏值', () => {
     currentSettings = { showTrajectory: 'false', activeIpApi: 42 };
-    expect(readFirewallPanel()).toEqual({ activeIpApi: 'sohu', showTrajectory: true });
+    expect(readFirewallPanel()).toEqual({ activeIpApi: 'auto', showTrajectory: true });
   });
 
   it('配置读取器拿不到对象时也不炸', () => {
     currentSettings = null;
-    expect(readFirewallPanel()).toEqual({ activeIpApi: 'sohu', showTrajectory: true });
+    expect(readFirewallPanel()).toEqual({ activeIpApi: 'auto', showTrajectory: true });
   });
 });
