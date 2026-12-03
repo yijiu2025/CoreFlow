@@ -187,7 +187,7 @@ describe('会话风险拦截', () => {
     state.risk = {
       level: 'warn',
       reasons: ['device_fingerprint_changed'],
-      verify: { url: '/verify/v1/slider', header: 'x-verify-token', token: 'tok-1' }
+      verify: { url: '/auth/v1/verify-challenge', header: 'x-verify-token', token: 'tok-1' }
     };
 
     const res = await app.inject({ method: 'POST', url: '/write', cookies: { sid: 'signed-sid' } });
@@ -196,7 +196,7 @@ describe('会话风险拦截', () => {
     expect(state.handlerCalls).toBe(0);
     expect(res.json().__risk__).toMatchObject({
       level: 'warn',
-      verifyUrl: '/verify/v1/slider',
+      verifyUrl: '/auth/v1/verify-challenge',
       verifyHeader: 'x-verify-token'
     });
   });
@@ -207,7 +207,7 @@ describe('会话风险拦截', () => {
     state.risk = {
       level: 'warn',
       reasons: ['device_fingerprint_changed'],
-      verify: { url: '/verify/v1/slider', header: 'x-verify-token', token: 'tok-1' }
+      verify: { url: '/auth/v1/verify-challenge', header: 'x-verify-token', token: 'tok-1' }
     };
 
     const res = await app.inject({ method: 'POST', url: '/write', cookies: { sid: 'signed-sid' } });
@@ -220,7 +220,7 @@ describe('会话风险拦截', () => {
     state.risk = {
       level: 'info',
       reasons: ['ip_changed'],
-      verify: { url: '/verify/v1/slider', header: 'x-verify-token', token: 'tok-2' }
+      verify: { url: '/auth/v1/verify-challenge', header: 'x-verify-token', token: 'tok-2' }
     };
 
     const res = await app.inject({ method: 'GET', url: '/whoami', cookies: { sid: 'signed-sid' } });

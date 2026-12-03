@@ -502,13 +502,38 @@ async function registerConsoleFirewallRoutes(fastify) {
         )
       );
 
+      // P3-2：记下变更前后值，审计才能回答「谁把什么从什么改成了什么」。
+      // 敏感字段（邮箱/收件人/Webhook URL）只记占位符，避免审计表变成凭据泄露源。
+      const SENSITIVE_AUDIT_KEYS = new Set(['email', 'recipients', 'webhookUrl']);
+      const auditValue = value => {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          return Object.fromEntries(
+            Object.entries(value).map(([k, v]) => [k, SENSITIVE_AUDIT_KEYS.has(k) && v ? '[REDACTED]' : v])
+          );
+        }
+        if (typeof value === 'string' && value.length > 200) {
+          return `${value.slice(0, 200)}…(len=${value.length})`;
+        }
+        return value;
+      };
+      const changes = {};
+      for (const key of changedKeys) {
+        // 用 PANEL_DEFAULTS 显式判面板键，不能靠「before 里有没有」——
+        // 新增 defense 字段时 before 尚未有该键，会被误判成面板键而取到 undefined。
+        const isPanel = Object.prototype.hasOwnProperty.call(PANEL_DEFAULTS, key);
+        changes[key] = {
+          before: auditValue(isPanel ? beforeSettings[key] : before[key]),
+          after: auditValue(isPanel ? result.value[key] : after[key])
+        };
+      }
+
       await logAuditEvent({
         type: 'FIREWALL_SETTINGS_UPDATE',
         userId: request.state.user?.userId ? Number(request.state.user.userId) : null,
         ip: request.ip,
         userAgent: request.headers['user-agent'] || '',
         appId: 'admin',
-        details: { changedKeys, misplaced: result.misplaced }
+        details: { changedKeys, changes, misplaced: result.misplaced }
       });
       return reply.result.success('保存成功', { changedKeys, misplaced: result.misplaced });
     })

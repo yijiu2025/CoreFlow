@@ -201,6 +201,20 @@ describe('防火墙 API 权限：真实请求 403 行为', () => {
     expect(write.json().data.changedKeys).toContain('showTrajectory');
   });
 
+  test('PATCH 审计记变更前后值：普通值留痕、Webhook URL 脱敏', async () => {
+    const write = await send('PATCH', SETTINGS, {
+      allows: [WRITE],
+      body: { defense: { alert: { enabled: true, webhookUrl: 'https://hooks.example.com/secret-token' } } }
+    });
+    expect(write.statusCode).toBe(200);
+    const details = auditCalls.at(-1).details;
+    expect(details.changedKeys).toContain('alert');
+    expect(details.changes.alert.after.enabled).toBe(true);
+    expect(details.changes.alert.after.webhookUrl).toBe('[REDACTED]');
+    // 凭据绝不能进审计表（DB + Redis 环形缓冲双写）
+    expect(JSON.stringify(details)).not.toContain('secret-token');
+  });
+
   test('通配 admin:firewall:* / admin:* 可读写，user:* 不越域', async () => {
     expect((await send('GET', SETTINGS, { allows: [ALL] })).statusCode).toBe(200);
     expect((await send('PATCH', SETTINGS, { allows: [ALL], body: {} })).statusCode).toBe(200);

@@ -10,9 +10,7 @@
  *   captcha    { size, noise, ttl, extendTtl, maxAttempts }
  *   sms        { codeLength, ttl, rateLimit }        ← 密钥/签名/模板仍走 env
  *   recaptcha  { enabled, provider, minScore, expectedHostname, expectedAction }
- *   slider     { tolerance, ttl }
- *   qrcode     { ttl, pollInterval }
- *   device     { enabled, fingerprintFields }
+ *   device     { enabled }
  *   common     { rateLimit, codeTtl }
  *
  * **密钥与账号类仍走 env**（每部署不同、且不应落进配置文件）：

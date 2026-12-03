@@ -1,8 +1,8 @@
 /**
  * 工作量证明（PoW）能力服务 —— 纯计算 + 纯参数推导
  *
- * 归属：`framework/verify` 是「验证能力库」（`captcha` / `slider` / `recaptcha` /
- * `email` / `sms` / `voice` / `qrcode`，统一 `service + dao + index`）。PoW 与它们是
+ * 归属：`framework/verify` 是「验证能力库」（`captcha` / `recaptcha` /
+ * `email` / `sms` / `voice` / `pow`，统一 `service + dao + index`）。PoW 与它们是
  * 同一种东西 —— 都只回答两个问题：**怎么出题**、**怎么判题**。
  *
  * 因此本文件只做两件事：

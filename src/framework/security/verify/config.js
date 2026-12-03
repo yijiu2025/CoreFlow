@@ -61,28 +61,14 @@ const VERIFY_DEFAULTS = {
     expectedAction: ''
   },
 
-  // 滑块验证码
-  slider: {
-    // 允许的像素误差
-    tolerance: 5,
-    // 有效期（秒）
-    ttl: 300
-  },
-
-  // 二维码扫码登录
-  qrcode: {
-    // 有效期（秒）
-    ttl: 300,
-    // 前端轮询间隔（毫秒）
-    pollInterval: 2000
-  },
+  // 注：slider / qrcode 两套验证实现已移除——从未接入业务，仅 README 示例引用。
+  // 扫码登录走 src/app/oauth21/services/qr.service.js（自带 TTL 与消费后删除），
+  // 前端轮询间隔固定 2000ms，不提供后端配置项。
 
   // 设备指纹（canvas + WebGL），增强验证码/consentKey 的客户端绑定
   // 默认关闭：canvas/WebGL 指纹有隐私争议，且依赖浏览器环境
   device: {
-    enabled: false,
-    // 参与指纹计算的字段（逗号分隔）：不启用增强指纹时仅 IP+UA
-    fingerprintFields: 'ip,ua'
+    enabled: false
   },
 
   // 通用
@@ -128,8 +114,6 @@ const VERIFY = {
   captcha: { ...VERIFY_DEFAULTS.captcha, ...OVERRIDES.captcha },
   sms: { ...VERIFY_DEFAULTS.sms, ...OVERRIDES.sms },
   recaptcha: { ...VERIFY_DEFAULTS.recaptcha, ...OVERRIDES.recaptcha },
-  slider: { ...VERIFY_DEFAULTS.slider, ...OVERRIDES.slider },
-  qrcode: { ...VERIFY_DEFAULTS.qrcode, ...OVERRIDES.qrcode },
   device: { ...VERIFY_DEFAULTS.device, ...OVERRIDES.device },
   common: { ...VERIFY_DEFAULTS.common, ...OVERRIDES.common }
 };
@@ -146,8 +130,6 @@ const BASE = {
   },
   sms: { ...SECRETS.sms, ...VERIFY.sms },
   recaptcha: { ...VERIFY.recaptcha, ...SECRETS.recaptcha },
-  slider: { ...VERIFY.slider },
-  qrcode: { ...VERIFY.qrcode },
   device: { ...VERIFY.device },
   common: { ...VERIFY.common },
   // 密码重置方式：code（验证码重置）/ link（邮件链接重置）。

@@ -23,15 +23,12 @@ export default {
   //   scripts/**        构建/发布工具（纯函数逻辑住 scripts/lib/，测试与它同目录）
   // 工具类逻辑不再为了「能被 jest 收集」而塞进 src/ —— 那会把发布逻辑伪装成框架能力。
   testMatch: ['**/src/__tests__/**/*.test.js', '**/scripts/**/*.test.js'],
-  // ⚠️ 必须显式排除 `.tmp-probe/`：那是仓库唯一约定的临时目录，
-  //    而 `**/src/__tests__/**` 会匹配到其中**任意一份仓库副本**里的测试
-  //    （探测脚本常用 `git archive` 造副本）。后果不是"多跑几个用例"，而是
-  //    jest-haste-map 报模块重名（两份 package.json 同名）乃至
-  //      Error: Cannot parse .../package.json as JSON: Unexpected end of JSON input
-  //    直接把整次 `npm test` 打断 —— 本地看着像代码坏了，实际只是探测残留。
-  //    实测 2026-09-21。
-  testPathIgnorePatterns: ['/node_modules/', '/\\.tmp-probe/'],
-  modulePathIgnorePatterns: ['/\\.tmp-probe/'],
+  // ⚠️ 两个临时目录都必须排除：`.tmp-probe/` 是历史约定目录，而实际落盘用的是
+  //    `.tmp/`（探测脚本同样会在其中造仓库副本）。曾经只在 .tmp/ 里放了两份工作区副本，
+  //    `**/src/__tests__/**` 就把它们全收进来，jest-haste-map 模块重名 + 内存暴涨直接
+  //    以 SIGABRT 崩掉整轮 `npm test`，表象却像代码坏了。实测 2026-12-03。
+  testPathIgnorePatterns: ['/node_modules/', '/\\.tmp-probe/', '/\\.tmp/'],
+  modulePathIgnorePatterns: ['/\\.tmp-probe/', '/\\.tmp/'],
   // 覆盖范围按**当前目录结构**收集。
   // 旧配置写的是 src/auth、src/firewall/engine、src/redis、src/log —— 这四个目录
   // 在 2026-09 的 framework 重整里已经搬到 src/framework/* 与 src/app/firewall/engine，

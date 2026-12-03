@@ -29,14 +29,6 @@ src/framework/security/verify/
 │   ├── service.js              # SmsService（阿里云/腾讯云）
 │   ├── dao.js                  # 频率限制/校验逻辑
 │   └── index.js
-├── slider/                     # 滑块验证码
-│   ├── service.js              # SliderService（生成/验证位置）
-│   ├── dao.js
-│   └── index.js
-├── qrcode/                     # 二维码扫码验证
-│   ├── service.js              # QrCodeService（生成/轮询/确认）
-│   ├── dao.js
-│   └── index.js
 ├── recaptcha/                  # 人机验证（Google / hCaptcha / Turnstile）
 │   ├── service.js              # RecaptchaService（Google/hCaptcha）
 │   ├── dao.js
@@ -203,51 +195,7 @@ await smsDao.verifyCode(phone, code, store);
 
 **支持服务商：** 阿里云、腾讯云（需配置环境变量）
 
-### 4. 滑块验证码 (slider/)
-
-```js
-import { sliderDao } from '../../framework/security/verify/slider/index.js';
-
-// 生成
-const { sliderKey, bgWidth, bgHeight, sliderWidth, sliderHeight, token } = await sliderDao.generate(store);
-
-// 验证
-const isValid = await sliderDao.verify(sliderKey, userX, token, store);
-
-// 消费
-const isConsumed = await sliderDao.consume(sliderKey, store);
-```
-
-**工作流程：**
-
-1. 前端获取滑块参数，展示背景图和滑块
-2. 用户拖动滑块，前端发送 X 坐标
-3. 后端验证 X 坐标是否在容差范围内
-
-### 5. 二维码扫码 (qrcode/)
-
-```js
-import { qrCodeDao, QR_STATUS } from '../../framework/security/verify/qrcode/index.js';
-
-// 生成二维码
-const { sessionId, qrContent, expiresAt } = await qrCodeDao.generate(store);
-
-// 手机端：标记已扫码
-await qrCodeDao.scan(sessionId, userId, store);
-
-// 手机端：确认登录
-await qrCodeDao.confirm(sessionId, userId, store);
-
-// PC 端：轮询状态
-const { status, userId } = await qrCodeDao.poll(sessionId, store);
-
-// 消费（获取用户 ID）
-const userId = await qrCodeDao.consume(sessionId, store);
-```
-
-**状态流转：** `pending` → `scanned` → `confirmed` → consumed
-
-### 6. 人机验证 (recaptcha/)
+### 4. 人机验证 (recaptcha/)
 
 ```js
 import { recaptchaDao, recaptchaService } from '../../framework/security/verify/recaptcha/index.js';
@@ -270,7 +218,7 @@ const ready = recaptchaService.isConfigured('turnstile');
 分开 —— 调用方应据此决定回 5xx（可重试）还是 4xx（用户重试即可），不要把基础设施故障
 伪装成"这个用户是机器人"（`app/firewall/services/challenge/providers/recaptcha.js` 就是这么用的）。
 
-### 7. 语音验证码 (voice/)
+### 5. 语音验证码 (voice/)
 
 ```js
 import { voiceDao } from '../../framework/security/verify/voice/index.js';
