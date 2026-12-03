@@ -3,17 +3,18 @@
  *
  * 背景：`settings-validation.test.js` 只钉住 spec↔defaults 键集合与非法值清洗，
  * 并不保证"配置存进去后真的有人读"。历史上出现过 `enableUserRateLimit` 这种
- * 面板能写、后端从未读取的死键；也出现过 `showTrajectory` 后端存、前端用本地
- * ref 的断链。本测试把两类链路一起钉住：
+ * 面板能写、后端从未读取的死键。本测试把它们一起钉住：
  *
  *   ① 动态：对 DEFENSE_SPEC 每个字段（含 geoRules / alert 子字段）PATCH 一个
  *      合法且不同于默认的值，断言读取器立即拿到它；
  *   ② 静态：每个字段在 framework / app 的业务源码（排除 config/ 本身）里
  *      必须有真实消费点，防止新增字段只挂 spec 不接线。
  *
- * PANEL_SPEC 的两个面板展示键单独标注真实状态，不混进 defense 的断言：
- *   - activeIpApi：兼容保留键，明确无消费方；
- *   - showTrajectory：前端用本地 ref，后端值未接入（已知缺口，见审查报告）。
+ * PANEL_SPEC 的两个面板展示键单独标注状态，不混进 defense 的断言：
+ *   - activeIpApi：兼容保留键，明确无业务消费方（面板读取仅做透传）；
+ *   - showTrajectory：已接通前后端 —— app/firewall/config/panel.js 提供默认值与
+ *     读取门面，GET /firewall/panel 供大屏（WALL）读取，两个前端页面切换时写回。
+ *     见 panel-config.test.js 与 permission-403-integration.test.js。
  *
  * @author yijiu2025
  * @since 2026-12-03
@@ -137,7 +138,8 @@ describe('静态消费点扫描（防止新增字段只挂 spec 不接线）', (
 
   it('PANEL_SPEC 的两个展示键状态明确（不算 defense 消费点）', () => {
     expect(Object.keys(PANEL_SPEC).sort()).toEqual(['activeIpApi', 'showTrajectory']);
-    // activeIpApi：兼容保留、有意无消费方；showTrajectory：前端本地 ref，后端未接入。
+    // activeIpApi：兼容保留、透传即可；showTrajectory：由 app/firewall/config/panel.js
+    // 消费（默认值 + 读取门面），并经 GET /firewall/panel 下发到两个前端页面。
     // 两者都不参与 defense 消费点断言，但键集合变化必须被这条测试发现。
   });
 });

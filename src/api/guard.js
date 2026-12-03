@@ -510,6 +510,9 @@ function createGuard(systemKey, groupKey, apiKey = null) {
         await applyGuardLogic(api, request, reply);
       }
     }
+    // 🔴 3 级后也必须早退：API 级返回 401/403 时 already sent，不 return 会继续执行
+    //    末尾的"安全校验通过"日志 —— 请求明明被拒，监控却记成通过（1/2 级早就有这句）。
+    if (reply.sent) return;
 
     // 计算校验耗时
     const duration = (performance.now() - startTime).toFixed(3);

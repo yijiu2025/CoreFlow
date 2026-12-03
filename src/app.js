@@ -26,6 +26,8 @@ import Fastify from 'fastify';
 import { initLoader } from './framework/lifecycle/loader/index.js';
 import { startScheduler } from './framework/lifecycle/scheduler/index.js';
 import { startGuardConfigSync, stopGuardConfigSync, flushGuardConfig } from './api/guard-config.js';
+import { applyRemoteState } from './framework/ingress/firewall/config/persisted.js';
+import { startFirewallConfigSync, stopFirewallConfigSync } from './framework/ingress/firewall/config/shared-state.js';
 import { closePubSub } from './framework/persistence/redis/index.js';
 import { bootstrapLogging } from './framework/lifecycle/startup/logging.js';
 import { checkEnvironment, reportAppConfigWarnings } from './framework/lifecycle/startup/config-check.js';
@@ -101,6 +103,12 @@ async function createApp() {
   // 必须在 initLoader（内部已调用 loadGuardConfig 完成首次加载）之后启动。
   startGuardConfigSync();
 
+  // 启动防火墙配置跨实例同步。
+  // 防火墙策略是模块级单例，面板 PATCH 只更新处理该请求的实例；不同步的话，
+  // 同一请求打到不同实例会得到不同的防护行为（安全语义错误，而非可用性问题）。
+  // initLoader 内部已连 Redis，这里启动安全；轮询先立即拉一次补齐离线期的变更。
+  startFirewallConfigSync(applyRemoteState);
+
   // 关闭顺序 = 数组顺序，每一项独立捕获错误（实现见 framework/lifecycle/shutdown.js）。
   // 守卫配置必须**先停轮询再落盘**：轮询与落盘会并发写同一个系统，
   // 顺序颠倒会让刚写进去的值被轮询的旧快照覆盖。
@@ -112,6 +120,7 @@ async function createApp() {
         await flushGuardConfig();
       }
     },
+    { name: '防火墙配置同步', run: stopFirewallConfigSync },
     { name: 'Redis Pub/Sub 连接', run: closePubSub }
   ]);
 

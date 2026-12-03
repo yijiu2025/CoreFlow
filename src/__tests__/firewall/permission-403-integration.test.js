@@ -85,6 +85,7 @@ const { ADMIN_PERMISSIONS } = await import('../../app/admin/permission/index.js'
 const { READ, WRITE, WALL, ALL } = ADMIN_PERMISSIONS.FIREWALL;
 const SYS = 'fw-perm-403-e2e';
 const SETTINGS = '/v1/firewall/settings';
+const PANEL = '/v1/firewall/panel';
 const NODE = '/v1/firewall/node';
 
 /**
@@ -175,6 +176,29 @@ describe('防火墙 API 权限：真实请求 403 行为', () => {
     expect(auditCalls.length).toBe(before + 1);
     expect(auditCalls.at(-1).type).toBe('FIREWALL_SETTINGS_UPDATE');
     expect((await send('GET', SETTINGS, { allows: [WRITE] })).statusCode).toBe(403);
+  });
+
+  test('面板配置独立低权限：WALL 可读、READ 可读、无权限 403', async () => {
+    expect((await send('GET', PANEL, { auth: false })).statusCode).toBe(401);
+    expect((await send('GET', PANEL, { allows: ['user:profile:read'] })).statusCode).toBe(403);
+    // 大屏只持 WALL 时不能读完整 settings，但必须能读自己要渲染的面板开关
+    expect((await send('GET', SETTINGS, { allows: [WALL] })).statusCode).toBe(403);
+    const wallRes = await send('GET', PANEL, { allows: [WALL] });
+    expect(wallRes.statusCode).toBe(200);
+    expect(typeof wallRes.json().data.showTrajectory).toBe('boolean');
+    expect((await send('GET', PANEL, { allows: [READ] })).statusCode).toBe(200);
+    // 写权限不隐含面板读权限（与 settings 口径一致）
+    expect((await send('GET', PANEL, { allows: [WRITE] })).statusCode).toBe(403);
+  });
+
+  test('PATCH 面板键进审计：showTrajectory 变更出现在 changedKeys', async () => {
+    const before = auditCalls.length;
+    const write = await send('PATCH', SETTINGS, { allows: [WRITE], body: { showTrajectory: false } });
+    expect(write.statusCode).toBe(200);
+    expect(auditCalls.length).toBe(before + 1);
+    expect(auditCalls.at(-1).type).toBe('FIREWALL_SETTINGS_UPDATE');
+    expect(auditCalls.at(-1).details.changedKeys).toContain('showTrajectory');
+    expect(write.json().data.changedKeys).toContain('showTrajectory');
   });
 
   test('通配 admin:firewall:* / admin:* 可读写，user:* 不越域', async () => {

@@ -38,7 +38,7 @@ import { chinaGeoCoordMap, globalGeoCoordMap, sourceCoordOf } from '@/utils/fire
 import worldUrl from '@/assets/maps/world.json?url';
 import chinaUrl from '@/assets/maps/china_full.json?url';
 import { useAuthStore } from '@/stores/auth';
-import { firewallChallenge, firewallNode, firewallRecords, firewallSummary, updateFirewallNode } from '@/api/monitor';
+import { firewallChallenge, firewallNode, firewallPanel, firewallRecords, firewallSummary, updateFirewallNode, updateFirewallSettings } from '@/api/monitor';
 
 interface TopItem {
   region?: string;
@@ -102,6 +102,9 @@ const node = ref<Record<string, unknown>>({});
 const lastUpdate = ref<Date | null>(null);
 const autoRefresh = ref(true);
 const showTrajectory = ref(true);
+/** 后端面板值：仅当切换与它不同时才写回，避免加载时反向保存一次 */
+let savedTrajectory = true;
+let panelReady = false;
 const errorMessage = ref('');
 const showNodeDialog = ref(false);
 const savingNode = ref(false);
@@ -397,6 +400,21 @@ async function loadNode(): Promise<void> {
   }
 }
 
+/** 读取后端面板配置：轨迹开关以服务端值为准（大屏持 WALL 即可读） */
+async function loadPanel(): Promise<void> {
+  try {
+    const panel = await firewallPanel();
+    if (typeof panel?.showTrajectory === 'boolean') {
+      savedTrajectory = panel.showTrajectory;
+      showTrajectory.value = panel.showTrajectory;
+    }
+  } catch {
+    // 面板配置读取失败：保留本地默认值，大屏其余功能不受影响
+  } finally {
+    panelReady = true;
+  }
+}
+
 function startAutoRefresh(): void {
   stopAutoRefresh();
   if (!autoRefresh.value) return;
@@ -503,13 +521,23 @@ function goBack(): void {
 }
 
 watch(autoRefresh, startAutoRefresh);
-watch(showTrajectory, value => {
+watch(showTrajectory, async value => {
   if (!value && chart && mapReady) chart.setOption({ series: [{ name: 'lines', data: [] }] });
+  if (!panelReady || value === savedTrajectory) return;
+  // 大屏可能只持 WALL：无 WRITE 时保留本地临时切换，不尝试写后端
+  if (!canWrite.value) return;
+  try {
+    await updateFirewallSettings({ showTrajectory: value });
+    savedTrajectory = value;
+  } catch (err) {
+    errorMessage.value = `轨迹开关保存失败：${err instanceof Error ? err.message : '未知错误'}`;
+    showTrajectory.value = savedTrajectory;
+  }
 });
 
 onMounted(async () => {
   window.addEventListener('resize', resizeMap);
-  await Promise.all([load(true), loadNode()]);
+  await Promise.all([load(true), loadNode(), loadPanel()]);
   await initMap();
   startBatchProcessor();
   startAutoRefresh();
@@ -591,7 +619,7 @@ onUnmounted(() => {
             type="button"
             class="fw-wall__icon-btn"
             :class="{ 'is-active': showTrajectory }"
-            :title="showTrajectory ? '关闭攻击轨迹动画' : '开启攻击轨迹动画'"
+            :title="`${showTrajectory ? '关闭' : '开启'}攻击轨迹动画${canWrite ? '（保存到服务端）' : '（仅本页临时切换）'}`"
             @click="showTrajectory = !showTrajectory"
           >
             <Route :size="16" />

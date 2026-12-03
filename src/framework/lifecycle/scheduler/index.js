@@ -47,7 +47,10 @@ const DEFAULT_CONFIG = {
   tasks: {
     'session-cleanup': { enabled: true, intervalHours: 24, retentionDays: 90 },
     // 到期注销：把缓冲期已满的申请正式执行（清理该用户在各应用的数据）
-    'deactivation-execute': { enabled: true, intervalHours: 1, retentionDays: 7 }
+    'deactivation-execute': { enabled: true, intervalHours: 1, retentionDays: 7 },
+    // 审计日志保留：默认 365 天、每批 1000 行，避免 audit_logs 无限增长；
+    // 运维可在 data/scheduler_config.json 调 retentionDays 或设 enabled:false 关闭。
+    'audit-log-cleanup': { enabled: true, intervalHours: 24, retentionDays: 365, batchSize: 1000 }
   }
 };
 
@@ -255,4 +258,4 @@ async function startScheduler(app) {
 // 必须能被独立测试。若只导出 startScheduler，验证这一点就得去驱动真实定时器 + 真实 Redis，
 // 那类测试要么被跳过、要么慢到没人跑，最终等于没有覆盖。
 // periodLockKey 同样导出：验证脚本要按**同一个名字**读锁（见该函数注释里的踩坑记录）。
-export { startScheduler, acquirePeriodLock, executeTask, periodLockKey };
+export { startScheduler, acquirePeriodLock, executeTask, periodLockKey, DEFAULT_CONFIG };

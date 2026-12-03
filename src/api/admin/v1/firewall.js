@@ -13,6 +13,7 @@
  * GET    /admin/v1/firewall/audit      —— 防火墙专属操作日志
  * GET    /admin/v1/firewall/settings   —— 当前生效的安全策略
  * PATCH  /admin/v1/firewall/settings   —— 保存安全策略（唯一策略写入口）
+ * GET    /admin/v1/firewall/panel      —— 面板展示配置（低权限，大屏可读）
  * GET    /admin/v1/firewall/export     —— CSV 导出（blocks / whitelist / records）
  * POST   /admin/v1/firewall/clear      —— 清空遥测统计（高危）
  *
@@ -61,6 +62,7 @@ import { parseKeys, pickDefensePaths } from '../../../framework/ingress/firewall
 import { detectPublicNode } from '../../../framework/ingress/firewall/util/public-ip.js';
 import { toSettingsJsonProperties } from '../../../framework/ingress/firewall/config/schema.js';
 import { listFirewallAudit } from '../../../app/firewall/dao/firewall-audit.dao.js';
+import { PANEL_DEFAULTS, readFirewallPanel } from '../../../app/firewall/config/panel.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
 import { withFail } from '../../../app/admin/utils/respond.js';
 
@@ -445,6 +447,24 @@ async function registerConsoleFirewallRoutes(fastify) {
     })
   });
 
+  /**
+   * 面板展示配置（轨迹开关等）
+   *
+   * 独立低权限接口：全屏大屏只持 WALL，不能读完整 settings（含 defense 与告警地址），
+   * 但必须能读自己要渲染的面板开关。写仍走 PATCH /firewall/settings（要求 WRITE）。
+   */
+  registerSecureRoute(fastify, {
+    name: 'adminFirewallPanel',
+    alias: '防火墙面板配置',
+    method: 'GET',
+    url: '/firewall/panel',
+    requireLogin: true,
+    requirePermission: { any: [ADMIN_PERMISSIONS.FIREWALL.READ, ADMIN_PERMISSIONS.FIREWALL.WALL] },
+    handler: withFail(async (request, reply) => {
+      return reply.result.success('获取成功', readFirewallPanel());
+    })
+  });
+
   registerSecureRoute(fastify, {
     name: 'adminFirewallSettingsUpdate',
     alias: '保存防火墙安全策略',
@@ -457,10 +477,18 @@ async function registerConsoleFirewallRoutes(fastify) {
       body: { type: 'object', properties: toSettingsJsonProperties(), additionalProperties: false }
     },
     handler: withFail(async (request, reply) => {
-      const before = readSecuritySettings().defense;
+      const beforeSettings = readSecuritySettings();
+      const before = beforeSettings.defense;
       const result = updatePersistedSettings(request.body);
       const after = result.value.defense;
       const changedKeys = Object.keys(after).filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+      // 面板键（showTrajectory / activeIpApi）也能通过本接口保存，必须一并进审计；
+      // 否则"关了轨迹动画"这种改动在审计里查不到。
+      changedKeys.push(
+        ...Object.keys(PANEL_DEFAULTS).filter(
+          key => JSON.stringify(beforeSettings[key]) !== JSON.stringify(result.value[key])
+        )
+      );
 
       await logAuditEvent({
         type: 'FIREWALL_SETTINGS_UPDATE',

@@ -166,11 +166,20 @@ export function firewallSettings(keys?: string[]): Promise<{ defense: Record<str
   return get(`${BASE}/firewall/settings`, keys?.length ? { keys: keys.join(',') } : undefined);
 }
 
-/** 保存安全策略：返回实际变更的键与被归位的错位键 */
+/** 保存安全策略：返回实际变更的键与被归位的错位键（defense 与面板键都可传） */
 export function updateFirewallSettings(
-  payload: { defense: Record<string, unknown> } & Record<string, unknown>
+  payload: {
+    defense?: Record<string, unknown>;
+    showTrajectory?: boolean;
+    activeIpApi?: 'sohu' | 'ipinfo' | 'ipapi' | 'baidu';
+  } & Record<string, unknown>
 ): Promise<{ changedKeys: string[]; misplaced: string[] }> {
   return patch(`${BASE}/firewall/settings`, payload);
+}
+
+/** 面板展示配置（低权限可读：大屏只持 WALL 也能取到轨迹开关） */
+export function firewallPanel(): Promise<{ activeIpApi: string; showTrajectory: boolean }> {
+  return get(`${BASE}/firewall/panel`);
 }
 
 /** 最近访问记录（跨实例聚合；单实例部署等价本地明细） */

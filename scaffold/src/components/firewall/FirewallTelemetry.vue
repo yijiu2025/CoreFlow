@@ -24,9 +24,11 @@ import {
   exportFirewallData,
   firewallChallenge,
   firewallNode,
+  firewallPanel,
   firewallRecords,
   firewallSummary,
-  updateFirewallNode
+  updateFirewallNode,
+  updateFirewallSettings
 } from '@/api/monitor';
 
 interface TopItem {
@@ -75,6 +77,9 @@ const loading = ref(false);
 const errorMessage = ref('');
 const autoRefresh = ref(true);
 const showTrajectory = ref(true);
+/** 后端面板值：仅当切换与它不同时才写回，避免加载时反向保存一次 */
+let savedTrajectory = true;
+let panelReady = false;
 const exportType = ref<'blocks' | 'whitelist' | 'records'>('blocks');
 const showNodeDialog = ref(false);
 const savingNode = ref(false);
@@ -397,6 +402,21 @@ async function loadNode(): Promise<void> {
   }
 }
 
+/** 读取后端面板配置：轨迹开关以服务端值为准，不再只用本地 ref 默认值 */
+async function loadPanel(): Promise<void> {
+  try {
+    const panel = await firewallPanel();
+    if (typeof panel?.showTrajectory === 'boolean') {
+      savedTrajectory = panel.showTrajectory;
+      showTrajectory.value = panel.showTrajectory;
+    }
+  } catch {
+    // 面板配置读取失败：保留本地默认值，大盘其余功能不受影响
+  } finally {
+    panelReady = true;
+  }
+}
+
 function startAutoRefresh(): void {
   stopAutoRefresh();
   if (!autoRefresh.value) return;
@@ -486,8 +506,19 @@ async function exportData(): Promise<void> {
 }
 
 watch(autoRefresh, startAutoRefresh);
-watch(showTrajectory, value => {
+watch(showTrajectory, async value => {
   if (!value) clearTrajectory();
+  // 加载尚未完成 / 与服务端值相同（含加载回填）：不写回，避免误触发审计
+  if (!panelReady || value === savedTrajectory) return;
+  // 无 WRITE 权限：保留本地临时切换（只影响本页观察），不尝试写后端
+  if (!canWrite.value) return;
+  try {
+    await updateFirewallSettings({ showTrajectory: value });
+    savedTrajectory = value;
+  } catch (err) {
+    errorMessage.value = `轨迹开关保存失败：${err instanceof Error ? err.message : '未知错误'}`;
+    showTrajectory.value = savedTrajectory;
+  }
 });
 watch(node, () => {
   if (chart && chartReady && !userRoamed) chart.setOption({ geo: { center: nodeCoord(), regions: highlightRegions() } });
@@ -499,7 +530,7 @@ onMounted(async () => {
   darkObserver = new MutationObserver(syncDark);
   darkObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('resize', resizeMap);
-  await Promise.all([load(true), loadNode()]);
+  await Promise.all([load(true), loadNode(), loadPanel()]);
   await initMap();
   startBatchProcessor();
   startAutoRefresh();
@@ -526,7 +557,7 @@ onUnmounted(() => {
             <input v-model="autoRefresh" type="checkbox" />
             自动刷新
           </label>
-          <label class="fw-toggle">
+          <label class="fw-toggle" :title="canWrite ? '切换会保存到服务端，对所有面板生效' : '无写权限：仅本页临时切换'">
             <input v-model="showTrajectory" type="checkbox" />
             攻击轨迹
           </label>
