@@ -62,10 +62,12 @@ import {
   countAppApis,
   togglePatchOf
 } from '../../../app/guard/services/app-api.service.js';
-import { createChallenge, verifyChallenge } from '../../../app/guard/services/stepup.service.js';
+import * as stepupService from '../../../app/guard/services/stepup.service.js';
 import { getApiSwitchPolicy, setApiSwitchPolicy } from '../../../app/guard/services/app-switch-policy.service.js';
 import { isSuperAdmin } from '../../../app/guard/services/authority.js';
 import { withFail } from '../../../app/admin/utils/respond.js';
+import { validateImport, applyImport, uninstallImportedApp } from '../../../app/admin/services/app-import.service.js';
+import { getPublicKeyConfig, listPublicKeys } from '../../../framework/security/app-import/public-keys.js';
 
 /**
  * 断言操作者能管理该应用
@@ -81,6 +83,58 @@ function assertCanManageApp(user, appId) {
   if (!canManageApp(user, appId)) {
     throw new Error(`FORBIDDEN:没有应用 ${appId} 的管理权限`);
   }
+}
+
+/**
+ * 应用导入只允许超级管理员（即使持有 APP.LIFECYCLE 码也不行）
+ *
+ * @param {object} user `request.state.user`
+ * @returns {void}
+ */
+function assertImportSuperAdmin(user) {
+  if (!isSuperAdmin(user)) throw new Error('FORBIDDEN:应用导入仅允许超级管理员操作');
+}
+
+/**
+ * 读取 multipart 上传：一个 zip 文件 + 若干文本字段
+ *
+ * @param {object} request Fastify 请求
+ * @returns {Promise<{buffer: Buffer, fields: Record<string,string>}>} 上传内容
+ */
+async function readImportUpload(request) {
+  if (typeof request.parts !== 'function') throw new Error('INVALID_PARAM:请使用 multipart/form-data 上传');
+  let buffer = null;
+  const fields = {};
+  for await (const part of request.parts()) {
+    if (part.type === 'file') {
+      if (buffer) throw new Error('INVALID_PARAM:只能上传一个文件');
+      if (part.fieldname !== 'file') throw new Error('INVALID_PARAM:文件字段名必须是 file');
+      buffer = await part.toBuffer();
+    } else {
+      fields[part.fieldname] = String(part.value ?? '');
+    }
+  }
+  if (!buffer || buffer.length === 0) throw new Error('INVALID_PARAM:没有收到 zip 文件');
+  return { buffer, fields };
+}
+
+/**
+ * 导入操作的二次验证票据载荷
+ *
+ * 既有 stepup 的 hashPatch 只挑 enabled/requireLogin/allowIps/allowRoles 四个字段，
+ * 所以把摘要/应用标识/版本编码进这四项，票据才能与本次具体的包绑定
+ * （否则任意 zip 都能复用同一张票）。
+ *
+ * @param {{sha256?: string, appId?: string, version?: number|string, action?: string}} info 操作要素
+ * @returns {object} stepup patch
+ */
+function importStepupPatch({ sha256 = '', appId = '', version = '', action = 'import' } = {}) {
+  return {
+    enabled: action !== 'uninstall',
+    requireLogin: true,
+    allowIps: [String(sha256).toLowerCase()],
+    allowRoles: [String(appId), String(version || action)]
+  };
 }
 
 /** 接口树节点的可写字段（其余字段由守卫配置自己维护） */
@@ -583,7 +637,7 @@ async function registerAppRoutes(fastify) {
         return reply.code(400).send({ code: 400, message: '缺少变更内容', data: null });
       }
 
-      const res = await createChallenge({
+      const res = await stepupService.createChallenge({
         system: body.systemKey,
         group: body.groupKey || null,
         apiKey: body.apiKey || null,
@@ -634,7 +688,7 @@ async function registerAppRoutes(fastify) {
       const appId = String(request.params.appId || '');
       assertCanManageApp(request.state.user, appId);
 
-      const res = await verifyChallenge({
+      const res = await stepupService.verifyChallenge({
         challengeId: request.body.challengeId,
         code: request.body.code,
         password: request.body.password,
@@ -646,6 +700,241 @@ async function registerAppRoutes(fastify) {
           .send({ code: res.statusCode || 400, message: res.message, data: null });
       }
       return reply.result.success('认证通过', { ticket: res.ticket, expiresIn: res.expiresIn, method: res.method });
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportPublicKey',
+    alias: '应用验签公钥',
+    method: 'GET',
+    url: '/apps/import/public-key',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.READ,
+    critical: true,
+    handler: withFail(async (request, reply) => {
+      const config = getPublicKeyConfig();
+      const activePem = config.keys?.[config.activeKeyId] || Object.values(config.keys || {})[0] || null;
+      return reply.result.success('获取成功', {
+        /* 兼容前端单公钥展示：PEM 全文；keys 数组用于多密钥轮换场景 */
+        publicKey: activePem,
+        keys: listPublicKeys(config),
+        activeKeyId: config.activeKeyId,
+        source: config.source
+      });
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportValidate',
+    alias: '校验应用安装包',
+    method: 'POST',
+    url: '/apps/import/validate',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const { buffer, fields } = await readImportUpload(request);
+      const result = await validateImport(buffer, request.state.user, {
+        expectedSha256: fields.expectedSha256
+      });
+      return reply.result.success('校验完成', result);
+    })
+  });
+
+  /*
+   * 导入的高危二次验证复用既有 stepup 票据机制（challenge → verify → consume）：
+   * 前端拿 validate 返回的 sha256/appId/version 申请票据，apply 时随表单回传。
+   * 票据由服务端按**复核后的包内容**重算 patchHash，调包必定失配。
+   */
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportStepupChallenge',
+    alias: '导入应用二次认证',
+    method: 'POST',
+    url: '/apps/import/stepup/challenge',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    config: { rateLimit: { max: 10, timeWindow: '1 minute', groupId: 'adminAppImportStepup' } },
+    schema: {
+      body: {
+        type: 'object',
+        required: ['sha256', 'appId', 'reason', 'method'],
+        properties: {
+          sha256: { type: 'string', minLength: 64, maxLength: 64, pattern: '^[a-fA-F0-9]{64}$' },
+          appId: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*$' },
+          version: { type: 'string', maxLength: 64 },
+          action: { type: 'string', enum: ['import', 'uninstall'] },
+          reason: { type: 'string', minLength: 4, maxLength: 200 },
+          method: { type: 'string', enum: ['email', 'password'] }
+        },
+        additionalProperties: false
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const body = request.body;
+      const patch = importStepupPatch({
+        sha256: body.sha256,
+        appId: body.appId,
+        version: body.version,
+        action: body.action || 'import'
+      });
+      const res = await stepupService.createChallenge({
+        system: 'admin',
+        group: 'apps',
+        apiKey: 'import',
+        patch,
+        reason: body.reason,
+        method: body.method,
+        request
+      });
+      if (!res.ok) {
+        return reply
+          .code(res.statusCode || 400)
+          .send({ code: res.statusCode || 400, message: res.message, data: null });
+      }
+      return reply.result.success('认证已发起', {
+        challengeId: res.challengeId,
+        method: res.method,
+        maskedTarget: res.maskedTarget,
+        expiresIn: res.expiresIn
+      });
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportStepupVerify',
+    alias: '核验导入应用二次认证',
+    method: 'POST',
+    url: '/apps/import/stepup/verify',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    config: { rateLimit: { max: 20, timeWindow: '1 minute', groupId: 'adminAppImportStepup' } },
+    schema: {
+      body: {
+        type: 'object',
+        required: ['challengeId'],
+        properties: {
+          challengeId: { type: 'string', minLength: 1, maxLength: 128 },
+          code: { type: 'string', maxLength: 32 },
+          password: { type: 'string', maxLength: 128 }
+        },
+        additionalProperties: false
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const res = await stepupService.verifyChallenge({
+        challengeId: request.body.challengeId,
+        code: request.body.code,
+        password: request.body.password,
+        request
+      });
+      if (!res.ok) {
+        return reply
+          .code(res.statusCode || 400)
+          .send({ code: res.statusCode || 400, message: res.message, data: null });
+      }
+      return reply.result.success('认证通过', { ticket: res.ticket, expiresIn: res.expiresIn, method: res.method });
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportApply',
+    alias: '导入或升级应用',
+    method: 'POST',
+    url: '/apps/import/apply',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const { buffer, fields } = await readImportUpload(request);
+      /* 先只读校验一次：票据要绑定复核后的包摘要，调包即失配 */
+      const checked = await validateImport(buffer, request.state.user, {
+        expectedSha256: fields.expectedSha256
+      });
+      const ticket = request.headers['x-stepup-token'] || fields.stepupToken || '';
+      const ticketCheck = await stepupService.consumeTicket({
+        token: ticket,
+        system: 'admin',
+        group: 'apps',
+        apiKey: 'import',
+        patch: importStepupPatch({
+          sha256: checked.sha256,
+          appId: checked.manifest.appId,
+          version: checked.manifest.version
+        }),
+        request
+      });
+      if (!ticketCheck.ok) {
+        throw new Error(`STEPUP_REQUIRED:${ticketCheck.message}`);
+      }
+      const result = await applyImport({
+        buffer,
+        expectedSha256: fields.expectedSha256 || checked.sha256,
+        expectedVersion:
+          fields.expectedVersion === undefined || fields.expectedVersion === ''
+            ? undefined
+            : Number(fields.expectedVersion),
+        confirmAppId: fields.confirmAppId,
+        reason: fields.reason || '',
+        actor: request.state.user,
+        request
+      });
+      return reply.result.success('导入完成，重启后生效', result);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportUninstall',
+    alias: '卸载导入应用（删源码，保留迁移记录）',
+    method: 'POST',
+    url: '/apps/import/uninstall',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: {
+      body: {
+        type: 'object',
+        required: ['appId', 'confirmAppId', 'sha256', 'reason'],
+        properties: {
+          appId: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*$' },
+          confirmAppId: { type: 'string', minLength: 1, maxLength: 64 },
+          sha256: { type: 'string', minLength: 64, maxLength: 64, pattern: '^[a-fA-F0-9]{64}$' },
+          reason: { type: 'string', minLength: 4, maxLength: 200 },
+          expectedVersion: { type: 'integer', minimum: 0 }
+        },
+        additionalProperties: false
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const body = request.body;
+      const ticket = request.headers['x-stepup-token'] || '';
+      const ticketCheck = await stepupService.consumeTicket({
+        token: ticket,
+        system: 'admin',
+        group: 'apps',
+        apiKey: 'import',
+        patch: importStepupPatch({ sha256: body.sha256, appId: body.appId, action: 'uninstall' }),
+        request
+      });
+      if (!ticketCheck.ok) throw new Error(`STEPUP_REQUIRED:${ticketCheck.message}`);
+      const result = await uninstallImportedApp({
+        appId: body.appId,
+        confirmAppId: body.confirmAppId,
+        expectedVersion: body.expectedVersion,
+        reason: body.reason,
+        actor: request.state.user,
+        request
+      });
+      return reply.result.success('已卸载，重启后生效', result);
     })
   });
 }

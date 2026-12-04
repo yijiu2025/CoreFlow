@@ -109,3 +109,30 @@ describe('重启快照', () => {
     expect(lifecycle.initializeAppLifecycleOnBoot().synced).toEqual([]);
   });
 });
+
+describe('业务版本 appVersion', () => {
+  it('updateAppState 写入 appVersion 后落盘，并能被 getAppState 读回', async () => {
+    expect(lifecycle.defaultState('x').appVersion).toBeNull();
+    const updated = await lifecycle.updateAppState('app-version-app', { appVersion: 2 }, { operation: 'import' });
+    expect(updated.appVersion).toBe(2);
+
+    const file = lifecycle.stateFileOf('app-version-app');
+    const raw = fs.readFileSync(file, 'utf8');
+    expect(raw).toContain('"appVersion": 2');
+    expect(lifecycle.getAppState('app-version-app').appVersion).toBe(2);
+
+    /* 重置模块缓存后重新 import，强制走磁盘读取 + normalizeState，避免缓存造成假绿 */
+    jest.resetModules();
+    const fresh = await import('../../../framework/config/app-lifecycle.js');
+    expect(fresh.getAppState('app-version-app').appVersion).toBe(2);
+
+    const semver = await fresh.updateAppState(
+      'app-version-app',
+      { appVersion: '1.2.3-beta.1' },
+      { operation: 'upgrade' }
+    );
+    expect(semver.appVersion).toBe('1.2.3-beta.1');
+    expect(fresh.normalizeState('x', { appVersion: 'garbage' }).appVersion).toBeNull();
+    expect(fresh.normalizeState('x', { appVersion: null }).appVersion).toBeNull();
+  });
+});

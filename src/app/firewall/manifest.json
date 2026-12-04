@@ -2,6 +2,7 @@
   "appId": "firewall",
   "name": "防火墙",
   "builtin": true,
+  "version": 1,
   "apiSystems": ["firewall"],
   "dependsOn": []
 }

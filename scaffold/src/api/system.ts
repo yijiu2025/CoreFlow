@@ -6,7 +6,7 @@
  * @author yijiu2025
  * @since 2026-11-09
  */
-import { del, download, get, patch, post, put } from './http';
+import http, { ApiError, del, download, get, patch, post, put } from './http';
 import type {
   DangerConfirm,
   DeptHistoryRow,
@@ -470,6 +470,13 @@ export interface AppOverview {
   installedAt?: string | null;
   /** 最近一次应用级变更（审计摘要） */
   lastOperation?: AppOperation | null;
+  /**
+   * 应用版本（后端可能下发 `appVersion` 或 `version`，二者都兼容）
+   *
+   * 仅用于版本对照展示；真正的升级判定在服务端做，前端不据此放行按钮。
+   */
+  version?: string;
+  appVersion?: string;
   /** 当前账号对各动作的执行权（后端已判好，前端据此置灰而非隐藏） */
   actions?: AppActions;
 }
@@ -728,4 +735,272 @@ export function updateAppApi(
   }
 ): Promise<{ node: AppApiNode | null }> {
   return patch(`${BASE}/apps/${appId}/apis`, body);
+}
+
+/* ── 应用包导入（签名包 → 校验 → 确认落盘） ───────────────────── */
+
+/**
+ * 后端机器可读失败原因
+ *
+ * 🔴 这些值只在 `useImportApp.ts` 里被翻译成用户文案，界面任何位置都不直出。
+ *    联合类型里留了开放分支：后端以后加枚举不会让前端类型崩掉，只会退到兜底文案。
+ */
+export type AppImportReason =
+  | 'SIGNATURE_INVALID'
+  | 'VERSION_NOT_NEWER'
+  | 'DEPENDENCY_MISSING'
+  | 'INVALID_BUNDLE'
+  | 'BUNDLE_TOO_LARGE'
+  | 'APP_ID_CONFLICT'
+  | 'IMPORT_FAILED'
+  | 'VERSION_CONFLICT'
+  | 'FORBIDDEN'
+  | 'STEPUP_REQUIRED'
+  | (string & {});
+
+/**
+ * 失败子码：同一个 reason 可能来自不同阶段，文案必须分流
+ *
+ * - DETAIL_BUILTIN          → APP_ID_CONFLICT，内置应用不可导入（报告态）
+ * - DETAIL_CONFIRM_MISMATCH → APP_ID_CONFLICT，手打 appId 不符（确认态就地提示）
+ * - DETAIL_ALREADY_INSTALLED→ VERSION_NOT_NEWER，已安装且版本不更新（报告态）
+ */
+export type AppImportDetail =
+  | 'DETAIL_BUILTIN'
+  | 'DETAIL_CONFIRM_MISMATCH'
+  | 'DETAIL_ALREADY_INSTALLED'
+  | (string & {});
+
+/** 包内清单（字段可有缺省：结构非法的包本来就可能缺字段） */
+export interface AppImportManifest {
+  appId: string;
+  name?: string;
+  /** 后端 version 是整数；展示层统一按 vN 口径处理 */
+  version?: string | number;
+  description?: string;
+  builtin?: boolean;
+  dependsOn?: string[];
+}
+
+export interface AppImportSignature {
+  valid: boolean;
+  keyId?: string;
+}
+
+/** 四类源码目录清单（值是路径明细，前端默认折叠） */
+export interface AppImportFileGroups {
+  app?: string[];
+  api?: string[];
+  models?: string[];
+  migrations?: string[];
+}
+
+export interface AppImportMigration {
+  id?: string;
+  kind?: string;
+  table?: string;
+  column?: string;
+  description?: string;
+  /** 后端显式标记的破坏性迁移；前端还会按 kind 名再做一次识别 */
+  destructive?: boolean;
+}
+
+/** 升级差分（新增应用时无 upgrade，只有 manifest） */
+export interface AppImportUpgrade {
+  current: string;
+  target: string;
+  added?: string[];
+  changed?: string[];
+  removed?: string[];
+}
+
+export interface AppImportDependencies {
+  missing?: string[];
+}
+
+export interface AppImportValidateReport {
+  ok: boolean;
+  reason?: AppImportReason;
+  manifest?: AppImportManifest;
+  signature?: AppImportSignature;
+  files?: AppImportFileGroups;
+  migrations?: AppImportMigration[];
+  /** 升级决策（后端 `decision`）：install = 新应用，upgrade = 版本升级 */
+  decision?: {
+    kind: 'install' | 'upgrade' | string;
+    currentVersion?: string | number;
+    targetVersion?: string | number;
+    state?: string;
+    missingDependencies?: string[];
+  };
+  upgrade?: AppImportUpgrade;
+  dependencies?: AppImportDependencies;
+  /** 后端复核后的包摘要：stepup 挑战必须绑定这个值，不能用前端自己算的 */
+  sha256?: string;
+  errors?: string[];
+  warnings?: string[];
+  /** 后端附带的补充说明，仅作兜底，不用来拼用户可读原因 */
+  message?: string;
+}
+
+export interface AppImportApplyResult {
+  app: AppOverview;
+  migrated?: string[];
+  pendingRestart: boolean;
+  /** 生命周期状态（后端 state.appVersion 与 app.appVersion 同值） */
+  state?: Record<string, unknown>;
+  report?: AppImportValidateReport;
+  /** 执行阶段结果：verify / write / migrate / finish，仅内部用于定位失败步 */
+  steps?: Record<string, { status?: string; error?: string }>;
+  rollback?: AppImportRollback;
+}
+
+export interface AppImportPublicKey {
+  /** 当前 active 公钥的 PEM 全文（没有 active 时取第一把）；展示时 mono 单行省略 + title */
+  publicKey: string | null;
+  activeKeyId?: string;
+  keys?: Array<{ keyId: string; pem: string; active: boolean }>;
+  source?: string;
+}
+
+/**
+ * 回滚描述
+ *
+ * 🔴 后端两种写法都出现过：早期是字符串 `'full'|'partial'`，最终实现是对象
+ *    `{ mode:'none'|'full'|'partial', errors, migrationsRolledBack }`。归一放在
+ *    `useImportApp.rollbackOf()`，展示层只认归一后的三态。
+ */
+export type AppImportRollback =
+  | 'none'
+  | 'full'
+  | 'partial'
+  | { mode?: 'none' | 'full' | 'partial' | string; errors?: string[]; migrationsRolledBack?: number };
+
+/** 失败信封里可能带的机器可读细节（供错误归一使用，不直接渲染） */
+export interface AppImportFailureData {
+  reason?: AppImportReason;
+  /** 子码：与 reason 一起决定文案分流，见 AppImportDetail */
+  detail?: AppImportDetail;
+  rollback?: AppImportRollback;
+  manifest?: AppImportManifest;
+  upgrade?: AppImportUpgrade;
+  dependencies?: AppImportDependencies;
+  currentVersion?: string | number;
+  targetVersion?: string | number;
+  missingDependencies?: string[];
+  report?: AppImportValidateReport;
+  steps?: Record<string, { status?: string; error?: string }>;
+}
+
+/**
+ * 带结构化失败细节的导入错误
+ *
+ * 🔴 全局 `http` 拦截器把非 200 信封压成 `ApiError` 时只保留 message/code/status，
+ *    `data.reason` / `data.rollback` 会丢。「回滚是完整还是部分」直接决定结果态给哪套按钮，
+ *    所以导入接口走下面的 `postImportForm`，用 per-request validateStatus 保留原始信封。
+ */
+export class AppImportError extends ApiError {
+  readonly data: AppImportFailureData | null;
+
+  constructor(message: string, code: number, status: number, data: AppImportFailureData | null) {
+    super(message, code, status);
+    this.name = 'AppImportError';
+    this.data = data;
+  }
+}
+
+interface ImportEnvelope<T> {
+  code: number;
+  message: string;
+  data: T;
+  __risk__?: unknown;
+}
+
+const IMPORT_FALLBACK_MESSAGE = '导入未完成，请稍后重试或联系运维';
+
+/** multipart 原始信封请求：业务失败不抛给全局拦截器，留 reason / rollback 给调用方 */
+async function postImportForm<T>(url: string, form: FormData): Promise<T> {
+  const res = await http.post<ImportEnvelope<T>>(url, form, {
+    /*
+     * 401 仍交给全局拦截器（统一跳登录）；400/403/409/500 等业务失败在这里自己解包。
+     * 这样既保住结构化 reason，又不破坏会话失效的收口路径。
+     */
+    validateStatus: status => status === 200 || (status >= 400 && status !== 401)
+  });
+  const envelope = res.data;
+  if (envelope && typeof envelope === 'object' && envelope.code === 200) return envelope.data;
+  const data =
+    envelope && typeof envelope === 'object' && envelope.data && typeof envelope.data === 'object'
+      ? (envelope.data as AppImportFailureData)
+      : null;
+  throw new AppImportError(
+    envelope && typeof envelope.message === 'string' && envelope.message
+      ? envelope.message
+      : IMPORT_FALLBACK_MESSAGE,
+    envelope && typeof envelope.code === 'number' ? envelope.code : res.status,
+    res.status,
+    data
+  );
+}
+
+/** 第一步：上传 zip 做离线校验（不改任何状态） */
+export function validateAppImport(file: File, expectedSha256?: string): Promise<AppImportValidateReport> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  if (expectedSha256) form.append('expectedSha256', expectedSha256);
+  return postImportForm<AppImportValidateReport>(`${BASE}/apps/import/validate`, form);
+}
+
+/**
+ * 第二步：真正落盘 + 迁移
+ *
+ * 🔴 `confirmAppId` 必须等于报告里的 appId；前端的手打比对只是防手滑，
+ *    服务端会再验一次 —— 安全边界不在前端。
+ */
+export function applyAppImport(
+  file: File,
+  body: {
+    confirmAppId: string;
+    reason: string;
+    /** 透传 validate 返回的 sha256（不是浏览器自算的整包哈希） */
+    expectedSha256?: string;
+    /** 由 `/apps/import/stepup/verify` 换回的一次性票据 */
+    stepupToken: string;
+  }
+): Promise<AppImportApplyResult> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  form.append('confirmAppId', body.confirmAppId);
+  form.append('reason', body.reason);
+  if (body.expectedSha256) form.append('expectedSha256', body.expectedSha256);
+  // 后端优先读 x-stepup-token，表单字段是 multipart 场景下的兼容路径
+  form.append('stepupToken', body.stepupToken);
+  return postImportForm<AppImportApplyResult>(`${BASE}/apps/import/apply`, form);
+}
+
+/**
+ * 导入二次验证：领挑战（发码 / 密码）
+ *
+ * 🔴 sha256 必须原样透传 validate 报告里后端复核过的值（签名摘要排除 sig.json 自身），
+ *    票据会绑定这个摘要，浏览器自算的整包哈希必然对不上。
+ */
+export function requestImportStepup(body: {
+  sha256: string;
+  appId: string;
+  /** 后端 schema 要求 string（manifest.version 可能是整数，调用方负责 String 化） */
+  version?: string;
+  reason: string;
+  method: 'email' | 'password';
+}): Promise<StepUpChallenge> {
+  return post(`${BASE}/apps/import/stepup/challenge`, { ...body, action: 'import' });
+}
+
+/** 导入二次验证：核验验证码 / 密码，换一次性 ticket */
+export function verifyImportStepup(body: StepUpPayload): Promise<{ ticket: string; expiresIn: number; method: string }> {
+  return post(`${BASE}/apps/import/stepup/verify`, body);
+}
+
+/** 上传态展示的验签公钥（信息用途，不参与前端判定） */
+export function getImportPublicKey(): Promise<AppImportPublicKey> {
+  return get(`${BASE}/apps/import/public-key`);
 }

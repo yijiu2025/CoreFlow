@@ -2,6 +2,7 @@
   "appId": "admin",
   "name": "管理后台",
   "builtin": true,
+  "version": 1,
   "apiSystems": ["Admin"],
   "dependsOn": []
 }

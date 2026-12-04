@@ -1,0 +1,254 @@
+/**
+ * 应用包校验（纯函数，无落盘副作用）
+ *
+ * 关卡顺序：ZIP 结构 → manifest 合法性 → 目录/文件归属一致性 → 摘要比对 → Ed25519 验签。
+ * 任一关卡失败都进 errors，调用方据此拒绝；warnings 只提示、不阻断。
+ *
+ * 返回值里的 `entries` 含 Buffer，**只允许服务端内部使用**，响应前必须剥掉。
+ *
+ * @author yijiu2025
+ * @since 2026-12-04
+ */
+import { readBundleEntries, computeBundleHash, DEFAULT_ZIP_LIMITS } from './zip.js';
+import { verifyBundleSignature } from './signature.js';
+import { getPublicKeyConfig } from './public-keys.js';
+import { parseAppVersion, compareAppVersions } from '../../config/app-manifest.js';
+
+const APP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const SYSTEM_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * 归一化公钥入参：接受完整配置对象或 keyId → PEM 映射
+ *
+ * @param {object|undefined} publicKeys 入参
+ * @param {string} [repoRoot] 仓库根
+ * @returns {{keys: Record<string,string>, activeKeyId: string|null, source: string}} 配置
+ */
+function resolvePublicKeys(publicKeys, repoRoot) {
+  if (!publicKeys) return getPublicKeyConfig({ repoRoot });
+  if (typeof publicKeys.keys === 'object' && publicKeys.keys !== null) {
+    return {
+      keys: publicKeys.keys,
+      activeKeyId: publicKeys.activeKeyId ?? null,
+      source: publicKeys.source || 'injected'
+    };
+  }
+  return { keys: publicKeys, activeKeyId: null, source: 'injected' };
+}
+
+/**
+ * 校验 manifest 内容
+ *
+ * @param {*} raw 解析出来的 JSON
+ * @returns {{ok:boolean, errors:string[], warnings:string[], manifest:object|null}} 校验结果
+ */
+function checkManifest(raw) {
+  const errors = [];
+  const warnings = [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, errors: ['INVALID_BUNDLE:manifest.json 必须是对象'], warnings, manifest: null };
+  }
+  if (!APP_ID_RE.test(String(raw.appId || ''))) {
+    errors.push('INVALID_BUNDLE:manifest.appId 不合法');
+  }
+  const version = parseAppVersion(raw.version);
+  if (!version.valid) errors.push('INVALID_BUNDLE:manifest.version 必须是正整数或语义化版本串');
+  /* 导入包必须是非内置应用：否则一个签名包就能覆盖平台内置代码 */
+  if (raw.builtin !== false) errors.push('INVALID_BUNDLE:manifest.builtin 必须为 false');
+  if (!Array.isArray(raw.dependsOn)) errors.push('INVALID_BUNDLE:manifest.dependsOn 必须是数组');
+  if (!Array.isArray(raw.apiSystems)) errors.push('INVALID_BUNDLE:manifest.apiSystems 必须是数组');
+  const appId = String(raw.appId || '');
+  const dependsOn = Array.isArray(raw.dependsOn) ? raw.dependsOn.map(String) : [];
+  if (dependsOn.some(id => !APP_ID_RE.test(id))) errors.push('INVALID_BUNDLE:dependsOn 含非法应用标识');
+  if (dependsOn.includes(appId) && appId) errors.push('INVALID_BUNDLE:应用不能依赖自身');
+  const apiSystems = Array.isArray(raw.apiSystems) ? raw.apiSystems.map(String) : [];
+  if (apiSystems.some(name => !SYSTEM_RE.test(name))) errors.push('INVALID_BUNDLE:apiSystems 含非法系统标识');
+  if (apiSystems.length === 0) warnings.push('该包没有声明任何 apiSystems');
+  if (typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > 64) {
+    errors.push('INVALID_BUNDLE:manifest.name 必须是 1~64 字符的字符串');
+  }
+  const manifest = {
+    appId,
+    name: typeof raw.name === 'string' ? raw.name.trim() : appId,
+    builtin: false,
+    version: version.value,
+    dependsOn,
+    apiSystems
+  };
+  return { ok: errors.length === 0, errors, warnings, manifest };
+}
+
+/**
+ * 解析根文件（manifest.json / sig.json）
+ *
+ * @param {Array} entries 读取到的条目
+ * @param {string} name 文件名
+ * @param {string[]} errors 错误收集器
+ * @returns {object|null} 解析结果
+ */
+function parseRootFile(entries, name, errors) {
+  const found = entries.filter(entry => entry.kind === 'root' && entry.name === name);
+  if (found.length === 0) {
+    errors.push(`INVALID_BUNDLE:缺少 ${name}`);
+    return null;
+  }
+  if (found.length > 1) {
+    errors.push(`INVALID_BUNDLE:${name} 重复`);
+    return null;
+  }
+  try {
+    return JSON.parse(found[0].buffer.toString('utf8'));
+  } catch {
+    errors.push(`INVALID_BUNDLE:${name} 不是合法 JSON`);
+    return null;
+  }
+}
+
+/**
+ * 校验包内文件归属与 manifest 声明一致
+ *
+ * @param {object} manifest manifest
+ * @param {Array} entries ZIP 条目
+ * @returns {{errors:string[], warnings:string[], files:object}} 结果
+ */
+function checkFiles(manifest, entries) {
+  const errors = [];
+  const warnings = [];
+  const files = { app: [], api: [], models: [], migrations: [] };
+  const systems = new Set(manifest.apiSystems);
+  const appId = String(manifest.appId);
+  for (const entry of entries) {
+    if (entry.kind === 'root') continue;
+    const segments = entry.path.split('/');
+    if ((entry.kind === 'app' || entry.kind === 'models' || entry.kind === 'migrations') && segments[0] !== appId) {
+      errors.push(`INVALID_BUNDLE:${entry.kind} 目录 ${segments[0]} 与 appId ${appId} 不一致`);
+      continue;
+    }
+    if (entry.kind === 'api' && !systems.has(segments[0])) {
+      errors.push(`INVALID_BUNDLE:api 系统 ${segments[0]} 未在 manifest.apiSystems 中声明`);
+      continue;
+    }
+    /* app/models/migrations 的相对路径剥掉 appId；api 保留 system/ 前缀以便分组 */
+    const relative = entry.kind === 'api' ? entry.path : segments.slice(1).join('/');
+    files[entry.kind].push(relative);
+  }
+  if (!files.app.some(file => file === 'config.js')) warnings.push('包内没有 app/<appId>/config.js');
+  if (!files.migrations.length) warnings.push('包内没有 migrations/<appId>/ 迁移文件');
+  return { errors, warnings, files };
+}
+
+/**
+ * 校验一个 ZIP 包（不落盘、不写 DB）
+ *
+ * @param {Buffer} buffer ZIP 字节
+ * @param {object} [options={}] 选项
+ * @param {object} [options.publicKeys] keyId → PEM 或完整配置对象
+ * @param {object} [options.limits] 资源上限注入
+ * @param {string} [options.repoRoot] 仓库根（测试注入）
+ * @returns {Promise<object>} 结构化校验报告
+ */
+async function verifyBundle(buffer, options = {}) {
+  const errors = [];
+  const warnings = [];
+  const emptyFiles = { app: [], api: [], models: [], migrations: [] };
+  const report = {
+    ok: false,
+    errors,
+    warnings,
+    manifest: null,
+    files: emptyFiles,
+    signature: { valid: false, keyId: null, reason: '未完成验签' },
+    sha256: '',
+    entries: []
+  };
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    errors.push('INVALID_BUNDLE:没有收到有效的 ZIP 内容');
+    return report;
+  }
+  /* 摘要只覆盖包内容、排除 sig.json 自身；ZIP 二进制布局不参与签名 */
+  let read;
+  try {
+    read = await readBundleEntries(buffer, { limits: options.limits });
+  } catch (err) {
+    errors.push(String(err.message || 'INVALID_BUNDLE:ZIP 读取失败'));
+    return report;
+  }
+  errors.push(...read.errors);
+  report.entries = read.entries;
+  report.sha256 = computeBundleHash(read.entries);
+
+  const manifestRaw = parseRootFile(read.entries, 'manifest.json', errors);
+  const sig = parseRootFile(read.entries, 'sig.json', errors);
+  const checked = manifestRaw ? checkManifest(manifestRaw) : { ok: false, errors: [], warnings: [], manifest: null };
+  errors.push(...checked.errors);
+  warnings.push(...checked.warnings);
+  if (!checked.ok || !checked.manifest) return report;
+  report.manifest = checked.manifest;
+
+  const fileCheck = checkFiles(checked.manifest, read.entries);
+  errors.push(...fileCheck.errors);
+  warnings.push(...fileCheck.warnings);
+  report.files = fileCheck.files;
+
+  const keyConfig = resolvePublicKeys(options.publicKeys, options.repoRoot);
+  if (Object.keys(keyConfig.keys).length === 0) {
+    errors.push('NO_PUBLIC_KEY:平台尚未配置验签公钥');
+    report.signature = { valid: false, keyId: null, reason: '没有可用公钥' };
+  } else {
+    report.signature = verifyBundleSignature(sig, {
+      sha256: report.sha256,
+      publicKeys: keyConfig.keys,
+      manifest: checked.manifest
+    });
+    if (!report.signature.valid) {
+      const code = String(report.signature.reason).includes('公钥') ? 'NO_PUBLIC_KEY' : 'SIGNATURE_INVALID';
+      errors.push(`${code}:${report.signature.reason}`);
+    }
+  }
+  report.ok = errors.length === 0;
+  return report;
+}
+
+/**
+ * 生成可安全返回给前端的报告（剥掉 Buffer 与内部状态）
+ *
+ * @param {object} report verifyBundle 的返回值
+ * @returns {object} 序列化安全的报告
+ */
+function publicReport(report) {
+  return {
+    ok: report.ok,
+    errors: [...report.errors],
+    warnings: [...report.warnings],
+    manifest: report.manifest,
+    files: Object.fromEntries(Object.entries(report.files).map(([key, value]) => [key, [...value]])),
+    signature: { ...report.signature },
+    sha256: report.sha256
+  };
+}
+
+/**
+ * 按报告首个错误推导领域错误码
+ *
+ * @param {object} report 校验报告
+ * @returns {{code:string, statusCode:number}} 错误码与 HTTP 状态
+ */
+function reportError(report) {
+  const first = String(report.errors?.[0] || 'INVALID_BUNDLE:校验失败');
+  const code = first.split(':')[0];
+  const map = { SIGNATURE_INVALID: 403, NO_PUBLIC_KEY: 503, INVALID_BUNDLE: 400 };
+  return { code: map[code] ? code : 'INVALID_BUNDLE', statusCode: map[code] || 400 };
+}
+
+export {
+  APP_ID_RE,
+  SYSTEM_RE,
+  DEFAULT_ZIP_LIMITS,
+  resolvePublicKeys,
+  checkManifest,
+  checkFiles,
+  verifyBundle,
+  publicReport,
+  reportError,
+  compareAppVersions
+};

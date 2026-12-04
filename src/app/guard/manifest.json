@@ -2,6 +2,7 @@
   "appId": "guard",
   "name": "守卫配置",
   "builtin": true,
+  "version": 1,
   "apiSystems": [],
   "dependsOn": []
 }

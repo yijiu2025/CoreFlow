@@ -1,0 +1,7 @@
+{
+  "_note": "示例公钥（私钥已丢弃，仅供接口联调展示）。生产请用 scripts/app-bundle-keygen.mjs 生成密钥对，把公钥写进 data/app-import/public-keys.json 覆盖本文件；不要提交私钥。",
+  "keys": {
+    "acc3fc077b2cafe7": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAXtq/9zfBs40+eMD1DGvFV8+ODiGdapHiXKY5goxMQCU=\n-----END PUBLIC KEY-----"
+  },
+  "activeKeyId": "acc3fc077b2cafe7"
+}

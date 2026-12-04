@@ -22,22 +22,33 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-21
  */
-import { computed, onMounted, ref } from 'vue';
-import { AlertTriangle, LayoutGrid, RefreshCw, RotateCw, SlidersHorizontal } from 'lucide-vue-next';
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue';
+import { AlertTriangle, LayoutGrid, RefreshCw, RotateCw, SlidersHorizontal, UploadCloud } from 'lucide-vue-next';
 import { listApps, type AppOverview } from '@/api/system';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useRouter } from 'vue-router';
 import { useConfirmStore } from '@/stores/confirm';
+import { useAuthStore } from '@/stores/auth';
 import AppStateTag from '@/components/business/AppStateTag.vue';
 import AppDetailDialog from '@/components/business/AppDetailDialog.vue';
 import AppEditDialog from '@/components/business/AppEditDialog.vue';
+
+/** 导入弹窗只在超管点击时加载，不进应用列表首屏 chunk */
+const AppImportDialog = defineAsyncComponent(() => import('@/components/business/AppImportDialog.vue'));
 import { useAppActions, pendingCountOf } from '@/composables/useAppActions';
 import { accessSummary, appStatusOf, statsOf } from '@/utils/appMeta';
 
 const device = useRenderDevice();
 const router = useRouter();
 const confirm = useConfirmStore();
+const auth = useAuthStore();
 const actions = useAppActions();
+
+/**
+ * 导入入口仅超管可见（其他角色置灰 + title，不隐藏：让人知道有这个功能、知道该找谁）。
+ * 服务端仍以 `admin:app:lifecycle` + 手打 appId 为真正闸门，前端这里只是展示层。
+ */
+const canImport = computed(() => auth.me?.roles?.includes('superadmin') === true && auth.hasPermission('admin:app:lifecycle'));
 
 /** 清单（接口不带分页：应用数量是个位数到十几个，前端过滤足够） */
 const apps = ref<AppOverview[]>([]);
@@ -60,9 +71,10 @@ const restartError = ref('');
 /** 状态变更播报（读屏友好；视觉上是 sr-only） */
 const liveMessage = ref('');
 
-/** 弹窗承载的应用；null = 关闭。详情与编辑互斥，避免两层弹窗叠着抢焦点 */
+/** 弹窗承载的应用；null = 关闭。详情、编辑、导入三者互斥，避免两层弹窗叠着抢焦点 */
 const detailApp = ref<AppOverview | null>(null);
 const editApp = ref<AppOverview | null>(null);
+const importOpen = ref(false);
 
 /** 过滤后的清单 */
 const filtered = computed(() => {
@@ -140,6 +152,30 @@ function openEdit(app: AppOverview): void {
 function onChanged(): void {
   liveMessage.value = t('应用清单已刷新');
   void load().catch(() => undefined);
+}
+
+/* ── 应用包导入（单例弹窗，与详情/编辑互斥） ─────────────────── */
+
+function openImport(): void {
+  if (!canImport.value) return;
+  detailApp.value = null;
+  editApp.value = null;
+  importOpen.value = true;
+}
+
+/** 导入成功：先本地落到"有待重启项"，再以后端清单刷新为准，避免 banner 闪一下又消失 */
+function onImportChanged(): void {
+  listMeta.value.pendingRestartCount = Math.max(pendingCount.value, 1);
+  onChanged();
+}
+
+/**
+ * 结果态「请求重启」：复用 doRestart 的同一套二次确认与 unsupported 退化，
+ * 不在导入弹窗里另写一份确认逻辑；pendingCount 为 0 时按导入结果兜底置 1。
+ */
+async function onImportRestart(): Promise<void> {
+  if (pendingCount.value === 0) listMeta.value.pendingRestartCount = 1;
+  await doRestart();
 }
 
 /* ── 冷重启请求 ─────────────────────────────────────────────── */
@@ -222,6 +258,15 @@ function goApis(app: AppOverview): void {
         :aria-label="t('搜索应用')"
       />
       <div class="filterbar__actions">
+        <button
+          class="btn btn--sm"
+          type="button"
+          :disabled="!canImport"
+          :title="canImport ? t('导入签名应用安装包') : t('仅超级管理员可导入')"
+          @click="openImport"
+        >
+          <UploadCloud :size="15" aria-hidden="true" /> {{ t('导入应用') }}
+        </button>
         <button class="btn btn--sm" type="button" :disabled="loading" @click="load">
           <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> {{ t('刷新') }}
         </button>
@@ -406,6 +451,13 @@ function goApis(app: AppOverview): void {
       :app="editApp"
       @close="editApp = null"
       @changed="onChanged"
+    />
+    <AppImportDialog
+      :open="importOpen"
+      :restart-supported="restartSupported"
+      @close="importOpen = false"
+      @changed="onImportChanged"
+      @restart="onImportRestart"
     />
 
     <p class="sr-only" aria-live="polite">{{ liveMessage }}</p>

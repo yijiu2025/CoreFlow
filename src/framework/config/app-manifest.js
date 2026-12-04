@@ -46,6 +46,36 @@ function readAppManifest(appId, appsRoot = APPS_ROOT) {
   }
 }
 
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * 解析业务版本号（不是生命周期状态里的 CAS version）
+ *
+ * 允许正整数或语义化版本串；缺省按 0 处理（兼容尚未补 version 字段的内置 app）。
+ * _tuple 用于比较：整数 n 等价于 n.0.0；预发布版排在正式版之前。
+ *
+ * @param {*} raw 原始版本值
+ * @returns {{valid: boolean, value: number|string, label: string, tuple: number[]|string[]}} 解析结果
+ */
+function parseAppVersion(raw) {
+  const missing = { valid: false, value: 0, label: '0', tuple: [0, 0, 0, ''] };
+  if (Number.isInteger(raw) && raw > 0) {
+    return { valid: true, value: raw, label: String(raw), tuple: [raw, 0, 0, ''] };
+  }
+  if (typeof raw === 'string') {
+    const text = raw.trim();
+    const matched = SEMVER.exec(text);
+    if (!matched) return missing;
+    return {
+      valid: true,
+      value: text,
+      label: text,
+      tuple: [Number(matched[1]), Number(matched[2]), Number(matched[3]), matched[4] || '']
+    };
+  }
+  return missing;
+}
+
 /**
  * 归一化 manifest 字段（坏值回落到安全默认）
  *
@@ -58,6 +88,7 @@ function normalizeManifest(raw) {
     appId: id,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : id,
     builtin: raw.builtin === true,
+    version: parseAppVersion(raw.version).value,
     apiSystems: Array.isArray(raw.apiSystems) ? raw.apiSystems.map(String).filter(Boolean) : [],
     dependsOn: Array.isArray(raw.dependsOn) ? raw.dependsOn.map(String).filter(Boolean) : []
   };
@@ -125,4 +156,49 @@ function clearManifestCache() {
   cache = null;
 }
 
-export { APPS_ROOT, readAppManifest, listAppManifests, findAppIdBySystem, resolveSystemOwner, clearManifestCache };
+/**
+ * 比较两个业务版本：a > b 返回正数，相等返回 0，a < b 返回负数
+ *
+ * 整数与语义化版本可混比（整数 3 视为 3.0.0）。
+ *
+ * @param {number|string} a 版本 a
+ * @param {number|string} b 版本 b
+ * @returns {number} 比较结果
+ */
+function compareAppVersions(a, b) {
+  const left = parseAppVersion(a).tuple;
+  const right = parseAppVersion(b).tuple;
+  for (let i = 0; i < 3; i += 1) {
+    if (left[i] !== right[i]) return left[i] - right[i];
+  }
+  const lp = String(left[3]);
+  const rp = String(right[3]);
+  if (lp === rp) return 0;
+  if (!lp) return 1;
+  if (!rp) return -1;
+  const lparts = lp.split('.');
+  const rparts = rp.split('.');
+  for (let i = 0; i < Math.max(lparts.length, rparts.length); i += 1) {
+    const l = lparts[i];
+    const r = rparts[i];
+    if (l === undefined) return -1;
+    if (r === undefined) return 1;
+    if (l === r) continue;
+    const ln = Number(l);
+    const rn = Number(r);
+    if (Number.isInteger(ln) && Number.isInteger(rn)) return ln - rn;
+    return String(l).localeCompare(String(r));
+  }
+  return 0;
+}
+
+export {
+  APPS_ROOT,
+  readAppManifest,
+  listAppManifests,
+  findAppIdBySystem,
+  resolveSystemOwner,
+  clearManifestCache,
+  parseAppVersion,
+  compareAppVersions
+};

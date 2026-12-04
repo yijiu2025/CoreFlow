@@ -42,7 +42,15 @@ const STATUS_MAP = {
   ALREADY_DISABLED: 409,
   ALREADY_INSTALLED: 409,
   ALREADY_UNINSTALLED: 409,
-  APP_DISABLED: 403
+  APP_DISABLED: 403,
+  // 压缩包导入应用（校验 / 验签 / 版本 / 迁移）
+  INVALID_BUNDLE: 400,
+  SIGNATURE_INVALID: 403,
+  NO_PUBLIC_KEY: 503,
+  VERSION_NOT_NEWER: 409,
+  DEPENDENCY_MISSING: 409,
+  MIGRATION_FAILED: 500,
+  IMPORT_FAILED: 500
 };
 
 /**
@@ -58,7 +66,15 @@ function fail(reply, err, fallback = '操作失败') {
   const [maybeCode, ...rest] = raw.split(':');
   const message = STATUS_MAP[maybeCode] ? rest.join(':') || fallback : raw || fallback;
   const status = STATUS_MAP[maybeCode] || 500;
-  return reply.code(status).send({ code: status, message, data: null });
+  /*
+   * 领域错误可携带 details（如导入编排的 reason / steps / rollback），
+   * 有就原样放进 data，前端据此做机器可读分类；没有时仍保持 data:null。
+   */
+  return reply.code(status).send({
+    code: status,
+    message,
+    data: err?.details && typeof err.details === 'object' ? { ...err.details } : null
+  });
 }
 
 /**

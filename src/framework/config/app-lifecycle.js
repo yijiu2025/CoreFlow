@@ -85,6 +85,8 @@ function defaultState(appId, builtin = false) {
     effectiveStatus: 'enabled',
     pendingRestart: false,
     version: 0,
+    /* 已安装应用的业务版本（正整数或 semver），与 CAS 用的 version 不是一回事 */
+    appVersion: null,
     builtin: builtin === true,
     installedAt: now,
     updatedAt: null,
@@ -107,6 +109,11 @@ function normalizeState(appId, raw) {
   const status = VALID_STATUSES.has(raw.status) ? raw.status : 'enabled';
   const desiredStatus = VALID_STATUSES.has(raw.desiredStatus) ? raw.desiredStatus : status;
   const effectiveStatus = VALID_STATUSES.has(raw.effectiveStatus) ? raw.effectiveStatus : status;
+  /* 兼容正整数与 semver（含 -beta / +build），非法值回落 null；与 app-manifest 的版本口径一致 */
+  const validAppVersion =
+    (typeof raw.appVersion === 'number' && Number.isInteger(raw.appVersion) && raw.appVersion > 0) ||
+    (typeof raw.appVersion === 'string' &&
+      /^\d+(?:\.\d+)*(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(raw.appVersion));
   const overrides = raw.overrides && typeof raw.overrides === 'object' ? raw.overrides : {};
   return {
     ...base,
@@ -115,6 +122,7 @@ function normalizeState(appId, raw) {
     effectiveStatus,
     pendingRestart: desiredStatus !== effectiveStatus,
     version: Number.isInteger(raw.version) && raw.version >= 0 ? raw.version : 0,
+    appVersion: validAppVersion ? raw.appVersion : null,
     builtin: raw.builtin === true,
     installedAt: typeof raw.installedAt === 'string' ? raw.installedAt : base.installedAt,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
@@ -404,7 +412,7 @@ function initializeAppLifecycleOnBoot() {
  * 更新应用状态（唯一的写入口，带 CAS 与审计素材）
  *
  * @param {string} appId 应用标识
- * @param {object} patch 变更内容（status / overrides / builtin / installedAt）
+ * @param {object} patch 变更内容（status / effectiveStatus / appVersion / overrides / builtin / installedAt）
  * @param {object} [options={}] 选项
  * @param {number} [options.expectedVersion] CAS 期望版本
  * @param {string} [options.operation] 操作名（写进 lastOperation）
@@ -438,7 +446,14 @@ async function updateAppState(appId, patch = {}, options = {}) {
       next.desiredStatus = status;
       if (status === 'enabled' && current.status === 'uninstalled') next.installedAt = new Date().toISOString();
     }
+    if (Object.prototype.hasOwnProperty.call(patch, 'effectiveStatus')) {
+      const effective = patch.effectiveStatus;
+      if (!VALID_STATUSES.has(effective)) throw new AppLifecycleError('INVALID_PARAM', '非法生效状态');
+      next.effectiveStatus = effective;
+    }
     if (Object.prototype.hasOwnProperty.call(patch, 'builtin')) next.builtin = patch.builtin === true;
+    /* 业务版本允许显式传 null 清空（卸载/回滚时用），不做真值兜底 */
+    if (Object.prototype.hasOwnProperty.call(patch, 'appVersion')) next.appVersion = patch.appVersion;
     if (Object.prototype.hasOwnProperty.call(patch, 'installedAt')) next.installedAt = patch.installedAt || null;
     if (patch.overrides && typeof patch.overrides === 'object') {
       next.overrides = { ...next.overrides, ...patch.overrides };
