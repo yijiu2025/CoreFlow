@@ -67,6 +67,10 @@ const BUTTONS = [
   { page: '/system/post', name: '编辑岗位', permission: 'admin:post:update', sort: 2 },
   { page: '/system/post', name: '删除岗位', permission: 'admin:post:delete', sort: 3 },
 
+  // 应用生命周期（冷重启门控：编辑展示字段与启停分权，避免只读观察者误入）
+  { page: '/system/app', name: '编辑应用信息', permission: 'admin:app:manage', sort: 1 },
+  { page: '/system/app', name: '启停/安装/卸载应用', permission: 'admin:app:lifecycle', sort: 2 },
+
   // 日志审计：两个页面共用同一个权限码，但按钮菜单各挂一份（授权按页面继承）
   { page: '/monitor/oper-log', name: '清理日志', permission: 'admin:log:remove', sort: 1 },
   { page: '/monitor/login-log', name: '清理日志', permission: 'admin:log:remove', sort: 1 }

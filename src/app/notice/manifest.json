@@ -1,0 +1,7 @@
+{
+  "appId": "notice",
+  "name": "通知中心",
+  "builtin": true,
+  "apiSystems": ["Notice"],
+  "dependsOn": []
+}

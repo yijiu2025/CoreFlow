@@ -2,6 +2,13 @@
  * 应用管理接口
  *
  * GET    /admin/v1/apps                      —— 应用清单 + 授权数据规模 + 接口开关统计
+ * GET    /admin/v1/apps/candidates           —— 磁盘有 manifest 但尚未安装的应用
+ * GET    /admin/v1/apps/:appId                —— 单个应用详情（含生命周期状态）
+ * PUT    /admin/v1/apps/:appId/status         —— 启用 / 停用（冷重启后生效）
+ * POST   /admin/v1/apps/:appId/install        —— 安装（只改运行时状态，不动源码）
+ * POST   /admin/v1/apps/:appId/uninstall      —— 卸载（必须输入 confirmAppId）
+ * PATCH  /admin/v1/apps/:appId                —— 改 name / description 覆盖
+ * POST   /admin/v1/apps/restart               —— 落重启请求标记（不自动重启进程）
  * GET    /admin/v1/apps/:appId/apis          —— 该应用的接口树（系统 / 模块 / 接口）
  * POST   /admin/v1/apps/:appId/apis/toggle   —— 切换某个节点的启用状态
  * PATCH  /admin/v1/apps/:appId/apis          —— 改节点字段（描述 / 白名单 / 是否要求登录）
@@ -34,7 +41,20 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { syncGuardConfigFromDb } from '../../guard-config.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
-import { listAppsOverview, canManageApp } from '../../../app/admin/services/app-overview.service.js';
+import {
+  listAppsOverview,
+  listAppCandidates,
+  getAppDetail,
+  canManageApp
+} from '../../../app/admin/services/app-overview.service.js';
+import {
+  setAppStatus,
+  installApp,
+  uninstallApp,
+  updateAppOverrides,
+  requestAppRestart
+} from '../../../app/admin/services/app-lifecycle.service.js';
+import { listAppStates, isRestartRequested } from '../../../framework/config/app-lifecycle.js';
 import {
   listAppSystems,
   toggleAppNode,
@@ -156,7 +176,209 @@ async function registerAppRoutes(fastify) {
       await syncGuardConfigFromDb();
       /* 接口开关统计在这里合并：服务层在 admin 域，接口树在 guard 域，两者不在同层 */
       const withApis = apps.map(app => ({ ...app, apis: countAppApis(app.appId) }));
-      return reply.result.success('获取成功', { apps: withApis, total: withApis.length });
+      /* 冷重启提示：清单页据此显示 banner；不触发任何进程重启 */
+      const pendingRestartCount = listAppStates().filter(state => state.pendingRestart).length;
+      return reply.result.success('获取成功', {
+        apps: withApis,
+        total: withApis.length,
+        pendingRestartCount,
+        restartRequested: isRestartRequested()
+      });
+    })
+  });
+
+  /** 生命周期写入的公共参数：CAS 版本号 + 原因 */
+  const lifecycleBody = (extra = {}) => ({
+    type: 'object',
+    required: [...(extra.required || [])],
+    properties: {
+      ...(extra.properties || {}),
+      reason: { type: 'string', maxLength: 200 },
+      expectedVersion: { type: 'integer', minimum: 0 }
+    },
+    additionalProperties: false
+  });
+
+  const appIdParams = {
+    type: 'object',
+    required: ['appId'],
+    properties: { appId: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*$' } },
+    additionalProperties: false
+  };
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppCandidates',
+    alias: '可安装应用列表',
+    method: 'GET',
+    url: '/apps/candidates',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.READ,
+    critical: true,
+    handler: withFail(async (request, reply) => {
+      const apps = await listAppCandidates(request.state.user);
+      return reply.result.success('获取成功', { apps, total: apps.length });
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppRestartRequest',
+    alias: '请求应用配置冷重启',
+    method: 'POST',
+    url: '/apps/restart',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    /* 只落标记；真正的重启由人工或部署侧 supervisor 完成 */
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: {
+      body: { type: 'object', properties: { reason: { type: 'string', maxLength: 200 } }, additionalProperties: false }
+    },
+    handler: withFail(async (request, reply) => {
+      const res = await requestAppRestart({
+        actor: request.state.user,
+        request,
+        reason: request.body?.reason || ''
+      });
+      return reply.result.success('已记录重启请求', res);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppDetail',
+    alias: '应用详情',
+    method: 'GET',
+    url: '/apps/:appId',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.READ,
+    critical: true,
+    schema: { params: appIdParams },
+    handler: withFail(async (request, reply) => {
+      const appId = String(request.params.appId || '');
+      assertCanManageApp(request.state.user, appId);
+      const app = await getAppDetail(appId, request.state.user);
+      if (!app) return reply.code(404).send({ code: 404, message: '应用不存在', data: null });
+      return reply.result.success('获取成功', app);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppStatusUpdate',
+    alias: '启用或停用应用',
+    method: 'PUT',
+    url: '/apps/:appId/status',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    schema: {
+      params: appIdParams,
+      body: lifecycleBody({
+        required: ['status'],
+        properties: { status: { type: 'string', enum: ['enabled', 'disabled'] } }
+      })
+    },
+    handler: withFail(async (request, reply) => {
+      const appId = String(request.params.appId || '');
+      assertCanManageApp(request.state.user, appId);
+      const res = await setAppStatus({
+        appId,
+        status: request.body.status,
+        reason: request.body.reason,
+        expectedVersion: request.body.expectedVersion,
+        actor: request.state.user,
+        request
+      });
+      return reply.result.success('状态已更新，重启后生效', res);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppInstall',
+    alias: '安装应用',
+    method: 'POST',
+    url: '/apps/:appId/install',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    schema: { params: appIdParams, body: lifecycleBody() },
+    handler: withFail(async (request, reply) => {
+      const appId = String(request.params.appId || '');
+      assertCanManageApp(request.state.user, appId);
+      const res = await installApp({
+        appId,
+        reason: request.body?.reason,
+        expectedVersion: request.body?.expectedVersion,
+        actor: request.state.user,
+        request
+      });
+      return reply.result.success('已安装，重启后生效', res);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppUninstall',
+    alias: '卸载应用',
+    method: 'POST',
+    url: '/apps/:appId/uninstall',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    schema: {
+      params: appIdParams,
+      body: lifecycleBody({
+        required: ['confirmAppId'],
+        properties: { confirmAppId: { type: 'string', minLength: 1, maxLength: 64 } }
+      })
+    },
+    handler: withFail(async (request, reply) => {
+      const appId = String(request.params.appId || '');
+      assertCanManageApp(request.state.user, appId);
+      const res = await uninstallApp({
+        appId,
+        confirmAppId: request.body.confirmAppId,
+        reason: request.body.reason,
+        expectedVersion: request.body.expectedVersion,
+        actor: request.state.user,
+        request
+      });
+      return reply.result.success('已卸载，重启后生效', res);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppUpdate',
+    alias: '编辑应用展示信息',
+    method: 'PATCH',
+    url: '/apps/:appId',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.MANAGE,
+    config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    schema: {
+      params: appIdParams,
+      body: lifecycleBody({
+        required: ['patch'],
+        properties: {
+          patch: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', minLength: 1, maxLength: 64 },
+              description: { type: 'string', maxLength: 255 }
+            },
+            additionalProperties: false
+          }
+        }
+      })
+    },
+    handler: withFail(async (request, reply) => {
+      const appId = String(request.params.appId || '');
+      assertCanManageApp(request.state.user, appId);
+      const res = await updateAppOverrides({
+        appId,
+        patch: request.body.patch,
+        reason: request.body.reason,
+        expectedVersion: request.body.expectedVersion,
+        actor: request.state.user,
+        request
+      });
+      return reply.result.success('已保存', res);
     })
   });
 

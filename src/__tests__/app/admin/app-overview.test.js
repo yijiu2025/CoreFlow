@@ -29,6 +29,31 @@ jest.unstable_mockModule('../../../app/admin/dao/app-overview.dao.js', () => ({
   }
 }));
 
+const stateOverrides = new Map();
+const baseState = appId => ({
+  appId,
+  status: 'enabled',
+  desiredStatus: 'enabled',
+  effectiveStatus: 'enabled',
+  pendingRestart: false,
+  version: 0,
+  builtin: false,
+  installedAt: new Date().toISOString(),
+  updatedAt: null,
+  updatedBy: null,
+  lastOperation: null,
+  overrides: { name: null, description: null }
+});
+const readState = appId => ({ ...baseState(appId), ...(stateOverrides.get(String(appId)) || {}) });
+jest.unstable_mockModule('../../../framework/config/app-lifecycle.js', () => ({
+  getAppState: readState,
+  listAppStates: ids => [...new Set([...(ids || []), ...stateOverrides.keys()])].map(readState),
+  mergeOverrides: (appId, config) => {
+    const overrides = readState(appId).overrides || {};
+    return { ...config, name: overrides.name || config.name, description: overrides.description ?? config.description };
+  }
+}));
+
 let mod;
 let registerAppConfig;
 let actionMetaRegistry;
@@ -165,5 +190,55 @@ describe('按应用授权：没管理码的应用整行不出现', () => {
     expect(mod.appManageCode('retroweb')).toBe('admin:app:retroweb:manage');
     expect(mod.canManageApp(posecraftOnly, 'posecraft')).toBe(true);
     expect(mod.canManageApp(posecraftOnly, 'retroweb')).toBe(false);
+  });
+});
+
+describe('生命周期字段与 manifest 发现', () => {
+  const superAdmin = { roles: ['superadmin'], permissions: { allows: ['*'], denies: [] } };
+
+  it('无 manifest 的旧应用回退原逻辑，生命周期字段仍有默认值', async () => {
+    const apps = await mod.listAppsOverview(superAdmin);
+    const consoleApp = apps.find(app => app.appId === 'console');
+    expect(consoleApp.hasManifest).toBe(false);
+    expect(consoleApp).toMatchObject({ status: 'enabled', pendingRestart: false, version: 0 });
+    expect(consoleApp.actions.enable).toBe(false);
+    expect(consoleApp.actions.disable).toBe(true);
+    expect(consoleApp.actions.edit).toBe(true);
+  });
+
+  it('磁盘有 manifest 的内置应用进入清单，内置动作置灰', async () => {
+    const apps = await mod.listAppsOverview(superAdmin);
+    const notice = apps.find(app => app.appId === 'notice');
+    expect(notice).toMatchObject({ name: '通知中心', builtin: true, hasManifest: true });
+    expect(notice.apiSystems).toContain('Notice');
+    expect(notice.actions.disable).toBe(false);
+    expect(notice.actions.uninstall).toBe(false);
+  });
+
+  it('卸载状态从已安装清单移除，但出现在候选清单', async () => {
+    stateOverrides.set('notice', { status: 'uninstalled', desiredStatus: 'uninstalled' });
+    try {
+      const apps = await mod.listAppsOverview(superAdmin);
+      expect(apps.some(app => app.appId === 'notice')).toBe(false);
+      const candidates = await mod.listAppCandidates(superAdmin);
+      const candidate = candidates.find(app => app.appId === 'notice');
+      expect(candidate).toBeTruthy();
+      expect(candidate.installed).toBe(false);
+      expect(candidate.actions.install).toBe(true);
+    } finally {
+      stateOverrides.delete('notice');
+    }
+  });
+
+  it('name/description 覆盖由状态层合并，准入策略保持代码声明', async () => {
+    stateOverrides.set('posecraft', { overrides: { name: '展示名', description: '展示说明' } });
+    try {
+      const apps = await mod.listAppsOverview(superAdmin);
+      const posecraft = apps.find(app => app.appId === 'posecraft');
+      expect(posecraft.name).toBe('展示名');
+      expect(posecraft.description).toBe('展示说明');
+    } finally {
+      stateOverrides.delete('posecraft');
+    }
   });
 });

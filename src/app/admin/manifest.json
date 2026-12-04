@@ -1,0 +1,7 @@
+{
+  "appId": "admin",
+  "name": "管理后台",
+  "builtin": true,
+  "apiSystems": ["Admin"],
+  "dependsOn": []
+}

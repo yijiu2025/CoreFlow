@@ -18,6 +18,8 @@
 const firewallConfig = {
   app_id: 'firewall',
   name: '防火墙',
+  /** 平台内置：防护与审计属于基础设施，不允许在应用管理里停用或卸载 */
+  builtin: true,
   description: '防火墙应用层：告警通知、操作审计与运维命令；防护核心由 framework 启动',
 
   /**

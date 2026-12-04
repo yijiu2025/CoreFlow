@@ -1,0 +1,7 @@
+{
+  "appId": "oauth21",
+  "name": "OAuth 2.1 授权中心",
+  "builtin": true,
+  "apiSystems": ["OAuth2.1"],
+  "dependsOn": []
+}

@@ -69,9 +69,13 @@ const ADMIN_PERMISSIONS = createPermissionRegistry('admin', '管理后台', {
     ALL: { code: 'admin:system:*', label: '系统管理通配', type: 'wildcard' }
   },
 
-  // 应用管理（应用由代码声明，这里只读清单与统计；不能增删）
+  // 应用管理（清单只读；生命周期与展示字段由下面两个码分别收口）
   APP: {
     READ: { code: 'admin:app:read', label: '查看应用', type: 'read' },
+    /** 编辑展示字段（name / description override），不含准入策略 */
+    MANAGE: { code: 'admin:app:manage', label: '编辑应用信息', type: 'write' },
+    /** 启停 / 安装 / 卸载：冷重启门控高危操作，单独授权 */
+    LIFECYCLE: { code: 'admin:app:lifecycle', label: '管理应用生命周期', type: 'high_risk' },
     ALL: { code: 'admin:app:*', label: '应用管理通配', type: 'wildcard' }
   },
 

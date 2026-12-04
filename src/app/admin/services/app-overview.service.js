@@ -1,34 +1,36 @@
 /**
  * 应用总览（应用管理页的数据装配）
  *
- * === 为什么先要有这张页面 ===
- * 应用是**代码声明**的（`src/app/<app>/config.js` + `src/api/<system>/system.json`），
- * 启动期由 loader 收进注册表。也就是说"系统里有哪些应用"这件事，此前只有读代码和日志
- * 才知道：`[Guard] 自动注册系统: …` 那几行。运维要回答"posecraft 有几个角色、菜单配了
- * 没有、OAuth 客户端注册了吗"，只能分别去三个页面翻。
+ * 本服务把三份事实拼成一张表：
+ *   ① `config.js` 声明（启动期注册表）—— 权限命名空间 / 准入 / 角色规模；
+ *   ② `manifest.json`（磁盘发现）—— 磁盘上存在哪些应用、是否内置、依赖谁；
+ *   ③ 生命周期状态（`data/app-lifecycle/<app>/state.json`）—— 启停 / 卸载 / 待重启。
  *
- * 本服务把**声明**（注册表）与**授权数据**（角色/菜单/客户端）拼成一张表。
+ * 没有 manifest 的旧应用（单测中的假应用、尚未补清单的新应用）走原有回退逻辑，
+ * 状态一律视为 enabled —— 新机制不能让它们从清单里消失。
  *
- * 🔴 只读：应用不能在这里增删改。
- *    · 加一个应用 = 加目录 + 声明 `app_id` + 写 `system.json`（缺一个都起不来），
- *      不是填表单能表达的事；
- *    · `default_role` / `access` 是**准入策略**，改错等于把后台对人敞开或全关，
- *      应当走代码评审而不是点一下保存。
- *    所以这页只做"看得见"，动手改仍走代码。要么以后接 `data/*.json` 覆盖层再谈编辑。
+ * v1 的覆盖层只允许 name / description：access / default_role 是准入策略，必须代码评审。
  *
  * @author yijiu2025
  * @since 2026-11-21
  */
-import { listAppConfigs, resolvePermissionAppId } from '../../../framework/config/app-registry.js';
+import { ADMIN_PERMISSIONS } from '../permission/index.js';
+import {
+  getEffectiveAppConfig,
+  listAppConfigs,
+  resolvePermissionAppId
+} from '../../../framework/config/app-registry.js';
+import { listAppManifests } from '../../../framework/config/app-manifest.js';
+import { getAppState, listAppStates } from '../../../framework/config/app-lifecycle.js';
 import { actionMetaRegistry } from '../../../framework/security/pbac/index.js';
 import appOverviewDao from '../dao/app-overview.dao.js';
 import { coversPermissionCode, isCodeDenied, isUnrestrictedGranter } from '../services/access-scope.service.js';
 
+/** 禁止停用的后台自身（停了就再也打不开应用管理页） */
+const ADMIN_APP_ID = 'admin';
+
 /**
  * 每个权限命名空间下的权限码数量
- *
- * 取 `actionMetaRegistry`（各应用 `createPermissionRegistry` 时自动登记的元数据），
- * 而不是自己解析 `permission/index.js` —— 后者拿不到通配码与中文标签，且会与权限树脱钩。
  *
  * @returns {Map<string, number>} `domain → 权限码数`
  */
@@ -45,9 +47,6 @@ function permissionCodeCounts() {
 /**
  * 访问策略的对外形状
  *
- * 四个字段都可能没声明（未声明 = 不限制）。原样透传会让前端出现 `undefined` 分支，
- * 这里统一收敛成"要么全空，要么四项俱在"。
- *
  * @param {object|undefined} access 应用配置里的 `access`
  * @returns {{anyPermission: string[], anyRole: string[], selfService: boolean, denyMessage: string}|null} 策略
  */
@@ -57,22 +56,12 @@ function normalizeAccess(access) {
   const anyRole = Array.isArray(access.anyRole) ? access.anyRole : [];
   const denyMessage = typeof access.denyMessage === 'string' ? access.denyMessage : '';
   if (anyPermission.length === 0 && anyRole.length === 0) return null;
-  /*
-   * `selfService` 必须透出：它把"准入"从"必须有角色"改成"登录即可进"，
-   * 不带这一项时应用管理页会把一个半开放的应用显示成封闭的 —— 管理员据此判断
-   * "这个后台谁能登录"，看错就是安全判断看错。
-   */
   const selfService = access.selfService === true;
   return { anyPermission, anyRole, selfService, denyMessage };
 }
 
 /**
  * 找出「只作为权限命名空间存在」的应用配置
- *
- * `src/app/admin/config.js` 不是一个可登录的应用，它只是给 `iam_role.app_id` 一个落点：
- * 登录应用是 `console`（OAuth 客户端 id），而角色/菜单/权限码住在历史命名空间 `admin`。
- * 两者都登记在注册表里，于是清单会冒出两行同名"管理后台"，统计数字还一模一样 ——
- * 读者只会得出"这页算错了"的结论。
  *
  * 判据：某个 app_id 被**别的**应用当作 `permission_app_id` 引用，且自己也有配置
  * ⇒ 它是命名空间，不单独成行（它的数据已经算在引用它的那行里了）。
@@ -87,19 +76,11 @@ function namespaceOnlyAppIds(configs) {
     const namespace = resolvePermissionAppId(String(config.app_id));
     if (namespace && namespace !== String(config.app_id)) referenced.add(namespace);
   }
-  /* 只有"自己也登记了配置"的命名空间才会被单独列出，否则它本来就不在清单里 */
   return new Set([...referenced].filter(id => ids.has(id)));
 }
 
 /**
  * 某应用的「管理码」
- *
- * 一个应用一个码：`admin:app:<appId>:manage`。它管的是"这个应用出现在应用管理页、
- * 并且可以为它开关接口/调整配置"，与业务权限码（`posecraft:work:read` 之类）无关。
- *
- * 为什么不给每个应用在 `ADMIN_PERMISSIONS` 里静态声明一条：应用是**代码声明**的，
- * 新增一个应用就得回来改权限注册表，漏改的表现是"应用列出来了但谁都授不了权"。
- * 这里用命名空间式的动态码，`admin:app:*` / `admin:*` 天然覆盖它（通配匹配是单一来源）。
  *
  * @param {string} appId 应用标识
  * @returns {string} 权限码
@@ -111,9 +92,6 @@ function appManageCode(appId) {
 /**
  * 操作者能否管理某个应用
  *
- * 判据与接口鉴权同一套（`coversPermissionCode`：deny 优先 + 通配），
- * 超管与 `admin:*` / `*` 持有者不受限（`isUnrestrictedGranter`，与"授予上限"同源）。
- *
  * @param {object} actor 操作者（`request.state.user`）
  * @param {string} appId 应用标识
  * @returns {boolean} 是否可管理
@@ -122,22 +100,111 @@ function canManageApp(actor, appId) {
   if (!actor) return true;
   const code = appManageCode(appId);
   if (coversPermissionCode(actor.permissions, code)) return true;
-  /* 显式 deny 压过"最高授权方"兜底：能授全量权限 ≠ 这个应用也归他管 */
   if (isCodeDenied(actor.permissions, code)) return false;
   return isUnrestrictedGranter(actor);
 }
 
 /**
- * 列出全部应用及其授权数据规模
+ * 操作者能否执行应用生命周期变更
  *
- * 🔴 只返回操作者**能管理**的应用：没拿到 `admin:app:<appId>:manage` 的应用整行不出现，
- *    而不是灰掉 —— 灰掉的列表等于告诉对方"这些应用存在、但你不能碰"，对多租户/多团队
- *    部署没有必要。
+ * 与 canManageApp 分权：能编辑展示字段，不代表能停用整个应用。
+ * 显式 deny 优先，超管 / `admin:*` 不受限。
  *
- * @param {object} [actor] 操作者（`request.state.user`；缺省视为不受限，供内部/测试调用）
- * @returns {Promise<object[]>} 应用清单（按 app_id 升序，保证刷新时顺序稳定）
+ * @param {object} actor 操作者
+ * @returns {boolean} 是否可变更生命周期
  */
-async function listAppsOverview(actor) {
+function canManageLifecycle(actor) {
+  if (!actor) return true;
+  const code = ADMIN_PERMISSIONS.APP.LIFECYCLE;
+  if (isCodeDenied(actor.permissions, code)) return false;
+  return coversPermissionCode(actor.permissions, code) || isUnrestrictedGranter(actor);
+}
+
+/**
+ * 服务端算出的可执行动作
+ *
+ * 前端一律渲染按钮并按本对象置灰（不隐藏），避免"同一个应用在不同账号下界面结构不同"。
+ *
+ * @param {string} appId 应用标识
+ * @param {object} actor 操作者
+ * @param {object} state 生命周期状态
+ * @param {boolean} builtin 是否内置
+ * @returns {{enable: boolean, disable: boolean, install: boolean, uninstall: boolean, edit: boolean}} 动作
+ */
+function buildActions(appId, actor, state, builtin) {
+  const managed = canManageApp(actor, appId);
+  const lifecycle = managed && canManageLifecycle(actor);
+  const status = state?.status || 'enabled';
+  const protectedApp = builtin === true || appId === ADMIN_APP_ID;
+  return {
+    enable: lifecycle && status !== 'enabled',
+    disable: lifecycle && status === 'enabled' && !protectedApp,
+    install: lifecycle && status === 'uninstalled',
+    uninstall: lifecycle && status !== 'uninstalled' && !protectedApp,
+    edit: managed && status !== 'uninstalled'
+  };
+}
+
+/**
+ * 装配单行的生命周期字段
+ *
+ * @param {object} params 参数
+ * @param {object|null} params.config 启动期配置
+ * @param {object|null} params.manifest 磁盘清单
+ * @param {object} params.state 生命周期状态
+ * @param {Map} params.roleCounts 角色数
+ * @param {Map} params.menuCounts 菜单数
+ * @param {Map} params.codeCounts 权限码数
+ * @param {Set} params.clientIds OAuth 客户端 id
+ * @param {object} params.actor 操作者
+ * @returns {object} 应用总览行
+ */
+function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCounts, clientIds, actor }) {
+  const appId = String(config?.app_id || manifest?.appId || state.appId);
+  /* 覆盖只作用于展示字段；准入/角色仍由原始配置决定 */
+  const effective = config ? getEffectiveAppConfig(appId) : null;
+  const namespace = config ? String(resolvePermissionAppId(appId)) : appId;
+  const builtin = manifest?.builtin ?? (config?.builtin === true || state.builtin === true);
+  return {
+    appId,
+    name: effective?.name || manifest?.name || appId,
+    description: effective?.description ?? manifest?.description ?? config?.description ?? '',
+    builtin,
+    permissionAppId: namespace,
+    defaultRole: effective?.default_role || '',
+    access: normalizeAccess(effective?.access),
+    hosts: Array.isArray(effective?.hosts) ? effective.hosts : [],
+    counts: {
+      roles: roleCounts.get(namespace) || 0,
+      menus: menuCounts.get(namespace) || 0,
+      permissionCodes: codeCounts.get(namespace) || 0,
+      oauthClients: clientIds.has(appId) ? 1 : 0
+    },
+    /** 生命周期（状态层是事实源，config/manifest 只提供展示信息） */
+    status: state.status,
+    desiredStatus: state.desiredStatus,
+    effectiveStatus: state.effectiveStatus,
+    pendingRestart: state.pendingRestart === true,
+    installedAt: state.installedAt,
+    updatedAt: state.updatedAt,
+    updatedBy: state.updatedBy,
+    lastOperation: state.lastOperation,
+    version: state.version,
+    overrides: state.overrides,
+    hasManifest: Boolean(manifest),
+    apiSystems: manifest?.apiSystems || [],
+    dependsOn: manifest?.dependsOn || [],
+    actions: buildActions(appId, actor, state, builtin)
+  };
+}
+
+/**
+ * 取统计数据与全部已知应用（配置 + 清单）
+ *
+ * @param {object} [actor] 操作者
+ * @returns {Promise<{apps: object[], configs: object[], manifests: object[]}>} 数据集合
+ */
+async function collect(actor) {
   const [roleCounts, menuCounts, clientIds] = await Promise.all([
     appOverviewDao.roleCounts(),
     appOverviewDao.menuCounts(),
@@ -145,45 +212,114 @@ async function listAppsOverview(actor) {
   ]);
   const codeCounts = permissionCodeCounts();
   const configs = listAppConfigs();
+  const manifests = listAppManifests();
   const hidden = namespaceOnlyAppIds(configs);
+  const manifestByApp = new Map(manifests.map(manifest => [manifest.appId, manifest]));
+  const configIds = new Set(configs.map(config => String(config.app_id)));
+  const states = new Map(
+    listAppStates([...configIds, ...manifests.map(manifest => manifest.appId)]).map(state => [state.appId, state])
+  );
+  const shared = { roleCounts, menuCounts, codeCounts, clientIds, actor };
 
-  return configs
+  const apps = configs
     .filter(config => !hidden.has(String(config.app_id)))
     .map(config => {
       const appId = String(config.app_id);
-      /*
-       * console 的角色/菜单/权限码都住在 `admin` 命名空间（`permission_app_id`）。
-       * 统计必须用命名空间而不是 app_id，否则控制台会显示"0 个角色"——
-       * 那是"看着像 bug 的 0"，比不显示更糟。
-       */
-      const namespace = String(resolvePermissionAppId(appId));
+      const state = states.get(appId) || getAppState(appId);
       return {
-        appId,
-        name: config.name || appId,
-        description: config.description || '',
-        /**
-         * 平台内置（守卫 / 通知 / 用户中心 / 授权中心）
-         *
-         * 它们的 `app_id` 是权限命名空间、接口是基础设施入口，不该被当成
-         * "可以授权给业务用户的应用"。前端据此分组，并禁掉准入 / 默认角色。
-         */
-        builtin: config.builtin === true,
-        /** 权限命名空间（与 appId 不同时才值得在界面上单独标出来） */
-        permissionAppId: namespace,
-        defaultRole: config.default_role || '',
-        access: normalizeAccess(config.access),
-        /** 应用自己声明的 Host（多域名部署时用） */
-        hosts: Array.isArray(config.hosts) ? config.hosts : [],
-        counts: {
-          roles: roleCounts.get(namespace) || 0,
-          menus: menuCounts.get(namespace) || 0,
-          permissionCodes: codeCounts.get(namespace) || 0,
-          oauthClients: clientIds.has(appId) ? 1 : 0
-        }
+        ...assembleApp({ config, manifest: manifestByApp.get(appId) || null, state, ...shared }),
+        installed: state.status !== 'uninstalled'
+      };
+    });
+
+  for (const manifest of manifests) {
+    const appId = manifest.appId;
+    if (configIds.has(appId) || hidden.has(appId)) continue;
+    const state = states.get(appId) || getAppState(appId);
+    apps.push({
+      ...assembleApp({ config: null, manifest, state, ...shared }),
+      installed: state.status !== 'uninstalled'
+    });
+  }
+
+  return { apps, configs, manifests };
+}
+
+/**
+ * 列出全部**已安装**应用及其授权数据规模
+ *
+ * @param {object} [actor] 操作者（`request.state.user`；缺省视为不受限）
+ * @returns {Promise<object[]>} 应用清单（按 appId 升序）
+ */
+async function listAppsOverview(actor) {
+  const { apps } = await collect(actor);
+  return apps
+    .filter(app => app.installed !== false && canManageApp(actor, app.appId))
+    .sort((a, b) => a.appId.localeCompare(b.appId));
+}
+
+/**
+ * 磁盘上有 manifest 但尚未注册（或被卸载）的应用
+ *
+ * @param {object} [actor] 操作者
+ * @returns {Promise<object[]>} 可安装候选
+ */
+async function listAppCandidates(actor) {
+  const [roleCounts, menuCounts, clientIds] = await Promise.all([
+    appOverviewDao.roleCounts(),
+    appOverviewDao.menuCounts(),
+    appOverviewDao.oauthClientIds()
+  ]);
+  const codeCounts = permissionCodeCounts();
+  const registered = new Set(listAppConfigs().map(config => String(config.app_id)));
+  const manifests = listAppManifests();
+  const states = new Map(listAppStates(manifests.map(manifest => manifest.appId)).map(state => [state.appId, state]));
+
+  return manifests
+    .filter(manifest => !registered.has(manifest.appId) || states.get(manifest.appId)?.status === 'uninstalled')
+    .map(manifest => {
+      const state = states.get(manifest.appId) || getAppState(manifest.appId);
+      return {
+        ...assembleApp({
+          config: null,
+          manifest,
+          state,
+          roleCounts,
+          menuCounts,
+          codeCounts,
+          clientIds,
+          actor
+        }),
+        installed: false
       };
     })
     .filter(app => canManageApp(actor, app.appId))
     .sort((a, b) => a.appId.localeCompare(b.appId));
 }
 
-export { listAppsOverview, normalizeAccess, permissionCodeCounts, namespaceOnlyAppIds, appManageCode, canManageApp };
+/**
+ * 取单个应用详情（含卸载状态，供详情页"重新启用/安装"按钮使用）
+ *
+ * @param {string} appId 应用标识
+ * @param {object} [actor] 操作者
+ * @returns {Promise<object|null>} 不存在时 null（路由据此回 404）
+ */
+async function getAppDetail(appId, actor) {
+  const id = String(appId || '');
+  const { apps } = await collect(actor);
+  return apps.find(app => app.appId === id && canManageApp(actor, app.appId)) || null;
+}
+
+export {
+  ADMIN_APP_ID,
+  buildActions,
+  canManageLifecycle,
+  listAppsOverview,
+  listAppCandidates,
+  getAppDetail,
+  normalizeAccess,
+  permissionCodeCounts,
+  namespaceOnlyAppIds,
+  appManageCode,
+  canManageApp
+};

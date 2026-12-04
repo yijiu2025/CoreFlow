@@ -22,6 +22,8 @@ import { adminAppInit } from './init.js';
 const adminConfig = {
   app_id: 'admin',
   name: '管理后台',
+  /** 平台内置：后台自身及其基础设施接口，不允许在应用管理里停用或卸载 */
+  builtin: true,
   description: '通用后台：用户 / 角色 / 菜单 / 部门 / 岗位 / 日志 / 应用 / 授权与注销',
 
   /**

@@ -33,6 +33,19 @@ export interface ConfirmOptions {
   confirmText?: string;
   /** 是否危险操作（确认按钮变红） */
   danger?: boolean;
+  /**
+   * 手打确认：用户必须**逐字输入**这段文本，确认键才会可用。
+   *
+   * 用于不可逆的高危操作（如卸载应用要手打 appId）。这是"最后一道手刹"：
+   * 光靠红按钮 + 后果文案，手快连按两下仍会误触；手打一次强制慢下来读一遍后果。
+   *
+   * 🔴 宿主（ConfirmHost）负责比对输入与渲染输入框；本 store 只透传期望值。
+   *    调用方仍要在请求体里带上同一值（如 `confirmAppId`），由服务端再验一次 ——
+   *    前端的比对只是防手滑，不是安全边界。
+   */
+  requireText?: string;
+  /** 手打确认框上方的提示语（默认由宿主按"请输入 X 以确认"生成） */
+  requireTextHint?: string;
 }
 
 /** 待结算的确认（带 resolve） */

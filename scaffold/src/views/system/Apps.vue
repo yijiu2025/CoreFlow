@@ -1,25 +1,43 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 应用管理
  *
- * === 这一页为什么只读 ===
- * 应用是**代码声明**的：一个应用 = `src/app/<app>/config.js`（app_id / 准入策略 /
- * 默认角色）+ `src/api/<system>/system.json`（路由前缀与所属应用）。增删意味着加目录、
- * 改代码、重启；而 `access` / `default_role` 改错，后果是"后台对所有人敞开"或
- * "谁都进不来"。所以这里只回答"系统里有哪些应用、各自配了多少东西"，写仍走代码评审。
+ * === 这一页从"只读清单"升级成了什么 ===
+ * 应用仍是代码声明的，但**运行状态**已下沉到后端的状态层：`status` 是记录态，
+ * 真正生效要等冷重启。所以这一页现在要做三件旧版没做的事：
+ *   1. 用四态胶囊（图标+文字+颜色）表达 enabled / disabled / uninstalled / builtin，
+ *      并把 builtin 当**分类**而不是第四种运行态（旧代码误画成红色"已禁用"）；
+ *   2. 顶部 banner 呈现"记录态已改、运行时态未变"的中间态，给出可点的重启请求入口
+ *      —— 端点不存在时退化为"联系运维"，绝不留点了没反应的按钮；
+ *   3. 点应用名进详情弹窗（只读 + 危险操作），编辑走独立弹窗，两条入口共用同一套 action。
  *
  * === 为什么不走 `<ThemeView>` ===
- * 同 `views/settings/Theme.vue`：这张表是运维只读清单，列与列之间是数据关系，
- * 不需要每个主题包 × 设备各写一份版式。代价是自己写一点 scoped 样式（本文件底部），
- * 移动端在同一个文件里用媒体查询收成卡片。
+ * 这张表是运维清单，列与列之间是数据关系，不需要按主题包 × 设备各写一份版式。
+ * 代价是自己写一点 scoped 样式（本文件底部），窄屏在组件内收成卡片。
+ * 🔴 弹窗节点放在 `.panel` **外部**：panel 是 overflow:hidden，嵌进去会被裁切。
  *
  * @author yijiu2025
  * @since 2026-11-21
  */
 import { computed, onMounted, ref } from 'vue';
-import { LayoutGrid, RefreshCw, SlidersHorizontal } from 'lucide-vue-next';
+import { AlertTriangle, LayoutGrid, RefreshCw, RotateCw, SlidersHorizontal } from 'lucide-vue-next';
 import { listApps, type AppOverview } from '@/api/system';
+import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useRouter } from 'vue-router';
+import { useConfirmStore } from '@/stores/confirm';
+import AppStateTag from '@/components/business/AppStateTag.vue';
+import AppDetailDialog from '@/components/business/AppDetailDialog.vue';
+import AppEditDialog from '@/components/business/AppEditDialog.vue';
+import { useAppActions, pendingCountOf } from '@/composables/useAppActions';
+import { accessSummary, appStatusOf, statsOf } from '@/utils/appMeta';
+
+const device = useRenderDevice();
+const router = useRouter();
+const confirm = useConfirmStore();
+const actions = useAppActions();
 
 /** 清单（接口不带分页：应用数量是个位数到十几个，前端过滤足够） */
 const apps = ref<AppOverview[]>([]);
@@ -29,13 +47,22 @@ const loading = ref(false);
 const error = ref('');
 /** 搜索词：命中 appId / 名称 */
 const keyword = ref('');
-/**
- * 接口开关改成真路由页（`system-app-apis`）
- *
- * 原来是在这里弹一个 680px 的抽屉，一百多个接口只能贴着边滚。整页之后宽度不再是瓶颈，
- * 也能深链/返回。列表页只管"有哪些应用、各自多少接口"。
- */
-const router = useRouter();
+
+/** 后端算好的冷重启口径（权威）；后端未返回时前端从每项 pendingRestart 兜底 */
+const listMeta = ref<{ pendingRestartCount?: number; restartRequested?: boolean }>({});
+const pendingCount = computed(() => listMeta.value.pendingRestartCount ?? pendingCountOf(apps.value));
+const restartRequested = computed(() => !!listMeta.value.restartRequested);
+/** 端点不存在（旧后端）时关掉按钮，只留"联系运维"文案 */
+const restartSupported = ref(true);
+const restarting = ref(false);
+const restartError = ref('');
+
+/** 状态变更播报（读屏友好；视觉上是 sr-only） */
+const liveMessage = ref('');
+
+/** 弹窗承载的应用；null = 关闭。详情与编辑互斥，避免两层弹窗叠着抢焦点 */
+const detailApp = ref<AppOverview | null>(null);
+const editApp = ref<AppOverview | null>(null);
 
 /** 过滤后的清单 */
 const filtered = computed(() => {
@@ -48,78 +75,30 @@ const filtered = computed(() => {
  * 按「业务应用 / 平台内置」分组
  *
  * 守卫 / 通知 / 用户中心 / 授权中心 的 `app_id` 是权限命名空间、接口是基础设施入口，
- * 和"可以授权给业务用户的应用"不是一类东西。混在一张表里，运维会误以为它们也能
- * 配默认角色与会话准入 —— 而且它们的 0 角色 / 0 菜单看起来像"没配好"。
- * 分组后业务应用在前（默认关心的），内置项收在后面并标明不可授权。
- *
- * @returns {{key:'business'|'builtin', label:string, note:string, apps:AppOverview[]}[]} 分组（空组不返回）
+ * 和"可以授权给业务用户的应用"不是一类东西。分组后业务应用在前，内置项收在后面并标明不可授权。
  */
 const appGroups = computed(() => {
   const groups = [
     {
       key: 'business' as const,
-      label: '业务应用',
-      note: '可授权给用户、有独立角色与菜单的应用',
+      label: t('业务应用'),
+      note: t('可授权给用户、有独立角色与菜单的应用'),
       apps: filtered.value.filter(app => !app.builtin)
     },
     {
       key: 'builtin' as const,
-      label: '平台内置',
-      note: '认证 / 通知 / 守卫等基础设施，不作为可授权应用；仅接口开关可管',
+      label: t('平台内置'),
+      note: t('认证 / 通知 / 守卫等基础设施，不作为可授权应用；仅接口开关可管'),
       apps: filtered.value.filter(app => app.builtin)
     }
   ];
   return groups.filter(group => group.apps.length > 0);
 });
 
-/** 是否存在"命名空间与 appId 不同"的应用（console → admin），用于决定是否显示提示 */
-const hasNamespaceAlias = computed(() => apps.value.some(app => app.permissionAppId !== app.appId));
-
-/**
- * 准入策略的一行摘要
- *
- * 不限制时显示"不限"而不是空白：空白在这张表里等于"没配"，语义不同。
- *
- * @param app 应用行
- * @returns 摘要文本
- */
-function accessSummary(app: AppOverview): string {
-  if (!app.access) return '不限';
-  const parts = [...app.access.anyPermission, ...app.access.anyRole.map(role => `@${role}`)];
-  // 自助区准入是"准入条件的**放宽**"，跟在条件后面而不是替换它们：
-  // 写成替换会让人以为原本的权限要求被取消了。
-  if (app.access.selfService) parts.push('+ 登录即可进自助区');
-  return parts.length > 0 ? parts.join(' · ') : '不限';
-}
-
-/**
- * 计数文案
- *
- * 没有筛选时只给总数 —— "5 / 5" 要人先做一次比较才知道"没被筛掉"。
- *
- * @returns {string} `5` 或 `2 / 5`
- */
+/** 计数文案：没有筛选时只给总数，有筛选时给 `命中 / 总数` */
 const countText = computed(() =>
   keyword.value.trim() ? `${filtered.value.length} / ${apps.value.length}` : String(apps.value.length)
 );
-
-/**
- * 授权数据的单行文案
- *
- * 表格里一行一个应用，四个数字横排比 2×2 更贴合本框架的表格密度（行高 30px）；
- * 具体口径写在表头与 `title` 里，不占单元格。
- *
- * @param app 应用行
- * @returns {{roles:number, menus:number, codes:number, clients:number}} 四项计数
- */
-function statsOf(app: AppOverview): { roles: number; menus: number; codes: number; clients: number } {
-  return {
-    roles: app.counts.roles,
-    menus: app.counts.menus,
-    codes: app.counts.permissionCodes,
-    clients: app.counts.oauthClients
-  };
-}
 
 /** 拉取清单 */
 async function load(): Promise<void> {
@@ -128,8 +107,12 @@ async function load(): Promise<void> {
   try {
     const res = await listApps();
     apps.value = res.apps;
+    listMeta.value = {
+      pendingRestartCount: res.pendingRestartCount,
+      restartRequested: res.restartRequested
+    };
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('加载失败');
     throw err;
   } finally {
     loading.value = false;
@@ -140,13 +123,94 @@ onMounted(() => {
   /* 首次失败由 `error` 渲染成整块提示；这里吞掉拒绝，避免控制台出现未捕获异常 */
   void load().catch(() => undefined);
 });
+
+/* ── 弹窗入口 ───────────────────────────────────────────────── */
+
+function openDetail(app: AppOverview): void {
+  detailApp.value = app;
+}
+
+/** 从详情转编辑：先关详情再开编辑，两层弹窗不同时存在 */
+function openEdit(app: AppOverview): void {
+  detailApp.value = null;
+  editApp.value = app;
+}
+
+/** 任一写操作成功：刷新清单 + 读屏播报（状态真值以刷新后的后端为准） */
+function onChanged(): void {
+  liveMessage.value = t('应用清单已刷新');
+  void load().catch(() => undefined);
+}
+
+/* ── 冷重启请求 ─────────────────────────────────────────────── */
+
+/**
+ * 请求重启（不是"立即重启"）
+ *
+ * 🔴 后端 `/apps/restart` 只落请求标记，真正重启由运维 / supervisor 完成。
+ *    所以按钮写"请求重启"、成功提示写"已提交请求"，不承诺立即生效。
+ * 🔴 端点 404（旧后端）时 `restart()` 返回 unsupported，这里把按钮整个撤掉，
+ *    只留"请联系运维"，绝不给点了没反应的按钮。
+ */
+async function doRestart(): Promise<void> {
+  if (restarting.value || !restartSupported.value || pendingCount.value === 0) return;
+  const ok = await confirm.ask({
+    title: t('请求应用配置重启'),
+    message: t('将向运维提交重启请求；本操作不会立即重启服务，已保存的变更在重启完成后生效。'),
+    confirmText: t('提交请求')
+  });
+  if (!ok) return;
+
+  restarting.value = true;
+  restartError.value = '';
+  const res = await actions.restart();
+  restarting.value = false;
+  if (res.unsupported) {
+    restartSupported.value = false;
+    return;
+  }
+  if (!res.ok) {
+    restartError.value = res.message || t('提交失败');
+    return;
+  }
+  listMeta.value.restartRequested = true;
+  liveMessage.value = t('重启请求已提交');
+  void load().catch(() => undefined);
+}
+
+/** 跳接口开关（真路由页，可深链 / 返回） */
+function goApis(app: AppOverview): void {
+  void router.push({ name: 'system-app-apis', params: { appId: app.appId } });
+}
 </script>
 
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">应用管理</h2>
-      <span class="page__sub">共 {{ countText }} 个</span>
+      <h2 class="page__title">{{ t('应用管理') }}</h2>
+      <span class="page__sub">{{ t('共') }}{{ countText }}{{ t('个') }}</span>
+    </div>
+
+    <!-- 冷重启 banner：记录态 ≠ 运行时态。role=status + aria-live 让读屏播报计数变化 -->
+    <div v-if="pendingCount > 0" class="apps__banner" role="status" aria-live="polite">
+      <AlertTriangle :size="16" aria-hidden="true" />
+      <span class="apps__banner-text">{{ t('有') }}{{ pendingCount }}{{ t('项变更尚未生效，需重启服务') }}</span>
+      <template v-if="restartSupported">
+        <button
+          v-if="!restartRequested"
+          class="btn btn--sm apps__restart"
+          type="button"
+          :disabled="restarting"
+          :aria-label="t('提交应用配置重启请求')"
+          @click="doRestart"
+        >
+          <RotateCw :size="14" :class="{ 'is-spinning': restarting }" aria-hidden="true" />
+          {{ restarting ? t('提交中…') : t('请求重启') }}
+        </button>
+        <span v-else class="apps__banner-hint">{{ t('重启请求已提交，请等待运维完成重启') }}</span>
+      </template>
+      <span v-else class="apps__banner-hint">{{ t('请联系运维重启服务') }}</span>
+      <p v-if="restartError" class="apps__banner-error" role="alert">{{ restartError }}</p>
     </div>
 
     <div class="filterbar">
@@ -154,32 +218,82 @@ onMounted(() => {
         v-model="keyword"
         class="input apps__search"
         type="search"
-        placeholder="搜索应用标识或名称"
-        aria-label="搜索应用"
+        :placeholder="t('搜索应用标识或名称')"
+        :aria-label="t('搜索应用')"
       />
       <div class="filterbar__actions">
         <button class="btn btn--sm" type="button" :disabled="loading" @click="load">
-          <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> 刷新
+          <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> {{ t('刷新') }}
         </button>
       </div>
     </div>
 
     <section class="panel">
       <div v-if="error && apps.length === 0" class="apps__state">
-        <p class="apps__state-title">加载失败</p>
+        <p class="apps__state-title">{{ t('加载失败') }}</p>
         <p class="apps__state-desc">{{ error }}</p>
-        <button class="btn btn--sm" type="button" @click="load">重试</button>
+        <button class="btn btn--sm" type="button" @click="load">{{ t('重试') }}</button>
       </div>
 
       <div v-else-if="loading && apps.length === 0" class="apps__state">
-        <p class="apps__state-desc">正在加载应用清单…</p>
+        <p class="apps__state-desc">{{ t('正在加载应用清单…') }}</p>
       </div>
 
       <div v-else-if="filtered.length === 0" class="apps__state">
         <LayoutGrid :size="22" class="apps__state-ico" />
-        <p class="apps__state-desc">{{ apps.length === 0 ? '还没有登记任何应用' : '没有匹配的应用' }}</p>
+        <p class="apps__state-desc">{{ apps.length === 0 ? t('还没有登记任何应用') : t('没有匹配的应用') }}</p>
       </div>
 
+      <!-- 窄屏卡片：卡头状态胶囊第一位，名称是可进详情的链接式按钮 -->
+      <div v-else-if="device === 'mobile'" class="apps__mobile">
+        <div v-for="group in appGroups" :key="group.key" class="apps__mgroup">
+          <div class="apps__mgroup-head">
+            <span class="apps__group-label">{{ group.label }}</span>
+            <span class="apps__group-n mono">{{ group.apps.length }}</span>
+            <span class="apps__group-note">{{ group.note }}</span>
+          </div>
+          <div class="mlist">
+            <article
+              v-for="app in group.apps"
+              :key="app.appId"
+              class="mcard"
+              :class="{ 'is-builtin': app.builtin, 'is-disabled': appStatusOf(app) === 'disabled' }"
+            >
+              <div class="mcard__head">
+                <div class="mcard__headline">
+                  <AppStateTag :state="appStatusOf(app)" :pending="!!app.pendingRestart" :size="14" />
+                  <button
+                    class="apps__name-btn"
+                    type="button"
+                    :aria-label="t('查看') + ' ' + app.name + ' ' + t('应用详情')"
+                    @click="openDetail(app)"
+                  >
+                    {{ app.name }}
+                  </button>
+                  <AppStateTag v-if="app.builtin" state="builtin" :size="14" />
+                </div>
+                <span class="mcard__sub mono">{{ app.appId }}</span>
+              </div>
+              <dl class="mcard__kv">
+                <div><dt>{{ t('权限命名空间') }}</dt><dd class="mono">{{ app.permissionAppId }}</dd></div>
+                <div><dt>{{ t('默认角色') }}</dt><dd class="mono">{{ app.builtin ? '—' : app.defaultRole || '—' }}</dd></div>
+                <div>
+                  <dt>{{ t('授权数据') }}</dt>
+                  <dd class="mono">{{ statsOf(app).roles }}/{{ statsOf(app).menus }}/{{ statsOf(app).codes }}/{{ statsOf(app).clients }}</dd>
+                </div>
+              </dl>
+              <div class="mcard__foot">
+                <span class="mcard__meta mono">{{ app.apis?.total ?? 0 }} {{ t('接口') }}</span>
+                <button class="btn btn--ghost btn--sm" type="button" @click="goApis(app)">
+                  <SlidersHorizontal :size="14" /> {{ t('接口开关') }}
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+
+      <!-- 宽屏表格：方案 A —— 不新增列，colgroup / colspan 保持 6 -->
       <div v-else class="table-wrap">
         <table class="table">
           <colgroup>
@@ -192,12 +306,12 @@ onMounted(() => {
           </colgroup>
           <thead>
             <tr>
-              <th>应用</th>
-              <th>权限命名空间</th>
-              <th>登录准入</th>
-              <th title="角色 / 菜单 / 权限码 / 客户端">授权数据</th>
-              <th>默认角色</th>
-              <th class="col-actions">操作</th>
+              <th>{{ t('应用') }}</th>
+              <th>{{ t('权限命名空间') }}</th>
+              <th>{{ t('登录准入') }}</th>
+              <th :title="t('角色 / 菜单 / 权限码 / 客户端')">{{ t('授权数据') }}</th>
+              <th>{{ t('默认角色') }}</th>
+              <th class="col-actions">{{ t('操作') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -209,49 +323,67 @@ onMounted(() => {
                   <span class="apps__group-note">{{ group.note }}</span>
                 </td>
               </tr>
-              <tr v-for="app in group.apps" :key="app.appId" :class="{ 'is-builtin': app.builtin }">
+              <tr
+                v-for="app in group.apps"
+                :key="app.appId"
+                :class="{ 'is-builtin': app.builtin, 'is-disabled': appStatusOf(app) === 'disabled' }"
+              >
                 <td>
-                  <span class="apps__name">{{ app.name }}</span>
-                  <span class="mono apps__id">{{ app.appId }}</span>
-                  <span v-if="app.builtin" class="tag tag--off" title="平台内置：不能授权给业务用户">内置</span>
+                  <!-- 顺序：名称 → 状态 → 内置 → 域名；状态胶囊与内置标签解耦，可同时出现 -->
+                  <span class="apps__name-wrap">
+                    <button
+                      class="apps__name-btn"
+                      type="button"
+                      :aria-label="t('查看') + ' ' + app.name + ' ' + t('应用详情')"
+                      @click="openDetail(app)"
+                    >
+                      {{ app.name }}
+                    </button>
+                    <span class="mono apps__id">{{ app.appId }}</span>
+                  </span>
+                  <span class="apps__state-slot">
+                    <AppStateTag :state="appStatusOf(app)" :pending="!!app.pendingRestart" :size="14" />
+                  </span>
+                  <AppStateTag v-if="app.builtin" state="builtin" :size="14" />
                   <span v-if="app.hosts.length > 0" class="tag" :title="app.hosts.join('\n')">
-                    {{ app.hosts.length }} 域名
+                    {{ app.hosts.length }}{{ t('域名') }}
                   </span>
                 </td>
                 <td class="mono">{{ app.permissionAppId }}</td>
                 <td>
-                  <span v-if="app.builtin" class="apps__na" title="内置应用不是登录入口，不走会话准入">—</span>
+                  <span v-if="app.builtin" class="apps__na" :title="t('内置应用不是登录入口，不走会话准入')">—</span>
                   <span
                     v-else
                     :class="['tag', app.access ? 'tag--info' : '']"
-                    :title="app.access ? accessSummary(app) : '任何已注册账号都能登录'"
+                    :title="app.access ? accessSummary(app, t) : t('任何已注册账号都能登录')"
                   >
-                    {{ app.access ? '受限' : '不限' }}
+                    {{ app.access ? t('受限') : t('不限') }}
                   </span>
                 </td>
                 <td>
                   <span
                     class="apps__stats"
-                    :title="`角色 ${statsOf(app).roles} · 菜单 ${statsOf(app).menus} · 权限码 ${statsOf(app).codes} · 客户端 ${statsOf(app).clients}`"
+                    :title="`${t('角色')} ${statsOf(app).roles} · ${t('菜单')} ${statsOf(app).menus} · ${t('权限码')} ${statsOf(app).codes} · ${t('客户端')} ${statsOf(app).clients}`"
                   >
                     <span class="mono">{{ statsOf(app).roles }}</span
-                    ><i>角色</i> <span class="mono">{{ statsOf(app).menus }}</span
-                    ><i>菜单</i> <span class="mono">{{ statsOf(app).codes }}</span
-                    ><i>权限码</i> <span class="mono">{{ statsOf(app).clients }}</span
-                    ><i>客户端</i>
+                    ><i>{{ t('角色') }}</i> <span class="mono">{{ statsOf(app).menus }}</span
+                    ><i>{{ t('菜单') }}</i> <span class="mono">{{ statsOf(app).codes }}</span
+                    ><i>{{ t('权限码') }}</i> <span class="mono">{{ statsOf(app).clients }}</span
+                    ><i>{{ t('客户端') }}</i>
                   </span>
                 </td>
                 <td class="mono">
-                  <span v-if="app.builtin" class="apps__na" title="内置应用没有默认角色">—</span>
+                  <span v-if="app.builtin" class="apps__na" :title="t('内置应用没有默认角色')">—</span>
                   <template v-else>{{ app.defaultRole || '—' }}</template>
                 </td>
                 <td class="col-actions">
+                  <!-- 操作列只放接口开关；详情/编辑入口在应用名上，不放这里 -->
                   <button
                     class="btn btn--ghost btn--sm btn--icon"
                     type="button"
-                    :title="`打开 ${app.name} 的接口开关（${app.apis?.total ?? 0} 个接口）`"
-                    :aria-label="`打开 ${app.name} 的接口开关`"
-                    @click="router.push({ name: 'system-app-apis', params: { appId: app.appId } })"
+                    :title="`${t('打开')} ${app.name} ${t('的接口开关')}（${app.apis?.total ?? 0} ${t('个接口')}）`"
+                    :aria-label="`${t('打开')} ${app.name} ${t('的接口开关')}`"
+                    @click="goApis(app)"
                   >
                     <SlidersHorizontal :size="15" />
                   </button>
@@ -261,28 +393,72 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
-
     </section>
+
+    <!-- 弹窗与 .panel 平级（panel / modal / overflow 容器都会裁切内部弹窗） -->
+    <AppDetailDialog
+      :app="detailApp"
+      @close="detailApp = null"
+      @edit="openEdit"
+      @changed="onChanged"
+    />
+    <AppEditDialog
+      :app="editApp"
+      @close="editApp = null"
+      @changed="onChanged"
+    />
+
+    <p class="sr-only" aria-live="polite">{{ liveMessage }}</p>
   </div>
 </template>
 
 <style scoped>
-/* 搜索框：本框架的工具条里统一用 `.input`，宽度单独给（其余按组件默认） */
+/* 搜索框：本框架的工具条里统一用 `.input`，宽度单独给 */
 .apps__search {
   width: 240px;
 }
 
-/* 应用列：名称（主）+ 标识（次，等宽）+ 域名标签 */
-/* ── 分组行（业务应用 / 平台内置） ─────────────────────────
-   内置项是基础设施，收在后面并标明不可授权；它们的准入与默认角色显示破折号，
-   而不是"不限" —— 后者会被读成"任何人都能登录"。 */
+/* ── 冷重启 banner ──────────────────────────────────────────── */
+.apps__banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--mauth-danger) 28%, transparent);
+  border-radius: var(--mauth-radius-sm);
+  background: color-mix(in srgb, var(--mauth-danger) 5%, transparent);
+  color: var(--mauth-text);
+}
+
+.apps__banner-text {
+  font-size: 12.5px;
+}
+
+.apps__banner-hint {
+  font-size: 12px;
+  color: var(--mauth-text-soft);
+}
+
+.apps__banner-error {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 12px;
+  color: var(--mauth-danger);
+}
+
+.apps__restart {
+  margin-left: auto;
+}
+
+/* ── 分组行 ─────────────────────────────────────────────────── */
 .apps__group > td {
   padding: 8px 14px;
   border-top: 1px solid var(--mauth-border);
   background: color-mix(in srgb, var(--mauth-surface-2) 55%, var(--mauth-surface));
 }
 
-/* 第一组紧接表头，表头自带下边线，这里不再画一条 */
 .apps__group:first-child > td {
   border-top: 0;
 }
@@ -309,23 +485,56 @@ onMounted(() => {
   color: var(--mauth-text-faint);
 }
 
-.apps__name {
+/* 应用名：链接式按钮，点击进详情 */
+.apps__name-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.apps__name-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mauth-primary);
+  font: inherit;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.apps__name-btn:hover {
+  text-decoration: underline;
 }
 
 .apps__id {
-  margin-left: 8px;
   color: var(--mauth-text-faint);
   font-size: 11.5px;
 }
 
-/* 授权数据：一行四项，数字等宽、标签小号灰 —— 与表头同一行高度，不撑高行 */
+.apps__state-slot {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+/* 禁用态：只把行内文字降一档，胶囊自身有独立颜色声明不受继承影响；不做整体 opacity */
+.is-disabled > td {
+  color: var(--mauth-text-soft);
+}
+
+.is-disabled .apps__name-btn {
+  color: var(--mauth-text-soft);
+}
+
+/* 授权数据：一行四项 */
 .apps__stats {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
   font-size: 12px;
-  color: var(--mauth-text);
+  color: inherit;
 }
 
 .apps__stats i {
@@ -371,25 +580,55 @@ onMounted(() => {
   }
 }
 
-.apps__note {
-  margin: 0;
-  padding: 10px 16px 12px;
-  border-top: 1px solid var(--mauth-border);
-  color: var(--mauth-text-soft);
-  font-size: 12px;
-  line-height: 1.7;
+/* ── 窄屏卡片 ───────────────────────────────────────────────── */
+.apps__mobile {
+  display: grid;
+  gap: 14px;
+  padding: 12px;
 }
 
-.apps__note code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--mauth-surface-2);
-  font-size: 11.5px;
+.apps__mgroup {
+  display: grid;
+  gap: 8px;
+}
+
+.apps__mgroup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 卡头第一行：状态胶囊 → 应用名 → 内置标签 */
+.mcard__headline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-spinning {
+    animation: none;
+  }
 }
 
 @media (max-width: 760px) {
   .apps__search {
     width: 100%;
   }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 </style>

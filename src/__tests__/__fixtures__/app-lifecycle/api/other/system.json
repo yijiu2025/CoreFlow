@@ -1,0 +1,7 @@
+{
+  "name": "Other",
+  "alias": "其它（生命周期夹具）",
+  "prefix": "/other",
+  "enabled": true,
+  "requireLogin": false
+}

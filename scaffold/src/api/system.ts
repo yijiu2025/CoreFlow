@@ -457,11 +457,153 @@ export interface AppOverview {
   counts: { roles: number; menus: number; permissionCodes: number; oauthClients: number };
   /** 接口开关规模（`disabled` = 已关闭的节点数，含系统与模块级） */
   apis: { total: number; disabled: number };
+  /**
+   * 应用级运行状态（记录态，≠ 运行时态）
+   *
+   * 🔴 冷重启门控：后台改状态只改"记录"，真正生效要等重启。前端据此渲染四态标签，
+   *    并配合 `pendingRestart` 呈现"待重启生效"中间态。后端尚未返回时按 enabled 兼容。
+   */
+  status?: AppStatus;
+  /** 有变更已落库但尚未重启生效（记录态 ≠ 运行时态） */
+  pendingRestart?: boolean;
+  /** 安装时间（ISO 串；未安装为 null） */
+  installedAt?: string | null;
+  /** 最近一次应用级变更（审计摘要） */
+  lastOperation?: AppOperation | null;
+  /** 当前账号对各动作的执行权（后端已判好，前端据此置灰而非隐藏） */
+  actions?: AppActions;
+}
+
+/** 应用状态（记录态） */
+export type AppStatus = 'enabled' | 'disabled' | 'uninstalled';
+
+/** 应用级变更记录摘要 */
+export interface AppOperation {
+  type: string;
+  at: string;
+  by: string;
+  result: 'ok' | 'fail' | string;
+  message?: string;
+}
+
+/** 各动作的执行权（后端算好，前端仅置灰；服务端另有守卫） */
+export interface AppActions {
+  enable: boolean;
+  disable: boolean;
+  install: boolean;
+  uninstall: boolean;
+  edit: boolean;
+}
+
+/** 可安装候选项 */
+export interface AppCandidate {
+  appId: string;
+  name: string;
+  description: string;
+  builtin?: boolean;
+}
+
+/** 应用详情（清单 + 模块构成证据） */
+export interface AppDetail extends AppOverview {
+  /** 四类源码挂载点（任何状态都返回，禁用态照样要看到路径证据） */
+  modules?: {
+    app?: string;
+    api?: string;
+    models?: string;
+    migrations?: string;
+  };
+}
+
+/** 改状态的返回：带 effect 与 pendingRestart，前端据此播报并刷新清单 */
+export interface AppStatusResult {
+  app: AppOverview;
+  effect: 'immediate' | 'restart-required' | string;
+  pendingRestart: boolean;
+}
+
+/** 安装 / 卸载的返回：卸载带 dataPolicy:'retained'，前端据此写死后果文案 */
+export interface AppInstallResult {
+  app: AppOverview;
+  effect: 'immediate' | 'restart-required' | string;
+  pendingRestart: boolean;
+  dataPolicy?: 'retained';
+}
+
+/** 应用清单返回（清单 + 冷重启提示口径，后端已算好权威计数） */
+export interface AppListResult {
+  apps: AppOverview[];
+  total: number;
+  /** 记录态已改、待冷重启生效的应用数 */
+  pendingRestartCount?: number;
+  /** 是否已下发过重启请求标记 */
+  restartRequested?: boolean;
 }
 
 /** 应用清单（只读） */
-export function listApps(): Promise<{ apps: AppOverview[]; total: number }> {
+export function listApps(): Promise<AppListResult> {
   return get(`${BASE}/apps`);
+}
+
+/** 可安装项（后端扫 `src/app/*` 与已注册项的差集） */
+export function listAppCandidates(): Promise<{ apps: AppCandidate[]; total: number }> {
+  return get(`${BASE}/apps/candidates`);
+}
+
+/** 应用详情：身份带 + 模块构成 + 授权数据 + 最近变更 */
+export function getApp(appId: string): Promise<AppDetail> {
+  return get(`${BASE}/apps/${encodeURIComponent(appId)}`);
+}
+
+/** 启用 / 禁用（记录态；实际生效等重启） */
+export function setAppStatus(
+  appId: string,
+  body: { status: 'enabled' | 'disabled'; reason?: string; expectedVersion?: string }
+): Promise<AppStatusResult> {
+  return put(`${BASE}/apps/${encodeURIComponent(appId)}/status`, body);
+}
+
+/** 安装（把候选项加入运行时注册表，重启后真正加载） */
+export function installApp(
+  appId: string,
+  body: { reason?: string; expectedVersion?: string } = {}
+): Promise<AppInstallResult> {
+  return post(`${BASE}/apps/${encodeURIComponent(appId)}/install`, body);
+}
+
+/** 卸载（不删源码、不回滚 migrations；confirmAppId 必须手打一致） */
+export function uninstallApp(
+  appId: string,
+  body: { confirmAppId: string; reason?: string; expectedVersion?: string }
+): Promise<AppInstallResult> {
+  return post(`${BASE}/apps/${encodeURIComponent(appId)}/uninstall`, body);
+}
+
+/** 编辑应用（v1 只开放 name / description） */
+export function patchApp(
+  appId: string,
+  body: { patch: { name?: string; description?: string }; expectedVersion?: string }
+): Promise<{ app: AppOverview; effect: string; pendingRestart: boolean }> {
+  return patch(`${BASE}/apps/${encodeURIComponent(appId)}`, body);
+}
+
+/**
+ * 触发重启请求（可选端点）
+ *
+ * 🔴 后端未必暴露 `POST /apps/restart`：调用方只有拿到成功才显示"请求重启"入口，
+ *    404 时退化为"请联系运维重启"。绝不渲染点了没反应的按钮。
+ * 🔴 即便端点存在，它也只**落请求标记**，真正重启由运维 / supervisor 完成；
+ *    文案必须说"已提交请求"而不是"已重启"。
+ */
+export interface AppRestartResult {
+  ok: boolean;
+  at?: string;
+  /** 后端写入的重启标记（运维据此识别） */
+  marker?: string;
+  pendingRestartCount?: number;
+}
+
+export function restartApps(): Promise<AppRestartResult> {
+  return post(`${BASE}/apps/restart`);
 }
 
 /* ── 应用接口开关 ───────────────────────────────────────────── */

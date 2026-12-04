@@ -1,6 +1,11 @@
 /**
  * Loader：API 路由自动加载（扫描 src/api/）
  *
+ * 冷重启门控：路由系统归属于被禁用/卸载的应用时，只注册 system 元数据并标
+ * `enabled: false`（清单里能看到"接口开关状态"），**不注册任何路由**、也不登记
+ * 路径→应用绑定 —— 这样既不会出现"接口还在但应用显示已停用"的分裂，也不会
+ * 因为路由文件没加载而留下"DB 中存在已删除系统"的告警。
+ *
  * @author yijiu2025
  * @since 2026-08-17
  */
@@ -18,12 +23,39 @@ import {
 } from '../../../../api/guard.js';
 import { C } from '../../../../utils/index.js';
 import { registerApiBinding } from '../../../config/app-registry.js';
+import { getAppState, initializeAppLifecycleOnBoot } from '../../../config/app-lifecycle.js';
+import { resolveSystemOwner } from '../../../config/app-manifest.js';
 import { createLogger } from '../../../support/log/index.js';
 
 const log = createLogger('framework.loader.registry.08-api');
 
-const apiLoader = async app => {
-  const apiRoot = path.resolve(__dirname, '../../../../api');
+/**
+ * 应用是否处于可加载状态
+ *
+ * 缺省（没有状态文件）按 enabled 处理 —— 现有应用不能因为新机制而消失。
+ *
+ * @param {string|null} appId 应用标识
+ * @param {Function} reader 状态读取器（测试可注入）
+ * @returns {boolean} 是否加载路由
+ */
+function isAppActive(appId, reader) {
+  if (!appId) return true;
+  try {
+    return reader(appId)?.status === 'enabled';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * @param {import('fastify').FastifyInstance} app Fastify 实例
+ * @param {{apiRoot?: string, getAppState?: Function, skipBootInit?: boolean}} [options={}] 可注入项（测试用）
+ * @returns {Promise<void>}
+ */
+const apiLoader = async (app, options = {}) => {
+  const apiRoot = options.apiRoot || path.resolve(__dirname, '../../../../api');
+  const readState = options.getAppState || getAppState;
+  if (!options.skipBootInit) initializeAppLifecycleOnBoot();
 
   log.dev(`📦 [Loader] ${C.cyan}启动 API 递归加载引擎...${C.reset}`);
 
@@ -46,7 +78,10 @@ const apiLoader = async app => {
           if (config.name) systemKey = config.name;
 
           config.prefix = config.prefix || '';
-          registerSystemMetadata(systemKey, config);
+          const ownerAppId = resolveSystemOwner(systemKey, config);
+          const active = isAppActive(ownerAppId, readState);
+
+          registerSystemMetadata(systemKey, active ? config : { ...config, enabled: false });
           /*
            * 路由系统 → 登录应用（可选声明）。
            *
@@ -56,17 +91,21 @@ const apiLoader = async app => {
            * 以及会话归属是否匹配 —— 共享系统（Auth / verify / notice）不写 app_id，
            * 就永远不参与归属校验。
            *
-           * 🔴 新增应用不需要改框架：在自己的 system.json 里写这两行即可。
+           * 🔴 应用被停用时**不登记绑定**：路由都不存在了，留着绑定只会让
+           *    跨应用会话校验拿一个永远访问不到的 appId 做判断。
            */
-          if (config.app_id) registerApiBinding(config.prefix, config.app_id);
-        }
+          if (active && config.app_id) registerApiBinding(config.prefix, config.app_id);
 
-        setRegistrationContext(systemKey);
+          setRegistrationContext(systemKey);
 
-        if (hasSystemJson) {
-          log.dev(
-            `🛡️ [Guard] ${C.cyan}自动注册系统: ${systemKey} [${config.alias || '未命名'}] -> ${config.prefix || '/'}${C.reset}`
-          );
+          if (hasSystemJson) {
+            log.dev(
+              `🛡️ [Guard] ${C.cyan}自动注册系统: ${systemKey} [${config.alias || '未命名'}] -> ${config.prefix || '/'}${active ? '' : ' (应用已停用，仅元数据)'}${C.reset}`
+            );
+          }
+
+          /* 仅仅保留元数据：不扫描路由文件、不加载任何 index.js */
+          if (!active) return;
         }
       }
 

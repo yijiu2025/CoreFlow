@@ -2,12 +2,17 @@
  * 应用扫描加载器（合并原 09-pbac + 10-seed-clients + 11-apps）
  *
  * 扫描 src/app/ 下的每个应用文件夹，统一执行：
- * 1. 读取 config.js 获取应用元数据
+ * 1. 读取应用配置（config.js）
  * 2. 加载 permission/index.js 权限常量
  * 3. 加载 permission/roles.js 角色定义
  * 4. 同步 PBAC 角色到数据库
  * 5. 注册 OAuth 客户端（config.oauth_client）
  * 6. 调用 init 函数注册应用插件
+ *
+ * 冷重启门控：状态为 disabled / uninstalled 的应用整体跳过（不读 config.js、
+ * 不注册权限/角色/OAuth/init/rootPlugins）。disabled 应用仍登记一份来自 manifest 的
+ * 最小配置，供请求期按 appId 识别；uninstalled 应用完全不登记，成为"可安装候选"。
+ * 被跳过的角色定义不会进 roleRegistry，默认角色审计也就不会对它们误报。
  *
  * @author yijiu2025
  * @since 2026-08-17
@@ -19,14 +24,23 @@ import { getModel } from '../../../persistence/db/index.js';
 import { C } from '../../../../utils/index.js';
 import { roleRegistry, auditDefaultRoles } from '../../../security/pbac/index.js';
 import { registerAppConfig, listAppConfigs } from '../../../config/app-registry.js';
+import { getAppState, initializeAppLifecycleOnBoot } from '../../../config/app-lifecycle.js';
+import { readAppManifest } from '../../../config/app-manifest.js';
 import { createLogger } from '../../../support/log/index.js';
 
 const log = createLogger('framework.loader.registry.10-apps');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const appsLoader = async app => {
-  const appsDir = path.resolve(__dirname, '../../../../app');
+/**
+ * @param {import('fastify').FastifyInstance} app Fastify 实例
+ * @param {{appsDir?: string, getAppState?: Function, skipBootInit?: boolean}} [options={}] 可注入项（测试用）
+ * @returns {Promise<void>}
+ */
+const appsLoader = async (app, options = {}) => {
+  const appsDir = options.appsDir || path.resolve(__dirname, '../../../../app');
+  const readState = options.getAppState || getAppState;
+  if (!options.skipBootInit) initializeAppLifecycleOnBoot();
 
   if (!fs.existsSync(appsDir)) {
     log.dev(`ℹ️ [Apps] ${C.cyan}src/app/ 目录不存在，跳过应用加载${C.reset}`);
@@ -41,6 +55,32 @@ const appsLoader = async app => {
 
   for (const dir of appDirs) {
     const appPath = path.join(appsDir, dir.name);
+    const manifest = readAppManifest(dir.name, appsDir);
+    let state;
+    try {
+      state = readState(dir.name);
+    } catch {
+      state = { status: 'enabled' };
+    }
+    const status = state?.status || 'enabled';
+
+    /* 卸载：源码保留在磁盘上，但运行时完全不认识它 */
+    if (status === 'uninstalled') {
+      log.always(`ℹ️ [Apps] ${C.yellow}${manifest?.name || dir.name} 已卸载，跳过加载${C.reset}`);
+      continue;
+    }
+
+    /* 停用：只登记最小配置（请求期识别用），不加载任何应用代码 */
+    if (status === 'disabled') {
+      registerAppConfig({
+        app_id: manifest?.appId || dir.name,
+        name: manifest?.name || dir.name,
+        builtin: manifest?.builtin === true,
+        __appLifecycleDisabled: true
+      });
+      log.always(`ℹ️ [Apps] ${C.yellow}${manifest?.name || dir.name} 已停用，等待重启后生效${C.reset}`);
+      continue;
+    }
 
     // 1. 加载应用配置（config.js）
     let appConfig = null;
@@ -186,13 +226,8 @@ const appsLoader = async app => {
   /*
    * ============== 阶段 2.5：默认角色总账校验 ==============
    *
-   * "授权即送"的角色有三种静默失效：config 的 code 拼错（回落最低职级）、
-   * 什么都没声明（谁也不知道兜到了哪个角色）、同一应用标了两个 is_default
-   * （取决于代码顺序，这条已在 defineRoles 里抛错）。
-   *
-   * 这里只**报告**不抛错：notice 这种"只有管理员角色、有意不自动授予"的应用
-   * 会产生一条 error 级提示，但它不该阻塞启动 —— 修复方式是去 config 写
-   * `default_role: null` 或给角色加 `is_default: true`，都属于配置层的事。
+   * 只针对**已加载**的应用：被停用的应用不 import roles.js，roleRegistry 不含它们，
+   * 默认角色审计自然不会替它们报错。
    */
   const defaultRoleIssues = auditDefaultRoles({
     configs: listAppConfigs(),

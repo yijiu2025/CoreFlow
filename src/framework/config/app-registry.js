@@ -17,6 +17,7 @@
  * @author yijiu2025
  * @since 2026-11-10
  */
+import { mergeOverrides } from './app-lifecycle.js';
 
 /** app_id → 应用配置（启动期由 10-apps 填充） */
 const registry = new Map();
@@ -57,6 +58,20 @@ function registerAppConfig(config) {
 function getAppConfig(appId) {
   if (!appId) return null;
   return registry.get(String(appId)) ?? null;
+}
+
+/**
+ * 取应用配置并叠加运行期覆盖（应用管理页的 name / description override）
+ *
+ * 准入策略（access / default_role）不在 v1 覆盖范围内 —— 它们决定"谁能进后台"，
+ * 只能走代码评审。本函数只改展示字段，权限判据继续用 `getAppConfig`。
+ *
+ * @param {string} appId 应用标识
+ * @returns {object|null} 合并后的配置副本，未登记时为 null
+ */
+function getEffectiveAppConfig(appId) {
+  const config = getAppConfig(appId);
+  return config ? mergeOverrides(appId, config) : null;
 }
 
 /**
@@ -190,6 +205,7 @@ function resolveRequestApp(req = {}) {
 export {
   registerAppConfig,
   getAppConfig,
+  getEffectiveAppConfig,
   listAppConfigs,
   listAppIds,
   resolvePermissionAppId,

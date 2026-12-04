@@ -1,0 +1,7 @@
+{
+  "appId": "guard",
+  "name": "守卫配置",
+  "builtin": true,
+  "apiSystems": [],
+  "dependsOn": []
+}

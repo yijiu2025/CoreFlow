@@ -1,0 +1,8 @@
+{
+  "name": "Notice",
+  "alias": "通知（生命周期夹具）",
+  "prefix": "/notice",
+  "owner_app_id": "notice",
+  "enabled": true,
+  "requireLogin": false
+}

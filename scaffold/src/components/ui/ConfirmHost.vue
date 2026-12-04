@@ -25,17 +25,38 @@
 
           <div class="modal__body">
             <p id="confirm-message" class="confirm__text">{{ confirm.pending.message }}</p>
+
+            <!-- 手打确认：逐字输入期望值后确认键才可用（防不可逆操作被连按误触） -->
+            <div v-if="confirm.pending.requireText" class="confirm__require">
+              <label class="confirm__require-label" for="confirm-require-input">
+                {{ confirm.pending.requireTextHint || t('请输入以下内容以确认') }}
+              </label>
+              <code id="confirm-require-expected" class="confirm__require-code">{{ confirm.pending.requireText }}</code>
+              <input
+                id="confirm-require-input"
+                ref="requireInput"
+                v-model="typed"
+                class="input confirm__require-input"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                :aria-describedby="'confirm-require-expected'"
+                :aria-invalid="typed && !typedMatch ? 'true' : undefined"
+                @keydown.enter="typedMatch && confirm.settle(true)"
+              />
+            </div>
           </div>
 
           <footer class="modal__foot">
-            <button type="button" class="btn" @click="confirm.settle(false)">取消</button>
+            <button type="button" class="btn" @click="confirm.settle(false)">{{ t('取消') }}</button>
             <button
               ref="okButton"
               type="button"
               :class="['btn', confirm.pending.danger ? 'btn--danger' : 'btn--primary']"
+              :disabled="!!confirm.pending.requireText && !typedMatch"
               @click="confirm.settle(true)"
             >
-              {{ confirm.pending.confirmText ?? '确定' }}
+              {{ confirm.pending.confirmText ?? t('确定') }}
             </button>
           </footer>
         </div>
@@ -45,10 +66,13 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { nextTick, ref, watch, computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useConfirmStore } from '@/stores/confirm';
 import { createFocusTrap } from '@/composables/useFocusTrap';
 import { useMaskDismiss } from '@/composables/useMaskDismiss';
+
+const { t } = useI18n();
 
 const confirm = useConfirmStore();
 /* 遮罩关闭要防"按住内部拖到弹窗外"误关：mousedown 起点必须在遮罩上才算点空白 */
@@ -59,6 +83,15 @@ const panel = ref<HTMLElement | null>(null);
 
 /** 确认按钮（默认聚焦它：Enter 直接确认，比"先 Tab 一下"顺手） */
 const okButton = ref<HTMLButtonElement | null>(null);
+/** 手打确认输入框 */
+const requireInput = ref<HTMLInputElement | null>(null);
+/** 用户输入的手打确认值（每次弹窗重置） */
+const typed = ref('');
+/** 输入是否与期望值逐字一致（trim 宽松：appId 前后误带空格不算手滑） */
+const typedMatch = computed(() => {
+  const expected = confirm.pending?.requireText;
+  return !!expected && typed.value.trim() === expected;
+});
 
 /** 每个宿主实例一条陷阱（模块级栈负责多层嵌套） */
 const trap = createFocusTrap();
@@ -70,15 +103,18 @@ watch(
       trap.deactivate();
       return;
     }
+    typed.value = '';
     await nextTick();
     trap.activate(panel.value);
     /*
      * 默认焦点：
-     *   · 普通操作 → 聚焦"确认"（用户本来就是要做这件事，Enter 一步到位）；
-     *   · **危险操作 → 留在"取消"**（陷阱激活时默认聚焦第一个可聚焦元素，正好是它）。
+     *   · 需要手打 → 聚焦输入框（输入是主任务，且天然避免"Enter 连按直接确认"）；
+     *   · 普通操作 → 聚焦"确认"（Enter 一步到位）；
+     *   · **危险操作 → 留在"取消"**（陷阱激活时默认聚焦第一个可聚焦元素）；
      *     删除类操作不该让手快的用户连按两下 Enter 就删掉数据。
      */
-    if (!pending.danger) okButton.value?.focus({ preventScroll: true });
+    if (pending.requireText) requireInput.value?.focus({ preventScroll: true });
+    else if (!pending.danger) okButton.value?.focus({ preventScroll: true });
   }
 );
 </script>
@@ -98,6 +134,42 @@ watch(
   line-height: 1.65;
   /* 后果说明可能分多行（如撤回要区分站内与外部渠道），保留调用方写的换行 */
   white-space: pre-line;
+}
+
+/* ── 手打确认 ─────────────────────────────────────────────────
+ * 期望值单独一行可复制（code 块），输入框在下方。整块用极浅危险底提示"这是高危动作"，
+ * 但只在 requireText 出现时渲染，普通确认框不受影响。
+ */
+.confirm__require {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--mauth-danger) 26%, transparent);
+  border-radius: var(--mauth-radius-sm);
+  background: color-mix(in srgb, var(--mauth-danger) 5%, transparent);
+}
+
+.confirm__require-label {
+  font-size: 12px;
+  color: var(--mauth-text-soft);
+}
+
+.confirm__require-code {
+  display: block;
+  padding: 6px 9px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-xs);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text);
+  font-size: 13px;
+  user-select: all;
+}
+
+.confirm__require-input {
+  width: 100%;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 .confirm-enter-active,

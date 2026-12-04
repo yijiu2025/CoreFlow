@@ -1,0 +1,7 @@
+{
+  "appId": "firewall",
+  "name": "防火墙",
+  "builtin": true,
+  "apiSystems": ["firewall"],
+  "dependsOn": []
+}
