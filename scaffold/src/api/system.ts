@@ -471,12 +471,18 @@ export interface AppOverview {
   /** 最近一次应用级变更（审计摘要） */
   lastOperation?: AppOperation | null;
   /**
-   * 应用版本（后端可能下发 `appVersion` 或 `version`，二者都兼容）
+   * 业务版本（正整数或 semver）
    *
-   * 仅用于版本对照展示；真正的升级判定在服务端做，前端不据此放行按钮。
+   * 来自生命周期状态层 `state.appVersion`，缺省回落磁盘 manifest 声明；
+   * 仅用于展示，真正的升级判定在服务端做，前端不据此放行按钮。
    */
-  version?: string;
-  appVersion?: string;
+  appVersion?: string | number;
+  /**
+   * 生命周期状态机的 CAS 版本（≠ 业务版本）
+   *
+   * 并发控制用；详情里的"版本号"只读 `appVersion`，不要用这个字段展示。
+   */
+  version?: number | string;
   /** 当前账号对各动作的执行权（后端已判好，前端据此置灰而非隐藏） */
   actions?: AppActions;
 }

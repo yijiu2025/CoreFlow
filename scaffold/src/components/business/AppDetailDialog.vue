@@ -62,6 +62,14 @@ const opError = ref('');
 const status = computed(() => (props.app ? appStatusOf(props.app) : 'enabled'));
 const builtin = computed(() => props.app?.builtin ?? false);
 
+/** 业务版本展示：缺失 / 0 显示占位，纯整数补 v 前缀（semver 原样） */
+const versionLabel = computed(() => {
+  const raw = props.app?.appVersion;
+  if (raw == null || raw === '') return '—';
+  const text = String(raw);
+  return text === '0' ? '—' : /^\d+$/.test(text) ? `v${text}` : text;
+});
+
 /** 四类源码挂载点：后端给了就用，没给就按约定推导 —— 禁用态同样显示这些路径证据 */
 const modulePaths = computed(() => {
   const id = props.app?.appId ?? '';
@@ -239,6 +247,10 @@ function edit(): void {
             <div class="is-wide">
               <dt>{{ t('说明') }}</dt>
               <dd>{{ app.description || t('暂无说明') }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('版本号') }}</dt>
+              <dd class="mono">{{ versionLabel }}</dd>
             </div>
             <div>
               <dt>{{ t('权限命名空间') }}</dt>

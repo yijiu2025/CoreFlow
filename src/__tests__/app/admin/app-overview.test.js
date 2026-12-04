@@ -230,6 +230,27 @@ describe('生命周期字段与 manifest 发现', () => {
     }
   });
 
+  it('业务版本从状态层下发，与 CAS 的 version 互不干扰', async () => {
+    stateOverrides.set('posecraft', { version: 7, appVersion: '1.2.3' });
+    try {
+      const apps = await mod.listAppsOverview(superAdmin);
+      const posecraft = apps.find(app => app.appId === 'posecraft');
+      expect(posecraft.appVersion).toBe('1.2.3');
+      expect(posecraft.version).toBe(7);
+      /* 没有业务版本的应用显式给 null，不让前端拿到 undefined */
+      const consoleApp = apps.find(app => app.appId === 'console');
+      expect(consoleApp.appVersion).toBeNull();
+    } finally {
+      stateOverrides.delete('posecraft');
+    }
+  });
+
+  it('状态层没记业务版本时回落磁盘 manifest 声明', async () => {
+    const apps = await mod.listAppsOverview(superAdmin);
+    const notice = apps.find(app => app.appId === 'notice');
+    expect(notice.appVersion).toBe(1);
+  });
+
   it('name/description 覆盖由状态层合并，准入策略保持代码声明', async () => {
     stateOverrides.set('posecraft', { overrides: { name: '展示名', description: '展示说明' } });
     try {

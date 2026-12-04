@@ -189,7 +189,10 @@ function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCoun
     updatedAt: state.updatedAt,
     updatedBy: state.updatedBy,
     lastOperation: state.lastOperation,
+    /** 生命周期状态机的 CAS 版本（≠ 业务版本，勿用于展示） */
     version: state.version,
+    /** 业务版本：状态层优先，缺省回落磁盘 manifest 声明 */
+    appVersion: state.appVersion ?? manifest?.version ?? null,
     overrides: state.overrides,
     hasManifest: Boolean(manifest),
     apiSystems: manifest?.apiSystems || [],
