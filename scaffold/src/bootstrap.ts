@@ -21,6 +21,8 @@ import { adoptUrlThemeIntents } from './composables/useThemePackage';
 import { useBackgroundStore } from './stores/background';
 import { useDensityStore } from './stores/density';
 import { maskClose } from './utils/maskClose';
+// i18n 实例：import 即完成语言探测与 <html lang> 同步（必须早于 createApp 首帧）
+import { i18n } from './i18n';
 
 // 0. 设备 ID 全局同步（跨标签页 storage 监听 + 变更回调注册）
 initDeviceSync();
@@ -42,8 +44,10 @@ app.config.errorHandler = (err, instance, info) => {
   console.error(`[Admin] 未捕获异常 · 组件=${name} · 路由=${route.fullPath} · 阶段=${info}`, err);
 };
 
-// 2. 插件注册（顺序：pinia → router → theme）
+// 2. 插件注册（顺序：pinia → i18n → router → theme）
 app.use(pinia);
+// i18n：组件 `useI18n()` 依赖它；放在 router 前，路由/守卫里的文案也能翻译
+app.use(i18n);
 app.use(router);
 // 遮罩关闭指令：只在"按下与松开都在遮罩上"时关闭 —— 防止拖选文字误关弹窗
 app.directive('mask-close', maskClose);

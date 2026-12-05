@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 管理后台 · 人机挑战页
  *
@@ -44,8 +47,8 @@ const { phase, progress, reason, retries, maxAutoRetry, difficulty, passTtlSec, 
       :provider="provider"
       :site-key="siteKey"
       :return-path="returnPath"
-      product-name="管理后台"
-      trigger-label="请求频率超出阈值"
+      :product-name="t('管理后台')"
+      :trigger-label="t('请求频率超出阈值')"
       @retry="retry"
       @submit-token="submitToken"
     />

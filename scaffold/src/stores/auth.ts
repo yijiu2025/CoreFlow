@@ -19,6 +19,7 @@ import { useAccentStore } from '@/stores/accent';
 import { applyServerAppearance } from '@/composables/useAppearance';
 import { useOverridesStore } from '@/stores/overrides';
 import { matchPermission } from '@/utils/permission';
+import { invalidatePermissionGraph } from '@/composables/permissionGraph';
 
 /**
  * 权限码匹配（支持 `*` 与 `admin:*` 通配）
@@ -237,6 +238,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 清空会话状态（退出登录 / 401 时调用） */
   function reset(): void {
+    // 权限整图是模块级单例缓存，跨账号会串味：换人时必须丢弃，
+    // 否则新账号进溯源/星图会看到上一个账号时代的权限关系图
+    invalidatePermissionGraph();
     me.value = null;
     menus.value = [];
     meLoaded.value = false;

@@ -15,6 +15,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { setUnauthorizedHandler } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
+import { resolveAuthedLoginTarget } from '@/utils/redirect';
 
 /** 公开路由（不需要登录） */
 const PUBLIC_PATHS = ['/login', '/access-denied'];
@@ -39,39 +40,41 @@ const routes: RouteRecordRaw[] = [
       },
       {
         /*
-         * 通讯录 / 发现 / 我 —— 手机端「口袋版」外壳的三个栏目根页
+         * 通讯录 / 发现 / 我 —— 手机端外壳的三个栏目根页
          *
-         * 它们**住在口袋版主题包里**（`theme/themes/pocket/mobile/admin/pages/`），
-         * 不在 `views/`：这一屏是版式骨架的一部分，用的是口袋版的 cell 语言，
-         * 与"业务页面不知道自己长什么样"是相反的两类东西。路由仍然在这里静态声明 ——
-         * 页面文件的位置可以跟着主题走，路由表不行（见文件头"不做动态 addRoute"）。
+         * 它们**住在主题包里**（`theme/themes/<包>/mobile/admin/pages/`），不在 `views/`：
+         * 这一屏是版式骨架的一部分，与"业务页面不知道自己长什么样"是相反的两类东西。
+         * 路由仍然在这里静态声明 —— 页面文件可以跟着主题走，路由表不行（见文件头）。
          *
-         * `meta.themePkg` 标出归属包：当前生效的包不是它时，这三条路径在本主题下
-         * 不存在（守卫送回工作台）。判据写在 meta 上而不是页面里，页面才能一行
-         * 主题判断都没有。
+         * 🔴 多个手机包各有自己的三根页（pocket=微信 cell / glass=苹果玻璃）。路由只
+         *    声明一次，指向 `<ThemedRootPage>` 代理，由它按当前包选版式 —— 换包即换三根页，
+         *    不用给每个包复制一份路由。
          *
-         * 它们**不在菜单表里**，所以桌面侧栏不会出现（菜单只决定"看得见什么"，
-         * 而这三页是版式骨架的一部分，由口袋版壳的 TabBar 带过来）。深链进来照样能开：
-         * 页面内部自己按权限码过滤入口，进不去的条目不渲染。
+         * `meta.themePkg` 现在是**归属包数组**：当前生效的包不在其中时，这三条路径在本
+         * 主题下不存在（守卫送回工作台）。判据写在 meta 上而不是页面里，页面才零主题判断。
          *
-         * 不给 `meta.permission`：能否进入由页面里的入口决定，而不是"整页踢到 /no-access"。
+         * 它们**不在菜单表里**，桌面侧栏不会出现；深链进来照样能开，页面内部按权限码
+         * 过滤入口。不给 `meta.permission`：能否进入由入口决定，而非整页 /no-access。
          */
         path: 'org',
         name: 'org',
-        component: () => import('@/theme/themes/pocket/mobile/admin/pages/org/index.vue'),
-        meta: { title: '通讯录', themePkg: 'pocket' }
+        component: () => import('@/components/layout/ThemedRootPage.vue'),
+        props: { page: 'org' },
+        meta: { title: '通讯录', themePkg: ['pocket', 'glass'] }
       },
       {
         path: 'discover',
         name: 'discover',
-        component: () => import('@/theme/themes/pocket/mobile/admin/pages/discover/index.vue'),
-        meta: { title: '发现', themePkg: 'pocket' }
+        component: () => import('@/components/layout/ThemedRootPage.vue'),
+        props: { page: 'discover' },
+        meta: { title: '发现', themePkg: ['pocket', 'glass'] }
       },
       {
         path: 'me',
         name: 'me',
-        component: () => import('@/theme/themes/pocket/mobile/admin/pages/me/index.vue'),
-        meta: { title: '我', themePkg: 'pocket' }
+        component: () => import('@/components/layout/ThemedRootPage.vue'),
+        props: { page: 'me' },
+        meta: { title: '我', themePkg: ['pocket', 'glass'] }
       },
       {
         path: 'system/user',
@@ -266,6 +269,36 @@ const routes: RouteRecordRaw[] = [
         name: 'settings-notice',
         component: () => import('@/views/user/NoticePrefs.vue'),
         meta: { title: '通知偏好' }
+      },
+      {
+        /*
+         * 个人设置的补充四页：数据管理 / 隐私设置 / 帮助与反馈 / 关于。
+         *
+         * 全部只操作本机浏览器数据或展示静态信息，不挂权限码、不调管理接口 ——
+         * 任何登录用户都能看自己的界面偏好与运行环境（与 settings/theme 同一口径）。
+         */
+        path: 'settings/data',
+        name: 'settings-data',
+        component: () => import('@/views/settings/DataManagement.vue'),
+        meta: { title: '数据管理' }
+      },
+      {
+        path: 'settings/privacy',
+        name: 'settings-privacy',
+        component: () => import('@/views/settings/Privacy.vue'),
+        meta: { title: '隐私设置' }
+      },
+      {
+        path: 'settings/help',
+        name: 'settings-help',
+        component: () => import('@/views/settings/Help.vue'),
+        meta: { title: '帮助与反馈' }
+      },
+      {
+        path: 'settings/about',
+        name: 'settings-about',
+        component: () => import('@/views/settings/About.vue'),
+        meta: { title: '关于后台管理' }
       }
     ]
   },
@@ -302,6 +335,28 @@ setUnauthorizedHandler(() => {
 });
 
 router.beforeEach(async to => {
+  /*
+   * 🔴 已登录用户手动访问登录页 → 自动回跳，不让二次登录。
+   *
+   * 为什么必须真实问后端（`auth.load()`）：只看 `sid` Cookie 存在会把**已过期**的
+   * 会话当成有效，跳到目标页后 401 又把自己踢回 `/login` → 登录页死循环。
+   * `load()` 内部已按 401 / 428 / 403 / 5xx 分好类，这里只认「确实拿到了 me」。
+   *
+   * 挑战态 / 无权限 / 服务不可达时 `load()` 返回 false 并置好标记，此时保留登录页，
+   * 让页面自己呈现状态（整页跳挑战页由 http 拦截器负责，守卫不抢）。
+   *
+   * `?redirect=`：沿用登录成功后的回跳目标（见 views/auth/Login.vue）。必须过白名单，
+   * 且排除自指（`?redirect=/login` 会跳回自己 → 无限循环）。
+   */
+  if (to.path === '/login') {
+    const auth = useAuthStore();
+    const ok = await auth.load();
+    if (ok && auth.isAuthenticated) {
+      return { path: resolveAuthedLoginTarget(to.query.redirect), replace: true };
+    }
+    return true;
+  }
+
   if (PUBLIC_PATHS.includes(to.path)) return true;
 
   const auth = useAuthStore();
@@ -359,10 +414,30 @@ router.beforeEach(async to => {
    * 🔴 跳转要带上 `query`：不带的话 `?th=wechat&device=mobile` 会一起丢掉 ——
    *    用户看到的是"跳回工作台并且主题变了"。
    */
-  const themePkg = to.meta?.themePkg as string | undefined;
+  const themePkg = to.meta?.themePkg as string | string[] | undefined;
   const themeStore = useThemeStore();
-  if (themePkg && themeStore.deviceViewOf() !== themePkg) {
-    return { path: '/dashboard', query: to.query };
+  if (themePkg) {
+    /*
+     * 🔴 深链/整页刷新时先用 `to.query` 直接判包，再回落到 store。
+     *
+     * 为什么不能只信 `deviceViewOf()`：守卫跑在 AppShell 渲染之前，此时 store 的
+     * `activeDevice` 还是初始值（`standard`），`deviceViewOf()` 会去读
+     * `mauth:view:standard` 而非本次 URL 指定的 mobile 包 —— 实测带
+     * `?device=mobile&th=glass` 深链 `/me` 被误判成别的包弹回工作台（SPA 内点 TabBar
+     * 则正常，因为那时 activeDevice 已是 mobile）。`readUrlViewIntent` 的顺序是
+     * 「设备专属键 > 通用键」，这里保持同口径只取**当前设备**要用的那个包。
+     */
+    const q = to.query;
+    const single = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
+    const urlPkg =
+      (to.query.device === 'mobile' ? single(q.th_mobile) : null) ??
+      single(q.th) ??
+      themeStore.deviceViewOf();
+    // 兼容旧的单包字符串与新的多包数组：当前包不在归属列表内 → 本主题下该页不存在
+    const owners = Array.isArray(themePkg) ? themePkg : [themePkg];
+    if (!owners.includes(urlPkg || '')) {
+      return { path: '/dashboard', query: to.query };
+    }
   }
 
   const permission = to.meta?.permission as string | undefined;

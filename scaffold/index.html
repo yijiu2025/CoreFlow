@@ -2,7 +2,18 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      🔴 `viewport-fit=cover` 不能省：全站 20+ 处 `env(safe-area-inset-*)`（底部 TabBar /
+      Toast / 抽屉 / 弹窗底部按钮）靠它才生效。缺了它 iOS 上这些 inset **恒为 0**，
+      内容会被刘海 / 灵动岛与底部 Home Indicator 直接压住。
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!--
+      iOS Safari 状态栏 / 地址栏染色跟随系统明暗。取值 = glass 配色 white / black 的
+      `--mauth-bg`（`theme-color` 不支持 CSS 变量，只能写死在这里）。
+    -->
+    <meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1214" media="(prefers-color-scheme: dark)" />
     <title>管理后台</title>
     <!--
       样式排查提示（开发期）：全局样式走 `assets/styles/main.css` 的 `@import` 链，

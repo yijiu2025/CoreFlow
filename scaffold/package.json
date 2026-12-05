@@ -15,7 +15,9 @@
     "check:accent": "node scripts/check-accent-tokens.mjs",
     "check:table": "node scripts/check-table-columns.mjs",
     "check:modal": "node scripts/check-modal-widths.mjs",
-    "check:styles": "node scripts/check-styles.mjs"
+    "check:styles": "node scripts/check-styles.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@codemirror/lang-html": "^6.4.12",
@@ -33,13 +35,17 @@
     "stable-deviceid": "*",
     "vue": "^3.5.13",
     "vue-codemirror": "^6.1.1",
+    "vue-i18n": "^11.4.25",
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "^2.4.6",
+    "jsdom": "^25.0.1",
     "sass": "^1.83.0",
     "typescript": "~5.7.2",
     "vite": "^6.0.7",
+    "vitest": "^2.1.9",
     "vue-tsc": "^2.2.0"
   },
   "license": "GPL-3.0-only"

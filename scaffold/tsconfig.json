@@ -43,14 +43,14 @@
       "skinsuite/vite": [
         "../packages/theme-core/src/vite/index.ts"
       ]
-    },
-    "allowImportingTsExtensions": true
+    }
   },
   "include": [
     "src/**/*.ts",
     "src/**/*.d.ts",
     "src/**/*.vue",
     "vite.config.ts",
+    "vitest.config.ts",
     "env.d.ts",
     "../packages/challenge-client/src/**/*.ts",
     "../packages/challenge-client/src/**/*.vue"
