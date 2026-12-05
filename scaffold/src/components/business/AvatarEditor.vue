@@ -197,13 +197,13 @@ onUnmounted(() => {
 .avatar-editor__scrim {
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--mauth-text) 92%, #000);
+  background: var(--mauth-overlay);
 }
 .avatar-editor__bar,
 .avatar-editor__stage,
 .avatar-editor__dock {
   position: relative;
-  z-index: 1;
+  z-index: calc(var(--gl-z-avatar-editor, 1500) + 1);
 }
 .avatar-editor__bar {
   display: flex;
@@ -279,7 +279,7 @@ onUnmounted(() => {
   inset: 0;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, #000 55%, transparent);
+  background: color-mix(in srgb, var(--mauth-plate-ink) 55%, transparent);
   font-size: 13px;
 }
 .avatar-editor__dock {
