@@ -198,7 +198,6 @@ async function signOut(): Promise<void> {
   color: var(--mauth-text);
   font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 .me-hero__glow {
   position: absolute;
@@ -219,12 +218,15 @@ async function signOut(): Promise<void> {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  padding: 0;
   border: 2px solid color-mix(in srgb, var(--mauth-primary) 38%, var(--mauth-surface));
   border-radius: 50%;
   background: var(--mauth-primary-soft);
   color: var(--mauth-primary);
+  font: inherit;
   font-size: 24px;
   font-weight: 700;
+  cursor: pointer;
 }
 .me-hero__avatar img {
   width: 100%;
@@ -238,6 +240,13 @@ async function signOut(): Promise<void> {
   min-width: 0;
   flex-direction: column;
   gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mauth-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .me-hero__name {
   display: flex;
@@ -271,7 +280,11 @@ async function signOut(): Promise<void> {
 .me-hero__act {
   position: relative;
   flex: none;
+  padding: 4px;
+  border: 0;
+  background: none;
   color: var(--mauth-text-faint);
+  cursor: pointer;
 }
 
 /* ── 主卡片列表 ─────────────────────────────────────────── */
