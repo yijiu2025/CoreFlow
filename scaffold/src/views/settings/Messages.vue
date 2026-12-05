@@ -15,7 +15,7 @@ const { t: t } = useI18n();
  * @since 2026-11-22
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ArrowLeft, Bookmark, BookmarkCheck, CheckCheck, Inbox, MessagesSquare, RefreshCw, SlidersHorizontal, X, Check } from 'lucide-vue-next';
+import { ArrowLeft, Bookmark, BookmarkCheck, CheckCheck, Inbox, MessagesSquare, RefreshCw, Search, SlidersHorizontal, X, Check } from 'lucide-vue-next';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import {
   confirmPopupMessages,
@@ -503,7 +503,7 @@ watch(unread, value => messagesStore.setUnread(value));
 <template>
   <PersonalPage :title="t('消息中心')" :sub="t('系统发给你的站内消息，包含未接入邮件的通知')">
     <section class="panel">
-      <header class="panel__head">
+      <header class="panel__head" :class="{ 'panel__head--mobile': device === 'mobile' }">
         <span class="panel__title">{{ t('我的消息') }}</span>
         <span class="panel__note">
           {{ viewMode === 'conversation'
@@ -525,13 +525,16 @@ watch(unread, value => messagesStore.setUnread(value));
       <div class="panel__body">
         <!-- 手机端：关键词常驻 + 筛选入口（次级条件全部收进抽屉） -->
         <div v-if="device === 'mobile'" class="msg-toolbar">
-          <input
-            v-model="keyword"
-            class="input msg-toolbar__search"
-            type="search"
-            :placeholder="t('搜索标题 / 正文')"
-            :aria-label="t('搜索标题或正文')"
-          />
+          <div class="msg-toolbar__search-wrap">
+            <Search :size="16" class="msg-toolbar__search-icon" aria-hidden="true" />
+            <input
+              v-model="keyword"
+              class="input msg-toolbar__search"
+              type="search"
+              :placeholder="t('搜索标题 / 正文')"
+              :aria-label="t('搜索标题或正文')"
+            />
+          </div>
           <button
             class="btn btn--sm msg-toolbar__filter"
             type="button"
@@ -732,7 +735,7 @@ watch(unread, value => messagesStore.setUnread(value));
         </ul>
 
         <div v-else-if="loading" class="empty">加载中…</div>
-        <div v-else class="table-empty">
+        <div v-else class="table-empty" :class="{ 'table-empty--mobile': device === 'mobile' }">
           <Inbox :size="24" aria-hidden="true" />
           <p class="table-empty__title">
             {{ viewMode === 'conversation'
@@ -872,15 +875,83 @@ watch(unread, value => messagesStore.setUnread(value));
   line-height: 1;
 }
 
-.msg-view-switch--mobile {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 100%;
-  margin-bottom: 12px;
+.msg-toolbar__search-wrap {
+  position: relative;
+  min-width: 0;
 }
 
-.msg-view-switch--mobile .btn {
+.msg-toolbar__search-icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--mauth-text-faint);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.msg-toolbar__search {
+  width: 100%;
+  padding-left: 36px;
+}
+
+/* iOS 分段控件：整行铺满、灰底凹槽、选中态白底 */
+.msg-view-switch.msg-view-switch--mobile {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 3px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2);
+}
+
+.msg-view-switch.msg-view-switch--mobile .btn {
   justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--mauth-text-soft);
+  box-shadow: none;
+}
+
+.msg-view-switch.msg-view-switch--mobile .btn.btn--primary {
+  background: var(--mauth-surface);
+  color: var(--mauth-primary);
+  box-shadow: var(--e1);
+}
+
+/* 空状态：原来没有样式，图标和文字裸堆 —— 居中 + 图标底板 + 层级 */
+.table-empty--mobile {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-height: 180px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.table-empty--mobile :deep(svg) {
+  width: 40px;
+  height: 40px;
+  padding: 10px;
+  border-radius: var(--mauth-radius-lg);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-faint);
+}
+
+.table-empty--mobile .table-empty__title {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mauth-text-mid);
+}
+
+.table-empty--mobile .table-empty__sub {
+  max-width: 260px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--mauth-text-faint);
 }
 
 /* Teleport 到 body，scoped 属性仍生效 */
@@ -1045,6 +1116,19 @@ watch(unread, value => messagesStore.setUnread(value));
 .panel__note {
   font-size: 11px;
   color: var(--mauth-text-faint);
+}
+
+/* 手机端头部：操作降为轻量文字按钮，去掉描边视觉噪音 */
+.panel__head--mobile .btn {
+  /* 主题通用 .btn 权重更高，这里显式压过它 */
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+}
+
+.panel__head--mobile .btn:hover {
+  background: var(--mauth-hover) !important;
 }
 
 .only-unread {
