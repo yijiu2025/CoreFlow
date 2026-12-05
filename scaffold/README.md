@@ -6,13 +6,23 @@
 ## 启动
 
 ```bash
-# 1. 后端（仓库根）
-npm run dev
+# 一键（仓库根）：后端 3000 + oauth21 5174 + 本前端 5175，三端齐起
+npm run dev:all
+npm run dev:all:status   # 查三端就绪
+npm run dev:all:down     # 全停（连进程树，幂等）
 
-# 2. 本前端
-cd scaffold
-npm run dev          # http://localhost:5175（端口由 .env.development 的 VITE_PORT 决定）
+# 或手动分别起：
+#   后端（仓库根）   npm run dev
+#   oauth21（目录内） npm run dev
+#   本前端（目录内）  npm run dev
 ```
+
+访问 **`http://admin.localhost:5175`** —— 必须带 hostname，不能用 `localhost:5175`：
+Cookie 只按 host 划分（端口不参与），用 `localhost` 会和 oauth21 共享 `sid`，表现为
+「登录完一进后台就掉线」。两个 `*.localhost` 域名都解析到 127.0.0.1，无需改 hosts。
+详见 [三端一键联调](../docs/guide/three-endpoints)。
+
+端口由 `.env.development` 的 `VITE_PORT` 决定（默认 5175、`strictPort`，被占直接报错）。
 
 首次启动前如缺依赖：`npm install --prefix scaffold`（本目录不在根 workspaces 内）。
 
@@ -388,8 +398,19 @@ background:
 - 前端 `hasPermission()` / 按钮隐藏只是体验，**不是安全边界**。
 - 列表统一 `{ rows, total, pageNum, pageSize }`；写操作失败直接展示后端 `message`。
 
+## 国际化（i18n）
+
+框架已接入（`src/i18n`，`vue-i18n@11` Composition API、`legacy: false`），中英双语。
+
+- 语言优先级：URL `?lang=` → `localStorage['mauth:locale']` → `navigator.language` → `zh-CN`。
+  **URL 覆盖只影响本次会话**，不写回用户偏好（与 `?th=` / `?th_color=` 的"只看一眼"语义一致）。
+- 组件层统一用 `useLocale()`（封装 `t` / `locale` / `setLocale` / `toggle`），不直接碰 i18n 实例。
+- 切换入口 `components/ui/LocaleSwitch.vue` 用 Teleport 挂到 body、固定在右下角 ——
+  刻意不进主题包顶栏，避免 4 套主题包 × 设备重复实现同一控件。
+- 加文案：先写 `locales/zh-CN.ts`，再在 `en-US.ts` 对齐 key（有单测校验两侧 key 集合逐命名空间一致）。
+- 存量中文按页面逐步迁移；壳标题、404、错误页等核心文案已接走。
+
 ## 已知边界
 
-- 代码生成（`/tool/generator`）为二期占位：参考项目生成的是 Java，本仓模板需整套重写。
 - 移动端只保证登录、工作台、列表类页面的可用性；图谱类版式（溯源 / 星图 / 阶梯）待补。
-- 未接 i18n：参考项目的文案是硬编码中文，本仓一期同样只用中文。
+- i18n 已接入（`src/i18n`，中英双语 + 右下角切换浮层）：框架、切换入口与核心文案已就位，其余页面的存量中文文案按需逐步迁移。

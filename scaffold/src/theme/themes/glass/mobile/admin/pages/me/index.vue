@@ -160,6 +160,14 @@ async function signOut(): Promise<void> {
 
     <!-- 底部退出登录 -->
     <button class="me-logout" type="button" @click="signOut">{{ t('退出登录') }}</button>
+
+    <!-- 全屏头像编辑页：点头像打开，改完同步 auth.me.profile，本页头像即时更新 -->
+    <AvatarEditor
+      v-model:open="avatarEditorOpen"
+      :avatar="avatarUrl"
+      :initial="initial"
+      :nickname="displayName"
+    />
   </div>
 </template>
 
