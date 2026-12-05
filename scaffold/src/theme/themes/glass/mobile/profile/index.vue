@@ -151,6 +151,8 @@ function goBack(): void {
 
 /** 点头像打开全屏编辑页（与「我」页共用同一组件） */
 const avatarEditorOpen = ref(false);
+/** 「我的账号」里的设备管理入口：点开在本页展开设备列表（照参考图3） */
+const devicesOpen = ref(false);
 function onAvatarChanged(url: string): void {
   avatar.value = url;
   avatarBroken.value = false;
@@ -276,8 +278,31 @@ function onAvatarChanged(url: string): void {
       <span v-else-if="usernameError" class="pf-row__err">{{ usernameError }}</span>
     </section>
 
-    <!-- ══ 登录设备管理（照参考图：分组标题 + 白底行式列表） ═══════════ -->
-    <section class="pf-devices">
+    <!-- ══ 我的账号（照参考图：登录与安全 / 账号帮助中心 / 登录设备管理） ══ -->
+    <section class="pf-account">
+      <header class="pf-group__head">
+        <span>{{ t('我的账号') }}</span>
+      </header>
+      <div class="pf-card">
+        <router-link class="pf-account__row" to="/settings/center">
+          <b>{{ t('登录与安全') }}</b>
+          <ChevronRight :size="16" />
+        </router-link>
+        <router-link class="pf-account__row" to="/settings/help">
+          <b>{{ t('账号帮助中心') }}</b>
+          <small>{{ t('找回账号密码') }}</small>
+          <ChevronRight :size="16" />
+        </router-link>
+        <button class="pf-account__row" type="button" @click="devicesOpen = !devicesOpen">
+          <b>{{ t('登录设备管理') }}</b>
+          <small>{{ activeDevices.length }}</small>
+          <ChevronRight :size="16" />
+        </button>
+      </div>
+    </section>
+
+    <!-- ══ 登录设备管理（点入口行展开，照参考图3 行式列表） ═══════════ -->
+    <section v-if="devicesOpen" class="pf-devices">
       <header class="pf-group__head">
         <span>{{ t('登录设备管理') }}</span>
         <small class="pf-group__count">{{ activeDevices.length }} {{ t('台在线') }}</small>
@@ -654,6 +679,39 @@ function onAvatarChanged(url: string): void {
 }
 .pf-row__ok-text {
   color: var(--mauth-success);
+}
+
+/* ── 我的账号：入口行（照参考图：左标题 + 右灰字 + 箭头） ───────── */
+.pf-account__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.pf-account__row + .pf-account__row {
+  border-top: 1px solid var(--mauth-border);
+}
+.pf-account__row b {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 550;
+}
+.pf-account__row small {
+  color: var(--mauth-text-faint);
+  font-size: 12px;
+}
+.pf-account__row svg {
+  flex: none;
+  color: var(--mauth-text-faint);
 }
 
 /* ── 登录设备管理（照参考图：分组标题 + 白底行式列表） ─────────── */
