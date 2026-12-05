@@ -26,7 +26,7 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-12
  */
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   AppWindow,
@@ -124,6 +124,24 @@ function selectTab(next: Tab): void {
     return;
   }
   void router.replace({ query: { ...route.query, tab: next === 'overview' ? undefined : next } });
+}
+
+/**
+ * 页签键盘导航：←/→ 相邻移动，Home/End 跳首尾，移动即选中。
+ * 焦点只落到新的 tab 按钮上，tablist 本身不重建。
+ */
+function onTabKeydown(event: KeyboardEvent, index: number): void {
+  const last = TABS.length - 1;
+  let next = index;
+  if (event.key === 'ArrowRight') next = index === last ? 0 : index + 1;
+  else if (event.key === 'ArrowLeft') next = index === 0 ? last : index - 1;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = last;
+  else return;
+  event.preventDefault();
+  const key = TABS[next].key;
+  selectTab(key);
+  void nextTick(() => document.getElementById(`profile-tab-${key}`)?.focus({ preventScroll: true }));
 }
 
 /* ── 返回列表（面包屑与错误页共用同一条 fallback） ─────────── */
@@ -424,11 +442,92 @@ const personalRows = computed<Array<{ code: string; effect: Effect }>>(() =>
   permissionRows.value.filter(row => row.effect !== 'inherit')
 );
 
-/** 当前展开的权限角色（点角色行 → 底部抽屉看该角色带的权限码） */
-const activeRole = ref<UserProfile['access']['roles'][number] | null>(null);
+/* ── 权限中心（单浮层 master-detail） ─────────────────────────
+ * 手机是底部 sheet、桌面是居中 modal，但只有一层：左栏按角色分组列出权限码，
+ * 右栏随选择更新详情。原来的「角色权限 → 权限详情」两级抽屉合并到这里，
+ * 没有返回按钮，也不会出现两个 dialog 叠在一起。
+ */
+interface PermissionEntry {
+  code: string;
+  roleName: string;
+  appLabel: string;
+  roleId: number;
+}
 
-/** 当前查看的权限详情（点权限行 → 二级抽屉看用途与来源） */
-const activePermission = ref<{ code: string; roleName: string; appLabel: string } | null>(null);
+const permissionCenterOpen = ref(false);
+const permissionIndex = ref(0);
+/** 权限中心列表容器（roving tabindex 用） */
+const permissionListEl = ref<HTMLElement | null>(null);
+/** 权限中心 dialog 本体：打开后先收焦点，Esc 才能命中弹层内的处理器 */
+const permissionDialogEl = ref<HTMLElement | null>(null);
+
+watch(permissionCenterOpen, async open => {
+  if (!open) return;
+  await nextTick();
+  permissionDialogEl.value?.focus({ preventScroll: true });
+});
+
+/** 扁平权限码：顺序与角色列表一致，右栏详情按这个下标取值 */
+const permissionEntries = computed<PermissionEntry[]>(() =>
+  (data.value?.access.roles ?? []).flatMap(role =>
+    role.permissions.map(code => ({
+      code,
+      roleName: role.role_name,
+      appLabel: role.app_label,
+      roleId: role.role_id
+    }))
+  )
+);
+
+/** 按角色分组的视图（组头不可聚焦，行才是 tabstop） */
+const permissionGroups = computed(() =>
+  (data.value?.access.roles ?? []).map(role => ({
+    role,
+    entries: permissionEntries.value.filter(entry => entry.roleId === role.role_id)
+  }))
+);
+
+const activePermission = computed<PermissionEntry | null>(
+  () => permissionEntries.value[permissionIndex.value] ?? null
+);
+
+function entryIndex(entry: PermissionEntry): number {
+  return permissionEntries.value.indexOf(entry);
+}
+
+/** 点角色行：打开同一个权限中心并预选该角色的第一条权限 */
+function openPermissionCenter(roleId?: number): void {
+  const index =
+    typeof roleId === 'number' ? permissionEntries.value.findIndex(entry => entry.roleId === roleId) : 0;
+  permissionIndex.value = index >= 0 ? index : 0;
+  permissionCenterOpen.value = true;
+}
+
+/** 左栏 roving tabindex：↑/↓ 相邻、Home/End 首尾，移动即更新右栏 */
+function onPermissionKeydown(event: KeyboardEvent, entry: PermissionEntry): void {
+  const last = permissionEntries.value.length - 1;
+  if (last < 0) return;
+  const current = entryIndex(entry);
+  let next = current;
+  if (event.key === 'ArrowDown') next = current === last ? 0 : current + 1;
+  else if (event.key === 'ArrowUp') next = current === 0 ? last : current - 1;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = last;
+  else if (event.key === 'Escape') {
+    event.preventDefault();
+    permissionCenterOpen.value = false;
+    return;
+  } else return;
+  event.preventDefault();
+  permissionIndex.value = next;
+  void nextTick(() => {
+    permissionListEl.value?.querySelectorAll<HTMLElement>('.roleperm__item')[next]?.focus({ preventScroll: true });
+  });
+}
+
+watch(permissionEntries, list => {
+  if (permissionIndex.value > list.length - 1) permissionIndex.value = Math.max(0, list.length - 1);
+});
 
 /** 时间显示（本地时区） */
 /**
@@ -988,20 +1087,28 @@ watch(
       <!-- ── 页签（≤820）：通栏横滑胶囊（形态不变） ──────────── -->
       <div v-if="data" class="tabbar" role="tablist" :aria-label="t('用户详情页签')">
         <button
-          v-for="item in TABS"
+          v-for="(item, i) in TABS"
           :key="item.key"
+          :id="`profile-tab-${item.key}`"
           type="button"
           role="tab"
           :aria-selected="tab === item.key"
+          :tabindex="tab === item.key ? 0 : -1"
           :class="['tab', { 'is-on': tab === item.key }]"
           @click="selectTab(item.key)"
+          @keydown="onTabKeydown($event, i)"
         >
           <component :is="item.icon" :size="14" aria-hidden="true" />
           {{ item.label }}
         </button>
       </div>
 
-      <div class="drawer__body" :aria-busy="loading || undefined">
+      <div
+        class="drawer__body"
+        role="tabpanel"
+        :aria-labelledby="`profile-tab-${tab}`"
+        :aria-busy="loading || undefined"
+      >
         <!-- 加载中：3 行骨架 -->
         <div v-if="loading" class="profile-skeletons">
           <div class="skeleton-row"></div>
@@ -1136,7 +1243,7 @@ watch(
               <section class="panel">
                 <header class="panel__head">
                   <span class="panel__title">角色（{{ data.access.roles.length }}）</span>
-                  <span class="panel__note">点角色看它带的权限</span>
+                  <span class="panel__note">点角色在权限中心查看它带的权限码</span>
                 </header>
                 <!--
                   角色用行式列表而不是表格：手机端全局表格样式会把每个 td 拆成
@@ -1150,8 +1257,8 @@ watch(
                     :key="role.role_id"
                     class="grant-role"
                     type="button"
-                    :aria-label="`查看角色「${role.role_name}」的权限`"
-                    @click="activeRole = role"
+                    :aria-label="`在权限中心查看角色「${role.role_name}」的权限`"
+                    @click="openPermissionCenter(role.role_id)"
                   >
                     <span class="grant-role__main">
                       <span class="role-cell__name">{{ role.role_name }}</span>
@@ -1450,7 +1557,12 @@ watch(
     </div>
 
     <!-- 「更多」面板：从底部升起 -->
-    <div v-if="sheetOpen" class="sheet-mask" @click="sheetOpen = false">
+    <div
+      v-if="sheetOpen"
+      class="sheet-mask"
+      v-mask-close="() => (sheetOpen = false)"
+      @click="sheetOpen = false"
+    >
       <div class="sheet" role="menu" aria-label="更多操作" @click.stop>
         <span class="sheet__grip" aria-hidden="true"></span>
         <p class="sheet__title">{{ data?.user.username }}</p>
@@ -1506,86 +1618,89 @@ watch(
     </div>
 
     <!--
-      角色权限抽屉：点权限页的角色行打开，列出该角色带的权限码。
-      角色继承的码不在这里之外的任何地方平铺 —— 这里就是它们的唯一去处。
+      权限中心：手机是底部 sheet、桌面是居中 modal，但始终只有一层。
+      左栏 roving tabindex 的角色/权限清单，右栏随选择更新详情；没有返回按钮，
+      原先「角色权限 → 权限详情」两级抽屉在这里合并。
     -->
-    <div v-if="activeRole" class="sheet-mask" @click="activeRole = null">
+    <div
+      v-if="permissionCenterOpen"
+      class="sheet-mask"
+      v-mask-close="() => (permissionCenterOpen = false)"
+    >
       <div
+        ref="permissionDialogEl"
         class="sheet sheet--roleperm"
         role="dialog"
         aria-modal="true"
-        :aria-label="`${activeRole.role_name}的权限`"
+        aria-labelledby="permission-center-title"
+        tabindex="-1"
         @click.stop
+        @keydown.esc.stop="permissionCenterOpen = false"
       >
         <span class="sheet__grip" aria-hidden="true"></span>
-        <div class="roleperm__head">
+        <div class="roleperm__head permission-center__head">
           <span class="roleperm__icon" aria-hidden="true"><ShieldCheck :size="20" /></span>
           <div class="roleperm__id">
-            <p class="roleperm__name">{{ activeRole.role_name }}</p>
+            <p id="permission-center-title" class="roleperm__name">{{ t('权限中心') }}</p>
             <p class="roleperm__meta">
-              <span class="mono">{{ activeRole.role_code }}</span>
-              <span class="tag tag--info">{{ activeRole.app_label }}</span>
-              <span class="roleperm__count">{{ activeRole.permissions.length }} 项权限</span>
+              <span>{{ permissionGroups.length }} {{ t('个角色') }}</span>
+              <span class="roleperm__count">{{ permissionEntries.length }} {{ t('项权限') }}</span>
             </p>
           </div>
         </div>
-        <div class="roleperm__list">
-          <button
-            v-for="code in activeRole.permissions"
-            :key="code"
-            class="roleperm__item"
-            type="button"
-            :aria-label="`查看权限「${code}」的用途`"
-            @click="activePermission = { code, roleName: activeRole.role_name, appLabel: activeRole.app_label }"
-          >
-            <span class="roleperm__text">
-              <span class="mono roleperm__code">{{ code }}</span>
-              <span class="roleperm__label">{{ permissionLabel(code) }}</span>
-            </span>
-            <span class="tag tag--ok">角色授予</span>
-            <ChevronRight class="roleperm__go" :size="13" aria-hidden="true" />
-          </button>
-          <p v-if="!activeRole.permissions.length" class="roleperm__empty">这个角色没有配置任何权限码</p>
-        </div>
-        <button class="sheet__cancel" type="button" @click="activeRole = null">关闭</button>
-      </div>
-    </div>
 
-    <!-- 权限详情：点权限行打开的二级抽屉。权限码释义与来源只在这里出现一次 -->
-    <div v-if="activePermission" class="sheet-mask sheet-mask--perm" @click="activePermission = null">
-      <div
-        class="sheet sheet--perm"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="`权限详情：${activePermission.code}`"
-        @click.stop
-      >
-        <span class="sheet__grip" aria-hidden="true"></span>
-        <div class="perm-detail__head">
-          <span class="roleperm__icon" aria-hidden="true"><ShieldCheck :size="20" /></span>
-          <div class="roleperm__id">
-            <p class="perm-detail__label">{{ permissionLabel(activePermission.code) }}</p>
-            <p class="perm-detail__code mono">{{ activePermission.code }}</p>
-          </div>
+        <div ref="permissionListEl" class="permission-center__list" role="listbox" :aria-label="t('角色权限清单')">
+          <template v-for="group in permissionGroups" :key="group.role.role_id">
+            <p class="permission-center__group">{{ group.role.role_name }} · {{ group.role.app_label }}</p>
+            <button
+              v-for="entry in group.entries"
+              :key="`${entry.roleId}:${entry.code}`"
+              class="roleperm__item"
+              :class="{ 'is-on': activePermission?.code === entry.code && activePermission?.roleId === entry.roleId }"
+              type="button"
+              role="option"
+              :aria-selected="activePermission?.code === entry.code && activePermission?.roleId === entry.roleId"
+              :tabindex="entryIndex(entry) === permissionIndex ? 0 : -1"
+              @click="permissionIndex = entryIndex(entry)"
+              @keydown="onPermissionKeydown($event, entry)"
+            >
+              <span class="roleperm__text">
+                <span class="mono roleperm__code">{{ entry.code }}</span>
+                <span class="roleperm__label">{{ permissionLabel(entry.code) }}</span>
+              </span>
+              <span class="tag tag--ok">角色授予</span>
+            </button>
+            <p v-if="!group.entries.length" class="roleperm__empty">这个角色没有配置任何权限码</p>
+          </template>
+          <p v-if="!permissionEntries.length" class="roleperm__empty">这个账号没有角色权限码</p>
         </div>
-        <div class="perm-detail__body">
-          <p class="perm-detail__desc">{{ permissionDescription(activePermission.code) }}</p>
-          <dl class="perm-detail__kv">
-            <div>
-              <dt>来源角色</dt>
-              <dd>{{ activePermission.roleName }}</dd>
+
+        <div class="permission-center__detail">
+          <template v-if="activePermission">
+            <div class="perm-detail__head">
+              <p class="perm-detail__label">{{ permissionLabel(activePermission.code) }}</p>
+              <p class="perm-detail__code mono">{{ activePermission.code }}</p>
             </div>
-            <div>
-              <dt>所属应用</dt>
-              <dd>{{ activePermission.appLabel }}</dd>
+            <div class="perm-detail__body">
+              <p class="perm-detail__desc">{{ permissionDescription(activePermission.code) }}</p>
+              <dl class="perm-detail__kv">
+                <div>
+                  <dt>来源角色</dt>
+                  <dd>{{ activePermission.roleName }}</dd>
+                </div>
+                <div>
+                  <dt>所属应用</dt>
+                  <dd>{{ activePermission.appLabel }}</dd>
+                </div>
+                <div>
+                  <dt>授予方式</dt>
+                  <dd>角色授予（不可在此单独关闭）</dd>
+                </div>
+              </dl>
             </div>
-            <div>
-              <dt>授予方式</dt>
-              <dd>角色授予（不可在此单独关闭）</dd>
-            </div>
-          </dl>
+          </template>
         </div>
-        <button class="sheet__cancel" type="button" @click="activePermission = null">关闭</button>
+        <button class="sheet__cancel" type="button" @click="permissionCenterOpen = false">{{ t('关闭') }}</button>
       </div>
     </div>
 
@@ -2172,57 +2287,6 @@ watch(
   background: var(--mauth-primary);
 }
 
-/* ── 页签（≤820 通栏横滑胶囊，形态沿用） ───────────────────── */
-@media (max-width: 820px) {
-  .tabbar {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 6px;
-    height: auto;
-    margin: 0 0 12px;
-    padding: 8px 0;
-    position: sticky;
-    /* 吸在顶栏之下（外壳顶栏 64 高且 sticky）：top:0 会让它滑到顶栏底下藏起来 */
-    top: var(--topbar-h);
-    z-index: 3;
-    border: 0;
-    border-bottom: 1px solid var(--mauth-border);
-    border-radius: 0;
-    background: var(--mauth-bg);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .tabbar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .tabbar .tab {
-    flex: none;
-    height: 30px;
-    padding: 0 11px;
-    border: 1px solid var(--mauth-border);
-    border-radius: 999px;
-    background: var(--mauth-surface);
-    color: var(--mauth-text-mid);
-    font-size: 12px;
-    box-shadow: none;
-  }
-
-  /* 选中用主色实底：手机上"浅底 + 主色字"在强光下几乎看不出选中。
-     字色只读 `--mauth-on-primary`（48 份配色表全都有这一项），不留写死的白色兜底 */
-  .tabbar .tab.is-on {
-    border-color: var(--mauth-primary);
-    background: var(--mauth-primary);
-    color: var(--mauth-on-primary);
-    font-weight: 600;
-    box-shadow: none;
-  }
-
-  .tabbar .tab.is-on:hover {
-    color: var(--mauth-on-primary);
-  }
-
   /* 面包屑与页头操作在手机上撤掉：退回列表靠外壳的返回箭头，操作在底部条 */
   .profile-crumb {
     display: none;
@@ -2326,40 +2390,40 @@ watch(
   }
 
   .tabbar .tab {
-    display: flex;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    place-items: center;
     min-width: 0;
     height: 30px;
     padding: 0 2px;
     gap: 4px;
-    justify-content: center;
-    align-items: center;
-    /* 🔴 图标与文字垂直没居中：svg 13px、文字默认 line-height 17.8px，
-       flex 按各自行盒居中 ⇒ 图标中心与文字中心错开。统一 line-height:1，
-       并把两列都设为 flex 居中，选中态与未选中态用同一高度/同一盒模型。 */
-    line-height: 1;
+    line-height: 16px;
     border-color: transparent;
     border-radius: var(--mauth-radius-sm);
     background: transparent;
+    color: var(--mauth-text-mid);
     font-size: 11.5px;
+    font-weight: 600;
     box-shadow: none;
   }
 
+  /* SVG 与匿名文本格必须同高：grid 的两列各自居中，中心差由 16px 行高锁死 */
   .tabbar .tab :deep(svg) {
     display: block;
-    width: 13px;
-    height: 13px;
+    width: 16px;
+    height: 16px;
     flex: none;
-    align-self: center;
   }
 
-  /* 选中态：iOS 分段控件的「凸起白片」——不靠高饱和主色抢注意力 */
+  /* 选中态：白底凸起 + 正文色字；选中由底色 + aria-selected 表达，不靠主色或加粗 */
   .tabbar .tab.is-on,
   .tabbar .tab.is-on:hover {
-    border-color: transparent;
+    border-color: var(--mauth-border);
     background: var(--mauth-surface);
     color: var(--mauth-text);
-    font-weight: 650;
-    box-shadow: var(--e1);
+    font-weight: 600;
+    box-shadow: none;
   }
 
   /* 身份区：去掉装饰性渐变，回到分组卡片的克制表达；数字仍是主角 */
@@ -2464,7 +2528,7 @@ watch(
   .dev__ua {
     max-width: 120px;
   }
-}
+
 
 .tab {
   display: inline-flex;
@@ -3053,7 +3117,7 @@ li:last-child .feed__item {
   width: 100%;
   padding: 6px 12px calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--mauth-border);
-  border-radius: 18px 18px 0 0;
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
   background: var(--mauth-surface);
   box-shadow: var(--e3);
   animation: sheet-up 0.24s var(--ease-out) both;
@@ -3080,7 +3144,41 @@ li:last-child .feed__item {
 
 /* ── 角色权限抽屉 ─────────────────────────────────────────── */
 .sheet--roleperm {
-  max-height: 78dvh;
+  max-height: 86dvh;
+}
+
+/* 权限中心：手机单列（清单在上、详情在下），桌面在 min-width:821 里改双栏 */
+.permission-center__head {
+  flex: none;
+}
+
+.permission-center__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 40dvh;
+  overflow-y: auto;
+  padding: 8px 0;
+  overscroll-behavior: contain;
+}
+
+.permission-center__group {
+  margin: 8px 8px 2px;
+  color: var(--mauth-text-faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.permission-center__detail {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.roleperm__item.is-on {
+  background: var(--mauth-primary-soft);
 }
 
 .roleperm__head {
@@ -3183,12 +3281,6 @@ li:last-child .feed__item {
 .roleperm__go {
   flex: none;
   color: var(--mauth-text-faint);
-}
-
-/* 权限详情抽屉在角色抽屉之后渲染，同 z-index 下 DOM 靠后者自然盖在上面，不再加新刻度 */
-
-.sheet--perm {
-  max-height: 72dvh;
 }
 
 .perm-detail__head {
@@ -3379,6 +3471,66 @@ li:last-child .feed__item {
 
   .fact__value {
     text-align: left;
+  }
+
+  /* 桌面禁抽屉：所有 A 类浮层改居中 modal（四角圆角、不贴底、不新增 z 刻度） */
+  .sheet-mask {
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .sheet {
+    width: min(var(--modal-w-xs), 100%);
+    max-height: 86vh;
+    overflow: hidden;
+    border: 1px solid var(--mauth-border);
+    border-radius: var(--mauth-radius-lg);
+    background: var(--mauth-surface);
+    animation: none;
+  }
+
+  .sheet__grip {
+    display: none;
+  }
+
+  .sheet__title {
+    padding: 16px 18px 10px;
+    font-size: 12px;
+  }
+
+  .sheet--roleperm {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    width: min(var(--modal-w-lg), 100%);
+  }
+
+  .permission-center__head {
+    grid-column: 1 / -1;
+    padding: 16px 18px;
+  }
+
+  .permission-center__list {
+    max-height: none;
+    border-right: 1px solid var(--mauth-border);
+    padding: 10px 12px;
+  }
+
+  .permission-center__detail {
+    border-top: 0;
+    padding: 10px 14px;
+  }
+
+  .sheet--roleperm .sheet__cancel {
+    grid-column: 1 / -1;
+  }
+
+  .roleperm__item:focus-visible,
+  .sheet__item:focus-visible,
+  .sheet__cancel:focus-visible {
+    outline: 2px solid var(--mauth-primary);
+    outline-offset: 2px;
   }
 }
 

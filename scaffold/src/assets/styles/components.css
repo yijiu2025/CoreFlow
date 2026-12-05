@@ -1168,16 +1168,22 @@
 
 /* ── 弹窗在窄屏改「底部抽屉」──────────────────────────────────────
    手机上居中弹窗的按钮常在拇指够不到的上半屏，且 86vh 会随地址栏伸缩跳动。
-   这里贴底、限高用 dvh，视觉上仍是一张卡（圆角与阴影不变）。 */
+   🔴 所有 A/B 类浮层共用同一形态：贴底、满宽、只留上圆角、实底 surface、
+   1px 顶边与 e3 投影；`env(safe-area-inset-bottom)` 让按钮避开 Home 指示条。 */
 @media (max-width: 820px) {
   .modal-mask {
     place-items: end center;
-    padding: 12px;
+    padding: 0;
   }
 
   .modal {
-    max-height: 86dvh;
     width: 100%;
+    max-height: 86dvh;
+    border: 0;
+    border-top: 1px solid var(--mauth-border);
+    border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
+    background: var(--mauth-surface);
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   .modal__body {

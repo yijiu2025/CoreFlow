@@ -279,12 +279,11 @@ const badgeText = computed(() => {
 
 .pulse-sheet {
   width: 100%;
-  max-width: 480px;
-  max-height: 88dvh;
+  max-height: 86dvh;
   overflow-y: auto;
   padding: 8px 18px calc(20px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--mauth-border);
-  border-radius: 24px 24px 0 0;
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
   background: var(--mauth-surface);
   box-shadow: var(--e3);
   animation: ps-slide-up 0.32s var(--ease-out) both;

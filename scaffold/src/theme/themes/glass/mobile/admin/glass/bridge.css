@@ -453,45 +453,43 @@ body[data-glass='1'] {
   }
 }
 
-/* ── Teleport 弹层：iOS Bottom Sheet / 玻璃菜单 / 避让 TabBar 的 Toast ──
-   🔴 只有**遮罩本身贴底**的弹层才套 bottom-sheet 造型。
-   `.modal-mask` / `.confirm-mask` 在 components.css 的窄屏分支里是 `place-items: end center`
-   （实测 390×844 下 modal 底边距视口 0px），所以它们是真正的底部抽屉。
-   `.editor`（AppApiPanel.vue）与 `.fw-mask`（FirewallTelemetry.vue）写的是
-   `align-items: center` —— 遮罩居中，套上「只有上圆角 + 贴底」的造型就成了
-   「悬在屏幕中间却长着抽屉的形状」，造型与位置互相矛盾。这两个移出本组，改走下面的居中卡片玻璃化。 */
-body[data-glass='1'] .modal-mask,
-body[data-glass='1'] .confirm-mask {
-  align-items: flex-end;
+/* ── 底部浮层：贴底规则对所有主题生效，glass 只收敛圆角令牌 ─────
+   🔴 只有遮罩本身贴底的弹层才套 bottom-sheet 造型。
+   `.modal-mask` / `.confirm-mask` 在 components.css 的窄屏分支里是贴底的，
+   所以它们是真正的底部抽屉。`.editor` 与 `.fw-mask` 是居中卡片，不在这里。 */
+.modal-mask,
+.confirm-mask {
   padding: 0;
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
 
-body[data-glass='1'] .modal-mask .modal,
-body[data-glass='1'] .confirm-mask .modal {
+.modal-mask .modal,
+.confirm-mask .modal {
+  width: 100%;
   max-width: 100%;
-  max-height: 90dvh;
+  max-height: 86dvh;
   border: 0;
-  /* 🔴 抽屉本体、页脚、内容、按钮必须同一底色：早先面板是 88% surface + blur，
-     页脚却是 `color-mix(surface-2 45%, surface)`，次级按钮又是 66% surface + blur，
-     三层叠出"按钮和内容背景色不一致"（用户截取「下线设备」框指出）。
-     统一走**不透明 surface**：遮罩已有 6px blur，面板再叠玻璃既看不出层次，
-     只会让同一弹窗里出现三种白。 */
   border-top: 1px solid var(--mauth-border);
-  border-radius: calc(var(--gl-r-lg, 22px) + 4px) calc(var(--gl-r-lg, 22px) + 4px) 0 0;
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
   background: var(--mauth-surface);
   box-shadow: var(--e3);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-body[data-glass='1'] .modal-mask .modal .modal__foot,
-body[data-glass='1'] .confirm-mask .modal .modal__foot {
+/* glass 的形状差异只有一个：上圆角走它自己的档位令牌 */
+body[data-glass='1'] .modal-mask .modal,
+body[data-glass='1'] .confirm-mask .modal {
+  border-radius: var(--gl-r-lg, 22px) var(--gl-r-lg, 22px) 0 0;
+}
+
+.modal-mask .modal .modal__foot,
+.confirm-mask .modal .modal__foot {
   background: var(--mauth-surface);
 }
 
-body[data-glass='1'] .modal-mask .modal .btn:not(.btn--primary):not(.btn--danger),
-body[data-glass='1'] .confirm-mask .modal .btn:not(.btn--primary):not(.btn--danger) {
+.modal-mask .modal .btn:not(.btn--primary):not(.btn--danger),
+.confirm-mask .modal .btn:not(.btn--primary):not(.btn--danger) {
   border-color: var(--mauth-border-strong);
   background: var(--mauth-surface-2);
   -webkit-backdrop-filter: none;

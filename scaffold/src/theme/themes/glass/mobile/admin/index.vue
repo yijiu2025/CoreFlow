@@ -34,12 +34,15 @@ import {
   X
 } from 'lucide-vue-next';
 import type { AdminViewContext } from '@/theme/views/admin';
+import { useRenderDevice } from '@/views/device/useRenderDevice';
 
 const { t } = useI18n();
 
 const props = defineProps<{ ctx: AdminViewContext }>();
 
 const route = useRoute();
+/** 复用宿主设备判定，避免在本包里再写一遍 821px 断点 */
+const device = useRenderDevice();
 
 /** 页面身份（路由 name，稳定标识） */
 const pageKey = computed(() => {
@@ -198,28 +201,35 @@ onBeforeUnmount(() => {
     </nav>
 
     <Transition name="gl-sheet">
-      <div v-if="sheetOpen" class="gl-mask" @click="closeSheet">
-        <div class="gl-sheet" role="dialog" :aria-label="t('更多操作')" @click.stop>
+      <div v-if="sheetOpen" class="gl-mask" :class="{ 'is-desktop': device === 'standard' }" @click="closeSheet">
+        <div class="gl-sheet" role="dialog" aria-modal="true" aria-labelledby="gl-sheet-title" @click.stop>
           <div class="gl-sheet__grip"></div>
-          <button class="gl-sheet__item" type="button" @click="runFromSheet('theme')">
-            <Sun v-if="ctx.isDark" :size="18" />
-            <Moon v-else :size="18" />
-            <span>{{ t('外观') }}</span>
-            <span class="gl-sheet__note">{{ ctx.isDark ? t('当前：深色') : t('当前：浅色') }}</span>
-          </button>
-          <button class="gl-sheet__item" type="button" @click="runFromSheet('profile')">
-            <Settings :size="18" />
-            <span>{{ t('个人设置') }}</span>
-            <ChevronRight :size="16" class="gl-sheet__chev" />
-          </button>
-          <button class="gl-sheet__item gl-sheet__item--danger" type="button" @click="runFromSheet('signout')">
-            <LogOut :size="18" />
-            <span>{{ t('退出登录') }}</span>
-          </button>
-          <button class="gl-sheet__cancel" type="button" @click="closeSheet">
-            <X :size="15" />
-            {{ t('取消') }}
-          </button>
+          <header class="gl-sheet__head">
+            <h2 id="gl-sheet-title" class="gl-sheet__title">{{ t('更多操作') }}</h2>
+          </header>
+          <div class="gl-sheet__body">
+            <button class="gl-sheet__item" type="button" @click="runFromSheet('theme')">
+              <Sun v-if="ctx.isDark" :size="18" />
+              <Moon v-else :size="18" />
+              <span>{{ t('外观') }}</span>
+              <span class="gl-sheet__note">{{ ctx.isDark ? t('当前：深色') : t('当前：浅色') }}</span>
+            </button>
+            <button class="gl-sheet__item" type="button" @click="runFromSheet('profile')">
+              <Settings :size="18" />
+              <span>{{ t('个人设置') }}</span>
+              <ChevronRight :size="16" class="gl-sheet__chev" />
+            </button>
+            <button class="gl-sheet__item gl-sheet__item--danger" type="button" @click="runFromSheet('signout')">
+              <LogOut :size="18" />
+              <span>{{ t('退出登录') }}</span>
+            </button>
+          </div>
+          <footer class="gl-sheet__foot">
+            <button class="gl-sheet__cancel" type="button" @click="closeSheet">
+              <X :size="15" />
+              {{ t('取消') }}
+            </button>
+          </footer>
         </div>
       </div>
     </Transition>
@@ -243,16 +253,12 @@ onBeforeUnmount(() => {
 }
 
 .gl-sheet {
-  --gl-sheet-blur: 26px;
-  --gl-sheet-sat: 175%;
   width: 100%;
-  max-width: 480px;
   padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 18%, transparent);
-  border-radius: 22px 22px 0 0;
-  background: color-mix(in srgb, var(--mauth-surface) 86%, transparent);
-  -webkit-backdrop-filter: blur(var(--gl-sheet-blur)) saturate(var(--gl-sheet-sat));
-  backdrop-filter: blur(var(--gl-sheet-blur)) saturate(var(--gl-sheet-sat));
+  border: 0;
+  border-top: 1px solid var(--mauth-border);
+  border-radius: var(--gl-r-lg, 22px) var(--gl-r-lg, 22px) 0 0;
+  background: var(--mauth-surface);
   box-shadow: var(--e3);
 }
 
@@ -262,6 +268,26 @@ onBeforeUnmount(() => {
   margin: 2px auto 12px;
   border-radius: 999px;
   background: var(--mauth-border-strong);
+}
+
+.gl-sheet__head {
+  display: none;
+}
+
+.gl-sheet__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.gl-sheet__foot {
+  padding-top: 2px;
+}
+
+.gl-sheet__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .gl-sheet__item {
@@ -281,6 +307,7 @@ onBeforeUnmount(() => {
 }
 
 .gl-sheet__item--danger {
+  margin-top: 10px;
   color: var(--mauth-danger);
 }
 
@@ -323,5 +350,42 @@ onBeforeUnmount(() => {
 .gl-sheet-enter-from .gl-sheet,
 .gl-sheet-leave-to .gl-sheet {
   transform: translateY(100%);
+}
+
+/* 桌面禁抽屉：更多操作改 560 居中弹窗，标题不滚、内容自滚、取消常驻 */
+.gl-mask.is-desktop {
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.gl-mask.is-desktop .gl-sheet {
+  width: min(var(--modal-w-sm), 100%);
+  height: auto;
+  max-height: 86vh;
+  overflow: hidden;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg);
+}
+.gl-mask.is-desktop .gl-sheet__head {
+  display: block;
+  flex: none;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--mauth-border);
+}
+.gl-mask.is-desktop .gl-sheet__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: 6px 16px;
+}
+.gl-mask.is-desktop .gl-sheet__foot {
+  flex: none;
+  padding: 12px 16px;
+  border-top: 1px solid var(--mauth-border);
+}
+.gl-mask.is-desktop.gl-sheet-enter-from .gl-sheet,
+.gl-mask.is-desktop.gl-sheet-leave-to .gl-sheet {
+  transform: none;
 }
 </style>

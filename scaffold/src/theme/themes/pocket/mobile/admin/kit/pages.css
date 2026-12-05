@@ -229,9 +229,9 @@
 /*
  * 页签：文字 + 下划线，横向可滚
  *
- * 这一页的页签由 `UserProfileDrawer` 自带 scoped 样式（选中是绿色实心胶囊）。
- * 要压过它必须把特异性做到 0,5,0 以上 —— 所以这里带了 `.drawer--page`，
- * 而不是只写 `.wx .wxbody .tab`（那条会被组件自己的规则盖掉）。
+ * 这一页的页签由 `UserProfileDrawer` 自带 scoped 样式覆盖。要压过它必须把特异性
+ * 做到 0,5,0 以上 —— 所以这里带 `.drawer--page`，而不是只写 `.wx .wxbody .tab`。
+ * 🔴 只修几何：图标与文字放进同一 grid，16px 行高锁死中心差；下划线形态保留。
  */
 .wx[data-page='system-user-detail'] .drawer--page .tabbar {
   position: sticky;
@@ -252,15 +252,30 @@
 }
 
 .wx[data-page='system-user-detail'] .drawer--page .tabbar .tab {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  place-items: center;
+  align-content: center;
   flex: none;
   height: 40px;
   padding: 0;
+  gap: 4px;
+  line-height: 16px;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--mauth-text-mid);
   font-size: var(--wx-fs-body);
   font-weight: 400;
+}
+
+.wx[data-page='system-user-detail'] .drawer--page .tabbar .tab svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 
 .wx[data-page='system-user-detail'] .drawer--page .tabbar .tab.is-on,

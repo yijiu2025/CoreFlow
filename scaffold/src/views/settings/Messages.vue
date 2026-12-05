@@ -971,6 +971,7 @@ watch(unread, value => messagesStore.setUnread(value));
   max-height: 82vh;
   overflow-y: auto;
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-top: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
   background: var(--mauth-surface);
   box-shadow: var(--e3);

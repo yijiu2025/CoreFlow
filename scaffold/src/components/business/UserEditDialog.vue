@@ -750,9 +750,9 @@ const dirtyCount = computed(() => formDirtyCount.value + (exceptionsDirty.value 
  */
 const dirtyText = computed(() => {
   if (dirtyCount.value === 0) return '';
-  if (formDirtyCount.value === 0) return '权限例外有未保存的改动';
-  if (exceptionsDirty.value) return `有 ${dirtyCount.value} 项未保存的修改，其中 1 项是权限例外`;
-  return `有 ${dirtyCount.value} 项未保存的修改`;
+  if (formDirtyCount.value === 0) return `有 ${dirtyCount.value} 项未保存（权限例外）`;
+  if (exceptionsDirty.value) return `有 ${dirtyCount.value} 项未保存（含权限例外）`;
+  return `有 ${dirtyCount.value} 项未保存`;
 });
 
 /**
@@ -979,14 +979,12 @@ async function submit(): Promise<void> {
       role="dialog"
       aria-modal="true"
       aria-labelledby="uec-title"
-      :aria-describedby="isEdit ? 'uec-desc' : undefined"
+      :aria-describedby="errorMessage ? 'uec-global-error' : isEdit ? 'uec-a11y-desc' : undefined"
       :aria-busy="phase === 'saving' || undefined"
     >
       <header class="modal__head">
         <div class="modal__heading">
           <h3 id="uec-title" class="modal__title">{{ isEdit ? t('编辑用户') : t('新建用户') }}</h3>
-          <!-- 副标题跟输入实时联动：编辑时多半正是在改账号，改完要能立刻核对 -->
-          <span v-if="isEdit" class="modal__sub mono">{{ form.username }}</span>
         </div>
         <button
           class="btn btn--ghost btn--sm btn--icon uec-close"
@@ -999,21 +997,22 @@ async function submit(): Promise<void> {
         </button>
       </header>
 
-      <!-- 身份带：head 的兄弟节点、body 之外 —— 滚表单时"我在改谁"始终可见 -->
-      <div v-if="isEdit" class="uec-ident">
-        <span class="uec-ident__avatar" aria-hidden="true">{{ initial }}</span>
-        <div class="uec-ident__text">
-          <span class="uec-ident__name mono">{{ form.username || '—' }}</span>
-          <span class="uec-ident__meta">{{ t('部门') }}{{ deptName }}{{ t('· 职级') }}{{ form.rankLevel }}{{ t('· 角色') }}{{ form.roleIds.length }}{{ t('· 岗位') }}{{ form.postIds.length }}
-          </span>
-        </div>
-      </div>
-      <!-- 状态**不**放进身份带：真值只在下面的分段控件里，否则"改成冻结未保存、带里还写正常" -->
-      <p v-if="isEdit" id="uec-desc" class="sr-only">{{ t('正在编辑') }}{{ form.username || t('未命名账号') }}{{ t('，部门') }}{{ deptName }}，
-        {{ form.roleIds.length }}{{ t('个角色，状态') }}{{ statusText }}
-      </p>
-
       <div class="modal__body">
+        <!-- A 身份带：sticky 在滚动容器顶部；账号只在这里出现一次 -->
+        <div v-if="isEdit" class="uec-ident">
+          <span class="uec-ident__avatar" aria-hidden="true">{{ initial }}</span>
+          <div class="uec-ident__text">
+            <span class="uec-ident__name mono">{{ form.username || '—' }}</span>
+            <span class="uec-ident__meta">{{ t('部门') }}{{ deptName }}{{ t(' · 职级') }}{{ form.rankLevel }}{{ t(' · 角色') }}{{ form.roleIds.length }}{{ t(' · 岗位') }}{{ form.postIds.length }}
+            </span>
+          </div>
+        </div>
+        <!-- 读屏说明不再重复账号：可见摘要已经在身份带里 -->
+        <p v-if="isEdit" id="uec-a11y-desc" class="sr-only">{{ t('正在编辑用户') }}，{{ t('部门') }}{{ deptName }}，
+          {{ form.roleIds.length }}{{ t('个角色，状态') }}{{ statusText }}
+        </p>
+
+        <!-- B 基本信息 -->
         <section class="form-section">
           <header class="form-section__head">
             <h3 class="form-section__title">{{ t('基本信息') }}</h3>
@@ -1097,81 +1096,81 @@ async function submit(): Promise<void> {
               编辑时改它才是**唯一**能降职级的途径（收回角色不自动降）。
               用 div 而不是 label 包住按钮：按钮在 label 里点一下会连带触发 input 的默认行为。
             -->
-            <div class="field">
-              <div class="uec-labelrow">
-                <label for="uec-rank">{{ t('职级') }}</label>
-                <span class="uec-range">0–99</span>
-              </div>
-              <div class="uec-stepper">
-                <input
-                  id="uec-rank"
-                  class="input uec-num"
-                  type="number"
-                  min="0"
-                  max="99"
-                  inputmode="numeric"
-                  autocomplete="off"
-                  :value="form.rankLevel"
-                  :disabled="selfSuperLimited"
-                  @input="onRankInput"
-                  @blur="onRankBlur"
-                />
-                <div class="uec-steps">
-                  <button
-                    class="uec-step"
-                    type="button"
-                    :aria-label="t('职级加一')"
-                    :disabled="selfSuperLimited || Number(form.rankLevel) >= 99"
-                    @click="bumpRank(1)"
-                  >
-                    <ChevronUp :size="13" />
-                  </button>
-                  <button
-                    class="uec-step"
-                    type="button"
-                    :aria-label="t('职级减一')"
-                    :disabled="selfSuperLimited || Number(form.rankLevel) <= 0"
-                    @click="bumpRank(-1)"
-                  >
-                    <ChevronDown :size="13" />
-                  </button>
+            <div class="field field--rank">
+              <div class="uec-rankrow">
+                <label for="uec-rank">{{ t('职级') }} <span class="uec-range">(0–99)</span></label>
+                <div class="uec-stepper">
+                  <input
+                    id="uec-rank"
+                    class="input uec-num"
+                    type="number"
+                    min="0"
+                    max="99"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    :value="form.rankLevel"
+                    :disabled="selfSuperLimited"
+                    @input="onRankInput"
+                    @blur="onRankBlur"
+                  />
+                  <div class="uec-steps">
+                    <button
+                      class="uec-step"
+                      type="button"
+                      :aria-label="t('职级加一')"
+                      :disabled="selfSuperLimited || Number(form.rankLevel) >= 99"
+                      @click="bumpRank(1)"
+                    >
+                      <ChevronUp :size="13" />
+                    </button>
+                    <button
+                      class="uec-step"
+                      type="button"
+                      :aria-label="t('职级减一')"
+                      :disabled="selfSuperLimited || Number(form.rankLevel) <= 0"
+                      @click="bumpRank(-1)"
+                    >
+                      <ChevronDown :size="13" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-            <div class="field">
-              <div class="uec-labelrow">
-                <span>{{ t('状态') }}</span>
-              </div>
-              <div
-                :class="['uec-seg', { 'is-locked': selfSuperLimited }]"
-                role="radiogroup"
-                :aria-label="t('账号状态')"
-              >
-                <button
-                  v-for="opt in statusOptions"
-                  :key="opt.value"
-                  class="tab"
-                  type="button"
-                  role="radio"
-                  :class="{ 'is-on': form.status === opt.value }"
-                  :aria-checked="form.status === opt.value"
-                  :disabled="selfSuperLimited || opt.locked"
-                  @click="form.status = opt.value"
-                >
-                  <span class="uec-dot" :data-tone="opt.tone" aria-hidden="true"></span>
-                  {{ opt.label }}
-                </button>
-              </div>
-              <p v-if="showFreezeHint" class="uec-freeze">{{ t('冻结后该账号的现有会话会立即失效') }}</p>
-            </div>
           </div>
+        </section>
+
+        <!-- C 状态：通栏 -->
+        <section class="form-section form-section--status">
+          <header class="form-section__head">
+            <h3 class="form-section__title">{{ t('状态') }}</h3>
+          </header>
+          <div
+            :class="['uec-seg', { 'is-locked': selfSuperLimited }]"
+            role="radiogroup"
+            :aria-label="t('账号状态')"
+          >
+            <button
+              v-for="opt in statusOptions"
+              :key="opt.value"
+              class="tab"
+              type="button"
+              role="radio"
+              :class="{ 'is-on': form.status === opt.value }"
+              :aria-checked="form.status === opt.value"
+              :disabled="selfSuperLimited || opt.locked"
+              @click="form.status = opt.value"
+            >
+              <span class="uec-dot" :data-tone="opt.tone" aria-hidden="true"></span>
+              {{ opt.label }}
+            </button>
+          </div>
+          <p v-if="showFreezeHint" class="uec-freeze">{{ t('冻结后该账号的现有会话会立即失效') }}</p>
         </section>
 
         <section class="form-section">
           <header class="form-section__head">
             <h3 class="form-section__title">{{ t('角色与岗位') }}</h3>
-            <!-- 已选数量只在选择器内部的摘要条上说一次：同一个数字摆两处，
-                 两处迟早会因为延迟一拍而互相矛盾 -->
+            <span class="form-section__note">{{ t('已选') }} {{ form.roleIds.length + form.postIds.length }}</span>
             <span v-if="selfRoleLocked" class="tag tag--off">{{ t('只读') }}</span>
           </header>
           <!-- 只读原因只写一处：原先两段二选一分别贴在角色与岗位下面，等于说两遍 -->
@@ -1325,10 +1324,15 @@ async function submit(): Promise<void> {
         <div class="uec-foot__meta">
           <p v-if="dirtyCount > 0 && phase !== 'saved'" class="uec-dirty">{{ dirtyText }}</p>
           <!-- 长错误压到两行以内：它一撑高就会把右侧按钮顶下去，按钮位置跳动最招人误点 -->
-          <p v-if="errorMessage" class="uec-error" role="alert">{{ errorMessage }}</p>
+          <p v-if="errorMessage" id="uec-global-error" class="uec-error" role="alert">{{ errorMessage }}</p>
         </div>
         <button class="btn btn--ghost" type="button" :disabled="submitting" @click="requestClose">取消</button>
-        <button class="btn btn--primary" type="button" :disabled="submitting || phase === 'saved'" @click="submit">
+        <button
+          class="btn btn--primary"
+          type="button"
+          :disabled="submitting || phase === 'saved' || (isEdit && dirtyCount === 0)"
+          @click="submit"
+        >
           {{ phase === 'saving' ? '保存中…' : phase === 'saved' ? '已保存' : isEdit ? '保存' : '创建' }}
         </button>
       </footer>
@@ -1367,16 +1371,26 @@ async function submit(): Promise<void> {
 }
 
 /* ── 身份带 ─────────────────────────────────────────────────
- * 放在 head 与 body 之间、body 之外：滚动的是 body，这一条不跟着走 ——
- * 长表单滚到"权限例外"时，仍然看得见正在改谁。
+ * A 段是滚动容器 .modal__body 的第一个子节点：sticky top:0 让长表单滚到权限例外时
+ * 仍看得见"我在改谁"。账号只在这里出现一次（标题与读屏说明都不再重复）。
  */
+.user-modal .modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  overscroll-behavior: contain;
+}
+
 .uec-ident {
+  position: sticky;
+  top: 0;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 18px;
   border-bottom: 1px solid var(--mauth-border);
-  background: color-mix(in srgb, var(--mauth-text) 3%, var(--mauth-surface));
+  background: var(--mauth-surface);
 }
 
 .uec-ident__avatar {
@@ -1417,15 +1431,15 @@ async function submit(): Promise<void> {
   color: var(--mauth-text-soft);
 }
 
-/* 分节：基本信息 / 角色与岗位 / 权限例外 —— 用细分隔线断开，避免一长条表单 */
+/* 分节：B 基本信息 / C 状态 / D 角色与岗位 / E 权限例外 —— 段内 8px，段间细线 */
 .form-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  padding: 14px 18px;
 }
 
 .form-section + .form-section {
-  padding-top: 14px;
   border-top: 1px solid var(--mauth-border);
 }
 
@@ -1485,22 +1499,23 @@ async function submit(): Promise<void> {
   color: var(--mauth-text-soft);
 }
 
-/* 两列网格：窄屏自动落回单列（表单在手机上仍是竖排更好填） */
+/* 桌面只在 B 段用双列四短字段；C/D 通栏，手机统一单列 */
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 14px;
+  gap: 8px;
 }
 
 .form-grid .is-wide {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 560px) {
-  .form-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.user-modal .modal__body .input,
+.user-modal .modal__body .select {
+  height: 40px;
 }
+
+/* 手机密度（单列 + 14px 段内距）并入文件末尾唯一的 ≤820 媒体块 */
 
 /*
  * 字段标签在本组件里统一加深一档
@@ -1511,6 +1526,26 @@ async function submit(): Promise<void> {
 .modal__body .field__label {
   font-size: 12px;
   color: var(--mauth-text-mid);
+}
+
+/* 职级：单行眉题 + 数字 + stepper，同排且共用一个 40px 控件高 */
+.uec-rankrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.uec-rankrow > label {
+  flex: none;
+  color: var(--mauth-text-mid);
+  font-size: 12px;
+}
+
+.uec-rankrow .uec-stepper {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 220px;
 }
 
 /* 标签行：左标签、右刻度量程 / 长度要求 */
@@ -1607,7 +1642,7 @@ async function submit(): Promise<void> {
   grid-auto-columns: 1fr;
   gap: 2px;
   width: 100%;
-  height: var(--control-h);
+  height: 40px;
   padding: 3px;
   border: 1px solid var(--mauth-border-strong);
   border-radius: 8px;
@@ -1952,8 +1987,10 @@ async function submit(): Promise<void> {
 
 /* ── footer ───────────────────────────────────────────────── */
 
-/* 允许换行：窄屏时脏提示要能独占一行，不被两个按钮挤成三截 */
+/* E 底栏：body 滚动时它固定可见；全局 .modal__foot 已给 flex 与顶边 */
 .uec-foot {
+  position: sticky;
+  bottom: 0;
   flex-wrap: wrap;
 }
 
@@ -1968,6 +2005,18 @@ async function submit(): Promise<void> {
 
 /* 手机上全局把按钮做成 flex:1 均分，脏提示再抢一份就会两边都难看 */
 @media (max-width: 820px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .form-section {
+    padding: 12px 14px;
+  }
+
+  .uec-ident {
+    padding: 10px 14px;
+  }
+
   .uec-foot__meta {
     flex: 1 1 100%;
     margin-right: 0;

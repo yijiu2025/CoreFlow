@@ -32,7 +32,7 @@ const { t: t } = useI18n();
  * @since 2026-11-10
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Lock, Search, X } from 'lucide-vue-next';
+import { ChevronLeft, ChevronRight, Lock, Search, X } from 'lucide-vue-next';
 import type { RoleOption } from '@/api/types';
 
 const props = withDefaults(
@@ -94,6 +94,32 @@ const searchEl = ref<HTMLInputElement | null>(null);
 const appsEl = ref<HTMLElement | null>(null);
 /** 当前应用筛选（null = 全部） */
 const activeApp = ref<string | null>(null);
+/** 索引条两端是否还有内容（chevron 只在这两个布尔为真时出现） */
+const canScrollAppsPrev = ref(false);
+const canScrollAppsNext = ref(false);
+
+/**
+ * 量一次索引条的可滚方向
+ *
+ * 2px 容差消掉亚像素抖动：刚好停在边界时不闪 chevron。
+ */
+function measureApps(): void {
+  const el = appsEl.value;
+  if (!el) {
+    canScrollAppsPrev.value = false;
+    canScrollAppsNext.value = false;
+    return;
+  }
+  canScrollAppsPrev.value = el.scrollLeft > 2;
+  canScrollAppsNext.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+}
+
+/** 点 chevron：一次滚过一屏的 80%，让下一枚 chip 自然露半枚 */
+function scrollApps(delta: 1 | -1): void {
+  const el = appsEl.value;
+  if (!el) return;
+  el.scrollBy({ left: delta * Math.max(120, el.clientWidth * 0.8), behavior: 'smooth' });
+}
 
 /*
  * 搜索开始 / 结束时接管应用筛选
@@ -333,6 +359,10 @@ const appChips = computed<Array<{ id: string | null; label: string; count: numbe
   { id: null, label: t('全部'), count: props.roles.length },
   ...allGroups.value.map(group => ({ id: group.appId, label: group.label, count: group.roles.length }))
 ]);
+
+// 索引条渲染后量一次两端可滚方向（appChips 变化 = chip 数量变了，需要重算 chevron）。
+// 必须放在 appChips 定义之后：watch 求值会立刻读它，放前面会触发 TDZ（变量未初始化）。
+watch(appChips, () => void nextTick(measureApps), { immediate: true, flush: 'post' });
 
 /** 索引条里当前该聚焦的那个（roving tabindex） */
 const appsFocusIndex = computed(() => {
@@ -669,15 +699,20 @@ watch(rows, list => {
   if (activeIndex.value > list.length - 1) activeIndex.value = Math.max(0, list.length - 1);
 });
 
+function measureAll(): void {
+  measureList();
+  measureApps();
+}
+
 onMounted(() => {
-  void nextTick(measureList);
+  void nextTick(measureAll);
   // 容器变宽变窄（弹窗拉伸 / 窗口缩放）也会改变可滚状态
-  window.addEventListener('resize', measureList);
+  window.addEventListener('resize', measureAll);
 });
 
 onBeforeUnmount(() => {
   window.clearTimeout(debounceTimer);
-  window.removeEventListener('resize', measureList);
+  window.removeEventListener('resize', measureAll);
 });
 
 /* ── 播报 ─────────────────────────────────────────────────── */
@@ -721,47 +756,70 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
         </button>
       </div>
       <button
-        v-if="!readonly && pickedChips.length"
+        v-if="!readonly"
         class="rp-tools__clear"
         type="button"
         :disabled="removableCount === 0"
-        :title="removableCount === 0 ? t('越权角色不能在这里移除') : t('清空可移除的已选角色')"
         @click="clearAll"
       >
         {{ t('清空已选') }}
       </button>
     </div>
 
-    <!-- 应用索引条：候选应用 ≥2 才出现；单行横滑，两端渐隐。
+    <!-- 应用索引条：候选应用 ≥2 才出现；单行横滑，两端 chevron 在滚动视口之外。
          搜索中加 `is-searching`：此刻应用筛选被忽略，索引条不许有任何"选中"的视觉 -->
-    <div
-      v-if="showApps && !loading && !failed"
-      ref="appsEl"
-      :class="['rp-apps', { 'is-searching': !!appliedQuery }]"
-      role="radiogroup"
-      :aria-label="t('按应用筛选')"
-      @keydown="onAppsKeydown"
-    >
+    <div v-if="showApps && !loading && !failed" class="rp-apps-wrap">
       <button
-        v-for="(chip, i) in appChips"
-        :key="chip.id ?? '__all'"
-        :class="['rp-app', { 'is-on': activeApp === chip.id && !appliedQuery }]"
+        class="rp-apps__nav rp-apps__nav--prev"
         type="button"
-        role="radio"
-        :aria-checked="activeApp === chip.id && !appliedQuery"
-        :tabindex="i === appsFocusIndex ? 0 : -1"
-        @click="selectApp(chip.id)"
+        :tabindex="canScrollAppsPrev ? 0 : -1"
+        :aria-hidden="!canScrollAppsPrev"
+        :disabled="!canScrollAppsPrev"
+        :aria-label="t('向左滚动应用')"
+        @click="scrollApps(-1)"
       >
-        {{ chip.label }}
-        <span
-          :class="[
-            'rp-app__count',
-            'mono',
-            { 'is-picked': chip.id === null ? pickedSet.size > 0 : pickedApps.has(chip.id) }
-          ]"
+        <ChevronLeft :size="14" aria-hidden="true" />
+      </button>
+      <div
+        ref="appsEl"
+        :class="['rp-apps', { 'is-searching': !!appliedQuery }]"
+        role="radiogroup"
+        :aria-label="t('按应用筛选')"
+        @scroll="measureApps"
+        @keydown="onAppsKeydown"
+      >
+        <button
+          v-for="(chip, i) in appChips"
+          :key="chip.id ?? '__all'"
+          :class="['rp-app', { 'is-on': activeApp === chip.id && !appliedQuery }]"
+          type="button"
+          role="radio"
+          :aria-checked="activeApp === chip.id && !appliedQuery"
+          :tabindex="i === appsFocusIndex ? 0 : -1"
+          @click="selectApp(chip.id)"
         >
-          {{ chip.count }}
-        </span>
+          {{ chip.label }}
+          <span
+            :class="[
+              'rp-app__count',
+              'mono',
+              { 'is-picked': chip.id === null ? pickedSet.size > 0 : pickedApps.has(chip.id) }
+            ]"
+          >
+            {{ chip.count }}
+          </span>
+        </button>
+      </div>
+      <button
+        class="rp-apps__nav rp-apps__nav--next"
+        type="button"
+        :tabindex="canScrollAppsNext ? 0 : -1"
+        :aria-hidden="!canScrollAppsNext"
+        :disabled="!canScrollAppsNext"
+        :aria-label="t('向右滚动应用')"
+        @click="scrollApps(1)"
+      >
+        <ChevronRight :size="14" aria-hidden="true" />
       </button>
     </div>
 
@@ -1043,19 +1101,55 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 }
 
 /* ── 应用索引条 ───────────────────────────────────────────── */
+.rp-apps-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
 .rp-apps {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: nowrap;
   gap: 6px;
+  min-width: 0;
   overflow-x: auto;
   padding-bottom: 2px;
   scrollbar-width: none;
-  /* 两端渐隐：告诉手指"这条还能滑"，比一根滚动条安静 */
-  mask-image: linear-gradient(90deg, transparent, var(--mauth-text) 10px, var(--mauth-text) calc(100% - 10px), transparent);
+  scroll-snap-type: x proximity;
 }
 
 .rp-apps::-webkit-scrollbar {
   display: none;
+}
+
+/*
+ * chevron 放在滚动视口之外（wrap 的子节点、apps 的兄弟），因此不会被 overflow 裁切，
+ * 也不会叠在第一枚 chip 上。隐藏靠 opacity+visibility+disabled：既看不见也不可聚焦。
+ */
+.rp-apps__nav {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.16s var(--ease), visibility 0.16s var(--ease);
+}
+
+.rp-apps__nav:disabled {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  cursor: default;
 }
 
 .rp-app {
@@ -1072,6 +1166,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+  scroll-snap-align: start;
   transition:
     background 0.16s var(--ease),
     border-color 0.16s var(--ease),
@@ -1097,8 +1192,15 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
  * "只搜了这一个应用" —— 用户会以为另一个应用里的结果不存在。所以连 hover 的主色描边
  * 也换成中性底色：可点性靠底色反馈，选中与否此刻根本不成立。
  */
-.rp-apps.is-searching .rp-app:hover {
+.rp-apps.is-searching .rp-app,
+.rp-apps.is-searching .rp-app:hover,
+.rp-apps.is-searching .rp-app__count {
   border-color: var(--mauth-border-strong);
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
+}
+
+.rp-apps.is-searching .rp-app:hover {
   background: var(--mauth-hover);
   color: var(--mauth-text);
 }

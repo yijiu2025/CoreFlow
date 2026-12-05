@@ -42,6 +42,7 @@ import {
   X
 } from 'lucide-vue-next';
 import type { AdminViewContext } from '@/theme/views/admin';
+import { useRenderDevice } from '@/views/device/useRenderDevice';
 
 const props = defineProps<{
   /** 壳上下文（宿主准备，本组件只读） */
@@ -49,6 +50,8 @@ const props = defineProps<{
 }>();
 
 const route = useRoute();
+/** 复用宿主设备判定，避免在本包里再写一遍 821px 断点 */
+const device = useRenderDevice();
 
 /**
  * 当前页面身份（挂在根节点 `data-page` 上）
@@ -275,28 +278,35 @@ onBeforeUnmount(() => {
 
     <!-- 「⋯」面板：外观 / 设置 / 退出，与微信右上角菜单同一位置同一手感 -->
     <Transition name="wx-sheet">
-      <div v-if="sheetOpen" class="wxmask" @click="closeSheet">
-        <div class="wxsheet" role="dialog" :aria-label="t('更多操作')" @click.stop>
+      <div v-if="sheetOpen" class="wxmask" :class="{ 'is-desktop': device === 'standard' }" @click="closeSheet">
+        <div class="wxsheet" role="dialog" aria-modal="true" aria-labelledby="wx-sheet-title" @click.stop>
           <div class="wxsheet__grip"></div>
-          <button class="wxsheet__item" type="button" @click="runFromSheet('theme')">
-            <Sun v-if="ctx.isDark" :size="18" />
-            <Moon v-else :size="18" />
-            <span>{{ t('外观') }}</span>
-            <span class="wxsheet__note">{{ ctx.isDark ? t('当前：深色') : t('当前：浅色') }}</span>
-          </button>
-          <button class="wxsheet__item" type="button" @click="runFromSheet('profile')">
-            <Settings :size="18" />
-            <span>{{ t('个人设置') }}</span>
-            <ChevronRight :size="16" class="wxsheet__chev" />
-          </button>
-          <button class="wxsheet__item wxsheet__item--danger" type="button" @click="runFromSheet('signout')">
-            <LogOut :size="18" />
-            <span>{{ t('退出登录') }}</span>
-          </button>
-          <button class="wxsheet__cancel" type="button" @click="closeSheet">
-            <X :size="15" />
-            {{ t('取消') }}
-          </button>
+          <header class="wxsheet__head">
+            <h2 id="wx-sheet-title" class="wxsheet__title">{{ t('更多操作') }}</h2>
+          </header>
+          <div class="wxsheet__body">
+            <button class="wxsheet__item" type="button" @click="runFromSheet('theme')">
+              <Sun v-if="ctx.isDark" :size="18" />
+              <Moon v-else :size="18" />
+              <span>{{ t('外观') }}</span>
+              <span class="wxsheet__note">{{ ctx.isDark ? t('当前：深色') : t('当前：浅色') }}</span>
+            </button>
+            <button class="wxsheet__item" type="button" @click="runFromSheet('profile')">
+              <Settings :size="18" />
+              <span>{{ t('个人设置') }}</span>
+              <ChevronRight :size="16" class="wxsheet__chev" />
+            </button>
+            <button class="wxsheet__item wxsheet__item--danger" type="button" @click="runFromSheet('signout')">
+              <LogOut :size="18" />
+              <span>{{ t('退出登录') }}</span>
+            </button>
+          </div>
+          <footer class="wxsheet__foot">
+            <button class="wxsheet__cancel" type="button" @click="closeSheet">
+              <X :size="15" />
+              {{ t('取消') }}
+            </button>
+          </footer>
         </div>
       </div>
     </Transition>
@@ -504,8 +514,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: 100%;
   padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
-  border-radius: 14px 14px 0 0;
+  border-top: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
   background: var(--mauth-surface);
+  box-shadow: var(--e3);
   animation: wx-up 0.22s var(--ease-out) both;
 }
 
@@ -517,11 +529,32 @@ onBeforeUnmount(() => {
   background: var(--mauth-border-strong);
 }
 
+.wxsheet__head {
+  display: none;
+}
+
+.wxsheet__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.wxsheet__foot {
+  padding-top: 2px;
+}
+
+.wxsheet__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .wxsheet__item {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-height: 48px;
   padding: 14px 8px;
   border: 0;
   border-radius: 10px;
@@ -550,6 +583,10 @@ onBeforeUnmount(() => {
 .wxsheet__chev {
   margin-left: auto;
   color: var(--mauth-text-faint);
+}
+
+.wxsheet__item--danger {
+  margin-top: 8px;
 }
 
 .wxsheet__item--danger,
@@ -586,6 +623,43 @@ onBeforeUnmount(() => {
 .wx-sheet-enter-from,
 .wx-sheet-leave-to {
   opacity: 0;
+}
+
+/* 桌面禁抽屉：⋯ 面板改 560 居中弹窗，标题不滚、内容自滚、取消常驻 */
+.wxmask.is-desktop {
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.wxmask.is-desktop .wxsheet {
+  width: min(var(--modal-w-sm), 100%);
+  height: auto;
+  max-height: 86vh;
+  overflow: hidden;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg);
+}
+.wxmask.is-desktop .wxsheet__head {
+  display: block;
+  flex: none;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--mauth-border);
+}
+.wxmask.is-desktop .wxsheet__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 16px;
+}
+.wxmask.is-desktop .wxsheet__foot {
+  flex: none;
+  padding: 12px 16px;
+  border-top: 1px solid var(--mauth-border);
+}
+.wxmask.is-desktop.wx-sheet-enter-from .wxsheet,
+.wxmask.is-desktop.wx-sheet-leave-to .wxsheet {
+  transform: none;
 }
 
 /* ── 内容适配 ─────────────────────────────────────────────────

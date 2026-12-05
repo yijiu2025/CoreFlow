@@ -6,6 +6,7 @@
  */
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useI18n } from 'vue-i18n';
 import {
   KeyRound, Smartphone, Snowflake, Droplet, LockOpen, Power, X, ChevronRight
@@ -15,6 +16,8 @@ const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ 'update:open': [value: boolean] }>();
 const { t } = useI18n();
 const router = useRouter();
+/** 桌面形态由宿主的统一设备判定给出，不在本文件里再写一个 821px 断点 */
+const device = useRenderDevice();
 
 function close(): void {
   emit('update:open', false);
@@ -72,18 +75,25 @@ watch(() => props.open, (open) => {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="help-sheet" role="dialog" aria-modal="true" :aria-label="t('账号帮助中心')">
+    <div
+      v-if="open"
+      class="help-sheet"
+      :class="{ 'is-desktop': device === 'standard' }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="help-sheet-title"
+    >
       <div class="help-sheet__mask" @click="close"></div>
       <div class="help-sheet__panel">
-        <header class="help-sheet__head">
+        <header class="help-sheet__head modal__head">
           <button class="help-sheet__close" type="button" :aria-label="t('关闭')" @click="close">
             <X :size="21" :stroke-width="2" />
           </button>
-          <h2 class="help-sheet__title">{{ t('账号帮助中心') }}</h2>
+          <h2 id="help-sheet-title" class="help-sheet__title">{{ t('账号帮助中心') }}</h2>
           <span class="help-sheet__spacer"></span>
         </header>
 
-        <div class="help-sheet__body">
+        <div class="help-sheet__body modal__body">
           <p v-if="notice" class="help-sheet__notice">{{ notice }}</p>
 
           <h3 class="help-sheet__label">{{ t('自助服务') }}</h3>
@@ -131,6 +141,9 @@ watch(() => props.open, (open) => {
             </div>
           </div>
         </div>
+        <footer class="help-sheet__foot modal__foot">
+          <button class="btn" type="button" @click="close">{{ t('取消') }}</button>
+        </footer>
       </div>
     </div>
   </Teleport>
@@ -156,8 +169,9 @@ watch(() => props.open, (open) => {
   width: 100%;
   height: calc(100% - 44px);
   overflow: hidden;
-  border-radius: var(--gl-r-lg, 22px) var(--gl-r-lg, 22px) 0 0;
-  background: var(--mauth-bg);
+  border-top: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
+  background: var(--mauth-surface);
   box-shadow: var(--e3);
 }
 .help-sheet__head {
@@ -314,5 +328,36 @@ watch(() => props.open, (open) => {
   color: var(--mauth-text-soft);
   font-size: 12px;
   line-height: 1.6;
+}
+.help-sheet__foot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--mauth-border);
+  background: var(--mauth-surface);
+}
+
+/* 桌面禁抽屉：560 宽居中弹窗，标题不滚、内容自滚、取消常驻 */
+.help-sheet.is-desktop {
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.help-sheet.is-desktop .help-sheet__panel {
+  width: min(var(--modal-w-sm), 100%);
+  height: auto;
+  max-height: 86vh;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg);
+}
+.help-sheet.is-desktop .help-sheet__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding-bottom: 18px;
+}
+.help-sheet.is-desktop .help-sheet__foot {
+  padding-bottom: 12px;
 }
 </style>
