@@ -19,7 +19,7 @@
  */
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { Camera, Check, ChevronLeft, ChevronRight, Layers, LogOut, MonitorSmartphone, PowerOff } from 'lucide-vue-next';
+import { Camera, Check, ChevronLeft, ChevronRight, MonitorSmartphone } from 'lucide-vue-next';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '@/stores/auth';
 import AvatarEditor from '@/components/business/AvatarEditor.vue';
@@ -61,7 +61,6 @@ const {
   onPickAvatar,
   isRevoked,
   deviceKind,
-  uaSummary,
   when,
   kickDevice,
   kickOthers,
@@ -277,80 +276,63 @@ function onAvatarChanged(url: string): void {
       <span v-else-if="usernameError" class="pf-row__err">{{ usernameError }}</span>
     </section>
 
-    <!-- ══ 外观入口 ═══════════════════════════════════════════════════ -->
-    <router-link class="pf-card pf-link" to="/settings/theme">
-      <span class="pf-link__ico"><Layers :size="18" :stroke-width="1.9" /></span>
-      <span class="pf-link__text">
-        <b>{{ t('外观与主题') }}</b>
-        <small>{{ t('背景、颜色、版式，选完即记住') }}</small>
-      </span>
-      <ChevronRight class="pf-link__chev" :size="16" />
-    </router-link>
-
-    <!-- ══ 登录设备 ═══════════════════════════════════════════════════ -->
-    <section class="pf-card">
-      <header class="pf-group__head pf-group__head--row">
-        <span>{{ t('登录设备') }}</span>
-        <small class="pf-group__count">{{ t('在线') }} {{ activeDevices.length }} {{ t('台') }}</small>
+    <!-- ══ 登录设备管理（照参考图：分组标题 + 白底行式列表） ═══════════ -->
+    <section class="pf-devices">
+      <header class="pf-group__head">
+        <span>{{ t('登录设备管理') }}</span>
+        <small class="pf-group__count">{{ activeDevices.length }} {{ t('台在线') }}</small>
       </header>
 
-      <div class="pf-device-tools">
-        <button
-          class="pf-device-tools__btn"
-          type="button"
-          :disabled="kickingAll || devicesLoading"
-          @click="kickOthers"
-        >
-          <LogOut :size="15" /> {{ kickingAll ? t('处理中…') : t('退出其他所有设备') }}
-        </button>
+      <div class="pf-card">
+        <div v-if="devicesLoading && devices.length === 0" class="pf-empty">{{ t('设备列表加载中…') }}</div>
+        <p v-else-if="devicesError" class="pf-empty pf-empty--err">{{ devicesError }}</p>
+        <p v-else-if="!devices.length" class="pf-empty">{{ t('还没有任何设备会话记录。') }}</p>
+        <p v-else-if="!visibleDevices.length" class="pf-empty">
+          {{ t('当前没有在线设备。') }}{{ revokedDevices.length ? t('可展开查看已下线记录。') : '' }}
+        </p>
+
+        <ul v-if="visibleDevices.length" class="pf-dev-list">
+          <li v-for="row in visibleDevices" :key="row.id" class="pf-dev" :class="{ 'pf-dev--current': row.isCurrent }">
+            <span class="pf-dev__ico"><MonitorSmartphone :size="19" :stroke-width="1.9" /></span>
+            <span class="pf-dev__body">
+              <b>{{ deviceKind(row) }}</b>
+              <small>
+                <span v-if="row.isCurrent" class="pf-dev__dot"></span>
+                {{ row.isCurrent ? t('当前设备') : when(row.lastActive) }}
+              </small>
+            </span>
+            <button
+              v-if="!isRevoked(row)"
+              class="pf-dev__action"
+              type="button"
+              :disabled="kicking !== null"
+              :title="row.isCurrent ? t('当前设备：下线会立即退出登录') : ''"
+              @click="kickDevice(row)"
+            >
+              {{ kicking === row.id ? t('处理中…') : row.isCurrent ? t('退出本机') : t('下线') }}
+            </button>
+            <ChevronRight v-else class="pf-dev__chev" :size="16" />
+          </li>
+        </ul>
       </div>
 
-      <div v-if="devicesLoading && devices.length === 0" class="pf-empty">{{ t('设备列表加载中…') }}</div>
-      <p v-else-if="devicesError" class="pf-empty pf-empty--err">{{ devicesError }}</p>
-      <p v-else-if="!devices.length" class="pf-empty">{{ t('还没有任何设备会话记录。') }}</p>
-      <p v-else-if="!visibleDevices.length" class="pf-empty">
-        {{ t('当前没有在线设备。') }}{{ revokedDevices.length ? t('可展开查看已下线记录。') : '' }}
-      </p>
-
-      <ul v-if="visibleDevices.length" class="pf-dev-list">
-        <li v-for="row in visibleDevices" :key="row.id" class="pf-dev" :class="{ 'is-current': row.isCurrent }">
-          <span class="pf-dev__ico"><MonitorSmartphone :size="17" :stroke-width="1.8" /></span>
-          <span class="pf-dev__body">
-            <span class="pf-dev__head">
-              <b>{{ deviceKind(row) }}</b>
-              <span v-if="row.isCurrent" class="pf-tag pf-tag--on">{{ t('当前设备') }}</span>
-              <span v-else :class="['pf-tag', isRevoked(row) ? 'pf-tag--off' : row.stale ? 'pf-tag--idle' : 'pf-tag--on']">
-                {{ isRevoked(row) ? t('已下线') : row.stale ? t('已过期') : t('活跃') }}
-              </span>
-            </span>
-            <span class="pf-dev__code mono">{{ row.deviceId || t('无设备码') }}</span>
-            <span class="pf-dev__meta">
-              <span>{{ t('最后活跃') }} {{ when(row.lastActive) }}</span>
-              <span class="mono">{{ row.ip || '—' }} · {{ uaSummary(row.userAgent) }}</span>
-            </span>
-          </span>
-          <button
-            v-if="!isRevoked(row)"
-            class="pf-dev__kick"
-            type="button"
-            :disabled="kicking !== null"
-            :title="row.isCurrent ? t('当前设备：下线会立即退出登录') : ''"
-            @click="kickDevice(row)"
-          >
-            <PowerOff :size="14" />
-            {{ kicking === row.id ? t('处理中…') : row.isCurrent ? t('退出本机') : t('下线') }}
-          </button>
-        </li>
-      </ul>
-
-      <div v-if="revokedDevices.length" class="pf-history">
-        <button class="pf-history__link" type="button" @click="showRevoked = !showRevoked">
+      <div v-if="revokedDevices.length" class="pf-devices__links">
+        <button class="pf-devices__link" type="button" @click="showRevoked = !showRevoked">
           {{ showRevoked ? t('只看在线设备') : t('显示已下线记录') }}（{{ revokedDevices.length }}）
         </button>
-        <button class="pf-history__link pf-history__link--danger" type="button" :disabled="pruning" @click="pruneRevoked">
+        <button class="pf-devices__link" type="button" :disabled="pruning" @click="pruneRevoked">
           {{ pruning ? t('清理中…') : t('清理记录') }}
         </button>
       </div>
+
+      <button
+        class="pf-devices__kick-all"
+        type="button"
+        :disabled="kickingAll || devicesLoading"
+        @click="kickOthers"
+      >
+        {{ kickingAll ? t('处理中…') : t('退出其他所有设备') }}
+      </button>
 
       <p v-if="deviceNotice" class="pf-notice">{{ deviceNotice }}</p>
     </section>
@@ -575,9 +557,6 @@ function onAvatarChanged(url: string): void {
   font-weight: 550;
   letter-spacing: .02em;
 }
-.pf-group__head--row {
-  padding-bottom: 6px;
-}
 .pf-group__count {
   color: var(--mauth-text-faint);
   font-size: 11.5px;
@@ -677,74 +656,15 @@ function onAvatarChanged(url: string): void {
   color: var(--mauth-success);
 }
 
-/* ── 外观入口 ───────────────────────────────────────────────────── */
-.pf-link {
+/* ── 登录设备管理（照参考图：分组标题 + 白底行式列表） ─────────── */
+.pf-devices {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  color: inherit;
-  text-decoration: none;
-}
-.pf-link__ico {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--gl-r-sm, 10px);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
-}
-.pf-link__text {
-  display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.pf-link__text b {
-  font-size: 13.5px;
-  font-weight: 550;
-}
-.pf-link__text small {
-  color: var(--mauth-text-soft);
-  font-size: 11.5px;
-}
-.pf-link__chev {
-  flex: none;
-  color: var(--mauth-text-faint);
-}
-
-/* ── 登录设备 ───────────────────────────────────────────────────── */
-.pf-device-tools {
-  padding: 0 16px 12px;
-}
-/* 破坏性操作：iOS 用红色文字行，不用主色填充按钮 */
-.pf-device-tools__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 36px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--mauth-danger);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 550;
-  cursor: pointer;
-}
-.pf-device-tools__btn:disabled {
-  color: var(--mauth-text-faint);
-  cursor: default;
-}
-.pf-device-tools__btn:active {
-  opacity: .7;
+  gap: 10px;
 }
 .pf-empty {
   margin: 0;
-  padding: 0 16px 16px;
+  padding: 16px;
   color: var(--mauth-text-faint);
   font-size: 12px;
   line-height: 1.6;
@@ -752,35 +672,33 @@ function onAvatarChanged(url: string): void {
 .pf-empty--err {
   color: var(--mauth-danger);
 }
-
 .pf-dev-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   margin: 0;
-  padding: 0 16px 12px;
+  padding: 0;
   list-style: none;
 }
 .pf-dev {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--gl-r-md, 16px);
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 12px 16px;
 }
-.pf-dev.is-current {
-  border-color: color-mix(in srgb, var(--mauth-primary) 45%, var(--mauth-border));
-  background: color-mix(in srgb, var(--mauth-primary) 4%, transparent);
+.pf-dev + .pf-dev {
+  border-top: 1px solid var(--mauth-border);
 }
 .pf-dev__ico {
   display: grid;
   place-items: center;
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
   border-radius: var(--gl-r-sm, 10px);
-  background: color-mix(in srgb, var(--mauth-primary) 10%, transparent);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-soft);
+}
+.pf-dev--current .pf-dev__ico {
+  background: var(--mauth-primary-soft);
   color: var(--mauth-primary);
 }
 .pf-dev__body {
@@ -790,102 +708,80 @@ function onAvatarChanged(url: string): void {
   gap: 4px;
   min-width: 0;
 }
-.pf-dev__head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.pf-dev__head b {
-  font-size: 13px;
-  font-weight: 600;
-}
-.pf-tag {
-  padding: 2px 7px;
-  border-radius: var(--gl-pill, 999px);
-  font-size: 10.5px;
-  font-weight: 550;
-}
-.pf-tag--on {
-  background: color-mix(in srgb, var(--mauth-success) 14%, transparent);
-  color: var(--mauth-success);
-}
-.pf-tag--off {
-  background: color-mix(in srgb, var(--mauth-text-faint) 16%, transparent);
-  color: var(--mauth-text-faint);
-}
-.pf-tag--idle {
-  background: color-mix(in srgb, var(--mauth-warning) 14%, transparent);
-  color: var(--mauth-warning);
-}
-.pf-dev__code {
+.pf-dev__body b {
   overflow: hidden;
-  color: var(--mauth-text-soft);
-  font-size: 11px;
+  font-size: 14px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pf-dev__meta {
+.pf-dev__body small {
   display: flex;
   align-items: center;
-  flex-flow: row wrap;
-  gap: 2px 6px;
+  gap: 5px;
   color: var(--mauth-text-faint);
-  font-size: 10.5px;
-  line-height: 1.45;
+  font-size: 11.5px;
 }
-.pf-dev__kick {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+.pf-dev__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mauth-success);
+}
+.pf-dev__action {
   flex: none;
   min-height: 30px;
-  padding: 0 9px;
+  padding: 0 10px;
   border: 1px solid var(--mauth-border);
-  border-radius: var(--gl-r-sm, 10px);
+  border-radius: var(--gl-pill, 999px);
   background: var(--mauth-surface);
   color: var(--mauth-text-soft);
+  cursor: pointer;
   font: inherit;
   font-size: 11.5px;
-  cursor: pointer;
 }
-.pf-dev__kick:disabled {
+.pf-dev__action:disabled {
   opacity: .5;
 }
-
-.pf-history {
+.pf-dev__chev {
+  flex: none;
+  color: var(--mauth-text-faint);
+}
+.pf-devices__links {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin: 0 16px 14px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--mauth-border);
+  padding: 0 4px;
 }
-.pf-history__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.pf-devices__link {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--mauth-primary);
+  color: var(--mauth-text-soft);
+  cursor: pointer;
   font: inherit;
   font-size: 12px;
-  cursor: pointer;
 }
-.pf-history__link--danger {
-  margin-left: auto;
-  color: var(--mauth-text-soft);
-}
-.pf-history__link:disabled {
+.pf-devices__link:disabled {
   opacity: .5;
 }
-.pf-history__link:active {
-  opacity: .7;
+.pf-devices__kick-all {
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--gl-r-md, 16px);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+}
+.pf-devices__kick-all:disabled {
+  opacity: .5;
 }
 .pf-notice {
-  margin: 0 16px 14px;
+  margin: 0;
   padding: 9px 11px;
   border-radius: var(--gl-r-sm, 10px);
   background: var(--mauth-primary-soft);
