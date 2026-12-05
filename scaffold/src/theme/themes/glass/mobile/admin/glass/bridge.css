@@ -371,20 +371,15 @@ body[data-glass='1'] {
   border-radius: var(--gl-pill);
 }
 
-/* ── 用户详情页 / 角色权限矩阵 / 防火墙快捷区适配 ─────────────────── */
-.gl-stage .gl-body .drawer--page {
-  border: 1px solid color-mix(in srgb, var(--mauth-surface) 74%, transparent);
-  border-radius: var(--gl-r-lg);
-  background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
-  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
-  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
-  box-shadow: var(--e2);
-}
-
-.dark .gl-stage .gl-body .drawer--page {
-  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
-  background: color-mix(in srgb, var(--mauth-surface) 62%, transparent);
-}
+/* ── 用户详情页：外层 drawer 必须是透明容器，不再套玻璃底板 ──────────
+   🔴 这里曾给 `.drawer--page` 加了 66% surface 的玻璃底板 + backdrop-filter，
+   结果是两层背景：stage 氛围底 → 外层大玻璃板 → 内部 .panel 玻璃卡（用户反馈
+   「两层背景是怎么回事」）。更严重的是 backdrop-filter 会给 fixed 后代创建包含块，
+   把 `.page-actions` 底栏钉在 drawer 底部而不是视口底部 —— 滚到底就露出一截
+   大白条，看起来「footer 好大」。组件自身的 `.drawer--page`（UserProfileDrawer.vue）
+   已经是 `background: transparent; border: 0; box-shadow: none; overflow: visible`，
+   这里删掉玻璃覆盖后自然回到那套透明容器样式，卡片层级只剩 .panel 一层，
+   底栏也恢复贴视口。pocket 主题的高特异性 .wx[...] 覆盖与本层互不影响。 */
 
 .gl-stage .gl-body .fact-grid {
   grid-template-columns: minmax(0, 1fr);

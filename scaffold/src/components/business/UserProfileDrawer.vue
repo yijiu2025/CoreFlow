@@ -2034,9 +2034,11 @@ watch(
     text-align: right;
   }
 
-  /* 底部给固定操作条留位：两行（原因 + 按钮）也要放得下 */
+  /* 底部给固定操作条留位：底栏实测 63px，留 76px = 底栏 + 13px 呼吸。
+     早先写 120px 是给「外层玻璃板 + 底栏」双层留位，去掉玻璃板后
+     那 44px 就成了滚动到底时的一大块空白（用户反馈「footer 怎么那么大」）。 */
   .drawer__body {
-    padding-bottom: calc(120px + env(safe-area-inset-bottom));
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
   }
 
   /* 手机端视觉收敛：页签分段 / 记录时间线 / 设备行
