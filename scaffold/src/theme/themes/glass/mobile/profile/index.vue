@@ -21,8 +21,10 @@
  * @author yijiu2025
  * @since 2026-12-05
  */
+import { ref } from 'vue';
 import { Camera, Check, ChevronRight, Layers, LogOut, MonitorSmartphone, PowerOff, Trash2 } from 'lucide-vue-next';
 import { useI18n } from 'vue-i18n';
+import AvatarEditor from '@/components/business/AvatarEditor.vue';
 import type { ProfileViewContext } from '@/theme/views/profile';
 
 const { t } = useI18n();
@@ -69,6 +71,13 @@ const {
 
 /** 头像首字母兜底（裂图 / 未设置时用） */
 const initial = () => (nickname.value || userName || 'U').slice(0, 1).toUpperCase();
+
+/** 点头像打开全屏编辑页（与「我」页共用同一组件，避免两处行为不一致） */
+const avatarEditorOpen = ref(false);
+function onAvatarChanged(url: string): void {
+  avatar.value = url;
+  avatarBroken.value = false;
+}
 </script>
 
 <template>
@@ -88,7 +97,7 @@ const initial = () => (nickname.value || userName || 'U').slice(0, 1).toUpperCas
         type="button"
         :disabled="uploading"
         :aria-label="t('更换头像')"
-        @click="fileInput?.click()"
+        @click="avatarEditorOpen = true"
       >
         <img v-if="avatar && !avatarBroken" :src="avatar" alt="" @error="avatarBroken = true" />
         <span v-else>{{ initial() }}</span>
@@ -231,6 +240,15 @@ const initial = () => (nickname.value || userName || 'U').slice(0, 1).toUpperCas
 
       <p v-if="deviceNotice" class="pf-notice">{{ deviceNotice }}</p>
     </section>
+
+    <!-- 全屏头像编辑页：点头像打开，与「我」页共用同一组件 -->
+    <AvatarEditor
+      v-model:open="avatarEditorOpen"
+      :avatar="avatar || ''"
+      :initial="initial()"
+      :nickname="nickname || ''"
+      @changed="onAvatarChanged"
+    />
   </div>
 </template>
 

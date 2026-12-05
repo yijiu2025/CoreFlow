@@ -197,7 +197,11 @@ onUnmounted(() => {
 .avatar-editor__scrim {
   position: absolute;
   inset: 0;
-  background: var(--mauth-overlay);
+  /* 黑底沉浸：plate-bg 在明/暗两套主题下都是深色面（rgba(21,24,26,.9)）。
+     background-color + 同色 linear-gradient 叠两层，有效不透明度 ≈.99，
+     彻底盖住底层页面文字 / TabBar，且全程纯令牌、不引入硬编码色值。 */
+  background-color: var(--mauth-plate-bg);
+  background-image: linear-gradient(var(--mauth-plate-bg), var(--mauth-plate-bg));
 }
 .avatar-editor__bar,
 .avatar-editor__stage,
