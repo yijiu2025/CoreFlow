@@ -240,7 +240,8 @@ export interface UserProfile {
   apps: UserAppRow[];
   /** 个人策略（按应用）：单独允许 / 拒绝的权限码 */
   inline: Array<{ appId: string; appLabel: string; allow: string[]; deny: string[] }>;
-  recentOps: Array<{
+  /** 档案里的审计记录（操作 / 被操作共用同一形状） */
+  recentAuditRow: {
     event: string;
     appId: string;
     ip: string;
@@ -248,8 +249,20 @@ export interface UserProfile {
     detail?: string;
     userAgent?: string;
     costMs: number | null;
+    /** 操作者 ID；为空 = 系统写入，详情弹窗显示「系统事件」 */
+    userId?: number | null;
+    /** 操作者账号（LEFT JOIN user_user；历史记录可能为空） */
+    operatorName?: string;
+    /** 被操作者 ID（details.targetId） */
+    targetId?: number | null;
+    /** 被操作者账号（details.targetUsername） */
+    targetUsername?: string;
     createdAt: string;
-  }>;
+  };
+  /** 该用户作为操作者做了什么（audit_logs.user_id = 该用户） */
+  recentOps: UserProfile['recentAuditRow'][];
+  /** 该用户作为被操作者发生了什么（details.targetId = 该用户），含系统写入 */
+  recentTargeted: UserProfile['recentAuditRow'][];
   recentLogins: Array<{
     event: string;
     appId: string;

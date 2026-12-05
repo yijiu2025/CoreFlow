@@ -473,18 +473,29 @@ body[data-glass='1'] .confirm-mask .modal {
   max-width: 100%;
   max-height: 90dvh;
   border: 0;
-  /* 顶部圆角恒比卡片大一档 —— 必须引用**与卡片同一个令牌**。
-     卡片用固定 `--gl-r-lg: 22px`，而 `--mauth-radius-lg` 随配色变（white/black/star 18px、
-     island 24px）。早先写成 `calc(var(--mauth-radius-lg) + 4px)` 是错的：white 下算出来
-     22px == 卡片 22px，「恒大一档」并不成立。改用 `--gl-r-lg` 后 sheet 恒为 26px，
-     四套配色下都比卡片大 4px，层级永不反转。 */
+  /* 🔴 抽屉本体、页脚、内容、按钮必须同一底色：早先面板是 88% surface + blur，
+     页脚却是 `color-mix(surface-2 45%, surface)`，次级按钮又是 66% surface + blur，
+     三层叠出"按钮和内容背景色不一致"（用户截取「下线设备」框指出）。
+     统一走**不透明 surface**：遮罩已有 6px blur，面板再叠玻璃既看不出层次，
+     只会让同一弹窗里出现三种白。 */
   border-top: 1px solid var(--mauth-border);
   border-radius: calc(var(--gl-r-lg, 22px) + 4px) calc(var(--gl-r-lg, 22px) + 4px) 0 0;
-  background: color-mix(in srgb, var(--mauth-surface) 88%, transparent);
-  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
-  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  background: var(--mauth-surface);
   box-shadow: var(--e3);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+body[data-glass='1'] .modal-mask .modal .modal__foot,
+body[data-glass='1'] .confirm-mask .modal .modal__foot {
+  background: var(--mauth-surface);
+}
+
+body[data-glass='1'] .modal-mask .modal .btn:not(.btn--primary):not(.btn--danger),
+body[data-glass='1'] .confirm-mask .modal .btn:not(.btn--primary):not(.btn--danger) {
+  border-color: var(--mauth-border-strong);
+  background: var(--mauth-surface-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* ── 居中对话框：保持居中卡片形态，只做玻璃化 ───────────────────────

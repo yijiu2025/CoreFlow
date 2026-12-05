@@ -52,6 +52,7 @@ import OperLogDetailDialog from '@/components/business/OperLogDetailDialog.vue';
 import UserDangerDialog from '@/components/business/UserDangerDialog.vue';
 import { canManageUser, indexRoles } from '@/utils/scope';
 import { appText, summarizeOperEvent } from '@/utils/operLogSummary';
+import { permissionDescription, permissionLabel } from '@/utils/permissionMeta';
 import { shortUserAgent } from '@/utils/loginLogSummary';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
@@ -426,6 +427,9 @@ const personalRows = computed<Array<{ code: string; effect: Effect }>>(() =>
 /** 当前展开的权限角色（点角色行 → 底部抽屉看该角色带的权限码） */
 const activeRole = ref<UserProfile['access']['roles'][number] | null>(null);
 
+/** 当前查看的权限详情（点权限行 → 二级抽屉看用途与来源） */
+const activePermission = ref<{ code: string; roleName: string; appLabel: string } | null>(null);
+
 /** 时间显示（本地时区） */
 /**
  * 从登录日志的 details 里取失败原因
@@ -527,17 +531,21 @@ interface FeedItem {
  * @returns 弹窗所需行（缺失字段留空，弹窗自己会显示 `—`）
  */
 function toOperRow(
-  row: UserProfile['recentOps'][number] | UserProfile['recentLogins'][number],
-  kind: 'login' | 'op'
+  row: UserProfile['recentAuditRow'] | UserProfile['recentLogins'][number],
+  kind: 'login' | 'op' | 'target'
 ): OperLogRow {
+  /* 🔴 审计行必须把 user_id / 操作者名字带进弹窗：早先只传事件与详情，
+     弹窗把每条本人操作都显示成「系统事件（无关联账号）」。 */
+  const audit = kind !== 'login' ? (row as UserProfile['recentAuditRow']) : null;
   return {
     id: 0,
-    username: '',
+    username: audit?.operatorName || '',
+    user_id: audit ? audit.userId ?? null : null,
     module: 'appId' in row ? row.appId : '',
     action: row.event,
     method: '',
     path: '',
-    cost_ms: 0,
+    cost_ms: audit?.costMs ?? 0,
     ip: row.ip,
     device_id: '',
     user_agent: row.userAgent || '',
@@ -545,6 +553,32 @@ function toOperRow(
     status: kind === 'login' && 'failed' in row && row.failed ? 0 : 1,
     created_at: row.createdAt || ''
   };
+}
+
+/** 记录条目的语义色：失败 / 删除类红，授予 / 新建类绿，其余中性 */
+function eventTone(event: string): 'danger' | 'ok' | 'info' {
+  const code = String(event || '').toUpperCase();
+  if (/FAIL|BLOCK|DENY|DELETE|REMOVE|REVOKE|KICK|PURGE|FREEZE|LOGOUT/.test(code)) return 'danger';
+  if (/CREATE|GRANT|ASSIGN|ADD|IMPORT|EXPORT|UPDATE|APPROVE/.test(code)) return 'ok';
+  return 'info';
+}
+
+/** 记录条目的图标：同一事件在这三张列表与详情弹窗里是同一个语义 */
+function eventIcon(event: string) {
+  const code = String(event || '').toUpperCase();
+  if (/LOGIN|LOGOUT|SESSION/.test(code)) return UserCheck;
+  if (/ROLE|PERMISSION|POLICY|GRANT|ASSIGN|APPROVE/.test(code)) return ShieldCheck;
+  if (/DELETE|REVOKE|PURGE|KICK|FREEZE|STATUS/.test(code)) return PowerOff;
+  if (/EXPORT|IMPORT/.test(code)) return AppWindow;
+  return History;
+}
+
+/**
+ * 操作者短名：有账号显示账号，没有显示 ID，系统写入显示「系统」
+ */
+function actorOf(row: UserProfile['recentAuditRow']): string {
+  if (!row.userId) return t('系统');
+  return row.operatorName || `${t('用户')} #${row.userId}`;
 }
 
 const recentFeed = computed<FeedItem[]>(() => {
@@ -572,7 +606,29 @@ const recentFeed = computed<FeedItem[]>(() => {
     at: row.createdAt ?? '',
     record: toOperRow(row, 'op')
   }));
-  return [...logins, ...ops].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
+  /*
+   * 「最近动态」= 登录 + 本人操作 + 被操作，全量混排。
+   * 自身操作同时命中两个口径时（改自己的资料）按事件+时间+详情去重，
+   * 否则时间线上会出现一模一样的两条。
+   */
+  const targeted: FeedItem[] = (d.recentTargeted ?? []).map(row => ({
+    key: `target-${row.createdAt}-${row.event}-${row.ip}`,
+    title: friendlyTitle(row.event, row.detail ?? ''),
+    meta: [t('被操作'), actorOf(row), appText(row.appId), when(row.createdAt)].filter(Boolean).join(' · '),
+    tone: 'info',
+    at: row.createdAt ?? '',
+    record: toOperRow(row, 'target')
+  }));
+  const seen = new Set<string>();
+  return [...logins, ...ops, ...targeted]
+    .filter(item => {
+      const key = `${item.record.action}|${item.at}|${item.record.detail}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 6);
 });
 
 /** 正在查看的动态详情（null = 弹窗关闭） */
@@ -1217,106 +1273,145 @@ watch(
             </section>
           </template>
 
-          <!-- 记录：宽屏并排，窄屏上下堆叠。两张都是表格 —— 即便没有记录，
-               表头也照常渲染，空行里放空状态，页面骨架不会塌 -->
+          <!-- 记录：本人操作 / 被操作 / 最近登录三张时间线，每条点击都能看详情。
+               操作与被操作是正交口径：前者按 user_id（操作者），后者按 details.targetId（被操作者），
+               系统写入（user_id 为空）只会出现在「被操作记录」里，不会再被误算成本人操作。 -->
           <template v-else>
             <div class="record-grid">
+              <!-- 本人操作：audit_logs.user_id = 该用户，回答"他做了什么" -->
               <section class="panel">
                 <header class="panel__head">
-                  <span class="panel__title">最近操作（{{ data.recentOps.length }}）</span>
+                  <span class="panel__title">我的操作（{{ data.recentOps.length }}）</span>
                 </header>
-                <div class="table-wrap flat-list">
-                  <table class="table">
-                    <colgroup>
-                      <!--
-                        时间列要放得下 `2026-11-20 20:44`（16 个等宽字符 ≈ 125px + 两侧 32px 内边距）。
-                        132px 时截成 `2026-11-20 2…`，152px 仍差几个像素，取 164。
-                      -->
-                      <col style="width: 164px" />
-                      <col />
-                      <col style="width: 150px" />
-                    </colgroup>
-                    <!-- 表头与面板标题重复（时间/事件/来源 vs 最近操作），故不设 thead；
-                         三列自解释：时间戳、事件描述、"应用 · IP" -->
-                    <tbody>
-                      <tr v-for="(row, i) in data.recentOps" :key="`op-${i}`">
-                        <td class="mono">{{ when(row.createdAt) }}</td>
-                        <!--
-                          事件码翻译成「删除了部门 X」这类人话：与操作日志页同一份 summarize。
-                          第二行放**应用**：同一条审计可能来自任何应用，"在哪个应用里做的"
-                          与"做了什么"同等重要，而来源列要留给网络与设备。
-                        -->
-                        <td class="event-cell" :title="`${row.event} · ${row.userAgent || ''}`">
-                          <span class="event-cell__main">
-                            {{ summarizeOperEvent({ action: row.event, detail: row.detail ?? '' }) }}
-                          </span>
-                          <span class="event-cell__app">{{ appText(row.appId) }}</span>
-                        </td>
-                        <!-- 来源：IP 在上，设备在下（UA 摘要，完整 UA 在行 title 里） -->
-                        <td class="source-cell">
-                          <span class="source-cell__ip mono">{{ row.ip }}</span>
-                          <span class="source-cell__device">{{ deviceLabel(row.userAgent || '') }}</span>
-                        </td>
-                      </tr>
-                      <tr v-if="!data.recentOps.length">
-                        <td colspan="3" class="table-empty-cell">
-                          <div class="table-empty">
-                            <History :size="24" aria-hidden="true" />
-                            <p class="table-empty__title">没有操作记录</p>
-                            <span class="table-empty__sub">这个账号还没有产生被审计的后台操作</span>
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                <div class="record-list">
+                  <button
+                    v-for="(row, i) in data.recentOps"
+                    :key="`op-${i}`"
+                    class="record-item"
+                    type="button"
+                    :aria-label="`查看操作详情：${summarizeOperEvent({ action: row.event, detail: row.detail ?? '' })}`"
+                    @click="feedDetail = toOperRow(row, 'op')"
+                  >
+                    <span class="record-item__rail" :class="`is-${eventTone(row.event)}`">
+                      <component :is="eventIcon(row.event)" :size="14" aria-hidden="true" />
+                    </span>
+                    <span class="record-item__main">
+                      <span class="record-item__top">
+                        <span class="record-item__title">
+                          {{ summarizeOperEvent({ action: row.event, detail: row.detail ?? '' }) }}
+                        </span>
+                        <time class="record-item__time mono">{{ when(row.createdAt) }}</time>
+                      </span>
+                      <span class="record-item__tags">
+                        <span class="record-item__app">{{ appText(row.appId) }}</span>
+                        <span class="record-item__who">{{ actorOf(row) }}</span>
+                        <span v-if="row.targetId" class="record-item__target">
+                          → {{ row.targetUsername || `用户 #${row.targetId}` }}
+                        </span>
+                      </span>
+                      <span class="record-item__source">
+                        <span class="mono">{{ row.ip }}</span>
+                        <span>{{ deviceLabel(row.userAgent || '') }}</span>
+                      </span>
+                    </span>
+                    <ChevronRight class="record-item__go" :size="14" aria-hidden="true" />
+                  </button>
+                  <div v-if="!data.recentOps.length" class="record-empty">
+                    <History :size="22" aria-hidden="true" />
+                    <p class="record-empty__title">没有操作记录</p>
+                    <span class="record-empty__sub">这个账号还没有产生被审计的后台操作</span>
+                  </div>
                 </div>
               </section>
 
+              <!-- 被操作：details.targetId = 该用户，含系统写入（user_id 为空） -->
+              <section class="panel">
+                <header class="panel__head">
+                  <span class="panel__title">被操作记录（{{ data.recentTargeted.length }}）</span>
+                </header>
+                <div class="record-list">
+                  <button
+                    v-for="(row, i) in data.recentTargeted"
+                    :key="`target-${i}`"
+                    class="record-item"
+                    type="button"
+                    :aria-label="`查看被操作详情：${summarizeOperEvent({ action: row.event, detail: row.detail ?? '' })}`"
+                    @click="feedDetail = toOperRow(row, 'target')"
+                  >
+                    <span class="record-item__rail" :class="`is-${eventTone(row.event)}`">
+                      <component :is="eventIcon(row.event)" :size="14" aria-hidden="true" />
+                    </span>
+                    <span class="record-item__main">
+                      <span class="record-item__top">
+                        <span class="record-item__title">
+                          {{ summarizeOperEvent({ action: row.event, detail: row.detail ?? '' }) }}
+                        </span>
+                        <time class="record-item__time mono">{{ when(row.createdAt) }}</time>
+                      </span>
+                      <span class="record-item__tags">
+                        <span class="record-item__app">{{ appText(row.appId) }}</span>
+                        <span class="record-item__who">{{ actorOf(row) }}</span>
+                        <span class="record-item__target">→ {{ data.user.username }}</span>
+                      </span>
+                      <span class="record-item__source">
+                        <span class="mono">{{ row.ip }}</span>
+                        <span>{{ deviceLabel(row.userAgent || '') }}</span>
+                      </span>
+                    </span>
+                    <ChevronRight class="record-item__go" :size="14" aria-hidden="true" />
+                  </button>
+                  <div v-if="!data.recentTargeted.length" class="record-empty">
+                    <ShieldCheck :size="22" aria-hidden="true" />
+                    <p class="record-empty__title">没有被操作记录</p>
+                    <span class="record-empty__sub">还没有人或系统改过这个账号</span>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 登录：session_logs，失败仍然要看得见（审计价值最高的一条） -->
               <section class="panel">
                 <header class="panel__head">
                   <span class="panel__title">最近登录（{{ data.recentLogins.length }}）</span>
                 </header>
-                <div class="table-wrap flat-list">
-                  <table class="table">
-                    <colgroup>
-                      <!-- 时间列 164px：16 个等宽字符 ≈ 125px + 两侧 32px 内边距 -->
-                      <col style="width: 164px" />
-                      <col />
-                      <col style="width: 150px" />
-                    </colgroup>
-                    <!-- 表头与面板标题重复（时间/事件/来源 vs 最近操作），故不设 thead；
-                         三列自解释：时间戳、事件描述、"应用 · IP" -->
-                    <tbody>
-                      <tr v-for="(row, i) in data.recentLogins" :key="`lg-${i}`" :title="row.userAgent || ''">
-                        <td class="mono">{{ when(row.createdAt) }}</td>
-                        <td class="event-cell" :class="{ 'text-danger': row.failed }">
-                          <span class="event-cell__main">
-                            {{ row.failed ? '登录失败' : '登录成功' }}
-                            <span v-if="row.failed && failReason(row.detail)" class="record-reason">
-                              · {{ failReason(row.detail) }}
-                            </span>
+                <div class="record-list">
+                  <button
+                    v-for="(row, i) in data.recentLogins"
+                    :key="`lg-${i}`"
+                    class="record-item"
+                    type="button"
+                    :title="row.userAgent || ''"
+                    :aria-label="`查看登录详情：${row.failed ? '登录失败' : '登录成功'}`"
+                    @click="feedDetail = toOperRow(row, 'login')"
+                  >
+                    <span class="record-item__rail" :class="row.failed ? 'is-danger' : 'is-ok'">
+                      <UserCheck :size="14" aria-hidden="true" />
+                    </span>
+                    <span class="record-item__main">
+                      <span class="record-item__top">
+                        <span class="record-item__title" :class="{ 'text-danger': row.failed }">
+                          {{ row.failed ? t('登录失败') : t('登录成功') }}
+                          <span v-if="row.failed && failReason(row.detail)" class="record-reason">
+                            · {{ failReason(row.detail) }}
                           </span>
-                          <!-- 登录到哪个应用：脱离应用，"登录成功"这句话没有意义 -->
-                          <span class="event-cell__app">{{ appText(row.appId) }}</span>
-                        </td>
-                        <!-- 来源：IP / 设备 / 地区（地区多为空，来自 IP 库） -->
-                        <td class="source-cell">
-                          <span class="source-cell__ip mono">{{ row.ip }}</span>
-                          <span class="source-cell__device">{{ deviceLabel(row.userAgent || '') }}</span>
-                          <span v-if="row.location" class="source-cell__device">{{ row.location }}</span>
-                        </td>
-                      </tr>
-                      <tr v-if="!data.recentLogins.length">
-                        <td colspan="3" class="table-empty-cell">
-                          <div class="table-empty">
-                            <UserCheck :size="24" aria-hidden="true" />
-                            <p class="table-empty__title">没有登录记录</p>
-                            <span class="table-empty__sub">该账号还没有通过任何应用登录</span>
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                        </span>
+                        <time class="record-item__time mono">{{ when(row.createdAt) }}</time>
+                      </span>
+                      <span class="record-item__tags">
+                        <span class="record-item__app">{{ appText(row.appId) }}</span>
+                        <span v-if="row.location" class="record-item__who">{{ row.location }}</span>
+                      </span>
+                      <span class="record-item__source">
+                        <span class="mono">{{ row.ip }}</span>
+                        <span>{{ deviceLabel(row.userAgent || '') }}</span>
+                      </span>
+                    </span>
+                    <ChevronRight class="record-item__go" :size="14" aria-hidden="true" />
+                  </button>
+                  <div v-if="!data.recentLogins.length" class="record-empty">
+                    <UserCheck :size="22" aria-hidden="true" />
+                    <p class="record-empty__title">没有登录记录</p>
+                    <span class="record-empty__sub">该账号还没有通过任何应用登录</span>
+                  </div>
                 </div>
               </section>
             </div>
@@ -1435,13 +1530,62 @@ watch(
           </div>
         </div>
         <div class="roleperm__list">
-          <div v-for="code in activeRole.permissions" :key="code" class="roleperm__item">
-            <span class="mono">{{ code }}</span>
+          <button
+            v-for="code in activeRole.permissions"
+            :key="code"
+            class="roleperm__item"
+            type="button"
+            :aria-label="`查看权限「${code}」的用途`"
+            @click="activePermission = { code, roleName: activeRole.role_name, appLabel: activeRole.app_label }"
+          >
+            <span class="roleperm__text">
+              <span class="mono roleperm__code">{{ code }}</span>
+              <span class="roleperm__label">{{ permissionLabel(code) }}</span>
+            </span>
             <span class="tag tag--ok">角色授予</span>
-          </div>
+            <ChevronRight class="roleperm__go" :size="13" aria-hidden="true" />
+          </button>
           <p v-if="!activeRole.permissions.length" class="roleperm__empty">这个角色没有配置任何权限码</p>
         </div>
         <button class="sheet__cancel" type="button" @click="activeRole = null">关闭</button>
+      </div>
+    </div>
+
+    <!-- 权限详情：点权限行打开的二级抽屉。权限码释义与来源只在这里出现一次 -->
+    <div v-if="activePermission" class="sheet-mask sheet-mask--perm" @click="activePermission = null">
+      <div
+        class="sheet sheet--perm"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`权限详情：${activePermission.code}`"
+        @click.stop
+      >
+        <span class="sheet__grip" aria-hidden="true"></span>
+        <div class="perm-detail__head">
+          <span class="roleperm__icon" aria-hidden="true"><ShieldCheck :size="20" /></span>
+          <div class="roleperm__id">
+            <p class="perm-detail__label">{{ permissionLabel(activePermission.code) }}</p>
+            <p class="perm-detail__code mono">{{ activePermission.code }}</p>
+          </div>
+        </div>
+        <div class="perm-detail__body">
+          <p class="perm-detail__desc">{{ permissionDescription(activePermission.code) }}</p>
+          <dl class="perm-detail__kv">
+            <div>
+              <dt>来源角色</dt>
+              <dd>{{ activePermission.roleName }}</dd>
+            </div>
+            <div>
+              <dt>所属应用</dt>
+              <dd>{{ activePermission.appLabel }}</dd>
+            </div>
+            <div>
+              <dt>授予方式</dt>
+              <dd>角色授予（不可在此单独关闭）</dd>
+            </div>
+          </dl>
+        </div>
+        <button class="sheet__cancel" type="button" @click="activePermission = null">关闭</button>
       </div>
     </div>
 
@@ -1542,6 +1686,157 @@ watch(
 .record-reason {
   color: var(--mauth-text-faint);
   font-size: 11.5px;
+}
+
+/*
+ * 记录时间线：一条记录 = 语义图标 + 主干（做了什么 / 谁做的 / 从哪来）+ 详情箭头。
+ *
+ * 旧版三列表格在 390px 上把时间、事件、来源压成三行小字，主次几乎一样重，
+ * 用户反馈"看不到重点、设计不够惊艳"。现在阅读顺序固定为：
+ *   ① 图标（成功/危险/中性）→ ② 一句话事件 → ③ 时间 → ④ 应用/操作者胶囊 → ⑤ IP/设备脚注。
+ * 每条都是 button：点击复用操作日志页的详情弹窗，不在这一页另造一套字段口径。
+ */
+.record-list {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 4px;
+}
+
+.record-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 78%, transparent);
+  background: transparent;
+  color: var(--mauth-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.record-item:last-child {
+  border-bottom: 0;
+}
+
+.record-item:active {
+  background: var(--mauth-press);
+}
+
+.record-item__rail {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-primary);
+}
+
+.record-item__rail.is-ok {
+  background: var(--mauth-success-soft);
+  color: var(--mauth-success);
+}
+
+.record-item__rail.is-danger {
+  background: var(--mauth-danger-soft);
+  color: var(--mauth-danger);
+}
+
+.record-item__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.record-item__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-item__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--mauth-text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.record-item__time {
+  flex: none;
+  color: var(--mauth-text-faint);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.record-item__tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+}
+
+.record-item__app,
+.record-item__who,
+.record-item__target {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: var(--mauth-radius-xs);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-soft);
+  font-size: 10.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.record-item__target {
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-primary);
+}
+
+.record-item__source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--mauth-text-faint);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.record-item__go {
+  flex: none;
+  align-self: center;
+  color: var(--mauth-text-faint);
+}
+
+.record-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 12px;
+  color: var(--mauth-text-faint);
+  text-align: center;
+}
+
+.record-empty__title {
+  margin: 0;
+  color: var(--mauth-text-mid);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.record-empty__sub {
+  font-size: 11px;
 }
 
 /*
@@ -1964,7 +2259,7 @@ watch(
     margin-left: auto;
   }
 
-  /* 指标块在手机上均分一行：三个数字 + 标签，是"一眼看到规模"的最小单位 */
+  /* 手机上三项等宽：数字/标签在各自格子里**左右居中**，不再统一左对齐 */
   .profile-stats {
     width: 100%;
     padding-top: 12px;
@@ -1973,13 +2268,14 @@ watch(
 
   .profile-stat {
     flex: 1;
-    align-items: flex-start;
+    align-items: center;
     min-width: 0;
-    padding: 0 12px;
+    padding: 0 6px;
+    text-align: center;
   }
 
   .profile-stat:first-child {
-    padding-left: 0;
+    padding-left: 6px;
   }
 
   /* 手机上单列行式：一行一项，左标签右值，和系统设置的列表同一个读法 */
@@ -2030,14 +2326,16 @@ watch(
   }
 
   .tabbar .tab {
+    display: flex;
     min-width: 0;
+    height: 30px;
     padding: 0 2px;
     gap: 4px;
     justify-content: center;
     align-items: center;
     /* 🔴 图标与文字垂直没居中：svg 13px、文字默认 line-height 17.8px，
-       flex 按各自行盒居中 ⇒ 图标中心 255.5、文字中心 254.5，差 1px 且随
-       图标字形重心漂移。统一 line-height:1，让两者按 content box 对齐。 */
+       flex 按各自行盒居中 ⇒ 图标中心与文字中心错开。统一 line-height:1，
+       并把两列都设为 flex 居中，选中态与未选中态用同一高度/同一盒模型。 */
     line-height: 1;
     border-color: transparent;
     border-radius: var(--mauth-radius-sm);
@@ -2047,6 +2345,7 @@ watch(
   }
 
   .tabbar .tab :deep(svg) {
+    display: block;
     width: 13px;
     height: 13px;
     flex: none;
@@ -2842,21 +3141,118 @@ li:last-child .feed__item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  width: 100%;
   padding: 9px 8px;
+  border: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 78%, transparent);
+  background: transparent;
+  color: var(--mauth-text);
+  text-align: left;
+  cursor: pointer;
 }
 
 .roleperm__item:last-child {
   border-bottom: 0;
 }
 
-.roleperm__item > .mono {
+.roleperm__item:active {
+  background: var(--mauth-press);
+}
+
+.roleperm__text {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+}
+
+.roleperm__code {
   overflow-wrap: anywhere;
   color: var(--mauth-text);
   font-size: 12px;
+}
+
+.roleperm__label {
+  color: var(--mauth-text-soft);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.roleperm__go {
+  flex: none;
+  color: var(--mauth-text-faint);
+}
+
+/* 权限详情抽屉在角色抽屉之后渲染，同 z-index 下 DOM 靠后者自然盖在上面，不再加新刻度 */
+
+.sheet--perm {
+  max-height: 72dvh;
+}
+
+.perm-detail__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px 14px;
+  border-bottom: 1px solid var(--mauth-border);
+}
+
+.perm-detail__label {
+  margin: 0 0 4px;
+  color: var(--mauth-text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.perm-detail__code {
+  margin: 0;
+  color: var(--mauth-text-soft);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.perm-detail__body {
+  padding: 14px 8px 6px;
+  overflow-y: auto;
+}
+
+.perm-detail__desc {
+  margin: 0 0 14px;
+  padding: 12px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-mid);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.perm-detail__kv {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.perm-detail__kv > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.perm-detail__kv dt {
+  flex: none;
+  color: var(--mauth-text-soft);
+  font-size: 11.5px;
+}
+
+.perm-detail__kv dd {
+  margin: 0;
+  color: var(--mauth-text);
+  font-size: 12.5px;
+  text-align: right;
 }
 
 .roleperm__empty {

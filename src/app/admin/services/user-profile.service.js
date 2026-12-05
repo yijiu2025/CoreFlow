@@ -27,6 +27,50 @@ import { OPER_ONLY_SQL } from '../dao/log.dao.js';
 /** 记录区展示条数（够看出"最近在忙什么"即可，完整流水在日志页） */
 const RECENT_LIMIT = 10;
 
+/*
+ * 审计明细的统一投影：操作记录 / 被操作记录共用同一套字段，
+ * 前端详情弹窗才能用同一份 `OperLogRow` 口径打开（见 scaffold 的 toOperRow）。
+ *
+ * 🔴 `user_id` 是**操作者**，`details.targetId` 才是**被操作者**。
+ *    早先的 recentOps 没把 user_id 带回来 ⇒ 详情弹窗把每条本人操作都显示成
+ *    「系统事件（无关联账号）」，看起来像"被操作者被记到了操作者名下"。
+ *    这次把两列都带回来，口径一次说清。
+ */
+const AUDIT_SELECT = `SELECT a.event, a.app_id, a.ip, a.user_agent, a.details, a.created_at,
+       a.user_id, u.username AS operator_name,
+       JSON_UNQUOTE(JSON_EXTRACT(a.details, '$.costMs')) AS cost_ms,
+       JSON_UNQUOTE(JSON_EXTRACT(a.details, '$.targetId')) AS target_id,
+       JSON_UNQUOTE(JSON_EXTRACT(a.details, '$.targetUsername')) AS target_username
+  FROM audit_logs a
+  LEFT JOIN user_user u ON u.id = a.user_id`;
+
+/**
+ * 审计行 → 前端档案记录
+ *
+ * @param {object} r 查询行
+ * @returns {object} 前端记录
+ */
+function toProfileRecord(r) {
+  const targetId = r.target_id === null || r.target_id === undefined || r.target_id === '' ? null : Number(r.target_id);
+  return {
+    event: r.event,
+    /* 历史审计里可能还是 `console`（管理后台改名前的 id），统一归并到 `admin` */
+    appId: String(r.app_id || '') === 'console' ? 'admin' : r.app_id,
+    ip: r.ip,
+    userAgent: r.user_agent || '',
+    /** 原始 details（JSON 字符串）：前端据此翻译成"删除了部门 X" */
+    detail: r.details || '',
+    costMs: r.cost_ms === null || r.cost_ms === undefined ? null : Number(r.cost_ms),
+    /** 操作者（可能为空 = 系统写入） */
+    userId: r.user_id === null || r.user_id === undefined ? null : Number(r.user_id),
+    operatorName: r.operator_name || '',
+    /** 被操作者（details.targetId，历史数据可能没有） */
+    targetId: Number.isFinite(targetId) ? targetId : null,
+    targetUsername: r.target_username || '',
+    createdAt: r.created_at
+  };
+}
+
 /**
  * 校验「能不能看这个人的详情」
  *
@@ -134,7 +178,7 @@ class UserProfileService {
     ]);
     if (!user) throw new Error('NOT_FOUND:用户不存在');
 
-    const [dept, postRefs, roleIds, access, apps, ops, logins, inlineRows] = await Promise.all([
+    const [dept, postRefs, roleIds, access, apps, ops, targeted, logins, inlineRows] = await Promise.all([
       user.dept_id ? deptDao.findById(user.dept_id) : null,
       this.postsOf(id),
       // 完整角色 ID（不经 `describeCurrentAccess` 的可见性裁剪）：这是**回填表单**用的，
@@ -143,6 +187,7 @@ class UserProfileService {
       describeCurrentAccess(id),
       userDangerService.listApps(id),
       this.recentOps(id),
+      this.recentTargeted(id),
       this.recentLogins(id),
       getModel('InlinePolicy').findAll({ where: { user_id: id }, raw: true })
     ]);
@@ -190,7 +235,11 @@ class UserProfileService {
       access,
       apps,
       inline,
+      /** 该用户作为操作者做了什么（audit_logs.user_id = 该用户） */
       recentOps: ops,
+      /** 该用户作为被操作者发生了什么（details.targetId = 该用户） */
+      recentTargeted: targeted,
+      /** 该用户的登录 / 登出流水（session_logs） */
       recentLogins: logins,
       /** 当前操作者能否编辑这个人的权限（前端据此决定开关是否可点） */
       canEdit: await this.canEdit(actorId, id)
@@ -230,37 +279,36 @@ class UserProfileService {
    */
   async recentOps(userId) {
     const rows = await sequelize.query(
-      /*
-       * `details` 必须带回来：列表里只给 `DEPT_DELETE` 这种事件码，看的人无法回答
-       * "删了哪个部门、把谁从什么改成什么"。翻译交给前端 `summarizeOperEvent`（操作日志页
-       * 用的是同一份，避免两套话术）。
-       */
-      /*
-       * 🔴 必须带 `OPER_ONLY_SQL`：`audit_logs` 里同时存着登录/会话事件，
-       *    只按 user_id 过滤会把"登录成功"混进「最近操作」。
-       *    用户详情页因此出现 5 条「登录成功（该事件属登录日志，不应出现在这里）」
-       *    —— 那句文案本身就是这个漏过滤的警报，它不该有机会显示出来。
-       *    条件复用 log.dao 的那一份，不在这里另写一遍。
-       */
-      `SELECT a.event, a.app_id, a.ip, a.user_agent, a.details, a.created_at,
-              JSON_UNQUOTE(JSON_EXTRACT(a.details, '$.costMs')) AS cost_ms
-         FROM audit_logs a
+      `${AUDIT_SELECT}
         WHERE a.user_id = :userId AND ${OPER_ONLY_SQL}
         ORDER BY a.created_at DESC, a.id DESC
         LIMIT ${RECENT_LIMIT}`,
       { type: QueryTypes.SELECT, replacements: { userId: Number(userId) } }
     );
-    return rows.map(r => ({
-      event: r.event,
-      /* 历史审计里可能还是 `console`（管理后台改名前的 id），统一归并到 `admin` */
-      appId: String(r.app_id || '') === 'console' ? 'admin' : r.app_id,
-      ip: r.ip,
-      userAgent: r.user_agent || '',
-      /** 原始 details（JSON 字符串）：前端据此翻译成"删除了部门 X" */
-      detail: r.details || '',
-      costMs: r.cost_ms === null ? null : Number(r.cost_ms),
-      createdAt: r.created_at
-    }));
+    return rows.map(toProfileRecord);
+  }
+
+  /**
+   * 最近被操作（别人 / 系统对这个账号做了什么）
+   *
+   * 🔴 与 `recentOps` 是**两个正交口径**，不能混在一个列表里：
+   *    - 操作记录：`audit_logs.user_id = 该用户`，回答"他做了什么"；
+   *    - 被操作记录：`details.targetId = 该用户`，回答"谁把他怎么了"。
+   *  系统写入（user_id 为空）也能命中这里 —— 这正是"系统改了账号"唯一的查看入口。
+   *
+   * @param {number} userId 用户 ID
+   * @returns {Promise<Array<object>>} 最近若干条
+   */
+  async recentTargeted(userId) {
+    const rows = await sequelize.query(
+      `${AUDIT_SELECT}
+        WHERE CAST(JSON_UNQUOTE(JSON_EXTRACT(a.details, '$.targetId')) AS UNSIGNED) = :userId
+          AND ${OPER_ONLY_SQL}
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT ${RECENT_LIMIT}`,
+      { type: QueryTypes.SELECT, replacements: { userId: Number(userId) } }
+    );
+    return rows.map(toProfileRecord);
   }
 
   /**
