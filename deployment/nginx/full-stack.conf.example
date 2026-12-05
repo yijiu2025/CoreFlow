@@ -1,0 +1,108 @@
+# ════════════════════════════════════════════════════════════════════
+# 三端生产部署 nginx 片段（oauth21 + 管理前端 + 后端 API）
+#
+# 用法：
+#   1) npm run build:web                 → dist-web/oauth21 + dist-web/scaffold
+#   2) 把 dist-web/<id> 分别放到两台（或两个子域）的站点根目录
+#   3) 本文件按 ⟨改⟩ 处调整域名 / root 路径 / 后端地址后纳入站点配置
+#
+# 为什么必须分域名，不能同域挂 /oauth 和 /admin：
+#   两个前端的 Vite base 都是 `/`，产物里的资源引用是 `/assets/xxx.js`。
+#   同域不同路径会让两边的 /assets/* 互相覆盖 —— 表现是「换页后样式全丢、
+#   控制台一堆 404」。本地用 oauth.localhost / admin.localhost 分 host，
+#   生产同理用 oauth.<域> / admin.<域>，cookie 也按 host 天然隔离。
+#
+# 🔴 真实 IP 透传：所有 proxy_set_header X-Forwarded-For ... 必须与后端
+#   PROXY_TRUST_CIDR（或 trustProxy）成对配置，否则 request.ip 全是 127.0.0.1，
+#   限流 / 封禁 / 挑战绑定会误伤所有人。详见 deployment/nginx/firewall-edge.conf。
+# ════════════════════════════════════════════════════════════════════
+
+# ── upstream：后端只做 API，不伺候静态文件 ──────────────────────────
+upstream nodeservers_api {
+    server 127.0.0.1:3000;                 # ⟨改⟩ 后端地址
+    keepalive 32;
+}
+
+# ── ① oauth21 登录页（被各应用 iframe 嵌入）────────────────────────
+server {
+    listen 443 ssl http2;
+    server_name oauth.example.com;         # ⟨改⟩
+
+    # ⟨改⟩ 证书
+    ssl_certificate     /etc/ssl/certs/example.com.pem;
+    ssl_certificate_key /etc/ssl/private/example.com.key;
+
+    root /srv/dist-web/oauth21;            # ⟨改⟩ npm run build:web 的产物
+    index index.html;
+
+    # SPA 回退：/mini-login、/oauth2.1/device 等前端路由都要回 index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 静态资源长缓存（文件名带 hash）
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # 登录 / 授权相关 API 走后端（vite dev 的 proxy 在生产由这里接管）
+    location ~ ^/(api|auth|user|verify|oauth2\.1)/ {
+        proxy_pass http://nodeservers_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_cookie_path / /;              # 保持 sid 的 Path=/（iframe 跨页要用）
+    }
+}
+
+# ── ② 管理前端（scaffold）──────────────────────────────────────────
+server {
+    listen 443 ssl http2;
+    server_name admin.example.com;         # ⟨改⟩
+
+    ssl_certificate     /etc/ssl/certs/example.com.pem;
+    ssl_certificate_key /etc/ssl/private/example.com.key;
+
+    root /srv/dist-web/scaffold;           # ⟨改⟩
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # 独立人机挑战页（双入口产物，不能被 SPA 回退吃掉）
+    location = /challenge.html {
+        try_files $uri =404;
+        add_header Cache-Control "no-store";
+    }
+
+    # 管理端 API：前缀与 scaffold/vite.config.ts 的 proxy 列表逐条对齐
+    location ~ ^/(admin|auth|user|notice|verify|api/firewall)/ {
+        proxy_pass http://nodeservers_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+    }
+
+    # 上传的公开资源（头像 / 作品图）：后端 @fastify/static 直出，
+    # 也可由 nginx 直接读挂载卷提速；路径规则见 src/framework/persistence/storage/
+    location ~ ^/(admin|user|posecraft)/u/ {
+        proxy_pass http://nodeservers_api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}

@@ -95,9 +95,19 @@ npm run migrate
 # 5. Create a super admin
 npm run setup:admin -- --email admin@example.com
 
-# 6. Boot (dev mode, nodemon hot reload)
+# 6. Boot the backend (dev mode, nodemon hot reload)
 npm run dev
+
+# 6b. Or boot all three tiers: backend 3000 + oauth21 5174 + admin UI 5175
+npm run dev:all
+npm run dev:all:status   # check readiness
+npm run dev:all:down     # stop all (whole process trees)
 ```
+
+For local integration use `oauth.localhost:5174` / `admin.localhost:5175` rather than
+`localhost:port` — cookies are scoped by host only, so sharing `localhost` makes both apps
+share one `sid` and knock each other out. See
+[Three-tier local dev](https://yijiu2025.github.io/CoreFlow/guide/three-endpoints).
 
 Verify:
 
@@ -281,6 +291,8 @@ npm run docs:dev       # serve the documentation site locally
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | [docs/README.md](./docs/README.md)                                                  | Documentation map — read this before searching               |
 | [Online docs](https://yijiu2025.github.io/CoreFlow/)                                | Full VitePress site (Chinese)                                |
+| [Three-tier local dev](https://yijiu2025.github.io/CoreFlow/guide/three-endpoints)  | One-command start/stop, cookie scoping, prod deploy          |
+| [Testing & release readiness](https://yijiu2025.github.io/CoreFlow/guide/testing-strategy) | Test gaps, score, optimization backlog               |
 | [Architecture](https://yijiu2025.github.io/CoreFlow/core/architecture)              | Layering and dependency direction                            |
 | [Request pipeline](https://yijiu2025.github.io/CoreFlow/core/request-pipeline)      | The full path of one request                                 |
 | [Auth integration](https://yijiu2025.github.io/CoreFlow/standards/auth-integration) | Frontend/backend wire protocol (cookies / signatures / CSRF) |

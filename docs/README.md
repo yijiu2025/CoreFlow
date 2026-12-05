@@ -2,9 +2,10 @@
 
 CoreFlow **后端仓库**的文档总入口。**写文档前先读本文决定放哪；找文档也从本文进。**
 
-> 📌 本仓自 2026-10-31 起**只包含后端**。前端工程（`oauth21` / `posecraft` / `admin` /
-> `poseadmin` / `firewall` / `phonecopy`）已全部移出、改为独立维护，
-> 原先描述它们的 19 篇文档已归档到 [archive/legacy-frontend/](./archive/legacy-frontend/)。
+> 📌 本仓现在包含**后端 + oauth21 登录前端 + 管理前端（scaffold）**三端，三端可一键起停
+> （见 [三端一键联调](./guide/three-endpoints)）。其它业务前端（`posecraft` / `poseadmin` /
+> `firewall` / `phonecopy`）仍是独立仓，原先描述它们的 19 篇文档在
+> [archive/legacy-frontend/](./archive/legacy-frontend/)。
 > 在线站点：<https://yijiu2025.github.io/CoreFlow/>（文档正文为中文；仓库入口 README 有
 > [英文](https://github.com/yijiu2025/CoreFlow/blob/main/README.md) /
 > [中文](https://github.com/yijiu2025/CoreFlow/blob/main/README.zh-CN.md) 两版）
@@ -16,7 +17,7 @@ CoreFlow **后端仓库**的文档总入口。**写文档前先读本文决定�
 
 | 位置 | 内容 | 入口 |
 | --- | --- | --- |
-| `guide/` | 入门：简介 / 快速上手 / 项目结构 / CLI / CLI 插件 / AI 辅助开发 | [guide/README.md](./guide/README.md) |
+| `guide/` | 入门：简介 / 快速上手 / 三端一键联调 / 测试策略 / 项目结构 / CLI / CLI 插件 / AI 辅助开发 | [guide/README.md](./guide/README.md) |
 | `core/` | 核心概念：架构 / 请求流水线 / 认证 / 权限（PBAC）/ 三级守卫 | [core/README.md](./core/README.md) |
 | `development/` | 开发指南：规范总纲 / 应用模块 / 数据模型 / API 路由 / 命名 / 迁移 / 代码审查 / 全链路流程图 | [development/README.md](./development/README.md) |
 | `standards/` | 后端规范：Git 与发版规则 / 认证集成契约 / 最佳实践（安全·性能·测试） | [standards/README.md](./standards/README.md) |
@@ -37,8 +38,9 @@ CoreFlow **后端仓库**的文档总入口。**写文档前先读本文决定�
 
 | 项目 | 位置 |
 | --- | --- |
-| `oauth21` 前端（SSO 登录 / 授权确认） | 独立仓 <https://github.com/yijiu2025/oauth-web> |
-| 其他前端（`posecraft` / `admin` / `poseadmin` / `firewall` / `phonecopy`） | 各自独立维护，不在本仓 |
+| `oauth21` 前端（SSO 登录 / 授权确认） | 本仓 `oauth21/`；也可独立成仓 <https://github.com/yijiu2025/oauth-web> |
+| 管理前端（scaffold） | 本仓 `scaffold/` |
+| 其他前端（`posecraft` / `poseadmin` / `firewall` / `phonecopy`） | 各自独立维护，不在本仓 |
 | 模块级文档 | 与代码共置：`src/app/<模块>/docs/`（`packages/log/docs/` 为 wb-logkit 嵌套仓的文档，该目录本地 gitignore） |
 | 一次性审查报告 | `reports/`（**已 gitignore**，不入库） |
 

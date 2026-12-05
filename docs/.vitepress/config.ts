@@ -82,6 +82,9 @@ const ZH_THEME = {
       items: [
         { text: '项目简介', link: '/guide/introduction' },
         { text: '快速上手', link: '/guide/quick-start' },
+        { text: '三端一键联调', link: '/guide/three-endpoints' },
+        { text: '手机端主题与浏览器调试', link: '/guide/mobile-theme-and-debug' },
+        { text: '测试策略与发布就绪度', link: '/guide/testing-strategy' },
         { text: '项目结构', link: '/guide/project-structure' },
         { text: '命令行工具', link: '/guide/cli' },
         { text: 'CLI 插件开发', link: '/guide/cli-plugins' },
@@ -104,6 +107,9 @@ const ZH_THEME = {
       items: [
         { text: '开发规范总纲', link: '/development/development-standards' },
         { text: '应用模块开发', link: '/development/app-module' },
+        { text: '签名压缩包导入应用', link: '/development/app-bundle' },
+        { text: 'app 开发规范（AI 执行版）', link: '/development/app-bundle-dev-spec' },
+        { text: 'app 包示例', link: '/development/app-bundle-example/README' },
         { text: '数据模型', link: '/development/models' },
         { text: 'API 路由', link: '/development/api-routes' },
         { text: '命名规范', link: '/development/naming' },

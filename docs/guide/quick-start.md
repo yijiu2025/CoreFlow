@@ -19,10 +19,13 @@ cd CoreFlow
 
 # 安装依赖
 npm install
+npm install --prefix oauth21    # oauth21 不在 workspaces 内
+npm install --prefix scaffold   # scaffold 不在 workspaces 内
 ```
 
-> 本仓只含后端。前端工程（`oauth21` / `posecraft` / `admin` / `poseadmin` / `firewall` /
-> `phonecopy`）已迁出、各自独立维护，安装与启动请到对应仓库进行。
+> 本仓含**后端 + oauth21 登录页 + 管理前端（scaffold）**三端，可用 `npm run dev:all` 一键起停
+> —— 见 [三端一键联调](./three-endpoints)。其它业务前端（`posecraft` / `poseadmin` /
+> `phonecopy` 等）仍是独立仓，不在本仓。
 
 ## 配置环境变量
 
@@ -73,7 +76,7 @@ npm run dev
 访问：
 
 - 后端 API：`http://localhost:3000`
-- 前端面板：已不在本仓（见各前端仓的 README）
+- oauth21 登录页 / 管理前端：`npm run dev:all` 一键起（见 [三端一键联调](./three-endpoints)）
 
 ## 多应用本地联调（会话隔离）
 

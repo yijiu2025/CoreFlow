@@ -6,6 +6,8 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docker.md](./docker.md) | Docker 部署（✅ 已落地）：Dockerfile / compose 文件作用、镜像构建与运行 |
+| [../guide/three-endpoints](../guide/three-endpoints) | 三端部署总览（✅ 已落地）：`build:web` 产出两份静态站点 + nginx 分域名片段；后端仍走 Docker |
+| `deployment/nginx/full-stack.conf.example` | 三端生产 nginx 片段（✅ 模板）：SPA 回退、静态长缓存、API 反代、真实 IP 透传 |
 | [multi-server.md](./multi-server.md) | 多服务器架构（📐 设计稿·未实现）：多机角色裁剪方案，代码中仍零实现 |
 | [cicd.md](./cicd.md) | CI/CD（✅ 已落地）：各 workflow 文件、触发条件与职责（命名规范见家族 CI 规范） |
 | [key-encryption.md](./key-encryption.md) | 私钥信封加密（✅ 已落地）：AES-256-GCM 落库加密、KEK 配置与轮转、明文迁移脚本、失败语义 |

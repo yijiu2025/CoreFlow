@@ -1,0 +1,7 @@
+{
+  "_note": "演示公钥：对应私钥仅在生成示例包时使用一次，未随仓库分发。本包只能用于导入联调，不能改包后重签。生产务必自己跑 node scripts/app-bundle-keygen.mjs 生成新密钥对，并用自己的公钥覆盖配置。",
+  "keys": {
+    "0696c01502d14e61": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAefIrWoHa3fQz6OBkmUGxmD8PBX4FpBMLN8LbAf8h0SI=\n-----END PUBLIC KEY-----"
+  },
+  "activeKeyId": "0696c01502d14e61"
+}

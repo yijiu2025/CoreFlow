@@ -11,6 +11,9 @@
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | [development-standards.md](./development-standards.md) | 开发规范总纲：文件头注释标准块（功能 / 说明 / 作者）、新建文件铁律                            |
 | [app-module.md](./app-module.md)                       | 应用模块开发：一个应用模块的组成部分与目录约定                                                |
+| [app-bundle.md](./app-bundle.md)                       | 签名压缩包导入应用：密钥归属、包结构、manifest、公钥配置、签名与后端五关自动验证              |
+| [app-bundle-dev-spec.md](./app-bundle-dev-spec.md)     | 可导入 App 开发规范（AI 执行版）：自包含模板 + 硬性约束 + 自检清单，交给其他 AI 照着开发      |
+| [app-bundle-example/README.md](./app-bundle-example/README.md) | 可直接改的最小示例 app 包（manifest / 四类目录 / 打包脚本 / 已签名 zip）              |
 | [models.md](./models.md)                               | 数据模型：Sequelize 模型文件模板与字段约定                                                    |
 | [api-routes.md](./api-routes.md)                       | API 路由：`registerSecureRoute()` 注册路由自动附加三级安全守卫                                |
 | [naming.md](./naming.md)                               | 命名规范：核心铁律「JS 内存 camelCase / SQL 磁盘 snake_case」                                 |

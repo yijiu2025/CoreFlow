@@ -1,0 +1,8 @@
+{
+  "appId": "demoapp",
+  "name": "示例应用",
+  "builtin": false,
+  "version": 1,
+  "apiSystems": ["Demo"],
+  "dependsOn": []
+}

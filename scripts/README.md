@@ -39,6 +39,8 @@
 | `download-models.js`         | 下载 TensorFlow.js 模型（姿态 / 分割 / 人脸 / 手部）到 `public/models`                                               | `npm run download:models`                               |
 | `download-models.sh`         | 同上，bash 版（无 Node 环境时用）                                                                                    | `bash scripts/download-models.sh`                       |
 | `cleanup-test-user.js`       | 按邮箱清理测试用户：MySQL 按依赖顺序删 6 张表的行 + 清 Redis 残留 key                                                | `node scripts/cleanup-test-user.js <email> [--dry-run]` |
+| `dev-all.mjs`                | 三端一键起停（后端 3000 + oauth21 5174 + 管理前端 5175）：起 / 停 / 查，detached + pid 记录，已运行端自动跳过        | `npm run dev:all` / `dev:all:down` / `dev:all:status`    |
+| `build-web.mjs`              | 生产前端一键构建：两端各跑完整 build → `dist-web/<id>/`，供 nginx 分域名部署                                        | `npm run build:web`                                     |
 
 ## 一次性脚本（跑过就该退役，别当常规工具用）
 

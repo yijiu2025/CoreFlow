@@ -3,6 +3,7 @@ node_modules/
 .env.local
 .env.production
 dist/
+dist-web/
 *.log
 .vscode/
 
@@ -122,3 +123,7 @@ scaffold/.shots-profile/
 # playwright-cli 的会话快照与临时产物（含 user.yaml 的 aria 快照，本地生成）
 .playwright-cli/
 /user.yaml
+
+# Chrome CDP 直连调试的独立用户目录（本地生成，勿入库）
+.chrome-debug-profile/
+.chrome-debug-shot*.png

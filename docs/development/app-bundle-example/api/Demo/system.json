@@ -1,0 +1,11 @@
+{
+  "name": "Demo",
+  "app_id": "demoapp",
+  "alias": "示例应用",
+  "prefix": "/demo",
+  "description": "示例应用的演示接口",
+  "enabled": true,
+  "requireLogin": true,
+  "allowIps": [],
+  "allowRoles": []
+}

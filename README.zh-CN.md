@@ -81,9 +81,18 @@ npm run migrate
 # 5. 创建超级管理员
 npm run setup:admin -- --email admin@example.com
 
-# 6. 启动（开发模式，nodemon 热重载）
+# 6. 启动后端（开发模式，nodemon 热重载）
 npm run dev
+
+# 6b. 或一键起三端：后端 3000 + oauth21 5174 + 管理前端 5175
+npm run dev:all
+npm run dev:all:status   # 查就绪
+npm run dev:all:down     # 全停
 ```
+
+三端联调请用 `oauth.localhost:5174` / `admin.localhost:5175` 而非 `localhost:端口`
+（Cookie 只按 host 划分，端口不参与 —— 用 localhost 会让两端共享 `sid` 互相顶登录态）。
+详见 [三端一键联调](https://yijiu2025.github.io/CoreFlow/guide/three-endpoints)。
 
 验证：
 
@@ -256,6 +265,8 @@ npm run docs:dev       # 本地起文档站
 | ---------------------------------------------------------------------------- | ------------------------------------ |
 | [在线文档](https://yijiu2025.github.io/CoreFlow/)                            | 完整站（VitePress）                  |
 | [docs/README.md](./docs/README.md)                                           | 文档地图（先读这个再找文档）         |
+| [三端一键联调](https://yijiu2025.github.io/CoreFlow/guide/three-endpoints)   | 起停 / Cookie 隔离 / 生产部署        |
+| [测试策略与发布就绪度](https://yijiu2025.github.io/CoreFlow/guide/testing-strategy) | 测试缺口 / 评分 / 优化建议   |
 | [架构总览](https://yijiu2025.github.io/CoreFlow/core/architecture)           | 分层与依赖方向                       |
 | [请求处理流水线](https://yijiu2025.github.io/CoreFlow/core/request-pipeline) | 一个请求的完整路径                   |
 | [认证集成](https://yijiu2025.github.io/CoreFlow/standards/auth-integration)  | 前后端线协议（Cookie / 签名 / CSRF） |
