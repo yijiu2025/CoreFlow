@@ -47,6 +47,16 @@ export default defineConfig(({ mode }) => {
       port,
       strictPort: true,
       /*
+       * 🔴 调试浏览器的 user-data-dir 会落在项目内（如 `.tmp/chrome-profile`、
+       * `.chrome-debug-profile`）。Chrome 运行时会独占锁定 `Safe Browsing Cookies`
+       * 等 SQLite 文件，Vite 的 fs.watch 递归监听到被锁文件会抛 EBUSY 直接崩溃。
+       * 这些目录不是源码，明确排除，避免"开个调试浏览器就把 dev server 干挂"。
+       * chokidar 用 glob 匹配，ignored 路径必须用通配前缀（双星号加斜杠）才能命中任意层级。
+       */
+      watch: {
+        ignored: ['**/.tmp/**', '**/.chrome-debug-profile/**', '**/node_modules/**']
+      },
+      /*
        * 允许 `*.localhost` 作为访问域名。
        *
        * 为什么需要：cookie 只按 **host** 划分，端口不参与（RFC 6265）。多个应用都用
