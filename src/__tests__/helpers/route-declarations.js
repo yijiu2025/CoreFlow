@@ -7,6 +7,7 @@
  * | --- | --- |
  * | `config.firewall.credentialRoute` | 该路由消费凭证 → 响应参与暴力破解计数 |
  * | `config.firewall.challengeSurface` | 该路由是挑战接口 → 任何状态下无条件可达 |
+ * | `config.firewall.riskVerifySurface` | 该路由是风险验证解套端点 → 任何状态下无条件可达 |
  * | `config.firewall.probeEndpoint` | 该路由是健康探针 → 任何状态下无条件可达 |
  * | `config.firewall.skipScanTrap` | 该路由的 403/404 是正常业务 |
  * | `config.riskExempt` | 该路由不参与「指纹变更拦截」 |

@@ -75,6 +75,33 @@ function isChallengeApiUrl(request) {
 }
 
 /**
+ * 「本路由属于风险验证解套端点」——由**路由自己声明**（`config.firewall.riskVerifySurface`）
+ *
+ * 2026-12-04 实测死锁：已登录用户被边界防护（CHALLENGE）拦到独立挑战页后，
+ * 签发接口 `/api/firewall/v1/challenge/issue` 自身过 auth 钩子时会命中会话风险
+ * （`fingerprint_changed` 等）→ 403 + `__risk__.verifyToken`；客户端带该 token 去
+ * `/auth/v1/verify-challenge` 解套，但那个端点此前没有防火墙豁免 → 挑战态**第一阶段**
+ * 直接回 428（`x-firewall-challenge`）→ `fw_verified` 永远写不上 → issue 继续 403
+ * → 死循环。用户侧症状就是"挑战页显示出来了但过不去"。
+ *
+ * 为什么不复用 `challengeSurface`：那一位的语义是"签发/校验 PoW 载荷的接口"，
+ * 它的反查测试（`challenge-surface-wiring.test.js`）钉死了声明只能来自 challenge 模块。
+ * 风险验证是"更新设备基准、写免验标记"的另一件事，两类都需要无条件可达，
+ * 但合用一个标志会让守卫语义失真。收口点是 `isUnconditionallyReachable()`，
+ * 两个消费点（深度检测跳过 / 挑战态放行）都只调它，加一类只改一处。
+ *
+ * 泄露面可控：只跳过 Bot / 地理 / 端点限频这些启发式判定；全局封禁、连接数限制
+ * 照常执行。端点本身仍要求一次性 `x-verify-token` + 登录态 + token 归属校验，
+ * 不是公开免鉴接口。
+ *
+ * @param {import('fastify').FastifyRequest} request 请求对象
+ * @returns {boolean} true 表示是风险验证解套端点
+ */
+function isRiskVerifyApiUrl(request) {
+  return request?.routeOptions?.config?.firewall?.riskVerifySurface === true;
+}
+
+/**
  * 健康探针路径（编排系统的存活 / 就绪探测）—— **代码兜底值**
  *
  * 与挑战接口同一性质：**必须保持无条件可达**，否则探针会被本系统自己的防护判成异常。
@@ -200,6 +227,7 @@ function isProbeUrl(request) {
  * | 类别 | 判据 | 失效后果 |
  * | --- | --- | --- |
  * | 挑战接口 | `config.firewall.challengeSurface`（路由声明） | 挑战态下拿不到载荷 → 挑战永远解不开 → **全站登录死锁** |
+ * | 风险验证端点 | `config.firewall.riskVerifySurface`（路由声明） | 解套端点自己被 428 → 风险永远验不完 → **挑战页卡死** |
  * | 健康探针 | `config.firewall.probeEndpoint`（声明）∪ `defense.probePaths`（配置） | 探针拿到 428/挑战页 → 编排判死 → **容器重启循环** |
  *
  * ## 这个函数存在的唯一理由：把"哪些类别享有无条件可达"收成一处
@@ -217,7 +245,7 @@ function isProbeUrl(request) {
  * @returns {boolean} true 表示任何状态下都放行
  */
 function isUnconditionallyReachable(request) {
-  return isChallengeApiUrl(request) || isProbeUrl(request);
+  return isChallengeApiUrl(request) || isRiskVerifyApiUrl(request) || isProbeUrl(request);
 }
 
 /**
@@ -795,6 +823,7 @@ export {
   CREDENTIAL_FAILURE_CODES,
   isFirewallEnabled,
   isChallengeApiUrl,
+  isRiskVerifyApiUrl,
   isProbeUrl,
   isUnconditionallyReachable,
   shouldSkipDeepCheck,

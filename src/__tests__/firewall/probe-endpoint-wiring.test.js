@@ -122,6 +122,10 @@ describe('共用判据：两类「无条件可达」收在一处（防 2026-11-0
     expect(isUnconditionallyReachable(flag('probeEndpoint'))).toBe(true);
   });
 
+  test('风险验证解套端点声明算无条件可达（挑战页 403→428 死锁的护栏）', () => {
+    expect(isUnconditionallyReachable(flag('riskVerifySurface'))).toBe(true);
+  });
+
   test('探针的配置腿也算（配置里写了路径但该路径没有路由）', () => {
     expect(isUnconditionallyReachable({ url: '/v1/health/live' })).toBe(true);
   });

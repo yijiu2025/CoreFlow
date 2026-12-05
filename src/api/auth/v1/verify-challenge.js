@@ -37,7 +37,12 @@ async function registerVerifyChallengeRoutes(fastify) {
     requireLogin: true, // 需登录态（verify token 绑定 userId）
     riskExempt: true, // 人机验证端点自身不能被风险拦截（拦了自己就永远验不完）
     config: {
-      rateLimit: { max: 10, timeWindow: '1 minute' }
+      rateLimit: { max: 10, timeWindow: '1 minute' },
+      // 🔴 防火墙也要放行：挑战态下本端点是「403+__risk__ 解套」的唯一出口，
+      // 自己被 428 拦掉的话，issue 会一直 403，挑战页永远过不去（2026-12-04 死锁）。
+      // 判据见 pipeline.js 的 isRiskVerifyApiUrl；无条件可达只跳过启发式检测，
+      // 一次性 token + 登录态 + 归属校验仍是硬要求。
+      firewall: { skipScanTrap: true, riskVerifySurface: true }
     },
     handler: async (request, reply) => {
       const verifyToken = request.headers['x-verify-token'];

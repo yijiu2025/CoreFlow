@@ -94,6 +94,30 @@ export interface ChallengeClientOptions {
 }
 
 /**
+ * 会话风险载荷（后端 `__risk__`）
+ *
+ * 已登录用户被边界防护（428）拦到挑战页时，签发接口本身也会过 auth 钩子：
+ * 若设备指纹与登录基准不符（换浏览器 / 清 cookie / 设备 ID 漂移），后端返回
+ * 403 + `__risk__`（而非 428 的 PoW 载荷）。这里携带一次性 verifyToken，
+ * 前端带它调 `verifyUrl` 即可完成风险验证 —— 挑战页本身就是人机验证页，
+ * PoW 已承担"证明是人在操作"的角色，无需再弹一次滑块。
+ */
+interface RiskPayload {
+  level?: string;
+  reasons?: string[];
+  verifyUrl?: string;
+  verifyHeader?: string;
+  verifyToken?: string;
+}
+
+/** issue 响应体（正常 PoW 载荷 / 风险载荷二选一） */
+type IssueResponse = Partial<ChallengeIssue> & {
+  ok?: boolean;
+  reason?: string;
+  __risk__?: RiskPayload;
+};
+
+/**
  * 归一化 API 根：去掉尾斜杠，避免拼出 `//api/...`
  *
  * @param base 原始根地址
@@ -101,6 +125,37 @@ export interface ChallengeClientOptions {
  */
 function normalizeBase(base?: string): string {
   return (base || '').replace(/\/+$/, '');
+}
+
+/**
+ * 完成会话风险验证（403 + `__risk__`）
+ *
+ * 后端 `/auth/v1/verify-challenge` 只要求带一次性 `x-verify-token`（captchaKey 可选），
+ * 校验 token 归属当前用户后写 30 分钟免验标记 + 把当前环境更新为基准 —— 即滑块 UI 背后的
+ * 同一套服务端动作。挑战页是独立页、不挂滑杆组件，直接调这个端点即可解套。
+ *
+ * @param risk 后端下发的风险载荷
+ * @param base 已归一化的 API 根
+ * @param doFetch 请求函数
+ * @returns 验证是否通过（端点不可达 / token 失效返回 false，交给上层报错）
+ */
+async function settleSessionRisk(risk: RiskPayload, base: string, doFetch: typeof fetch): Promise<boolean> {
+  if (!risk.verifyToken) return false;
+  const url = `${base}${risk.verifyUrl || '/auth/v1/verify-challenge'}`;
+  try {
+    const res = await doFetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        [risk.verifyHeader || 'x-verify-token']: risk.verifyToken
+      },
+      body: '{}'
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -112,15 +167,33 @@ function normalizeBase(base?: string): string {
  */
 export async function issueChallenge(options: ChallengeClientOptions = {}): Promise<ChallengeIssue> {
   const doFetch = options.fetchImpl ?? fetch;
-  const res = await doFetch(`${normalizeBase(options.baseURL)}${ISSUE_PATH}`, {
-    method: 'POST',
-    // 跨域开发时必须显式带上 cookie，否则 verify 阶段的设备/指纹绑定与 cookie 都对不上
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: '{}'
-  });
+  const base = normalizeBase(options.baseURL);
+  const post = () =>
+    doFetch(`${base}${ISSUE_PATH}`, {
+      method: 'POST',
+      // 跨域开发时必须显式带上 cookie，否则 verify 阶段的设备/指纹绑定与 cookie 都对不上
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
 
-  const body = (await safeJson(res)) as Partial<ChallengeIssue> & { ok?: boolean; reason?: string };
+  let res = await post();
+  let body = (await safeJson(res)) as IssueResponse | null;
+
+  /*
+   * 403 + __risk__ = 会话风险拦截（设备指纹与登录基准不符），不是"挑战不可用"。
+   * 已登录用户被限频拦到挑战页时，签发请求自身也带 sid，会命中风险钩子；
+   * 不处理就永远拿不到 PoW 载荷，页面卡在 "Challenge issue failed (403)" 死循环。
+   * 这里用后端下发的一次性 token 完成风险验证（与滑块同一端点），再重新签发一次。
+   */
+  if (res.status === 403 && body?.__risk__?.verifyToken) {
+    const passed = await settleSessionRisk(body.__risk__, base, doFetch);
+    if (passed) {
+      res = await post();
+      body = (await safeJson(res)) as IssueResponse | null;
+    }
+  }
+
   if (!res.ok || body?.ok !== true) {
     const err = new Error(body?.reason || `Challenge issue failed (${res.status})`) as ChallengeError;
     err.code = body?.reason;
