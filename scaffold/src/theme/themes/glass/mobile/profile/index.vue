@@ -82,6 +82,68 @@ const completion = computed(() => {
   return Math.round((checks.filter(Boolean).length / checks.length) * 100);
 });
 
+/* ── 封面背景图（照参考图右上角「更换封面」）───────────────────────
+   后端 profile 没有 cover 字段，也不新增接口：选图后本地压成封面尺寸的
+   JPEG data URL 存 localStorage（按账号隔离，跟 mauth:* 偏好同一套）。
+   🔴 不复用 uploadAvatar —— 那条接口走 /session/avatar，会把用户头像一起换掉。
+   代价是只在本机保持，换设备不跟着走；等后端有 cover 字段再迁。 */
+const coverKey = computed(() => `mauth:profile-cover:${userName || 'me'}`);
+const coverUrl = ref(localStorage.getItem(coverKey.value) || '');
+const coverInput = ref<HTMLInputElement | null>(null);
+const coverBusy = ref(false);
+const coverError = ref('');
+
+/** 本地压成封面尺寸 data URL：控制体积，避免 localStorage 配额爆掉 */
+function fileToCoverDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      try {
+        const scale = Math.min(1, 900 / img.naturalWidth);
+        const width = Math.max(1, Math.round(img.naturalWidth * scale));
+        const height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error(t('当前浏览器不支持图片处理'));
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error(t('图片读取失败')));
+    };
+    img.src = objectUrl;
+  });
+}
+
+async function onCoverPick(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  coverError.value = '';
+  coverBusy.value = true;
+  try {
+    const dataUrl = await fileToCoverDataUrl(file);
+    coverUrl.value = dataUrl;
+    try {
+      localStorage.setItem(coverKey.value, dataUrl);
+    } catch {
+      coverError.value = t('本机空间不足，本次更换刷新后不保留');
+    }
+  } catch (err) {
+    coverError.value = err instanceof Error ? err.message : t('更换失败');
+  } finally {
+    coverBusy.value = false;
+  }
+}
 /** 通顶返回：有历史退一步，没有则回「我」页 */
 function goBack(): void {
   if (window.history.length > 1) router.back();
@@ -99,15 +161,35 @@ function onAvatarChanged(url: string): void {
 <template>
   <div class="pf">
     <!-- ══ 封面（通顶：直接顶到状态栏，返回键悬浮其上） ═════════════════ -->
-    <header class="pf-cover">
+    <header class="pf-cover" :class="{ 'pf-cover--has-img': coverUrl }">
+      <img v-if="coverUrl" class="pf-cover__img" :src="coverUrl" alt="" />
       <span class="pf-cover__glow" aria-hidden="true"></span>
       <span class="pf-cover__grid" aria-hidden="true"></span>
       <!-- 悬浮返回键：替代被隐藏的全局顶栏（照参考图圆形半透明按钮） -->
       <button class="pf-cover__back" type="button" :aria-label="t('返回上一页')" @click="goBack">
         <ChevronLeft :size="22" :stroke-width="2" />
       </button>
-      <small v-if="avatarError" class="pf-cover__err">{{ avatarError }}</small>
+      <!-- 更换封面：照参考图右上角胶囊按钮 -->
+      <button
+        class="pf-cover__change"
+        type="button"
+        :disabled="coverBusy"
+        @click="coverInput?.click()"
+      >
+        <Camera :size="15" :stroke-width="2" />
+        {{ coverBusy ? t('上传中…') : t('更换封面') }}
+      </button>
+      <small v-if="coverError || avatarError" class="pf-cover__err">{{ coverError || avatarError }}</small>
     </header>
+
+    <!-- 封面图文件选择框（隐藏） -->
+    <input
+      ref="coverInput"
+      class="pf-file"
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      @change="onCoverPick"
+    />
 
     <!-- ══ 居中大头像 + 资料完成度 ═════════════════════════════════════ -->
     <div class="pf-profile">
@@ -353,9 +435,62 @@ function onAvatarChanged(url: string): void {
   position: absolute;
   right: 12px;
   bottom: 10px;
+  z-index: 1;
   margin: 0;
   color: var(--mauth-danger);
   font-size: 11px;
+}
+
+/* ── 更换封面后：用户图铺满，收掉默认光斑/网格，底部压渐变衔接头像 ── */
+.pf-cover__img {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pf-cover--has-img .pf-cover__glow,
+.pf-cover--has-img .pf-cover__grid {
+  opacity: 0;
+}
+.pf-cover--has-img::after {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 34%;
+  background: linear-gradient(to top, var(--mauth-bg), transparent);
+  content: '';
+  pointer-events: none;
+}
+
+/* 更换封面：右上角半透明胶囊（与返回键同款材质，深浅主题自适应） */
+.pf-cover__change {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 14px;
+  z-index: calc(var(--gl-z-nav, 40) - 3);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--gl-pill, 999px);
+  background: color-mix(in srgb, var(--mauth-plate-bg) 42%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--mauth-plate-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+}
+.pf-cover__change:disabled {
+  opacity: .6;
+  cursor: default;
+}
+.pf-cover__change:active {
+  opacity: .75;
 }
 
 /* ══ 居中大头像 + 完成度（头像在封面外，负 margin 悬浮，不被裁切） ══ */
