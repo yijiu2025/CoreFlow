@@ -22,6 +22,8 @@ import { useRouter } from 'vue-router';
 import { Camera, Check, ChevronLeft, ChevronRight } from 'lucide-vue-next';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '@/stores/auth';
+import { useMessagesStore } from '@/stores/messages';
+import { useConfirmStore } from '@/stores/confirm';
 import AccountHelpSheet from '@/components/business/AccountHelpSheet.vue';
 import type { ProfileViewContext } from '@/theme/views/profile';
 
@@ -135,6 +137,20 @@ function goBack(): void {
 
 /** 账号帮助中心：半屏 sheet（照参考图） */
 const helpOpen = ref(false);
+/** 退出登录：确认后清会话并回登录页 */
+const confirmStore = useConfirmStore();
+async function signOut(): Promise<void> {
+  const ok = await confirmStore.ask({
+    title: t('退出登录'),
+    message: '确认退出当前账号？退出后需要用账号重新登录。',
+    confirmText: t('退出登录'),
+    danger: true
+  });
+  if (!ok) return;
+  await auth.logout();
+  useMessagesStore().reset();
+  router.replace('/login');
+}
 </script>
 
 <template>
@@ -279,6 +295,7 @@ const helpOpen = ref(false);
       </div>
     </section>
 
+    <button class="pf-logout" type="button" @click="signOut">{{ t('退出登录') }}</button>
     <AccountHelpSheet v-model:open="helpOpen" />
   </div>
 </template>
@@ -622,6 +639,24 @@ const helpOpen = ref(false);
 .pf-account__row svg {
   flex: none;
   color: var(--mauth-text-faint);
+}
+
+/* ── 退出登录（照参考图底部灰色胶囊） ─────────────────────────── */
+.pf-logout {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: var(--gl-r-md, 16px);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+}
+.pf-logout:active {
+  opacity: .75;
 }
 
 .pf-file {
