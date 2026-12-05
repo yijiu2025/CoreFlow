@@ -937,6 +937,32 @@ class LogDao {
   }
 
   /**
+   * 批量取用户**最近一次登录时间**（用户列表「在线状态」列用）
+   *
+   * 与 `recentLogins` 同源（session_logs 的 LOGIN/LOGIN_SUCCESS），按 user_id 分组
+   * 一次 IN 查询，不做 N+1；没有登录记录的用户不会出现在结果 Map 里。
+   *
+   * @param {Array<number|string>} userIds 用户 id
+   * @returns {Promise<Map<number, string|null>>} uid → 最近登录时间
+   */
+  async lastLoginTimesByUsers(userIds) {
+    const ids = [...new Set((userIds ?? []).map(Number).filter(n => n > 0))];
+    if (ids.length === 0) return new Map();
+    const SessionLog = getModel('SessionLog');
+    const { Op, fn, col } = SessionLog.sequelize.Sequelize;
+    const rows = await SessionLog.findAll({
+      attributes: ['user_id', [fn('MAX', col('created_at')), 'last_at']],
+      where: {
+        user_id: { [Op.in]: ids },
+        event: { [Op.in]: ['LOGIN', 'LOGIN_SUCCESS'] }
+      },
+      group: ['user_id'],
+      raw: true
+    });
+    return new Map(rows.map(r => [Number(r.user_id), r.last_at ?? null]));
+  }
+
+  /**
    * 最近登录记录（工作台用）
    *
    * @param {number} [limit=5] 条数

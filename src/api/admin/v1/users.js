@@ -46,6 +46,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import { ADMIN_PERMISSIONS } from '../../../app/admin/permission/index.js';
 import userDao from '../../../app/admin/dao/user.dao.js';
+import logDao from '../../../app/admin/dao/log.dao.js';
 import roleDao from '../../../app/admin/dao/role.dao.js';
 import deptDao from '../../../app/admin/dao/dept.dao.js';
 import grantDao from '../../../app/admin/dao/grant.dao.js';
@@ -268,7 +269,9 @@ async function registerUserRoutes(fastify) {
        * 在线筛选：从 Redis 有效会话取 uid，分页前落到 where.id 与其它条件取交集。
        * Redis 不可用时返回空列表，比静默返回全量更诚实（卡片会回落日志口径）。
        */
-      const onlineIds = online ? ((await listOnlineUserIds()) ?? []) : null;
+      const onlineUidList = await listOnlineUserIds();
+      const onlineSet = new Set((onlineUidList ?? []).map(String));
+      const onlineIds = online ? (onlineUidList ?? []) : null;
       const actor = await getActorScope(actorId);
       const dataScope = { ...(await resolveDataScope(actorId)), actorId };
       const actorRank = actor.isSuper ? null : actor.maxRank;
@@ -294,8 +297,18 @@ async function registerUserRoutes(fastify) {
        * "这个人已经被发起删除、还有几天到期" —— 否则管理员会以为没删成功又点一次。
        * 一次 IN 查询，不做 N+1（见 pendingByUsers）。
        */
-      const pending = await userDangerService.pendingByUsers(rows.map(row => row.id));
-      const withDeletion = rows.map(row => ({ ...row, deletion: pending.get(Number(row.id)) || null }));
+      const userIds = rows.map(row => Number(row.id));
+      const [pending, lastLogin] = await Promise.all([
+        userDangerService.pendingByUsers(userIds),
+        logDao.lastLoginTimesByUsers(userIds)
+      ]);
+      const withDeletion = rows.map(row => ({
+        ...row,
+        deletion: pending.get(Number(row.id)) || null,
+        // 🔴 与看板同源：Redis 有效会话算在线；否则回落最近登录时间，前端显示「N 天前」
+        online: onlineSet.has(String(row.id)),
+        lastActiveAt: lastLogin.get(Number(row.id)) ?? null
+      }));
       return reply.result.success('获取成功', { rows: withDeletion, total, pageNum, pageSize });
     })
   });
@@ -666,7 +679,9 @@ async function registerUserRoutes(fastify) {
         online = false
       } = request.query;
       const actor = await getActorScope(request.state.user?.userId);
-      const onlineIds = online ? ((await listOnlineUserIds()) ?? []) : null;
+      const onlineUidList = await listOnlineUserIds();
+      const onlineSet = new Set((onlineUidList ?? []).map(String));
+      const onlineIds = online ? (onlineUidList ?? []) : null;
       // 导出与列表同一口径：给应用管理员导全表等于把别家应用的用户名单往外带
       const { rows } = await userDao.page({
         pageNum: 1,
@@ -685,7 +700,15 @@ async function registerUserRoutes(fastify) {
         noRole,
         onlineIds
       });
-      const header = ['ID', '账号', '邮箱', '部门', '角色', '岗位', '状态', '创建时间'];
+      const lastLogin = await logDao.lastLoginTimesByUsers(rows.map(row => Number(row.id)));
+      const onlineLabel = uid => {
+        if (onlineSet.has(String(uid))) return '在线';
+        const at = lastLogin.get(Number(uid));
+        if (!at) return '从未登录';
+        const d = new Date(at);
+        return Number.isNaN(d.getTime()) ? '—' : d.toISOString().slice(0, 10);
+      };
+      const header = ['ID', '账号', '邮箱', '部门', '角色', '岗位', '状态', '在线状态', '创建时间'];
       const lines = rows.map(r =>
         [
           r.id,
@@ -695,6 +718,7 @@ async function registerUserRoutes(fastify) {
           r.role_names,
           r.post_names,
           r.status === 1 ? '正常' : r.status === 0 ? '冻结' : '注销',
+          onlineLabel(r.id),
           r.created_at
         ]
           .map(csvCell)

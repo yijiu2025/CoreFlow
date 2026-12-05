@@ -358,6 +358,10 @@ export interface UserRow {
   /** 岗位 ID 逗号串（同上） */
   post_ids: string | null;
   created_at: string;
+  /** 当前是否有有效会话（Redis user_sessions + session:<sid>），与看板在线数同源 */
+  online?: boolean;
+  /** 最近一次登录时间；无登录记录为 null，前端显示「从未登录」 */
+  lastActiveAt?: string | null;
   /**
    * 人员职级（0-99）
    *

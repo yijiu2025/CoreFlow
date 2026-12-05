@@ -54,6 +54,24 @@ const activeFilterCount = computed(() => {
   if (filterMode.value === 'dept' && query.deptId !== null) n++;
   return n;
 });
+
+/**
+ * 在线状态列的相对时间：无有效会话时回落到最近登录时间。
+ * 与工作台 ago() 同口径（刚刚 / N 分钟前 / N 小时前 / N 天前），
+ * 版式层不 import 业务视图，所以独立一份。
+ */
+function lastSeen(iso: string | null | undefined): string {
+  if (!iso) return t('从未登录');
+  const time = new Date(iso).getTime();
+  if (Number.isNaN(time)) return '—';
+  const diff = Date.now() - time;
+  if (diff < 60000) return t('刚刚');
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 60) return `${minutes} ${t('分钟前')}`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ${t('小时前')}`;
+  return `${Math.floor(hours / 24)} ${t('天前')}`;
+}
 </script>
 
 <template>
@@ -371,6 +389,7 @@ const activeFilterCount = computed(() => {
                 <col style="width: 110px" />
                 <col style="width: 70px" />
                 <col style="width: 58px" />
+                <col style="width: 96px" />
                 <col style="width: 168px" />
               </colgroup>
               <thead>
@@ -392,6 +411,7 @@ const activeFilterCount = computed(() => {
                   <th>{{ t('角色') }}</th>
                   <th>{{ t('岗位') }}</th>
                   <th>{{ t('状态') }}</th>
+                  <th>{{ t('在线状态') }}</th>
                   <th class="col-actions">{{ t('操作') }}</th>
                 </tr>
               </thead>
@@ -439,6 +459,14 @@ const activeFilterCount = computed(() => {
                     <span v-else-if="row.status === -2" class="tag tag--warn">待注销</span>
                     <span v-else class="tag" :class="row.status === 1 ? 'tag--ok' : 'tag--off'">
                       {{ row.status === 1 ? '正常' : row.status === 0 ? '冻结' : '注销' }}
+                    </span>
+                  </td>
+                  <td>
+                    <span v-if="row.online" class="on-dot on-dot--live">
+                      <i class="on-dot__bulb" aria-hidden="true" />{{ t('在线') }}
+                    </span>
+                    <span v-else class="on-dot" :title="row.lastActiveAt || t('从未登录')">
+                      {{ lastSeen(row.lastActiveAt) }}
                     </span>
                   </td>
                   <td class="col-actions" @click.stop>
@@ -538,7 +566,11 @@ const activeFilterCount = computed(() => {
               </span>
               <span class="m-user__main">
                 <span class="m-user__name">{{ row.username }}</span>
-                <span class="m-user__meta">{{ row.email || row.uid }}</span>
+                <span class="m-user__meta">
+                  <span class="m-user__addr">{{ row.email || row.uid }}</span>
+                  <em v-if="row.online" class="m-user__live">{{ t('在线') }}</em>
+                  <em v-else class="m-user__away">{{ lastSeen(row.lastActiveAt) }}</em>
+                </span>
               </span>
               <span :class="['m-user__state', row.status === 1 ? 'is-on' : 'is-off']">
                 {{ row.status === 1 ? '正常' : '冻结' }}
@@ -609,6 +641,43 @@ const activeFilterCount = computed(() => {
 </template>
 
 <style scoped>
+/* 在线状态列：绿点 + 在线 / 灰字 + 相对时间，与看板在线口径同源 */
+.on-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.on-dot--live {
+  color: var(--mauth-tag-ok-ink, var(--mauth-success));
+}
+
+.on-dot__bulb {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--mauth-success);
+}
+
+.m-user__live,
+.m-user__away {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 11px;
+}
+
+.m-user__live {
+  color: var(--mauth-tag-ok-ink, var(--mauth-success));
+}
+
+.m-user__away {
+  color: var(--mauth-text-soft);
+}
+
 /* 合并后的搜索框（账号 / 邮箱 / 设备码）：比原来两个框省约 200px，一行更从容 */
 .user-search {
   width: 260px;
@@ -900,12 +969,20 @@ const activeFilterCount = computed(() => {
 }
 
 .m-user__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   overflow: hidden;
   font-size: 12px;
   color: var(--mauth-text-faint);
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.m-user__addr {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 状态只留一个点 + 两个字：正常＝灰字绿点（不抢注意力），冻结＝红字红点 */
