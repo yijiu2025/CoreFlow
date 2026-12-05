@@ -2038,6 +2038,146 @@ watch(
   .drawer__body {
     padding-bottom: calc(120px + env(safe-area-inset-bottom));
   }
+
+  /* 手机端视觉收敛：页签分段 / 记录时间线 / 设备行
+     pocket 主题用更高特异性的 .wx[data-page='system-user-detail'] .drawer--page .tabbar
+     覆盖，保留微信下划线页签 */
+
+  /* 页签：5 个等宽分段，不再横滑（原来「记录」被裁在屏幕外，用户不知道还有第五页） */
+  .tabbar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--mauth-border);
+    border-radius: var(--mauth-radius-md);
+    background: var(--mauth-surface-2);
+    overflow: visible;
+  }
+
+  .tabbar .tab {
+    min-width: 0;
+    padding: 0 2px;
+    gap: 3px;
+    justify-content: center;
+    border-color: transparent;
+    border-radius: var(--mauth-radius-sm);
+    background: transparent;
+    font-size: 11.5px;
+    box-shadow: none;
+  }
+
+  .tabbar .tab :deep(svg) {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+
+  /* 选中态：iOS 分段控件的「凸起白片」——不靠高饱和主色抢注意力 */
+  .tabbar .tab.is-on,
+  .tabbar .tab.is-on:hover {
+    border-color: transparent;
+    background: var(--mauth-surface);
+    color: var(--mauth-text);
+    font-weight: 650;
+    box-shadow: var(--e1);
+  }
+
+  /* 身份区：去掉装饰性渐变，回到分组卡片的克制表达；数字仍是主角 */
+  .profile-hero {
+    background: var(--mauth-surface);
+  }
+
+  /* 记录卡：表格单元格的右对齐还原成时间线——时间做眉题、事件做正文、来源做脚注 */
+  .flat-list .table tbody tr {
+    padding: 12px 14px;
+  }
+
+  .flat-list .table tbody td:not([colspan]) {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    text-align: left;
+  }
+
+  .flat-list .table tbody td:first-child:not([colspan]) {
+    padding: 0 0 7px;
+    color: var(--mauth-text-faint);
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  .flat-list .event-cell__main {
+    color: var(--mauth-text);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  /* 应用名从「贴着事件的一行小字」改成胶囊标签，扫读时不再像副标题 */
+  .flat-list .event-cell__app {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border-radius: var(--mauth-radius-xs);
+    background: var(--mauth-surface-2);
+    color: var(--mauth-text-soft);
+    font-size: 10.5px;
+  }
+
+  .flat-list .table tbody td.source-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px 10px;
+    margin-top: 9px;
+  }
+
+  /* 这类无表头表格没有 data-label，全局 ::before 是空内容却仍占 flex 间距 */
+  .flat-list .table tbody td.source-cell::before {
+    content: none;
+  }
+
+  .flat-list .source-cell__ip,
+  .flat-list .source-cell__device {
+    display: inline;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .flat-list .source-cell__device::before {
+    content: '·';
+    margin-right: 6px;
+    color: var(--mauth-text-faint);
+  }
+
+  /* 空态卡不必占半屏：与「时间线卡」同一节奏即可 */
+  .flat-list .profile-empty--sm {
+    padding: 14px 8px;
+  }
+
+  /* 设备行：设备码显式可收缩，状态标签钉右，不再把标签挤到第二行 */
+  .dev__head {
+    gap: 6px 8px;
+  }
+
+  .dev__head > .tag {
+    flex: none;
+    margin-left: auto;
+  }
+
+  .dev__code {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .dev__meta {
+    gap: 4px 10px;
+  }
+
+  .dev__ua {
+    max-width: 120px;
+  }
 }
 
 .tab {
@@ -2775,4 +2915,5 @@ li:last-child .feed__item {
     align-items: start;
   }
 }
+
 </style>
