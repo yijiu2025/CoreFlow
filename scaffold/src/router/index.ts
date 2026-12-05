@@ -212,6 +212,13 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '个人资料' }
       },
       {
+        // 登录设备管理：独立页，照参考图大标题 + 行式列表；不挂权限码（只看自己的设备）
+        path: 'settings/devices',
+        name: 'settings-devices',
+        component: () => import('@/views/settings/Devices.vue'),
+        meta: { title: '登录设备管理' }
+      },
+      {
         // 外观与主题：三档配置（背景 / 颜色 / 版式）。不挂权限码 —— 人人可改自己的外观
         path: 'settings/theme',
         name: 'settings-theme',

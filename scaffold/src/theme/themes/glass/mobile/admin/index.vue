@@ -48,8 +48,8 @@ const pageKey = computed(() => {
   return route.path.replace(/^\/+/, '').replace(/\//g, '-') || 'root';
 });
 
-/** 通顶沉浸页：个人资料页照抖音参考图，封面直接顶到状态栏，不渲染全局顶栏 */
-const immersive = computed(() => route.path === '/settings/profile');
+/** 通顶沉浸页：个人资料页照抖音参考图封面顶到状态栏；设备页自绘大标题+返回键 */
+const immersive = computed(() => ['/settings/profile', '/settings/devices'].includes(route.path));
 
 /** 给 body 打本包标记（Teleport 到 body 的浮层需要） */
 onMounted(() => document.body.setAttribute('data-glass', '1'));

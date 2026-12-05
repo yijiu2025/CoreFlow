@@ -17,12 +17,11 @@
  * @author yijiu2025
  * @since 2026-12-05
  */
-import { computed, nextTick, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { Camera, Check, ChevronLeft, ChevronRight, MonitorSmartphone } from 'lucide-vue-next';
+import { Camera, Check, ChevronLeft, ChevronRight } from 'lucide-vue-next';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '@/stores/auth';
-import AvatarEditor from '@/components/business/AvatarEditor.vue';
 import AccountHelpSheet from '@/components/business/AccountHelpSheet.vue';
 import type { ProfileViewContext } from '@/theme/views/profile';
 
@@ -48,24 +47,8 @@ const {
   fileInput,
   uploading,
   avatarError,
-  devices,
-  devicesLoading,
-  devicesError,
-  deviceNotice,
-  kicking,
-  kickingAll,
-  showRevoked,
-  pruning,
   activeDevices,
-  revokedDevices,
-  visibleDevices,
-  onPickAvatar,
-  isRevoked,
-  deviceKind,
-  when,
-  kickDevice,
-  kickOthers,
-  pruneRevoked
+  onPickAvatar
 } = props.ctx;
 
 /** 头像首字母兜底（裂图 / 未设置时用） */
@@ -150,25 +133,8 @@ function goBack(): void {
   else router.push('/me');
 }
 
-/** 点头像打开全屏编辑页（与「我」页共用同一组件） */
-const avatarEditorOpen = ref(false);
-/** 「我的账号」里的设备管理入口：点开在本页展开设备列表（照参考图3） */
-const devicesOpen = ref(false);
 /** 账号帮助中心：半屏 sheet（照参考图） */
 const helpOpen = ref(false);
-function toggleDevices(): void {
-  devicesOpen.value = !devicesOpen.value;
-  // 展开区在页面下方，不滚过去用户会以为"点不动"
-  if (devicesOpen.value) {
-    void nextTick(() => {
-      document.querySelector('.pf-devices')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  }
-}
-function onAvatarChanged(url: string): void {
-  avatar.value = url;
-  avatarBroken.value = false;
-}
 </script>
 
 <template>
@@ -211,7 +177,7 @@ function onAvatarChanged(url: string): void {
         type="button"
         :disabled="uploading"
         :aria-label="t('更换头像')"
-        @click="avatarEditorOpen = true"
+        @click="fileInput?.click()"
       >
         <img v-if="avatar && !avatarBroken" :src="avatar" alt="" @error="avatarBroken = true" />
         <span v-else>{{ initial() }}</span>
@@ -305,83 +271,14 @@ function onAvatarChanged(url: string): void {
           <small>{{ t('找回账号密码') }}</small>
           <ChevronRight :size="16" />
         </button>
-        <button class="pf-account__row" type="button" @click="toggleDevices">
+        <router-link class="pf-account__row" to="/settings/devices">
           <b>{{ t('登录设备管理') }}</b>
           <small>{{ activeDevices.length }}</small>
           <ChevronRight :size="16" />
-        </button>
+        </router-link>
       </div>
     </section>
 
-    <!-- ══ 登录设备管理（点入口行展开，照参考图3 行式列表） ═══════════ -->
-    <section v-if="devicesOpen" class="pf-devices">
-      <header class="pf-group__head">
-        <span>{{ t('登录设备管理') }}</span>
-        <small class="pf-group__count">{{ activeDevices.length }} {{ t('台在线') }}</small>
-      </header>
-
-      <div class="pf-card">
-        <div v-if="devicesLoading && devices.length === 0" class="pf-empty">{{ t('设备列表加载中…') }}</div>
-        <p v-else-if="devicesError" class="pf-empty pf-empty--err">{{ devicesError }}</p>
-        <p v-else-if="!devices.length" class="pf-empty">{{ t('还没有任何设备会话记录。') }}</p>
-        <p v-else-if="!visibleDevices.length" class="pf-empty">
-          {{ t('当前没有在线设备。') }}{{ revokedDevices.length ? t('可展开查看已下线记录。') : '' }}
-        </p>
-
-        <ul v-if="visibleDevices.length" class="pf-dev-list">
-          <li v-for="row in visibleDevices" :key="row.id" class="pf-dev" :class="{ 'pf-dev--current': row.isCurrent }">
-            <span class="pf-dev__ico"><MonitorSmartphone :size="19" :stroke-width="1.9" /></span>
-            <span class="pf-dev__body">
-              <b>{{ deviceKind(row) }}</b>
-              <small>
-                <span v-if="row.isCurrent" class="pf-dev__dot"></span>
-                {{ row.isCurrent ? t('当前设备') : when(row.lastActive) }}
-              </small>
-            </span>
-            <button
-              v-if="!isRevoked(row)"
-              class="pf-dev__action"
-              type="button"
-              :disabled="kicking !== null"
-              :title="row.isCurrent ? t('当前设备：下线会立即退出登录') : ''"
-              @click="kickDevice(row)"
-            >
-              {{ kicking === row.id ? t('处理中…') : row.isCurrent ? t('退出本机') : t('下线') }}
-            </button>
-            <ChevronRight v-else class="pf-dev__chev" :size="16" />
-          </li>
-        </ul>
-      </div>
-
-      <div v-if="revokedDevices.length" class="pf-devices__links">
-        <button class="pf-devices__link" type="button" @click="showRevoked = !showRevoked">
-          {{ showRevoked ? t('只看在线设备') : t('显示已下线记录') }}（{{ revokedDevices.length }}）
-        </button>
-        <button class="pf-devices__link" type="button" :disabled="pruning" @click="pruneRevoked">
-          {{ pruning ? t('清理中…') : t('清理记录') }}
-        </button>
-      </div>
-
-      <button
-        class="pf-devices__kick-all"
-        type="button"
-        :disabled="kickingAll || devicesLoading"
-        @click="kickOthers"
-      >
-        {{ kickingAll ? t('处理中…') : t('退出其他所有设备') }}
-      </button>
-
-      <p v-if="deviceNotice" class="pf-notice">{{ deviceNotice }}</p>
-    </section>
-
-    <!-- 全屏头像编辑页：点头像打开，改完同步 auth.me.profile，本页头像即时更新 -->
-    <AvatarEditor
-      v-model:open="avatarEditorOpen"
-      :avatar="avatar || ''"
-      :initial="initial()"
-      :nickname="nickname || ''"
-      @changed="onAvatarChanged"
-    />
     <AccountHelpSheet v-model:open="helpOpen" />
   </div>
 </template>
@@ -401,7 +298,7 @@ function onAvatarChanged(url: string): void {
   position: relative;
   /* 通顶：顶栏已隐藏、.gl-body padding 归零，封面直接顶到状态栏；
      padding-top 吃安全区，让刘海机的内容不被状态栏压住。 */
-  height: calc(230px + env(safe-area-inset-top, 0px));
+  height: calc(163px + env(safe-area-inset-top, 0px));
   /* 抵消 .pf 的左右 14px padding，让封面通栏（top 不抵消：本来就顶到状态栏）。 */
   margin: 0 -14px;
   padding-top: env(safe-area-inset-top, 0px);
@@ -725,140 +622,6 @@ function onAvatarChanged(url: string): void {
 .pf-account__row svg {
   flex: none;
   color: var(--mauth-text-faint);
-}
-
-/* ── 登录设备管理（照参考图：分组标题 + 白底行式列表） ─────────── */
-.pf-devices {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.pf-empty {
-  margin: 0;
-  padding: 16px;
-  color: var(--mauth-text-faint);
-  font-size: 12px;
-  line-height: 1.6;
-}
-.pf-empty--err {
-  color: var(--mauth-danger);
-}
-.pf-dev-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.pf-dev {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 72px;
-  padding: 12px 16px;
-}
-.pf-dev + .pf-dev {
-  border-top: 1px solid var(--mauth-border);
-}
-.pf-dev__ico {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--gl-r-sm, 10px);
-  background: var(--mauth-surface-2);
-  color: var(--mauth-text-soft);
-}
-.pf-dev--current .pf-dev__ico {
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
-}
-.pf-dev__body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.pf-dev__body b {
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pf-dev__body small {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--mauth-text-faint);
-  font-size: 11.5px;
-}
-.pf-dev__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--mauth-success);
-}
-.pf-dev__action {
-  flex: none;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--gl-pill, 999px);
-  background: var(--mauth-surface);
-  color: var(--mauth-text-soft);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11.5px;
-}
-.pf-dev__action:disabled {
-  opacity: .5;
-}
-.pf-dev__chev {
-  flex: none;
-  color: var(--mauth-text-faint);
-}
-.pf-devices__links {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 4px;
-}
-.pf-devices__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--mauth-text-soft);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-}
-.pf-devices__link:disabled {
-  opacity: .5;
-}
-.pf-devices__kick-all {
-  min-height: 44px;
-  border: 0;
-  border-radius: var(--gl-r-md, 16px);
-  background: var(--mauth-surface-2);
-  color: var(--mauth-text-soft);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 550;
-}
-.pf-devices__kick-all:disabled {
-  opacity: .5;
-}
-.pf-notice {
-  margin: 0;
-  padding: 9px 11px;
-  border-radius: var(--gl-r-sm, 10px);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
-  font-size: 11.5px;
-  line-height: 1.5;
 }
 
 .pf-file {
