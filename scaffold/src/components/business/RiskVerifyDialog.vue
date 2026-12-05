@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 风险拦截人机验证弹窗
  *
@@ -28,16 +31,16 @@ const emit = defineEmits<{ (e: 'success'): void; (e: 'close'): void }>();
 
 /** 风险原因 → 人话（后端给的是机器码，不该直接展示给用户） */
 const REASON_TEXT: Record<string, string> = {
-  fingerprint_changed: '设备环境发生变化',
-  device_id_missing: '设备标识丢失',
-  device_id_changed: '设备标识发生变化',
-  ip_changed: '网络环境发生变化',
-  no_baseline: '缺少历史环境记录'
+  fingerprint_changed: t('设备环境发生变化'),
+  device_id_missing: t('设备标识丢失'),
+  device_id_changed: t('设备标识发生变化'),
+  ip_changed: t('网络环境发生变化'),
+  no_baseline: t('缺少历史环境记录')
 };
 
 const reasonText = computed(() => {
   const list = (props.payload.reasons || []).map(r => REASON_TEXT[r] || r);
-  return list.length > 0 ? list.join('、') : '当前环境与登录时不一致';
+  return list.length > 0 ? list.join('、') : t('当前环境与登录时不一致');
 });
 
 const trackRef = ref<HTMLElement | null>(null);
@@ -150,7 +153,7 @@ async function submit(): Promise<void> {
     done.value = true;
     verifyTimer = setTimeout(() => emit('success'), 420);
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '验证失败，请重试';
+    errorMessage.value = err instanceof Error ? err.message : t('验证失败，请重试');
     offset.value = 0;
   } finally {
     verifying.value = false;
@@ -181,13 +184,12 @@ onUnmounted(() => {
     <div class="modal modal--xs risk-modal">
       <div class="modal__head">
         <span class="risk-icon" aria-hidden="true"><ShieldAlert :size="16" /></span>
-        <span id="risk-title" class="modal__title">安全验证</span>
+        <span id="risk-title" class="modal__title">{{ t('安全验证') }}</span>
       </div>
 
       <div class="modal__body risk-body">
         <p class="risk-reason">
-          {{ reasonText }}。为确认是你本人操作，请完成下方验证。
-        </p>
+          {{ reasonText }}{{ t('。为确认是你本人操作，请完成下方验证。') }}</p>
 
         <div
           ref="trackRef"
@@ -197,17 +199,17 @@ onUnmounted(() => {
           <span class="risk-track__fill" :style="{ width: `${offset + 44}px` }" aria-hidden="true"></span>
           <span class="risk-track__hint" :style="{ opacity: String(1 - progress) }">
             <Loader2 v-if="verifying" class="risk-spin" :size="13" />
-            {{ done ? '验证通过' : verifying ? '验证中…' : '向右滑动完成验证' }}
+            {{ done ? t('验证通过') : verifying ? t('验证中…') : t('向右滑动完成验证') }}
           </span>
           <button
             type="button"
             class="risk-thumb"
             role="slider"
-            :aria-label="'向右滑动完成验证'"
+            :aria-label="t('向右滑动完成验证')"
             aria-valuemin="0"
             :aria-valuemax="maxOffset"
             :aria-valuenow="Math.round(offset)"
-            :aria-valuetext="done ? '验证通过' : verifying ? '验证中' : '未验证'"
+            :aria-valuetext="done ? t('验证通过') : verifying ? t('验证中') : t('未验证')"
             :style="{ transform: `translateX(${offset}px)` }"
             @pointerdown="onPointerDown"
             @keydown="onKeydown"
@@ -219,12 +221,12 @@ onUnmounted(() => {
         </div>
 
         <p v-if="errorMessage" class="risk-error" role="alert">{{ errorMessage }}</p>
-        <p class="risk-hint">验证通过后 30 分钟内免验，同时把当前设备环境登记为新的基准。</p>
+        <p class="risk-hint">{{ t('验证通过后 30 分钟内免验，同时把当前设备环境登记为新的基准。') }}</p>
       </div>
 
       <div class="modal__foot">
         <button class="btn btn--ghost btn--sm" type="button" :disabled="verifying" @click="emit('close')">
-          取消
+          {{ t('取消') }}
         </button>
       </div>
     </div>

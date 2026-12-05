@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 应用接口开关
  *
@@ -197,7 +200,7 @@ function permissionKinds(group: AppApiGroup): number {
  */
 function blockedTitle(node: AppApiNode): string {
   if (!node.blockedBy) return '';
-  return node.blockedBy === 'system' ? '所属系统的总开关已关闭，先开启系统' : '所属模块的开关已关闭，先开启模块';
+  return node.blockedBy === 'system' ? t('所属系统的总开关已关闭，先开启系统') : t('所属模块的开关已关闭，先开启模块');
 }
 
 /**
@@ -333,7 +336,7 @@ async function load(): Promise<void> {
     systems.value = res.systems;
     expanded.value = new Set(res.systems.map(s => s.key));
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -352,7 +355,7 @@ async function doToggle(systemKey: string, groupKey?: string, apiKey?: string): 
   try {
     const res = await toggleAppApi(props.appId, { systemKey, groupKey, apiKey });
     applyEnabled(systemKey, groupKey, apiKey, res.enabled);
-    toast.push(res.enabled ? '已开启' : '已关闭');
+    toast.push(res.enabled ? t('已开启') : t('已关闭'));
     emit('changed');
   } catch (err) {
     const e = err as { code?: number; message?: string };
@@ -421,7 +424,7 @@ async function confirmStepUp(): Promise<void> {
       stepupToken: ticket
     });
     applyEnabled(ctx.systemKey, ctx.groupKey, ctx.apiKey, res.enabled);
-    toast.push(res.enabled ? '已开启' : '已关闭');
+    toast.push(res.enabled ? t('已开启') : t('已关闭'));
     stepup.value = null;
     emit('changed');
   } catch (err) {
@@ -533,7 +536,7 @@ function openEdit(system: AppApiSystem, group?: AppApiGroup, api?: AppApiNode): 
     scopeCount: scopeApis.length,
     name: String(node.name || node.key),
     path: String(api ? api.key : group ? group.key : system.prefix || system.key),
-    perm: level === 'api' ? String(api?.requirePermission || '—') : level === 'group' ? '模块级' : '系统级（整域）',
+    perm: level === 'api' ? String(api?.requirePermission || '—') : level === 'group' ? t('模块级') : t('系统级（整域）'),
     initial: JSON.stringify({
       description: String(node.description || ''),
       requireLogin: Boolean(node.requireLogin),
@@ -728,7 +731,7 @@ async function togglePolicy(): Promise<void> {
   try {
     const res = await setAppSwitchPolicy(next);
     policy.value = { ...policy.value, requireStepUp: res.requireStepUp };
-    toast.push(res.requireStepUp ? '已开启二次验证' : '已关闭二次验证（仅超管可改）');
+    toast.push(res.requireStepUp ? t('已开启二次验证') : t('已关闭二次验证（仅超管可改）'));
     emit('changed');
   } catch (err) {
     toast.pushError(err, '调整失败');
@@ -782,14 +785,14 @@ onBeforeUnmount(() => {
       <!-- 整页形态的标题与说明由页面外壳给（`AppApis.vue`），这里只保留抽屉形态的 -->
       <header v-if="mode === 'drawer'" class="api-panel__head">
         <div class="api-panel__titles">
-          <h2 class="api-panel__title">接口开关 · {{ appName }}</h2>
-          <p class="api-panel__sub">关闭后该接口直接拒绝请求（403 前置拦截）。变更需二次认证并留审计。</p>
+          <h2 class="api-panel__title">{{ t('接口开关 ·') }}{{ appName }}</h2>
+          <p class="api-panel__sub">{{ t('关闭后该接口直接拒绝请求（403 前置拦截）。变更需二次认证并留审计。') }}</p>
         </div>
         <button
           v-if="mode === 'drawer'"
           class="api-panel__close"
           type="button"
-          aria-label="关闭"
+          :aria-label="t('关闭')"
           @click="emit('close')"
         >
           <X :size="16" />
@@ -800,7 +803,7 @@ onBeforeUnmount(() => {
       <div class="api-panel__tools">
         <label class="api-search">
           <Search :size="14" />
-          <input v-model="keyword" type="search" placeholder="搜索接口名 / 路径 / 权限码" aria-label="搜索接口" />
+          <input v-model="keyword" type="search" :placeholder="t('搜索接口名 / 路径 / 权限码')" :aria-label="t('搜索接口')" />
         </label>
         <button
           class="api-chip"
@@ -809,21 +812,20 @@ onBeforeUnmount(() => {
           :aria-pressed="onlyDisabled"
           @click="onlyDisabled = !onlyDisabled"
         >
-          只看已关闭
+          {{ t('只看已关闭') }}
         </button>
         <span class="api-panel__tools-spacer" />
-        <span v-if="filtering" class="api-panel__match">匹配 {{ matchedCount }} / {{ totalCount }}</span>
+        <span v-if="filtering" class="api-panel__match">{{ t('匹配') }}{{ matchedCount }} / {{ totalCount }}</span>
       </div>
 
       <!-- 关闭前的影响面确认：一次误点会让整块接口 403，而恢复要再来一遍二次验证 -->
       <div v-if="pendingOff" class="api-confirm" role="alert">
-        <span class="api-confirm__text">
-          关闭「{{ pendingOff.label }}」将影响 <b>{{ pendingOff.total }}</b> 个接口<template v-if="pendingOff.writes"
-            >，其中 <b>{{ pendingOff.writes }}</b> 个是写操作</template
+        <span class="api-confirm__text">{{ t('关闭「') }}{{ pendingOff.label }}{{ t('」将影响') }}<b>{{ pendingOff.total }}</b> {{ t('个接口') }}<template v-if="pendingOff.writes"
+            >{{ t('，其中') }} <b>{{ pendingOff.writes }}</b> {{ t('个是写操作') }}</template
           >
         </span>
-        <button class="btn btn--sm" type="button" @click="pendingOff = null">取消</button>
-        <button class="btn btn--primary btn--sm" type="button" @click="confirmOff">确认关闭</button>
+        <button class="btn btn--sm" type="button" @click="pendingOff = null">{{ t('取消') }}</button>
+        <button class="btn btn--primary btn--sm" type="button" @click="confirmOff">{{ t('确认关闭') }}</button>
       </div>
 
       <div class="api-panel__scroll">
@@ -832,10 +834,10 @@ onBeforeUnmount(() => {
         <table class="api-table">
           <thead>
             <tr>
-              <th class="api-table__name">接口</th>
-              <th class="api-table__path">路径</th>
-              <th class="api-table__perm">权限码</th>
-              <th class="api-table__switch">开关</th>
+              <th class="api-table__name">{{ t('接口') }}</th>
+              <th class="api-table__path">{{ t('路径') }}</th>
+              <th class="api-table__perm">{{ t('权限码') }}</th>
+              <th class="api-table__switch">{{ t('开关') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -852,10 +854,10 @@ onBeforeUnmount(() => {
                 </td>
                 <td class="api-table__perm" />
                 <td class="api-table__switch">
-                  <span v-if="system.critical" class="lock" title="保护性接口：关闭后无法登录或无法管理，不允许关闭">
+                  <span v-if="system.critical" class="lock" :title="t('保护性接口：关闭后无法登录或无法管理，不允许关闭')">
                     <Lock :size="13" />
                   </span>
-                  <label class="switch" :title="system.enabled ? '已启用' : '已关闭'">
+                  <label class="switch" :title="system.enabled ? t('已启用') : t('已关闭')">
                     <input
                       type="checkbox"
                       :checked="system.enabled"
@@ -870,7 +872,7 @@ onBeforeUnmount(() => {
                     class="api-edit"
                     type="button"
                     :aria-label="`编辑 ${system.name || system.key} 的系统级权限设定`"
-                    title="编辑系统级：描述 / 登录要求 / IP 与角色白名单（影响整域）"
+                    :title="t('编辑系统级：描述 / 登录要求 / IP 与角色白名单（影响整域）')"
                     @click.stop="openEdit(system)"
                   >
                     <Pencil :size="13" />
@@ -894,14 +896,13 @@ onBeforeUnmount(() => {
                       <!-- 组头只给"共同权限码"：几十行重复同一个码是噪音，不是信息 -->
                       <span v-if="commonPermission(group)" class="chip chip--perm">{{ commonPermission(group) }}</span>
                       <span v-else-if="permissionKinds(group) > 1" class="chip chip--muted">
-                        {{ permissionKinds(group) }} 种权限
-                      </span>
+                        {{ permissionKinds(group) }}{{ t('种权限') }}</span>
                     </td>
                     <td class="api-table__switch">
-                      <span v-if="group.critical" class="lock" title="保护性接口：关闭后无法登录或无法管理，不允许关闭">
+                      <span v-if="group.critical" class="lock" :title="t('保护性接口：关闭后无法登录或无法管理，不允许关闭')">
                         <Lock :size="13" />
                       </span>
-                      <label class="switch" :title="group.enabled ? '已启用' : '已关闭'">
+                      <label class="switch" :title="group.enabled ? t('已启用') : t('已关闭')">
                         <input
                           type="checkbox"
                           :checked="group.enabled"
@@ -916,7 +917,7 @@ onBeforeUnmount(() => {
                         class="api-edit"
                         type="button"
                         :aria-label="`编辑 ${group.name || group.key} 的模块级权限设定`"
-                        title="编辑模块级：描述 / 登录要求 / IP 与角色白名单（影响本组）"
+                        :title="t('编辑模块级：描述 / 登录要求 / IP 与角色白名单（影响本组）')"
                         @click.stop="openEdit(system, group)"
                       >
                         <Pencil :size="13" />
@@ -935,7 +936,7 @@ onBeforeUnmount(() => {
                         <span class="api-row__name" :class="{ 'is-danger': isDangerous(api.key) }">
                           {{ api.name || api.key }}
                         </span>
-                        <Lock v-if="api.requireLogin" :size="11" class="api-row__login" title="要求登录" />
+                        <Lock v-if="api.requireLogin" :size="11" class="api-row__login" :title="t('要求登录')" />
                       </td>
                       <td class="api-table__path">
                         <!-- 路径列显示真正的「方法 + 路径」，路由名放 title：否则这列读起来像标识符 -->
@@ -956,13 +957,13 @@ onBeforeUnmount(() => {
                           >{{ api.requirePermission }}</span
                         >
                         <span v-else-if="!api.requirePermission" class="api-row__muted">—</span>
-                        <span v-else class="api-row__same" title="与本组其他接口相同" />
+                        <span v-else class="api-row__same" :title="t('与本组其他接口相同')" />
                       </td>
                       <td class="api-table__switch">
-                        <span v-if="api.critical" class="lock" title="保护性接口：关闭后无法登录或无法管理，不允许关闭">
+                        <span v-if="api.critical" class="lock" :title="t('保护性接口：关闭后无法登录或无法管理，不允许关闭')">
                           <Lock :size="13" />
                         </span>
-                        <label class="switch" :title="api.enabled ? '已启用' : '已关闭'">
+                        <label class="switch" :title="api.enabled ? t('已启用') : t('已关闭')">
                           <input
                             type="checkbox"
                             :checked="api.enabled"
@@ -982,7 +983,7 @@ onBeforeUnmount(() => {
                           type="button"
                           :disabled="Boolean(api.blockedBy)"
                           :aria-label="`编辑 ${api.name || api.key} 的描述与白名单`"
-                          :title="api.blockedBy ? blockedTitle(api) : '编辑描述 / 登录要求 / 白名单'"
+                          :title="api.blockedBy ? blockedTitle(api) : t('编辑描述 / 登录要求 / 白名单')"
                           @click.stop="openEdit(system, group, api)"
                         >
                           <Pencil :size="13" />

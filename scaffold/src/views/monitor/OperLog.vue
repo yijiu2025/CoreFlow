@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 操作日志
  *
@@ -13,16 +16,26 @@
  * @since 2026-11-09
  */
 import { computed, onMounted, reactive, ref } from 'vue';
-import { exportOperLogs, listOperLogs, operCalendar, operHeatmap, operLogStats } from '@/api/monitor';
+import {
+  exportOperLogs,
+  listOperLogs,
+  operCalendar,
+  operHeatmap,
+  operLogStats,
+  operTimeline,
+  removeOperLog
+} from '@/api/monitor';
 import { hasLogFilter, pickLogFilters } from '@/utils/logFilters';
 import type { LogFilters, LogStats, OperLogRow } from '@/api/types';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useAuthStore } from '@/stores/auth';
+import { useConfirmStore } from '@/stores/confirm';
 import { ThemeView } from 'skinsuite/vue';
-import type { OperLogViewContext } from '@/theme/views/oper-log';
+import type { OperLogViewContext, OperTimelineData, OperViewMode } from '@/theme/views/oper-log';
 import { useToastStore } from '@/stores/toast';
 
 const auth = useAuthStore();
+const confirm = useConfirmStore();
 
 /**
  * 当前渲染设备
@@ -69,13 +82,19 @@ const heatOffset = ref(0);
 const yearSeries = ref<Array<{ date: string; total: number; failed: number }>>([]);
 const yearLoading = ref(false);
 /**
- * 视图：热力格 / 趋势曲线
+ * 视图：热力格 / 趋势曲线 / 当日泳道
  *
  * 默认趋势：7×24 的格子在这个数据量下几乎全白，折线才看得出"有没有操作"。
  */
-const view = ref<'heat' | 'trend'>('trend');
+const view = ref<OperViewMode>('trend');
 /** 是否收起热力面板（与登录日志页一致） */
 const heatHidden = ref(false);
+/** 当日泳道数据（非空才渲染泳道，切到该档时才拉） */
+const timeline = ref<OperTimelineData | null>(null);
+/** 泳道查询日期（YYYY-MM-DD，空 = 今天） */
+const timelineDate = ref('');
+/** 泳道加载中 */
+const timelineLoading = ref(false);
 /* 全局轻提示：样式 / 时长 / 悬停暂停都在 stores/toast.ts 一处 */
 const toastStore = useToastStore();
 const query = reactive({
@@ -157,7 +176,7 @@ async function load(): Promise<void> {
     stats.value = summary;
     heat.value = map;
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -166,10 +185,73 @@ async function load(): Promise<void> {
 /**
  * 切换视图
  *
+ * 切到泳道档时惰性拉取当天数据（后端端点存在、此前前端无入口）；
+ * 切走再切回不重复拉 —— 日期没变时数据仍有效。
+ *
  * @param value 目标视图
  */
-function switchView(value: 'heat' | 'trend'): void {
+function switchView(value: OperViewMode): void {
   view.value = value;
+  if (value === 'timeline' && timeline.value === null && !timelineLoading.value) void loadTimeline();
+}
+
+/**
+ * 拉取当日泳道
+ *
+ * 🔴 带 `seq` 序号防乱序：日期连切时只认最后一次请求的结果，
+ *    否则先发后到的旧日期会覆盖新日期（与通知收件人搜索同一类竞态）。
+ *
+ * @param date 查询日期（YYYY-MM-DD），空 = 今天
+ */
+let timelineSeq = 0;
+async function loadTimeline(date?: string): Promise<void> {
+  const seq = ++timelineSeq;
+  if (date !== undefined) timelineDate.value = date;
+  timelineLoading.value = true;
+  try {
+    const result = await operTimeline(timelineDate.value || undefined);
+    if (seq !== timelineSeq) return;
+    timeline.value = result;
+  } catch (err) {
+    if (seq === timelineSeq) notify(err instanceof Error ? err.message : t('泳道加载失败'));
+  } finally {
+    if (seq === timelineSeq) timelineLoading.value = false;
+  }
+}
+
+/**
+ * 删除单条操作日志
+ *
+ * 后端 `DELETE /oper-logs/:id` 不需要 step-up（单条删除可审计、影响面可控），
+ * 但删除动作本身不可逆 —— 仍走全局确认框，且 danger 语义（红按钮）。
+ * 成功后列表 / 读数卡一起重取：删掉一条却还挂着旧总数是典型的"看着没生效"。
+ *
+ * @param row 要删除的行
+ */
+async function removeOne(row: OperLogRow): Promise<void> {
+  if (!row.id) return;
+  const ok = await confirm.ask({
+    title: '删除这条操作日志',
+    message: `将永久删除 #${row.id}（${summarizeForConfirm(row)}），不可恢复；删除动作会另行留痕。`,
+    confirmText: '删除',
+    danger: true
+  });
+  if (!ok) return;
+  try {
+    await removeOperLog(row.id);
+    notify(`已删除 #${row.id}`);
+    activeRow.value = null;
+    load();
+    if (timeline.value) void loadTimeline();
+  } catch (err) {
+    notify(err instanceof Error ? err.message : t('删除失败'));
+  }
+}
+
+/** 确认框里的一句话摘要（避免把 details 原文塞进去） */
+function summarizeForConfirm(row: OperLogRow): string {
+  const who = row.username || (row.user_id ? `用户 #${row.user_id}` : t('系统'));
+  return `${who} · ${row.action || row.module || '未命名事件'}`;
 }
 
 /**
@@ -184,7 +266,7 @@ async function loadYear(): Promise<void> {
     const result = await operCalendar(365, heatOffset.value);
     yearSeries.value = result.series;
   } catch (err) {
-    notify(err instanceof Error ? err.message : '年度序列加载失败');
+    notify(err instanceof Error ? err.message : t('年度序列加载失败'));
   } finally {
     yearLoading.value = false;
   }
@@ -224,7 +306,7 @@ async function loadHeat(): Promise<void> {
   try {
     heat.value = await operHeatmap(HEAT_DAYS, heatOffset.value);
   } catch (err) {
-    notify(err instanceof Error ? err.message : '热力加载失败');
+    notify(err instanceof Error ? err.message : t('热力加载失败'));
   }
 }
 
@@ -284,7 +366,7 @@ async function exportCsv(): Promise<void> {
     // 导出的必须与屏幕上是同一批：只把 keyword 传过去，导出来的文件会比列表多出一堆行
     await exportOperLogs({ ...filters.value });
   } catch (err) {
-    notify(err instanceof Error ? err.message : '导出失败');
+    notify(err instanceof Error ? err.message : t('导出失败'));
   }
 }
 
@@ -423,6 +505,9 @@ const ctx: OperLogViewContext = {
   yearLoading,
   view,
   heatHidden,
+  timeline,
+  timelineDate,
+  timelineLoading,
   query,
   timeWindow,
   advancedOpen,
@@ -441,6 +526,8 @@ const ctx: OperLogViewContext = {
   timeParts,
   load,
   switchView,
+  loadTimeline,
+  removeOne,
   switchWindow,
   shiftHeat,
   toggleHeat,

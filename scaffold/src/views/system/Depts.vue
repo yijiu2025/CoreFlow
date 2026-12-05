@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 部门管理（组织架构）
  *
@@ -97,7 +100,7 @@ async function load(): Promise<void> {
     trees.value = await deptTree();
     // 首次加载全展开：折叠状态只记用户主动收起的，刷新后仍保留（id 不存在时自然失效）
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -463,7 +466,7 @@ async function submit(): Promise<void> {
     dialogOpen.value = false;
     await load();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '保存失败');
+    notify(err instanceof Error ? err.message : t('保存失败'));
   } finally {
     submitting.value = false;
   }
@@ -493,7 +496,7 @@ async function remove(node: DeptNode): Promise<void> {
     notify('已删除');
     await load();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '删除失败');
+    notify(err instanceof Error ? err.message : t('删除失败'));
   }
 }
 

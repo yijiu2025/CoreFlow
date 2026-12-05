@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 个人中心（访问令牌 / 修改密码 / 第三方账号）
  *
@@ -105,7 +108,7 @@ async function loadTokens(): Promise<void> {
     scopeOptions.value = data.availableScopes;
     maxTokens.value = data.maxTokens;
   } catch (err) {
-    tokensError.value = err instanceof Error ? err.message : '令牌列表加载失败';
+    tokensError.value = err instanceof Error ? err.message : t('令牌列表加载失败');
   } finally {
     tokensLoading.value = false;
   }
@@ -174,7 +177,7 @@ async function submitCreate(): Promise<void> {
     toast.push(`令牌「${row.name}」已创建`);
     await loadTokens();
   } catch (err) {
-    formError.value = err instanceof Error ? err.message : '创建失败';
+    formError.value = err instanceof Error ? err.message : t('创建失败');
   } finally {
     creating.value = false;
   }
@@ -230,9 +233,9 @@ function closeSecret(): void {
 async function askRevoke(row: ApiTokenRow): Promise<void> {
   if (revokingId.value !== null) return;
   const ok = await confirmStore.ask({
-    title: '删除访问令牌',
+    title: t('删除访问令牌'),
     message: `删除后，使用「${row.name}」的脚本或工具会立即失效，且无法恢复。`,
-    confirmText: '删除',
+    confirmText: t('删除'),
     danger: true
   });
   if (!ok) return;
@@ -339,7 +342,7 @@ async function bindIdentity(item: IdentityProviderOption): Promise<void> {
     else toast.push('未完成绑定');
   } catch (err) {
     popup.close();
-    identitiesError.value = err instanceof Error ? err.message : '发起绑定失败';
+    identitiesError.value = err instanceof Error ? err.message : t('发起绑定失败');
   } finally {
     bindingProvider.value = null;
   }
@@ -364,7 +367,7 @@ async function loadIdentities(): Promise<void> {
     providers.value = data.providers;
     identitiesLoaded.value = true;
   } catch (err) {
-    identitiesError.value = err instanceof Error ? err.message : '绑定列表加载失败';
+    identitiesError.value = err instanceof Error ? err.message : t('绑定列表加载失败');
   } finally {
     identitiesLoading.value = false;
   }
@@ -381,9 +384,9 @@ async function askUnbind(row: BoundIdentityRow): Promise<void> {
   if (unbindingId.value !== null) return;
   const name = row.displayName ? `${row.providerLabel} · ${row.displayName}` : row.providerLabel;
   const ok = await confirmStore.ask({
-    title: '解绑第三方账号',
+    title: t('解绑第三方账号'),
     message: `确认解绑「${name}」？解绑后该账号将不再与本账号关联。`,
-    confirmText: '解绑',
+    confirmText: t('解绑'),
     danger: true
   });
   if (!ok) return;
@@ -463,7 +466,7 @@ async function loadCaptcha(): Promise<void> {
   try {
     captcha.value = await generateCaptcha();
   } catch (err) {
-    captchaError.value = err instanceof Error ? err.message : '验证码加载失败';
+    captchaError.value = err instanceof Error ? err.message : t('验证码加载失败');
   } finally {
     captchaLoading.value = false;
   }
@@ -561,7 +564,7 @@ async function confirmCaptcha(): Promise<void> {
       toast.push('重置链接已发送，请到邮箱查收（注意垃圾箱）');
     }
   } catch (err) {
-    captchaError.value = err instanceof Error ? err.message : '发送失败';
+    captchaError.value = err instanceof Error ? err.message : t('发送失败');
     /* 图形码错了也换一张：同一张反复试只会一直错 */
     await loadCaptcha();
     captchaValue.value = '';
@@ -627,7 +630,7 @@ async function submitPassword(): Promise<void> {
     sentCaptchaKey.value = '';
     if (boundEmail.value) await loadCaptcha();
   } catch (err) {
-    pwdError.value = err instanceof Error ? err.message : '修改失败';
+    pwdError.value = err instanceof Error ? err.message : t('修改失败');
   } finally {
     changingPwd.value = false;
   }
@@ -679,8 +682,8 @@ onMounted(loadTokens);
 
 <template>
   <!-- 根节点不再自带 .page：控制台版式已把内容放进 <main class="page">，再套一层会多缩进 24px -->
-  <PersonalPage title="账号与安全" sub="管理你的访问令牌与第三方账号绑定">
-    <div class="tabbar" role="tablist" aria-label="账号与安全页签">
+  <PersonalPage :title="t('账号与安全')" :sub="t('管理你的访问令牌与第三方账号绑定')">
+    <div class="tabbar" role="tablist" :aria-label="t('账号与安全页签')">
       <button
         type="button"
         role="tab"
@@ -688,7 +691,7 @@ onMounted(loadTokens);
         :class="['tab', { 'is-on': tab === 'tokens' }]"
         @click="selectTab('tokens')"
       >
-        访问令牌
+        {{ t('访问令牌') }}
       </button>
       <button
         type="button"
@@ -697,7 +700,7 @@ onMounted(loadTokens);
         :class="['tab', { 'is-on': tab === 'password' }]"
         @click="selectTab('password')"
       >
-        修改密码
+        {{ t('修改密码') }}
       </button>
       <button
         type="button"
@@ -706,25 +709,25 @@ onMounted(loadTokens);
         :class="['tab', { 'is-on': tab === 'identities' }]"
         @click="selectTab('identities')"
       >
-        第三方账号
+        {{ t('第三方账号') }}
       </button>
     </div>
 
     <!-- ── 访问令牌 ─────────────────────────────────────────── -->
     <section v-if="tab === 'tokens'" class="panel">
       <header class="panel__head">
-        <span class="panel__title">访问令牌</span>
+        <span class="panel__title">{{ t('访问令牌') }}</span>
         <span class="panel__note">{{ tokenCountLabel }}</span>
         <div class="panel__actions">
           <button
             class="btn btn--primary btn--sm"
             type="button"
             :disabled="tokens.length >= maxTokens"
-            :title="tokens.length >= maxTokens ? '已达上限，请先删除不用的令牌' : '创建一串只显示一次的访问令牌'"
+            :title="tokens.length >= maxTokens ? t('已达上限，请先删除不用的令牌') : t('创建一串只显示一次的访问令牌')"
             @click="openCreate"
           >
             <Plus :size="14" aria-hidden="true" />
-            新建令牌
+            {{ t('新建令牌') }}
           </button>
         </div>
       </header>
@@ -737,12 +740,12 @@ onMounted(loadTokens);
           <table class="table token-table">
             <thead>
               <tr>
-                <th>名称</th>
-                <th>令牌前缀</th>
-                <th>作用域</th>
-                <th>最近使用</th>
-                <th>到期</th>
-                <th>操作</th>
+                <th>{{ t('名称') }}</th>
+                <th>{{ t('令牌前缀') }}</th>
+                <th>{{ t('作用域') }}</th>
+                <th>{{ t('最近使用') }}</th>
+                <th>{{ t('到期') }}</th>
+                <th>{{ t('操作') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -752,8 +755,8 @@ onMounted(loadTokens);
                 <td :title="scopeTitle(row)">{{ scopeSummary(row) }}</td>
                 <td class="mono">{{ when(row.lastUsedAt) }}</td>
                 <td>
-                  <span v-if="!row.expiresAt" class="tag">永不过期</span>
-                  <span v-else-if="row.expired" class="tag tag--off" :title="when(row.expiresAt)">已过期</span>
+                  <span v-if="!row.expiresAt" class="tag">{{ t('永不过期') }}</span>
+                  <span v-else-if="row.expired" class="tag tag--off" :title="when(row.expiresAt)">{{ t('已过期') }}</span>
                   <span v-else class="mono">{{ when(row.expiresAt) }}</span>
                 </td>
                 <td>
@@ -764,24 +767,24 @@ onMounted(loadTokens);
                     @click="askRevoke(row)"
                   >
                     <Trash2 :size="13" aria-hidden="true" />
-                    {{ revokingId === row.id ? '删除中…' : '删除' }}
+                    {{ revokingId === row.id ? t('删除中…') : t('删除') }}
                   </button>
                 </td>
               </tr>
 
               <tr v-if="tokensLoading">
                 <td colspan="6">
-                  <div class="empty">令牌列表加载中…</div>
+                  <div class="empty">{{ t('令牌列表加载中…') }}</div>
                 </td>
               </tr>
               <tr v-else-if="!tokens.length && !tokensError">
                 <td colspan="6" class="table-empty-cell">
                   <div class="table-empty">
                     <KeyRound :size="24" aria-hidden="true" />
-                    <p class="table-empty__title">还没有访问令牌</p>
+                    <p class="table-empty__title">{{ t('还没有访问令牌') }}</p>
                     <span class="table-empty__sub">
-                      创建令牌后，可以用它代表你在脚本或第三方工具里调用接口（请求头
-                      <code class="mono">Authorization: Bearer &lt;令牌&gt;</code>）；明文只在创建时显示一次
+                      {{ t('创建令牌后，可以用它代表你在脚本或第三方工具里调用接口（请求头') }}
+                      <code class="mono">{{ t('Authorization: Bearer &lt;令牌&gt;') }}</code>{{ t('）；明文只在创建时显示一次') }}
                     </span>
                   </div>
                 </td>
@@ -790,16 +793,14 @@ onMounted(loadTokens);
           </table>
         </div>
 
-        <p v-if="tokens.length" class="hint hint--foot">
-          令牌前缀仅用于辨认，完整令牌无法再次查看。达到 {{ maxTokens }} 个后需要先删除不用的令牌才能继续创建。
-        </p>
+        <p v-if="tokens.length" class="hint hint--foot">{{ t('令牌前缀仅用于辨认，完整令牌无法再次查看。达到') }}{{ maxTokens }}{{ t('个后需要先删除不用的令牌才能继续创建。') }}</p>
       </div>
     </section>
 
     <!-- ── 修改密码 ─────────────────────────────────────────── -->
     <section v-else-if="tab === 'password'" class="panel">
       <header class="panel__head">
-        <span class="panel__title">修改密码</span>
+        <span class="panel__title">{{ t('修改密码') }}</span>
 
       </header>
 
@@ -808,7 +809,7 @@ onMounted(loadTokens);
           方式切换：两种改密路径服务两种处境 ——
           记得旧密码 → 邮箱验证码当场改；忘了旧密码 → 邮件链接去邮件里改。
         -->
-        <div class="tabbar pwd-mode" role="tablist" aria-label="改密方式">
+        <div class="tabbar pwd-mode" role="tablist" :aria-label="t('改密方式')">
           <button
             type="button"
             role="tab"
@@ -816,7 +817,7 @@ onMounted(loadTokens);
             :class="['tab', { 'is-on': pwdMode === 'code' }]"
             @click="pwdMode = 'code'"
           >
-            邮箱验证码
+            {{ t('邮箱验证码') }}
           </button>
           <button
             type="button"
@@ -825,7 +826,7 @@ onMounted(loadTokens);
             :class="['tab', { 'is-on': pwdMode === 'link' }]"
             @click="pwdMode = 'link'"
           >
-            邮件恢复链接
+            {{ t('邮件恢复链接') }}
           </button>
         </div>
 
@@ -837,21 +838,21 @@ onMounted(loadTokens);
           -->
           <div class="pwd-grid">
             <label class="field">
-              <span class="field__label">当前密码</span>
+              <span class="field__label">{{ t('当前密码') }}</span>
               <input v-model="oldPassword" class="input" type="password" autocomplete="current-password" />
             </label>
             <label class="field">
-              <span class="field__label">新密码</span>
+              <span class="field__label">{{ t('新密码') }}</span>
               <input
                 v-model="newPassword"
                 class="input"
                 type="password"
                 autocomplete="new-password"
-                placeholder="至少 8 位"
+                :placeholder="t('至少 8 位')"
               />
             </label>
             <label class="field">
-              <span class="field__label">确认新密码</span>
+              <span class="field__label">{{ t('确认新密码') }}</span>
               <input
                 v-model="confirmPassword"
                 class="input"
@@ -859,10 +860,10 @@ onMounted(loadTokens);
                 autocomplete="new-password"
                 @keyup.enter="submitPassword"
               />
-              <span v-if="pwdMismatch" class="field__error">两次输入的新密码不一致</span>
+              <span v-if="pwdMismatch" class="field__error">{{ t('两次输入的新密码不一致') }}</span>
             </label>
             <div v-if="boundEmail" class="field">
-              <span class="field__label">邮箱验证码</span>
+              <span class="field__label">{{ t('邮箱验证码') }}</span>
               <div class="pwd-email__row">
                 <input
                   v-model="emailCode"
@@ -870,8 +871,8 @@ onMounted(loadTokens);
                   inputmode="numeric"
                   maxlength="6"
                   autocomplete="one-time-code"
-                  placeholder="6 位数字"
-                  aria-label="邮箱验证码"
+                  :placeholder="t('6 位数字')"
+                  :aria-label="t('邮箱验证码')"
                 />
                 <button
                   class="btn btn--sm"
@@ -879,15 +880,15 @@ onMounted(loadTokens);
                   :disabled="emailSending || resendIn > 0"
                   @click="openCaptcha('send-code')"
                 >
-                  {{ emailSending ? '发送中…' : resendIn > 0 ? `${resendIn}s 后重发` : '发送验证码' }}
+                  {{ emailSending ? t('发送中…') : resendIn > 0 ? `${resendIn}s 后重发` : t('发送验证码') }}
                 </button>
               </div>
-              <span class="field__hint">发到 {{ boundEmail }}；点发送先过一道图形验证</span>
+              <span class="field__hint">{{ t('发到') }}{{ boundEmail }}{{ t('；点发送先过一道图形验证') }}</span>
             </div>
           </div>
 
           <p v-if="!boundEmail" class="field__hint pwd-nomail">
-            当前账号没有绑定邮箱，无法使用邮箱方式改密；先在系统里绑定邮箱后再来。
+            {{ t('当前账号没有绑定邮箱，无法使用邮箱方式改密；先在系统里绑定邮箱后再来。') }}
           </p>
           <p v-if="pwdError" class="field__error">{{ pwdError }}</p>
 
@@ -899,7 +900,7 @@ onMounted(loadTokens);
               @click="submitPassword"
             >
               <Lock :size="14" aria-hidden="true" />
-              {{ changingPwd ? '提交中…' : '更新密码' }}
+              {{ changingPwd ? t('提交中…') : t('更新密码') }}
             </button>
 
           </div>

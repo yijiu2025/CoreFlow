@@ -111,13 +111,11 @@ export function updateNoticeDraft(
   return put(`${BASE}/batches/${id}`, { config, forceApproval: options?.forceApproval === true });
 }
 
-/** 定时发送：scheduledAt 为 ISO 时间串，后端只接受未来时间 */
-export function scheduleNoticeSend(
-  config: NoticeSendConfig,
-  scheduledAt: string
-): Promise<{ batch: NoticeBatchRow }> {
-  return post(`${BASE}/schedule`, { config, scheduledAt });
-}
+/**
+ * 注：原 `scheduleNoticeSend()`（POST /send/schedule 定时批次）已移除。
+ * 前端定时发送统一走下方 `createNoticeSchedule()`（POST /send/schedules 定时计划），
+ * 后者支持编辑/重启/暂停/审批，是前者的完整替代；前者零调用，属冗余封装。
+ */
 
 /** 批次列表（管理页「发送记录」的批次区） */
 export function listNoticeBatches(query: {

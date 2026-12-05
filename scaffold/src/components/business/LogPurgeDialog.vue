@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 清除日志（弹窗）
  *
@@ -45,7 +48,7 @@ const busy = ref(false);
 const errorMessage = ref('');
 
 /** 日志类型的中文名 */
-const scopeLabel = computed(() => (props.scope === 'oper' ? '操作日志' : '登录日志'));
+const scopeLabel = computed(() => (props.scope === 'oper' ? t('操作日志') : t('登录日志')));
 
 /**
  * 是否是"删除全部"
@@ -100,7 +103,7 @@ async function confirm(): Promise<void> {
   if (!filters || busy.value) return;
   const payload: StepUpPayload | null = stepUpRef.value?.buildPayload() ?? null;
   if (!payload) {
-    errorMessage.value = stepUpRef.value?.hint() ?? '请先完成二次验证';
+    errorMessage.value = stepUpRef.value?.hint() ?? t('请先完成二次验证');
     return;
   }
   busy.value = true;
@@ -109,7 +112,7 @@ async function confirm(): Promise<void> {
     const result = props.scope === 'oper' ? await operPurge(filters, payload) : await loginPurge(filters, payload);
     emit('done', result.removed);
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '清除失败';
+    errorMessage.value = err instanceof Error ? err.message : t('清除失败');
     // 凭据已被消费或已失效：重发一次才能再试
     stepUpRef.value?.reset();
   } finally {
@@ -134,8 +137,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   <div v-if="filters" class="modal-mask" v-mask-close="() => !busy && emit('close')">
     <div class="modal modal--sm purge" role="dialog" aria-modal="true" aria-labelledby="purge-title">
       <header class="modal__head">
-        <span id="purge-title" class="modal__title"> {{ isPurgeAll ? '删除全部' : '清除' }}{{ scopeLabel }} </span>
-        <button class="purge__close" type="button" aria-label="关闭" :disabled="busy" @click="emit('close')">
+        <span id="purge-title" class="modal__title"> {{ isPurgeAll ? t('删除全部') : t('清除') }}{{ scopeLabel }} </span>
+        <button class="purge__close" type="button" :aria-label="t('关闭')" :disabled="busy" @click="emit('close')">
           <X :size="16" />
         </button>
       </header>
@@ -146,26 +149,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           <AlertTriangle :size="16" />
           <div>
             <p class="purge__danger-title">
-              {{ isPurgeAll ? '将删除全部日志，且不可恢复' : '此操作不可恢复' }}
+              {{ isPurgeAll ? t('将删除全部日志，且不可恢复') : t('此操作不可恢复') }}
             </p>
-            <p class="purge__danger-text">
-              被清除的{{ scopeLabel }}无法找回。清除动作本身会写入操作日志（谁、什么时候、按什么条件、
-              删了多少条），供事后审计。
-            </p>
+            <p class="purge__danger-text">{{ t('被清除的') }}{{ scopeLabel }}{{ t('无法找回。清除动作本身会写入操作日志（谁、什么时候、按什么条件、\n              删了多少条），供事后审计。') }}</p>
           </div>
         </div>
 
         <section class="purge__block">
-          <h3 class="purge__label">清除范围</h3>
-          <p class="purge__condition">{{ conditionText || '（未设置条件）' }}</p>
+          <h3 class="purge__label">{{ t('清除范围') }}</h3>
+          <p class="purge__condition">{{ conditionText || t('（未设置条件）') }}</p>
           <p class="purge__count">
-            命中 <strong>{{ matched }}</strong> 条{{ scopeLabel }}
-            <span v-if="nothingToDelete" class="purge__count-hint">当前条件下没有记录，无需清除</span>
+            {{ t('命中') }} <strong>{{ matched }}</strong>{{ t('条') }}{{ scopeLabel }}
+            <span v-if="nothingToDelete" class="purge__count-hint">{{ t('当前条件下没有记录，无需清除') }}</span>
           </p>
           <!-- 说明"统计不跟着死"：用户清完发现脉搏还在，才不会是"删了一半"的错觉 -->
           <p class="purge__hint">
             <ShieldAlert :size="13" />
-            只删明细：工作台的登录脉搏、成功率与趋势会把这段计入归档统计，数字与走势仍保留。
+            {{ t('只删明细：工作台的登录脉搏、成功率与趋势会把这段计入归档统计，数字与走势仍保留。') }}
           </p>
         </section>
 
@@ -188,14 +188,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       </div>
 
       <footer class="modal__foot">
-        <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="emit('close')">取消</button>
+        <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="emit('close')">{{ t('取消') }}</button>
         <button
           class="btn btn--danger btn--sm"
           type="button"
           :disabled="busy || nothingToDelete || !stepUpRef?.ready"
           @click="confirm"
         >
-          {{ busy ? '删除中…' : `确认删除 ${matched} 条` }}
+          {{ busy ? t('删除中…') : `确认删除 ${matched} 条` }}
         </button>
       </footer>
     </div>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 防火墙监控（只读）
  *
@@ -87,7 +90,7 @@ async function load(): Promise<void> {
       challenge.value = {};
     }
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }

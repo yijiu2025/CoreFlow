@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 用户授权记录（弹窗）
  *
@@ -59,7 +62,7 @@ const currentGroups = computed(() => {
   const buckets = new Map<string, { label: string; roles: CurrentAccessRole[] }>();
   for (const role of current.value.roles) {
     const key = role.app_id || 'GLOBAL';
-    if (!buckets.has(key)) buckets.set(key, { label: role.app_label || (key === 'GLOBAL' ? '全局' : key), roles: [] });
+    if (!buckets.has(key)) buckets.set(key, { label: role.app_label || (key === 'GLOBAL' ? t('全局') : key), roles: [] });
     buckets.get(key)!.roles.push(role);
   }
   return [...buckets.entries()]
@@ -71,7 +74,7 @@ const currentGroups = computed(() => {
 const summary = computed(() => {
   const roles = current.value.roles.length;
   if (roles === 0) return '当前没有任何生效角色';
-  const permText = current.value.wildcard ? '全部权限（*）' : `${current.value.permissionCodes.length} 个权限码`;
+  const permText = current.value.wildcard ? t('全部权限（*）') : `${current.value.permissionCodes.length} 个权限码`;
   return `${roles} 个角色 · ${permText} · ${current.value.apps.length} 个应用`;
 });
 
@@ -98,7 +101,7 @@ function roleModules(role: CurrentAccessRole): PermissionGroup[] {
 
   const rest = role.permissions.filter(code => !covered.has(code));
   if (rest.length > 0) {
-    groups.push({ key: '__rest__', label: '其它', domain: '', domainName: '', codes: rest.map(code => ({ code, label: '' })) });
+    groups.push({ key: '__rest__', label: t('其它'), domain: '', domainName: '', codes: rest.map(code => ({ code, label: '' })) });
   }
   return groups;
 }
@@ -189,7 +192,7 @@ function totalSpan(entry: RoleTimelineEntry): string {
 /** 时间轴两端标签 */
 const axisLabels = computed(() => {
   if (!range.value) return { start: '', end: '' };
-  return { start: when(new Date(range.value.min).toISOString()), end: '现在' };
+  return { start: when(new Date(range.value.min).toISOString()), end: t('现在') };
 });
 
 /* ── 加载 ─────────────────────────────────────────────────── */
@@ -216,7 +219,7 @@ async function load(append = false): Promise<void> {
     timeline.value = page.timeline ?? [];
     nowTs.value = Date.now();
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -317,8 +320,8 @@ watch(
   <div v-if="userId !== null" class="modal-mask" v-mask-close="() => emit('close')">
     <div class="modal modal--lg grant-modal">
       <header class="modal__head">
-        <span class="modal__title">授权记录 · {{ username }}</span>
-        <button class="grant-close" type="button" aria-label="关闭" @click="emit('close')">×</button>
+        <span class="modal__title">{{ t('授权记录 ·') }}{{ username }}</span>
+        <button class="grant-close" type="button" :aria-label="t('关闭')" @click="emit('close')">×</button>
       </header>
 
       <div class="modal__body grant-body">
@@ -327,15 +330,15 @@ watch(
         <!-- ① 当前生效 -->
         <section class="grant-current">
           <header class="grant-current__head">
-            <span class="grant-current__title">当前生效</span>
-            <span class="tag" :class="current.roles.length > 0 ? 'tag--ok' : 'tag--off'">{{ current.roles.length }} 个角色</span>
+            <span class="grant-current__title">{{ t('当前生效') }}</span>
+            <span class="tag" :class="current.roles.length > 0 ? 'tag--ok' : 'tag--off'">{{ current.roles.length }}{{ t('个角色') }}</span>
             <span class="grant-current__summary">{{ summary }}</span>
             <button v-if="adjustable && current.roles.length > 0" class="btn btn--ghost btn--sm" type="button" @click="emit('adjust')">
-              调整权限
+              {{ t('调整权限') }}
             </button>
           </header>
 
-          <p v-if="current.roles.length === 0" class="grant-current__empty">该用户当前没有任何生效角色（因此也没有任何后台权限）</p>
+          <p v-if="current.roles.length === 0" class="grant-current__empty">{{ t('该用户当前没有任何生效角色（因此也没有任何后台权限）') }}</p>
 
           <div v-for="group in currentGroups" :key="group.appId" class="grant-current__group">
             <span class="grant-current__app">{{ group.label }}</span>
@@ -345,18 +348,17 @@ watch(
                   <button class="grant-role__head" type="button" :aria-expanded="isRoleOpen(role.role_id)" @click="toggleRole(role.role_id)">
                     <span class="grant-role__name">{{ role.role_name }}</span>
                     <span class="grant-role__code mono">{{ role.role_code }}</span>
-                    <span class="grant-role__count mono">{{ role.permissions.includes('*') ? '全部' : role.permissions.length }}</span>
+                    <span class="grant-role__count mono">{{ role.permissions.includes('*') ? t('全部') : role.permissions.length }}</span>
                     <span class="grant-role__caret" aria-hidden="true">{{ isRoleOpen(role.role_id) ? '▴' : '▾' }}</span>
                   </button>
-                  <button v-if="adjustable" class="grant-role__adjust" type="button" title="打开用户编辑，调整角色与岗位" @click="emit('adjust')">
-                    去调整
+                  <button v-if="adjustable" class="grant-role__adjust" type="button" :title="t('打开用户编辑，调整角色与岗位')" @click="emit('adjust')">
+                    {{ t('去调整') }}
                   </button>
                 </div>
 
                 <p class="grant-role__meta">
                   <template v-if="role.granted_at">
-                    {{ role.granted_by || '系统' }} 于 {{ when(role.granted_at) }} 授予
-                    <span class="grant-role__since">· 已生效 {{ since(role.granted_at) }}</span>
+                    {{ role.granted_by || t('系统') }}{{ t('于') }}{{ when(role.granted_at) }}{{ t('授予') }}<span class="grant-role__since">{{ t('· 已生效') }}{{ since(role.granted_at) }}</span>
                   </template>
                   <template v-else>无授予流水（历史数据或初始化创建）</template>
                 </p>

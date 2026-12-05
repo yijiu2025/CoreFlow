@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 用户管理
  *
@@ -11,15 +14,16 @@
  * @author yijiu2025
  * @since 2026-11-09
  */
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { deptTree, exportUsers, listUsers, updateUserStatus, userOptions } from '@/api/system';
 import type { DeptNode, UserEditTarget, UserOptions, UserRow } from '@/api/types';
 import { canManageUser, indexRoles } from '@/utils/scope';
+import { useListPage } from '@/composables/useListPage';
 import { useAuthStore } from '@/stores/auth';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { ThemeView } from 'skinsuite/vue';
-import type { UsersViewContext } from '@/theme/views/users';
+import type { UsersQuery, UsersViewContext } from '@/theme/views/users';
 import { useToastStore } from '@/stores/toast';
 
 const auth = useAuthStore();
@@ -34,24 +38,46 @@ const router = useRouter();
  */
 const device = useRenderDevice();
 
-const rows = ref<UserRow[]>([]);
-const total = ref(0);
-const loading = ref(false);
-const errorMessage = ref('');
 /* 全局轻提示：样式 / 时长 / 悬停暂停都在 stores/toast.ts 一处 */
 const toastStore = useToastStore();
 
-const query = reactive({
-  pageNum: 1,
-  pageSize: 20,
-  keyword: '',
-  deptId: null as number | null,
-  /** 子应用筛选（null = 全部应用） */
-  appId: null as string | null,
-  status: null as number | null,
-  /** 只看无角色账号：给超管一个"补授权"的入口，默认关 */
-  noRole: false
-});
+/**
+ * 列表状态：分页 / 加载 / 错误由 `useListPage` 统一管理，本页只补两件特有的事：
+ *   ① `beforeLoad`：每次取数前同步地址栏 + 清空勾选（覆盖搜索/翻页/重置/刷新/业务回填全部入口）；
+ *   ② `toPayload`：`noRole: false` 要转成 undefined 才不下发（默认映射会把 false 原样发出去）。
+ *
+ * 筛选字段类型仍由 `UsersQuery` 钉住（deptId: number | null 等），版式契约不变。
+ */
+const list = useListPage<UserRow, UsersQuery>(
+  q => listUsers(q),
+  {
+    keyword: '',
+    deptId: null,
+    appId: null,
+    status: null,
+    noRole: false
+  },
+  {
+    beforeLoad: () => {
+      syncQuery();
+      selected.value = new Set();
+    },
+    toPayload: q => ({
+      pageNum: q.pageNum,
+      pageSize: q.pageSize,
+      keyword: q.keyword || undefined,
+      deptId: q.deptId ?? undefined,
+      appId: q.appId ?? undefined,
+      status: q.status ?? undefined,
+      noRole: q.noRole || undefined
+    })
+  }
+);
+const { rows, total, loading, errorMessage, query, pageCount, load } = list;
+const search = list.search;
+const resetQuery = list.reset;
+const turnPage = list.turnPage;
+
 const options = ref<UserOptions>({ depts: [], roles: [], posts: [] });
 
 /** 部门树（左侧筛选栏） */
@@ -276,9 +302,6 @@ const editingTarget = ref<UserEditTarget | null>(null);
 /** 编辑 / 新建弹窗开关 */
 const dialogOpen = ref(false);
 
-/** 总页数 */
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / query.pageSize)));
-
 /**
  * 提示条（3 秒自动消失）
  *
@@ -288,11 +311,6 @@ function notify(message: string): void {
   toastStore.push(message);
 }
 
-/**
- * 拉取列表
- *
- * @returns 无
- */
 /**
  * 把当前筛选条件写回地址栏
  *
@@ -324,41 +342,6 @@ function syncQuery(): void {
   router.replace({ query: next });
 }
 
-async function load(): Promise<void> {
-  /*
-   * 每次真正取数时同步地址栏：写在这里而不是各个动作里，
-   * 覆盖"搜索 / 翻页 / 点部门 / 重置 / 刷新"全部入口，不会漏一处。
-   */
-  syncQuery();
-  // 换页 / 刷新后清空勾选：否则「已选 N 人」与眼前的行对不上
-  selected.value = new Set();
-  loading.value = true;
-  errorMessage.value = '';
-  try {
-    const result = await listUsers({
-      pageNum: query.pageNum,
-      pageSize: query.pageSize,
-      keyword: query.keyword || undefined,
-      deptId: query.deptId ?? undefined,
-      appId: query.appId || undefined,
-      status: query.status ?? undefined,
-      noRole: query.noRole || undefined
-    });
-    rows.value = result.rows;
-    total.value = result.total;
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
-  } finally {
-    loading.value = false;
-  }
-}
-
-/** 查询（回到第一页） */
-function search(): void {
-  query.pageNum = 1;
-  load();
-}
-
 /**
  * 切换「只看无角色」并立即查询
  *
@@ -369,29 +352,6 @@ function search(): void {
 function toggleNoRole(): void {
   query.noRole = !query.noRole;
   search();
-}
-
-/** 重置查询条件 */
-function resetQuery(): void {
-  query.keyword = '';
-  query.deptId = null;
-  query.appId = null;
-  query.status = null;
-  query.noRole = false;
-  query.pageNum = 1;
-  load();
-}
-
-/**
- * 翻页
- *
- * @param delta 页码增量（-1 / 1）
- */
-function turnPage(delta: number): void {
-  const next = query.pageNum + delta;
-  if (next < 1 || next > pageCount.value) return;
-  query.pageNum = next;
-  load();
 }
 
 /* ── 勾选与授权 ── */
@@ -472,7 +432,7 @@ function deletionHint(iso: string): string {
   if (Number.isNaN(diff)) return '待注销';
   if (diff <= 0) return '待执行';
   const days = Math.ceil(diff / 86400000);
-  return days >= 1 ? `还剩 ${days} 天` : '今天执行';
+  return days >= 1 ? `还剩 ${days} 天` : t('今天执行');
 }
 
 /**
@@ -589,9 +549,9 @@ async function toggleStatus(row: UserRow): Promise<void> {
   try {
     await updateUserStatus(row.id, next);
     row.status = next;
-    notify(next === 1 ? '已启用' : '已冻结');
+    notify(next === 1 ? '已启用' : t('已冻结'));
   } catch (err) {
-    notify(err instanceof Error ? err.message : '操作失败');
+    notify(err instanceof Error ? err.message : t('操作失败'));
   }
 }
 
@@ -606,7 +566,7 @@ async function exportCsv(): Promise<void> {
       noRole: query.noRole || undefined
     });
   } catch (err) {
-    notify(err instanceof Error ? err.message : '导出失败');
+    notify(err instanceof Error ? err.message : t('导出失败'));
   }
 }
 

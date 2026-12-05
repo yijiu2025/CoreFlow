@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 导航星系（图谱舞台，三层下钻）
  *
@@ -29,7 +32,7 @@ import type { MenuNode } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { holdersOfMenu, isSuperRole, roleActive } from '@/utils/permissionGraph';
 
-const props = defineProps<{ tree: MenuNode[] }>();
+const props = withDefaults(defineProps<{ tree: MenuNode[]; compact?: boolean }>(), { compact: false });
 const emit = defineEmits<{ (e: 'edit', menu: MenuNode): void; (e: 'create', parent: MenuNode): void }>();
 
 const auth = useAuthStore();
@@ -354,7 +357,7 @@ const scene = computed<{ nodes: GraphNode[]; links: GraphLink[] }>(() => {
       x: cx,
       y: cy,
       size: 72,
-      label: '导航',
+      label: t('导航'),
       sub: `${flat.value.size} 项`,
       kind: 'core',
       interactive: false,
@@ -394,7 +397,7 @@ const scene = computed<{ nodes: GraphNode[]; links: GraphLink[] }>(() => {
   if (layer.value === 'branch') {
     const coreX = left + Math.max(76, W * 0.06);
     const colX = coreX + 130;
-    nodes.push({ id: 'root', x: coreX, y: cy, size: 56, label: '导航', kind: 'core', interactive: false });
+    nodes.push({ id: 'root', x: coreX, y: cy, size: 56, label: t('导航'), kind: 'core', interactive: false });
     // 一级项竖排：选中居中放大，其余上下排开并退暗
     const others = props.tree.filter(m => m.id !== branch.id);
     const order = [...others.slice(0, Math.ceil(others.length / 2)), branch, ...others.slice(Math.ceil(others.length / 2))];
@@ -468,7 +471,7 @@ const scene = computed<{ nodes: GraphNode[]; links: GraphLink[] }>(() => {
     icon: page.icon || 'menu',
     cat,
     tone: toneOf(page),
-    count: page.type === 'dir' ? '目录' : '页面'
+    count: page.type === 'dir' ? t('目录') : t('页面')
   });
   const btns = buttonsOf(page);
   nodes.push(
@@ -479,7 +482,7 @@ const scene = computed<{ nodes: GraphNode[]; links: GraphLink[] }>(() => {
       kind: 'item',
       align: 'left',
       label: b.name,
-      sub: b.permission ?? '缺少权限标识',
+      sub: b.permission ?? t('缺少权限标识'),
       cat,
       tone: toneOf(b),
       from: pid,
@@ -599,7 +602,7 @@ function jump(id: number): void {
 }
 
 /* ── 信息卡 ── */
-const TYPE: Record<MenuNode['type'], string> = { dir: '目录', menu: '页面', btn: '按钮' };
+const TYPE: Record<MenuNode['type'], string> = { dir: t('目录'), menu: t('页面'), btn: t('按钮') };
 
 interface CardChip {
   id: string;
@@ -637,15 +640,15 @@ const card = computed<{
     subtitle: m.permission || m.path || '',
     status: crumbs.join(' / '),
     tiles: [
-      { label: '下级', value: m.children?.length ?? 0 },
-      { label: '授予角色', value: holders ? holders.roles.length : '—' },
-      { label: '覆盖用户', value: holders && idx?.graph.usersVisible ? holders.users.length : '—' }
+      { label: t(t('下级')), value: m.children?.length ?? 0 },
+      { label: t(t('授予角色')), value: holders ? holders.roles.length : '—' },
+      { label: t(t('覆盖用户')), value: holders && idx?.graph.usersVisible ? holders.users.length : '—' }
     ],
     groups: [
       ...(holders
         ? [
             {
-              title: '授予角色',
+              title: t(t('授予角色')),
               chips: holders.roles.map<CardChip>(r => ({ id: `role:${r.id}`, label: r.name, sub: r.code }))
             }
           ]
@@ -653,7 +656,7 @@ const card = computed<{
       ...(m.children?.length
         ? [
             {
-              title: m.type === 'menu' ? '页面按钮' : '下级菜单',
+              title: m.type === 'menu' ? t('页面按钮') : t('下级菜单'),
               chips: m.children.map<CardChip>(c => ({
                 id: `menu:${c.id}`,
                 label: c.name,
@@ -718,8 +721,10 @@ const orbits = computed(() => {
   <RelationGraph
     v-model:size="size"
     class="starmap"
+    :class="{ 'is-compact': compact }"
+    :compact="compact"
     variant="stage"
-    label="导航星系"
+    :label="t('导航星系')"
     :nodes="scene.nodes"
     :links="scene.links"
     :active-id="focusId !== null ? `m:${focusId}` : null"
@@ -733,12 +738,12 @@ const orbits = computed(() => {
     @hover="onHover"
   >
     <template #tl>
-      <nav class="trace-crumbs m-float" aria-label="星系路径">
-        <button v-if="layer !== 'hub'" class="trace-back" type="button" aria-label="返回上一层" @click="back">
+      <nav class="trace-crumbs m-float" :aria-label="t('星系路径')">
+        <button v-if="layer !== 'hub'" class="trace-back" type="button" :aria-label="t('返回上一层')" @click="back">
           <AppIcon name="chevronLeft" :size="14" />
         </button>
         <button type="button" :class="['trace-crumb', { 'is-current': layer === 'hub' }]" @click="home">
-          <AppIcon name="menu" :size="13" />导航
+          <AppIcon name="menu" :size="13" />{{ t('导航') }}
         </button>
         <template v-for="(c, i) in crumbs" :key="c.id">
           <span class="trace-sep" aria-hidden="true">/</span>
@@ -781,7 +786,7 @@ const orbits = computed(() => {
       </ul>
     </nav>
 
-    <aside v-if="card" class="star-panel">
+    <aside v-if="card" class="star-panel" :class="{ 'is-compact': compact }">
       <header class="star-panel__head">
         <div>
           <p class="star-panel__kind"><AppIcon :name="card.icon" :size="12" /> {{ card.kind }}</p>

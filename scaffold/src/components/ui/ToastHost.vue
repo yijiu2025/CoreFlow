@@ -63,7 +63,7 @@ const toast = useToastStore();
   color: var(--mauth-plate-ink, #f2f5f4);
   font-size: 13px;
   line-height: 1.45;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--e3);
   pointer-events: auto;
   cursor: pointer;
 }

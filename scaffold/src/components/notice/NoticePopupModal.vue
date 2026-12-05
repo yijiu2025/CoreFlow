@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 强制弹窗通知（全屏遮罩 · 必须点确认）
  *
@@ -29,7 +32,7 @@ import type { NoticeCardAction } from '@/api/notice-center';
 const messages = useMessagesStore();
 const current = computed(() => messages.popupQueue[0] || null);
 /** 正文兜底：历史 markdown 消息里的 ![图片](path) 补渲染成 <img>，新消息已是安全 HTML */
-const bodyHtml = computed(() => renderStoredNoticeBody(current.value?.body || '（无正文）'));
+const bodyHtml = computed(() => renderStoredNoticeBody(current.value?.body || t('（无正文）')));
 
 /**
  * 强弹是 role="alertdialog" + aria-modal，必须真的把焦点圈在卡片里，
@@ -130,7 +133,7 @@ const timeText = computed(() => {
     <div v-if="current" ref="popupMask" class="popup-mask" role="alertdialog" aria-modal="true" :aria-label="current.title">
       <div class="popup-card">
         <header class="popup-card__head">
-          <span class="popup-card__tag">强制通知</span>
+          <span class="popup-card__tag">{{ t('强制通知') }}</span>
           <span v-if="timeText" class="popup-card__time">{{ timeText }}</span>
         </header>
         <h2 class="popup-card__title">{{ current.title }}</h2>
@@ -209,8 +212,10 @@ const timeText = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(2px);
+  padding: 16px;
+  background: var(--mauth-overlay);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .popup-card {
@@ -218,12 +223,12 @@ const timeText = computed(() => {
   flex-direction: column;
   /* 关键：卡片限高，只让内容区滚动，底部按钮永远可见可点 */
   max-height: min(86vh, 760px);
-  width: min(460px, calc(100vw - 48px));
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 14px;
-  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.35);
-  padding: 20px 24px;
+  width: min(460px, calc(100vw - 32px));
+  background: var(--mauth-surface);
+  border: 1px solid var(--mauth-border);
+  border-radius: 16px;
+  box-shadow: var(--e3);
+  padding: 20px 22px;
 }
 
 .popup-card__head {
@@ -237,15 +242,15 @@ const timeText = computed(() => {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #b45309;
-  background: rgba(245, 158, 11, 0.14);
+  color: var(--mauth-warning);
+  background: color-mix(in srgb, var(--mauth-warning) 14%, transparent);
   border-radius: 999px;
   padding: 2px 10px;
 }
 
 .popup-card__time {
   font-size: 12px;
-  color: #64748b;
+  color: var(--mauth-text-faint);
   font-variant-numeric: tabular-nums;
 }
 
@@ -253,7 +258,7 @@ const timeText = computed(() => {
   margin: 0 0 8px;
   font-size: 17px;
   font-weight: 650;
-  color: #0f172a;
+  color: var(--mauth-text);
   line-height: 1.4;
 }
 
@@ -273,7 +278,7 @@ const timeText = computed(() => {
 .popup-card__body {
   margin: 0;
   font-size: 13.5px;
-  color: #334155;
+  color: var(--mauth-text-mid);
   line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
@@ -302,14 +307,14 @@ const timeText = computed(() => {
   appearance: none;
   padding: 0;
   height: 108px;
-  border: 1px solid rgba(15, 23, 42, 0.1);
+  border: 1px solid var(--mauth-border);
   border-radius: 8px;
   overflow: hidden;
-  background: #f8fafc;
+  background: var(--mauth-surface-2);
   cursor: zoom-in;
   transition: border-color 0.16s ease;
 }
-.popup-card__image:hover { border-color: #2563eb; }
+.popup-card__image:hover { border-color: var(--mauth-primary); }
 .popup-card__image img {
   display: block;
   width: 100%;
@@ -346,8 +351,8 @@ const timeText = computed(() => {
   padding: 7px 26px 7px 10px;
   font-size: 13px;
   font-weight: 600;
-  color: #334155;
-  background-color: #f8fafc;
+  color: var(--mauth-text-mid);
+  background-color: var(--mauth-surface-2);
 }
 
 .popup-card__btn {
@@ -358,29 +363,29 @@ const timeText = computed(() => {
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  background: #236de9;
-  color: #ffffff;
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary, var(--mauth-surface));
 }
 
 .popup-card__btn:hover {
-  background: #1d5fcf;
+  background: var(--mauth-primary-hover);
 }
 
 .popup-card__btn:active {
-  background: #184fb0;
+  opacity: 0.9;
 }
 
 .popup-card__btn--ghost {
-  background: #f1f5f9;
-  color: #334155;
+  background: var(--mauth-hover);
+  color: var(--mauth-text-mid);
 }
 
 .popup-card__btn--ghost:hover {
-  background: #e2e8f0;
+  background: color-mix(in srgb, var(--mauth-border-strong) 45%, var(--mauth-hover));
 }
 
 .popup-card__btn--ghost:active {
-  background: #cbd5e1;
+  opacity: 0.85;
 }
 
 /* 图片大图预览：层级 10000 高于强弹遮罩 9000 */
@@ -391,8 +396,8 @@ const timeText = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px;
-  background: rgba(15, 23, 42, 0.9);
+  padding: 24px;
+  background: var(--mauth-overlay-strong, var(--mauth-overlay));
   cursor: zoom-out;
 }
 .image-preview img {
@@ -400,7 +405,7 @@ const timeText = computed(() => {
   max-height: 100%;
   object-fit: contain;
   border-radius: 10px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--e3);
 }
 .image-preview__close {
   position: absolute;
@@ -410,11 +415,11 @@ const timeText = computed(() => {
   height: 40px;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--mauth-plate-ink) 16%, transparent);
+  color: var(--mauth-plate-ink);
   font-size: 24px;
   line-height: 1;
   cursor: pointer;
 }
-.image-preview__close:hover { background: rgba(255, 255, 255, 0.26); }
+.image-preview__close:hover { background: color-mix(in srgb, var(--mauth-plate-ink) 28%, transparent); }
 </style>

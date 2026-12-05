@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 工作台 · Bento 主次布局
  *
@@ -51,7 +54,7 @@ async function load(): Promise<void> {
   try {
     data.value = await dashboardSummary();
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -79,7 +82,7 @@ const statusLine = computed(() => {
   if (!data.value) return '';
   const { todayLogins, failedLogins, todayOps } = data.value;
   if (todayLogins === 0 && todayOps === 0) return '今天还没有活动，系统安静待命中。';
-  const fail = failedLogins > 0 ? `，其中 ${failedLogins} 次失败` : '，全部成功';
+  const fail = failedLogins > 0 ? `，其中 ${failedLogins} 次失败` : t('，全部成功');
   return `今天已有 ${todayLogins} 次登录${fail}，累计 ${todayOps} 次操作。`;
 });
 

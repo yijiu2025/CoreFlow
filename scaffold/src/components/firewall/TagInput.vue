@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 标签输入框（Tag Input / Chips Input）
  *
@@ -27,7 +30,7 @@ import RecipientPickerPopover from '../ui/RecipientPickerPopover.vue';
 const EMAIL_RE: RegExp = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const POSITIVE_INT_RE: RegExp = /^[1-9]\d*$/;
 const RECIPIENT_TYPE_LABEL: Record<string, string> = {
-  email: '邮箱', user: '用户', role: '角色', permission: '权限', dept: '部门', all: '全员'
+  email: t('邮箱'), user: t('用户'), role: t('角色'), permission: t('权限'), dept: t('部门'), all: t('全员')
 };
 
 /**
@@ -51,14 +54,14 @@ function classifyRecipient(raw: string) {
     value = text.slice(idx + 1).trim();
   }
 
-  const typeLabel: string = RECIPIENT_TYPE_LABEL[type] || '未知';
+  const typeLabel: string = RECIPIENT_TYPE_LABEL[type] || t('未知');
   if (type === 'all') {
     // all:xxx 后端同样按全员解析（value 被忽略），所以也算有效
     return { status: 'valid', type, typeLabel, value, reason: '' };
   }
   if (type === 'email') {
-    if (!value) return { status: 'invalid', type, typeLabel, value, reason: '邮箱地址不能为空，后端会忽略' };
-    if (!EMAIL_RE.test(value)) return { status: 'invalid', type, typeLabel, value, reason: '邮箱格式不正确，后端会忽略' };
+    if (!value) return { status: 'invalid', type, typeLabel, value, reason: t('邮箱地址不能为空，后端会忽略') };
+    if (!EMAIL_RE.test(value)) return { status: 'invalid', type, typeLabel, value, reason: t('邮箱格式不正确，后端会忽略') };
     return { status: 'valid', type, typeLabel, value, reason: '' };
   }
   if (type === 'user' || type === 'role' || type === 'dept') {
@@ -68,8 +71,8 @@ function classifyRecipient(raw: string) {
     return { status: 'valid', type, typeLabel, value, reason: '' };
   }
   if (type === 'permission') {
-    if (!value) return { status: 'invalid', type, typeLabel, value, reason: '权限码不能为空，后端会忽略' };
-    return { status: 'unverifiable', type, typeLabel, value, reason: '权限码语法合法，是否有人拥有需后端确认' };
+    if (!value) return { status: 'invalid', type, typeLabel, value, reason: t('权限码不能为空，后端会忽略') };
+    return { status: 'unverifiable', type, typeLabel, value, reason: t('权限码语法合法，是否有人拥有需后端确认') };
   }
   return { status: 'invalid', type, typeLabel, value, reason: `未知类型「${type || text}」，后端会忽略` };
 }
@@ -225,12 +228,12 @@ interface ChipDef {
 }
 
 const RECIPIENT_CHIPS: ChipDef[] = [
-  { type: 'email', label: '邮箱', icon: Mail, hint: '从数据库用户列表按邮箱选择' },
-  { type: 'user', label: '用户', icon: UserRound, hint: '从数据库用户列表选择账号' },
-  { type: 'role', label: '角色', icon: ShieldCheck, hint: '从数据库角色列表选择' },
-  { type: 'permission', label: '权限', icon: KeyRound, hint: '从数据库权限码目录选择' },
-  { type: 'dept', label: '部门', icon: Network, hint: '从数据库部门树选择' },
-  { type: 'all', label: '全员', icon: UsersRound, hint: '添加或移除全员收件人' }
+  { type: 'email', label: t('邮箱'), icon: Mail, hint: t('从数据库用户列表按邮箱选择') },
+  { type: 'user', label: t('用户'), icon: UserRound, hint: t('从数据库用户列表选择账号') },
+  { type: 'role', label: t('角色'), icon: ShieldCheck, hint: t('从数据库角色列表选择') },
+  { type: 'permission', label: t('权限'), icon: KeyRound, hint: t('从数据库权限码目录选择') },
+  { type: 'dept', label: t('部门'), icon: Network, hint: t('从数据库部门树选择') },
+  { type: 'all', label: t('全员'), icon: UsersRound, hint: t('添加或移除全员收件人') }
 ];
 
 const props = withDefaults(
@@ -357,7 +360,7 @@ const displayMaps = computed(() => {
 function displayInfo(type: string, value: string): DisplayInfo {
   const key = `${type}:${value}`;
   void authorityRevision.value;
-  if (type === 'all') return { label: '全部账号', source: 'authority', raw: key };
+  if (type === 'all') return { label: t('全部账号'), source: 'authority', raw: key };
   // 邮箱 value 本身就是显示值；不落快照，也不需要 is-unknown
   if (!SNAPSHOT_TYPES.has(type as PickerKind)) {
     const label = authorityNames.get(key) || displayMaps.value[type]?.get(value) || value;
@@ -502,7 +505,7 @@ watch(
 <template>
   <div class="tag-input" :class="{ 'is-disabled': disabled }">
     <div v-if="isRecipients" class="tag-input__types">
-      <span class="tag-input__types-label">添加收件人</span>
+      <span class="tag-input__types-label">{{ t('添加收件人') }}</span>
       <button
         v-for="item in RECIPIENT_CHIPS"
         :key="item.type"
@@ -526,7 +529,7 @@ watch(
       >
         <LoaderCircle v-if="isChipLoading(item.type)" :size="14" class="tag-input__spin" aria-hidden="true" />
         <component v-else :is="item.icon" :size="14" aria-hidden="true" />
-        <span class="tag-input__chip-text">{{ item.type === 'all' && isAllAdded ? '已添加' : item.label }}</span>
+        <span class="tag-input__chip-text">{{ item.type === 'all' && isAllAdded ? t('已添加') : item.label }}</span>
         <span
           v-if="kindCount(item.type) > 0 && item.type !== 'all'"
           class="tag-input__chip-badge"
@@ -561,7 +564,7 @@ watch(
           <template v-if="isRecipients">
             <span class="tag-input__kind">{{ recipientInfo(tag).typeLabel }}</span>
             <span class="tag-input__label">{{ recipientDisplay(tag).label }}</span>
-            <span v-if="recipientDisplay(tag).source === 'snapshot'" class="tag-input__snapshot" aria-label="，名称快照"> · 快照</span>
+            <span v-if="recipientDisplay(tag).source === 'snapshot'" class="tag-input__snapshot" :aria-label="t('，名称快照')"> {{ t('· 快照') }}</span>
             <span class="tag-input__state">{{ statusText(recipientInfo(tag).status) }}</span>
           </template>
           <span v-else class="tag-input__label">{{ tag }}</span>

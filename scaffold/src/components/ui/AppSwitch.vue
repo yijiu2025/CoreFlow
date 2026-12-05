@@ -79,7 +79,7 @@ function toggle(): void {
   height: 16px;
   border-radius: 50%;
   background: var(--mauth-switch-knob, var(--mauth-surface));
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--mauth-text) 22%, transparent);
+  box-shadow: var(--e1);
   transition: transform 0.2s var(--ease-out);
 }
 

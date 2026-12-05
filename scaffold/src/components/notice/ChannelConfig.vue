@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 import { computed, onMounted, ref } from 'vue';
 import { Info, MailCheck } from 'lucide-vue-next';
 import AppSwitch from '@/components/ui/AppSwitch.vue';
@@ -45,7 +48,7 @@ async function saveConfig(): Promise<void> {
     await saveNoticeChannelConfig(activeChannel.value, { ...configForm });
     toast.push('配置已保存');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败');
+    toast.push(err instanceof Error ? err.message : t('保存失败'));
   } finally {
     savingConfig.value = false;
   }
@@ -63,7 +66,7 @@ async function sendTest(): Promise<void> {
     await testNoticeEmail(email);
     toast.push('测试邮件已发出，请查收');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '发送失败');
+    toast.push(err instanceof Error ? err.message : t('发送失败'));
   } finally {
     testing.value = false;
   }
@@ -95,29 +98,29 @@ defineExpose({ refresh });
       >
         <span class="notice-channel__name">{{ channel.label }}</span>
         <span :class="['tag', channel.implemented ? 'tag--ok' : 'tag--off']">
-          {{ channel.implemented ? '已接入' : '待接入' }}
+          {{ channel.implemented ? t('已接入') : t('待接入') }}
         </span>
       </button>
-      <p v-if="channels.length === 0" class="notice-channels__empty">正在加载渠道…</p>
+      <p v-if="channels.length === 0" class="notice-channels__empty">{{ t('正在加载渠道…') }}</p>
     </aside>
 
     <div class="notice-detail">
       <header class="panel__head">
-        <span class="panel__title">{{ activeChannelMeta?.label || '渠道配置' }}</span>
+        <span class="panel__title">{{ activeChannelMeta?.label || t('渠道配置') }}</span>
         <span class="notice-note">{{ activeChannelMeta?.description }}</span>
       </header>
 
       <div class="panel__body">
-        <p v-if="configLoading" class="notice-state">正在加载配置…</p>
+        <p v-if="configLoading" class="notice-state">{{ t('正在加载配置…') }}</p>
 
         <div v-else-if="!activeChannelMeta || (activeChannelMeta.fields || []).length === 0" class="notice-channel-empty">
           <div class="table-empty">
             <Info :size="26" aria-hidden="true" />
-            <p class="table-empty__title">这个渠道无需配置</p>
+            <p class="table-empty__title">{{ t('这个渠道无需配置') }}</p>
             <span class="table-empty__sub">
               {{ activeChannel === 'inapp'
-                ? '站内消息直接写入用户的消息中心，不依赖外部账号或密钥，开箱即用。'
-                : '该渠道目前没有可填写的配置项。' }}
+                ? t('站内消息直接写入用户的消息中心，不依赖外部账号或密钥，开箱即用。')
+                : t('该渠道目前没有可填写的配置项。') }}
             </span>
           </div>
         </div>
@@ -144,7 +147,7 @@ defineExpose({ refresh });
               :aria-label="field.label"
               @change="setField(field.key, ($event.target as HTMLSelectElement).value)"
             >
-              <option value="">请选择</option>
+              <option value="">{{ t('请选择') }}</option>
               <option v-for="option in field.options || []" :key="option.value" :value="option.value">
                 {{ option.label }}
               </option>
@@ -165,22 +168,22 @@ defineExpose({ refresh });
           </div>
 
           <div class="notice-form__actions">
-            <button v-if="canConfigUpdate" class="btn btn--primary" type="submit" :disabled="savingConfig">保存配置</button>
+            <button v-if="canConfigUpdate" class="btn btn--primary" type="submit" :disabled="savingConfig">{{ t('保存配置') }}</button>
             <span v-if="activeChannelMeta && !activeChannelMeta.implemented" class="notice-warn">
-              该渠道尚未接入：配置会保存，但发送时按「通道未接入」记失败
+              {{ t('该渠道尚未接入：配置会保存，但发送时按「通道未接入」记失败') }}
             </span>
           </div>
         </form>
 
         <div v-if="activeChannel === 'email' && canConfigUpdate" class="notice-test">
-          <span class="notice-test__title">发送测试邮件</span>
+          <span class="notice-test__title">{{ t('发送测试邮件') }}</span>
           <div class="notice-test__row">
-            <input v-model="testTarget" class="input" type="email" placeholder="接收测试邮件的邮箱" />
+            <input v-model="testTarget" class="input" type="email" :placeholder="t('接收测试邮件的邮箱')" />
             <button class="btn btn--sm" type="button" :disabled="testing" @click="sendTest">
-              <MailCheck :size="15" /> 发送
+              <MailCheck :size="15" /> {{ t('发送') }}
             </button>
           </div>
-          <span class="field__hint">使用当前已保存的 SMTP 配置；先保存再测试。</span>
+          <span class="field__hint">{{ t('使用当前已保存的 SMTP 配置；先保存再测试。') }}</span>
         </div>
       </div>
     </div>

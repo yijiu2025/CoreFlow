@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 批量导入用户（CSV）
  *
@@ -306,7 +309,7 @@ async function submit(): Promise<void> {
 
   const stepUp = stepUpRef.value?.buildPayload();
   if (!stepUp) {
-    submitError.value = stepUpRef.value?.hint() ?? '请先完成二次验证';
+    submitError.value = stepUpRef.value?.hint() ?? t('请先完成二次验证');
     return;
   }
 
@@ -317,7 +320,7 @@ async function submit(): Promise<void> {
     stepUpRef.value?.reset();
     emit('done', result.value.created);
   } catch (err) {
-    const message = err instanceof Error ? err.message : '导入失败';
+    const message = err instanceof Error ? err.message : t('导入失败');
     submitError.value = message;
     /*
      * 凭据是一次性的：过期/已被消费时还留着输入框，用户会对着同一堵墙反复点。
@@ -334,9 +337,9 @@ async function submit(): Promise<void> {
   <div v-if="open" class="modal-mask" v-mask-close="() => emit('close')">
     <div class="modal modal--xl import-modal">
       <header class="modal__head">
-        <span class="modal__title">批量导入用户</span>
+        <span class="modal__title">{{ t('批量导入用户') }}</span>
         <span v-if="fileName" class="mono import-file">{{ fileName }}</span>
-        <button class="modal__close" type="button" aria-label="关闭" @click="emit('close')">
+        <button class="modal__close" type="button" :aria-label="t('关闭')" @click="emit('close')">
           <X :size="16" />
         </button>
       </header>
@@ -345,22 +348,20 @@ async function submit(): Promise<void> {
         <!-- 结果页：导入完只看结果，不再显示表单 -->
         <template v-if="result">
           <div class="import-summary">
-            <span class="tag tag--ok">成功 {{ result.created }} 条</span>
-            <span :class="['tag', result.failed.length ? 'tag--warn' : 'tag--off']">
-              失败 {{ result.failed.length }} 条
-            </span>
+            <span class="tag tag--ok">{{ t('成功') }}{{ result.created }}{{ t('条') }}</span>
+            <span :class="['tag', result.failed.length ? 'tag--warn' : 'tag--off']">{{ t('失败') }}{{ result.failed.length }}{{ t('条') }}</span>
           </div>
           <div v-if="result.failed.length" class="import-failed">
-            <p class="form-hint">以下行未导入，按原因修正后可重新选择文件导入（已成功的不会重复创建）。</p>
+            <p class="form-hint">{{ t('以下行未导入，按原因修正后可重新选择文件导入（已成功的不会重复创建）。') }}</p>
             <ul class="failed-list">
               <li v-for="item in result.failed" :key="item.line" class="failed-item">
-                <span class="mono failed-item__line">第 {{ item.line }} 行</span>
-                <span class="failed-item__name">{{ item.username || '（无账号）' }}</span>
+                <span class="mono failed-item__line">{{ t('第') }}{{ item.line }}{{ t('行') }}</span>
+                <span class="failed-item__name">{{ item.username || t('（无账号）') }}</span>
                 <span class="failed-item__reason">{{ item.reason }}</span>
               </li>
             </ul>
           </div>
-          <p v-else class="form-hint">全部导入成功。</p>
+          <p v-else class="form-hint">{{ t('全部导入成功。') }}</p>
         </template>
 
         <template v-else>

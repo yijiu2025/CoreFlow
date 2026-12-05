@@ -21,7 +21,7 @@
 //                               + 每页一行 <ThemeView page :device :ctx>（页面 DOM 在主题包里）
 //   scaffold/src/theme/views/   页面域声明 + 版式契约（纯类型 ctx + defineThemePage）
 //   scaffold/src/theme/themes/  版式：<包>/<设备>/<页面>/index.vue
-//     auth/ dashboard/ system/ monitor/ tool/ error/   路由页面，目录 ≡ 侧栏分组
+//     auth/ dashboard/ system/ monitor/ error/         路由页面，目录 ≡ 侧栏分组
 //     device/                   设备词汇 + 视口判定（原 src/view/，2026-11-10 并入）
 //   scaffold/src/api/           http / session / system / monitor / portal
 //   scaffold/src/components/    ui（基础件）/ business（业务件）/ charts（自绘 SVG）/ layout（外壳）

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 个人渠道绑定卡片（飞书群机器人 / 通用 Webhook 共用）
  *
@@ -147,9 +150,9 @@ async function unbind(): Promise<void> {
       <div class="pcb__heading">
         <div class="pcb__title">
           {{ title }}
-          <span v-if="!binding" class="tag tag--off">未绑定</span>
+          <span v-if="!binding" class="tag tag--off">{{ t('未绑定') }}</span>
           <span v-else class="tag" :class="binding.enabled ? 'tag--ok' : 'tag--off'">
-            {{ binding.enabled ? '已启用' : '已暂停' }}
+            {{ binding.enabled ? t('已启用') : t('已暂停') }}
           </span>
         </div>
         <p class="pcb__desc">{{ description }}</p>
@@ -170,14 +173,14 @@ async function unbind(): Promise<void> {
       </button>
       <form v-else class="pcb__form" @submit.prevent="submitBind">
         <label class="field">
-          <span class="field__label">名称</span>
+          <span class="field__label">{{ t('名称') }}</span>
           <input
             v-model="formLabel"
             class="input"
             type="text"
             maxlength="40"
             autocomplete="off"
-            placeholder="例如：产品通知群"
+            :placeholder="t('例如：产品通知群')"
             required
           />
         </label>
@@ -195,9 +198,9 @@ async function unbind(): Promise<void> {
         </label>
         <div class="pcb__form-actions">
           <button class="btn btn--primary btn--sm" type="submit" :disabled="saving">
-            {{ saving ? '绑定中…' : '确认绑定' }}
+            {{ saving ? t('绑定中…') : t('确认绑定') }}
           </button>
-          <button class="btn btn--ghost btn--sm" type="button" :disabled="saving" @click="closeForm">取消</button>
+          <button class="btn btn--ghost btn--sm" type="button" :disabled="saving" @click="closeForm">{{ t('取消') }}</button>
         </div>
       </form>
     </template>

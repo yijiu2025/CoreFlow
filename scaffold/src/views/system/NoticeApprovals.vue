@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Check, Code2, Eye, FileText, RefreshCw, Search, Send, TriangleAlert, X } from 'lucide-vue-next';
 import { approveNoticeBatch, listNoticeApprovals } from '@/api/notice-batches';
@@ -141,7 +144,7 @@ function dateLabel(value?: string | null): string {
 
 function channelsLabel(value?: string[]): string {
   if (!value?.length) return '按事件路由';
-  const labels: Record<string, string> = { inapp: '站内信', email: '邮件', sms: '短信', webhook: 'Webhook' };
+  const labels: Record<string, string> = { inapp: t('站内信'), email: t('邮件'), sms: t('短信'), webhook: 'Webhook' };
   return value.map(item => labels[item] || item).join('、');
 }
 
@@ -154,7 +157,7 @@ function formatLabel(format?: string): string {
 /** 审批人/提交人展示：邮箱为主、姓名为副、uid 只作审计，绝不回退成数字 id */
 function personLabel(name?: string | null, email?: string | null, uid?: string | null): string {
   if (!name && !email && !uid) return '—';
-  const primary = email || name || '未知用户';
+  const primary = email || name || t('未知用户');
   return email && name ? `${primary} (${name})` : primary;
 }
 
@@ -234,7 +237,7 @@ async function loadHistory(): Promise<void> {
     );
     historyPage.value = 1;
   } catch (error) {
-    toast.push(error instanceof Error ? error.message : '审批历史加载失败', 'danger');
+    toast.push(error instanceof Error ? error.message : t('审批历史加载失败'), 'danger');
   } finally {
     historyLoading.value = false;
   }
@@ -263,7 +266,7 @@ async function load(): Promise<void> {
     batches.value = result.batchApprovals.rows;
     templates.value = result.templateApprovals.rows;
   } catch (error) {
-    toast.push(error instanceof Error ? error.message : '审批待办加载失败', 'danger');
+    toast.push(error instanceof Error ? error.message : t('审批待办加载失败'), 'danger');
   } finally {
     loading.value = false;
   }
@@ -271,9 +274,9 @@ async function load(): Promise<void> {
 
 async function reviewBatch(row: NoticeBatchApprovalRow, approved: boolean): Promise<void> {
   const ok = await confirm.ask({
-    title: approved ? '通过通知发送' : '驳回通知发送',
-    message: `确认${approved ? '通过' : '驳回'}批次 #${row.batchId}？${approved ? '审批通过后立即发送，无需再到草稿箱手动发送。' : '驳回后该批次不会发送。'}`,
-    confirmText: approved ? '通过并放行' : '驳回',
+    title: approved ? t('通过通知发送') : t('驳回通知发送'),
+    message: `确认${approved ? t('通过') : t('驳回')}批次 #${row.batchId}？${approved ? t('审批通过后立即发送，无需再到草稿箱手动发送。') : t('驳回后该批次不会发送。')}`,
+    confirmText: approved ? t('通过并放行') : t('驳回'),
     danger: !approved
   });
   if (!ok) return;
@@ -284,7 +287,7 @@ async function reviewBatch(row: NoticeBatchApprovalRow, approved: boolean): Prom
     previewBatch.value = null;
     await load();
   } catch (error) {
-    toast.push(error instanceof Error ? error.message : '审批操作失败', 'danger');
+    toast.push(error instanceof Error ? error.message : t('审批操作失败'), 'danger');
   } finally {
     busyKey.value = '';
   }
@@ -293,9 +296,9 @@ async function reviewBatch(row: NoticeBatchApprovalRow, approved: boolean): Prom
 async function reviewTemplate(row: NoticeTemplateApprovalRow, action: 'publish' | 'reject'): Promise<void> {
   // 发布按钮位于已展示完整预览的审核弹窗内，避免再重复确认一次；驳回保留确认防误操作。
   const ok = action === 'publish' || await confirm.ask({
-    title: '驳回通知模板',
+    title: t('驳回通知模板'),
     message: `确认驳回模板「${row.name}」？`,
-    confirmText: '驳回',
+    confirmText: t('驳回'),
     danger: true
   });
   if (!ok) return;
@@ -306,7 +309,7 @@ async function reviewTemplate(row: NoticeTemplateApprovalRow, action: 'publish' 
     previewTemplate.value = null;
     await load();
   } catch (error) {
-    toast.push(error instanceof Error ? error.message : '审批操作失败', 'danger');
+    toast.push(error instanceof Error ? error.message : t('审批操作失败'), 'danger');
   } finally {
     busyKey.value = '';
   }
@@ -319,42 +322,42 @@ onMounted(() => { if (canApprove.value) void load(); });
   <div class="approval-page">
     <header class="approval-hero">
       <div>
-        <div class="approval-eyebrow"><Check :size="15" /> 审核与风险控制</div>
-        <h2 class="page__title">通知审批</h2>
-      <p>先处理最早提交的事项。发送审批决定是否放行；模板审批决定是否发布新版本。</p>
+        <div class="approval-eyebrow"><Check :size="15" /> {{ t('审核与风险控制') }}</div>
+        <h2 class="page__title">{{ t('通知审批') }}</h2>
+      <p>{{ t('先处理最早提交的事项。发送审批决定是否放行；模板审批决定是否发布新版本。') }}</p>
       </div>
-      <div class="approval-count"><strong>{{ pendingCount }}</strong><span>项待处理</span></div>
+      <div class="approval-count"><strong>{{ pendingCount }}</strong><span>{{ t('项待处理') }}</span></div>
     </header>
 
     <section v-if="!canApprove" class="approval-permission-note">
       <div><TriangleAlert :size="20" /></div>
-      <section><strong>你可以查看通知模块，但当前角色没有审批权限</strong><p>请联系系统管理员，在「角色管理 → 通知中心权限」中为你的角色添加 <code>notice:approve</code>。在权限开通前，你不会看到审批操作；高影响通知会继续保持待审批，不会自动发送。</p></section>
+      <section><strong>{{ t('你可以查看通知模块，但当前角色没有审批权限') }}</strong><p>{{ t('请联系系统管理员，在「角色管理 → 通知中心权限」中为你的角色添加') }} <code>notice:approve</code>{{ t('。在权限开通前，你不会看到审批操作；高影响通知会继续保持待审批，不会自动发送。') }}</p></section>
     </section>
 
     <template v-else>
-    <nav class="approval-view-switch" aria-label="审批视图">
-      <button :class="{ 'is-on': view === 'pending' }" type="button" @click="switchView('pending')">待审批 <b>{{ pendingCount }}</b></button>
-      <button :class="{ 'is-on': view === 'history' }" type="button" @click="switchView('history')">历史记录 <b>{{ historyApprovedCount + historyRejectedCount }}</b></button>
+    <nav class="approval-view-switch" :aria-label="t('审批视图')">
+      <button :class="{ 'is-on': view === 'pending' }" type="button" @click="switchView('pending')">{{ t('待审批') }} <b>{{ pendingCount }}</b></button>
+      <button :class="{ 'is-on': view === 'history' }" type="button" @click="switchView('history')">{{ t('历史记录') }} <b>{{ historyApprovedCount + historyRejectedCount }}</b></button>
     </nav>
     <template v-if="view === 'pending'">
-    <nav class="approval-filters" aria-label="审批类型筛选">
-      <button :class="{ 'is-on': kind === 'all' }" @click="kind = 'all'">全部待办 <b>{{ pendingCount }}</b></button>
-      <button :class="{ 'is-on': kind === 'send' }" @click="kind = 'send'">发送审批 <b>{{ batches.length }}</b></button>
-      <button :class="{ 'is-on': kind === 'template' }" @click="kind = 'template'">模板审批 <b>{{ templates.length }}</b></button>
-      <button class="approval-refresh" :disabled="loading" @click="load"><RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> 刷新</button>
+    <nav class="approval-filters" :aria-label="t('审批类型筛选')">
+      <button :class="{ 'is-on': kind === 'all' }" @click="kind = 'all'">{{ t('全部待办') }} <b>{{ pendingCount }}</b></button>
+      <button :class="{ 'is-on': kind === 'send' }" @click="kind = 'send'">{{ t('发送审批') }} <b>{{ batches.length }}</b></button>
+      <button :class="{ 'is-on': kind === 'template' }" @click="kind = 'template'">{{ t('模板审批') }} <b>{{ templates.length }}</b></button>
+      <button class="approval-refresh" :disabled="loading" @click="load"><RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> {{ t('刷新') }}</button>
     </nav>
 
-    <label class="approval-search"><Search :size="16" /><input v-model="search" type="search" placeholder="搜索场景、批次、模板名称或内容" /><button v-if="search" type="button" aria-label="清除搜索" @click="search = ''"><X :size="15" /></button><span>{{ visibleCount }} 项</span></label>
+    <label class="approval-search"><Search :size="16" /><input v-model="search" type="search" :placeholder="t('搜索场景、批次、模板名称或内容')" /><button v-if="search" type="button" :aria-label="t('清除搜索')" @click="search = ''"><X :size="15" /></button><span>{{ visibleCount }}{{ t('项') }}</span></label>
 
-    <div v-if="loading && !pendingCount" class="approval-empty"><RefreshCw :size="22" class="is-spinning" /><span>正在加载审批待办…</span></div>
+    <div v-if="loading && !pendingCount" class="approval-empty"><RefreshCw :size="22" class="is-spinning" /><span>{{ t('正在加载审批待办…') }}</span></div>
     <div v-else-if="!visibleCount" class="approval-empty approval-empty--done">
       <div class="approval-empty__icon"><Check :size="24" /></div>
-      <strong>{{ search ? '没有找到匹配的待办' : pendingCount ? '这个分类暂时没有待办' : '当前没有待审批事项' }}</strong>
-      <span>{{ search ? '试试批次编号、模板名称或清除搜索条件。' : pendingCount ? '切换分类查看其他审批申请。' : '新提交的通知和模板会出现在这里。' }}</span>
+      <strong>{{ search ? t('没有找到匹配的待办') : pendingCount ? t('这个分类暂时没有待办') : t('当前没有待审批事项') }}</strong>
+      <span>{{ search ? t('试试批次编号、模板名称或清除搜索条件。') : pendingCount ? t('切换分类查看其他审批申请。') : t('新提交的通知和模板会出现在这里。') }}</span>
     </div>
 
     <section v-if="kind !== 'template' && filteredBatches.length" class="approval-section">
-      <header><span class="approval-section__icon approval-section__icon--send"><Send :size="16" /></span><div><h3>发送审批</h3><p>核对接收范围、渠道和发送内容，再决定是否放行</p></div><b>{{ filteredBatches.length }}</b></header>
+      <header><span class="approval-section__icon approval-section__icon--send"><Send :size="16" /></span><div><h3>{{ t('发送审批') }}</h3><p>{{ t('核对接收范围、渠道和发送内容，再决定是否放行') }}</p></div><b>{{ filteredBatches.length }}</b></header>
       <article
         v-for="row in filteredBatches"
         :key="row.batchId"
@@ -366,27 +369,27 @@ onMounted(() => { if (canApprove.value) void load(); });
         @keydown.space.prevent="openBatchDetail(row)"
       >
         <div class="approval-card__top">
-          <div class="approval-card__identity"><span class="approval-type">发送申请</span><strong>{{ row.eventCode }}</strong><span class="approval-id">批次 #{{ row.batchId }}</span></div>
-          <span class="approval-time">提交于 {{ dateLabel(row.createdAt) }}</span>
+          <div class="approval-card__identity"><span class="approval-type">{{ t('发送申请') }}</span><strong>{{ row.eventCode }}</strong><span class="approval-id">{{ t('批次 #') }}{{ row.batchId }}</span></div>
+          <span class="approval-time">{{ t('提交于') }}{{ dateLabel(row.createdAt) }}</span>
         </div>
-        <div class="approval-reason"><TriangleAlert :size="15" /><span>{{ row.reason || '申请人未填写审批说明' }}</span></div>
+        <div class="approval-reason"><TriangleAlert :size="15" /><span>{{ row.reason || t('申请人未填写审批说明') }}</span></div>
         <div class="approval-facts">
-          <div><span>接收范围</span><strong>{{ row.batch?.config.allUsers ? '全体正常用户' : `${row.batch?.config.userIds?.length || 0} 位指定用户` }}</strong></div>
-          <div><span>发送渠道</span><strong>{{ channelsLabel(row.batch?.config.channels) }}</strong></div>
-          <div><span>计划时间</span><strong>{{ dateLabel(row.batch?.scheduledAt) }}</strong></div>
-          <div><span>强制弹窗</span><strong>{{ row.batch?.config.forcePopup ? '开启' : '关闭' }}</strong></div>
-          <div><span>提交人</span><strong>{{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }}</strong></div>
+          <div><span>{{ t('接收范围') }}</span><strong>{{ row.batch?.config.allUsers ? t('全体正常用户') : `${row.batch?.config.userIds?.length || 0} 位指定用户` }}</strong></div>
+          <div><span>{{ t('发送渠道') }}</span><strong>{{ channelsLabel(row.batch?.config.channels) }}</strong></div>
+          <div><span>{{ t('计划时间') }}</span><strong>{{ dateLabel(row.batch?.scheduledAt) }}</strong></div>
+          <div><span>{{ t('强制弹窗') }}</span><strong>{{ row.batch?.config.forcePopup ? t('开启') : t('关闭') }}</strong></div>
+          <div><span>{{ t('提交人') }}</span><strong>{{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }}</strong></div>
         </div>
         <footer class="approval-card__actions">
-          <span>提交人 {{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }} · 审批人：待处理</span>
-          <button class="btn btn--sm" :disabled="Boolean(busyKey)" @click.stop="reviewBatch(row, false)">驳回</button>
-          <button class="btn btn--primary btn--sm" :disabled="Boolean(busyKey)" @click.stop="reviewBatch(row, true)">{{ busyKey === `batch:${row.batchId}` ? '处理中…' : '通过并放行' }}</button>
+          <span>{{ t('提交人') }}{{ personLabel(row.requestedByName, row.requestedByEmail, row.requestedByUid) }}{{ t('· 审批人：待处理') }}</span>
+          <button class="btn btn--sm" :disabled="Boolean(busyKey)" @click.stop="reviewBatch(row, false)">{{ t('驳回') }}</button>
+          <button class="btn btn--primary btn--sm" :disabled="Boolean(busyKey)" @click.stop="reviewBatch(row, true)">{{ busyKey === `batch:${row.batchId}` ? t('处理中…') : t('通过并放行') }}</button>
         </footer>
       </article>
     </section>
 
     <section v-if="kind !== 'send' && filteredTemplates.length" class="approval-section">
-      <header><span class="approval-section__icon approval-section__icon--template"><FileText :size="16" /></span><div><h3>模板审批</h3></div><b>{{ filteredTemplates.length }}</b></header>
+      <header><span class="approval-section__icon approval-section__icon--template"><FileText :size="16" /></span><div><h3>{{ t('模板审批') }}</h3></div><b>{{ filteredTemplates.length }}</b></header>
       <article
         v-for="row in filteredTemplates"
         :key="row.id"
@@ -398,17 +401,17 @@ onMounted(() => { if (canApprove.value) void load(); });
         @keydown.space.prevent="openTemplateDetail(row)"
       >
         <div class="approval-card__top">
-          <div class="approval-card__identity"><span class="approval-type approval-type--template">模板申请</span><strong>{{ row.name }}</strong><span class="approval-id">v{{ row.version }} · {{ row.language }}</span></div>
-          <span class="approval-time">提交于 {{ dateLabel(row.submittedAt) }}</span>
+          <div class="approval-card__identity"><span class="approval-type approval-type--template">{{ t('模板申请') }}</span><strong>{{ row.name }}</strong><span class="approval-id">v{{ row.version }} · {{ row.language }}</span></div>
+          <span class="approval-time">{{ t('提交于') }}{{ dateLabel(row.submittedAt) }}</span>
         </div>
         <div class="approval-template-summary">
           <span>{{ formatLabel(row.format) }}</span>
-          <span>{{ row.body.length }} 字</span>
-          <span v-if="row.subject">标题：{{ row.subject }}</span>
-          <span>提交人 {{ personLabel(row.submittedByName, row.submittedByEmail, row.submittedByUid) }}</span>
+          <span>{{ row.body.length }}{{ t('字') }}</span>
+          <span v-if="row.subject">{{ t('标题：') }}{{ row.subject }}</span>
+          <span>{{ t('提交人') }}{{ personLabel(row.submittedByName, row.submittedByEmail, row.submittedByUid) }}</span>
         </div>
         <footer class="approval-card__actions">
-          <span>提交于 {{ dateLabel(row.submittedAt) }} · 审批人：待处理</span>
+          <span>{{ t('提交于') }}{{ dateLabel(row.submittedAt) }}{{ t('· 审批人：待处理') }}</span>
         </footer>
       </article>
     </section>
@@ -555,64 +558,64 @@ onMounted(() => { if (canApprove.value) void load(); });
 
 <style scoped>
 .approval-page { display: grid; gap: 10px; }
-.approval-hero { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 18px; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 12px; background: var(--mauth-surface, #fff); }
-.approval-eyebrow { display: flex; align-items: center; gap: 7px; color: var(--mauth-primary, #5267d8); font-size: 12px; font-weight: 650; }
+.approval-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 18px; border: 1px solid var(--mauth-border); border-radius: 12px; background: var(--mauth-surface); }
+.approval-eyebrow { display: flex; align-items: center; gap: 7px; color: var(--mauth-primary); font-size: 12px; font-weight: 650; }
 .approval-hero h2 { margin: 2px 0 2px; font-size: 18px; }
-.approval-hero p, .approval-section header p { margin: 0; color: var(--mauth-text-soft, #718096); font-size: 13px; }
-.approval-count { display: grid; justify-items: center; min-width: 64px; padding: 7px 12px; border-radius: 9px; background: var(--mauth-surface-2, #f5f6f8); }
-.approval-count strong { color: var(--mauth-primary, #5267d8); font-size: 21px; line-height: 1.1; }
-.approval-count span { color: var(--mauth-text-soft, #718096); font-size: 12px; }
-.approval-view-switch { display: flex; gap: 4px; width: fit-content; padding: 4px; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 10px; background: var(--mauth-surface-2, #f8f9fb); }
-.approval-view-switch button { display: flex; align-items: center; gap: 7px; padding: 7px 14px; border: 0; border-radius: 7px; background: transparent; color: var(--mauth-text-soft, #718096); cursor: pointer; font: inherit; font-size: 12px; }
-.approval-view-switch button.is-on { background: var(--mauth-surface, #fff); color: var(--mauth-primary, #5267d8); box-shadow: 0 1px 3px #17203312; font-weight: 650; }
-.approval-filters { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 10px; background: var(--mauth-surface, white); }
-.approval-filters button { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--mauth-text-soft, #718096); cursor: pointer; font: inherit; font-size: 12px; }
-.approval-filters button.is-on { background: color-mix(in srgb, var(--mauth-primary, #5267d8) 10%, white); color: var(--mauth-primary, #5267d8); font-weight: 650; }
+.approval-hero p, .approval-section header p { margin: 0; color: var(--mauth-text-soft); font-size: 13px; }
+.approval-count { display: grid; justify-items: center; min-width: 64px; padding: 7px 12px; border-radius: 9px; background: var(--mauth-surface-2); }
+.approval-count strong { color: var(--mauth-primary); font-size: 21px; line-height: 1.1; }
+.approval-count span { color: var(--mauth-text-soft); font-size: 12px; }
+.approval-view-switch { display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; max-width: 100%; padding: 4px; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface-2); }
+.approval-view-switch button { display: flex; align-items: center; gap: 7px; padding: 7px 14px; border: 0; border-radius: 7px; background: transparent; color: var(--mauth-text-soft); cursor: pointer; font: inherit; font-size: 12px; }
+.approval-view-switch button.is-on { background: var(--mauth-surface); color: var(--mauth-primary); box-shadow: var(--e1); font-weight: 650; }
+.approval-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface); }
+.approval-filters button { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--mauth-text-soft); cursor: pointer; font: inherit; font-size: 12px; }
+.approval-filters button.is-on { background: var(--mauth-primary-soft); color: var(--mauth-primary); font-weight: 650; }
 .approval-filters b { font-size: 11px; }
 .approval-filters .approval-refresh { margin-left: auto; }
-.approval-search { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 0 11px; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 9px; background: var(--mauth-surface, white); color: var(--mauth-text-soft, #718096); }
-.approval-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--mauth-text, #263142); font: inherit; font-size: 13px; }
+.approval-search { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 0 11px; border: 1px solid var(--mauth-border); border-radius: 9px; background: var(--mauth-surface); color: var(--mauth-text-soft); }
+.approval-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--mauth-text); font: inherit; font-size: 13px; }
 .approval-search button { display: grid; place-items: center; padding: 3px; border: 0; background: transparent; color: inherit; cursor: pointer; }
-.approval-search span { padding-left: 10px; border-left: 1px solid var(--mauth-border, #e5e7eb); font-size: 12px; white-space: nowrap; }
+.approval-search span { padding-left: 10px; border-left: 1px solid var(--mauth-border); font-size: 12px; white-space: nowrap; }
 .approval-section { display: grid; gap: 6px; }
 .approval-section > header { display: flex; align-items: center; gap: 9px; padding: 0 2px; }
 .approval-section > header > div { flex: 1; }
 .approval-section h3 { margin: 0 0 3px; font-size: 15px; }
-.approval-section > header > b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--mauth-surface-2, #f3f4f6); font-size: 11px; }
+.approval-section > header > b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--mauth-surface-2); font-size: 11px; }
 .approval-section__icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; }
-.approval-section__icon--send { color: #946200; background: #fff4d6; }
-.approval-section__icon--template { color: #5267d8; background: #edf0ff; }
-.approval-card { padding: 11px 14px 0; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 10px; background: var(--mauth-surface, white); box-shadow: 0 1px 4px #17203308; }
+.approval-section__icon--send { color: var(--mauth-warning); background: color-mix(in srgb, var(--mauth-warning) 14%, transparent); }
+.approval-section__icon--template { color: var(--mauth-primary); background: var(--mauth-primary-soft); }
+.approval-card { padding: 11px 14px 0; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface); box-shadow: var(--e1); }
 .approval-card__top, .approval-card__identity, .approval-card__actions { display: flex; align-items: center; gap: 11px; }
 .approval-card__top { justify-content: space-between; gap: 16px; }
 .approval-card__identity { min-width: 0; flex-wrap: wrap; }
 .approval-card__identity strong { font-size: 13px; }
-.approval-type { padding: 3px 6px; border-radius: 5px; background: #fff4d6; color: #8b6000; font-size: 10px; }
-.approval-type--template { background: #edf0ff; color: #5267d8; }
-.approval-id, .approval-time { color: var(--mauth-text-soft, #718096); font-size: 12px; }
-.approval-reason { display: flex; gap: 7px; align-items: center; margin: 8px 0; padding: 7px 9px; border-radius: 7px; background: var(--mauth-surface-2, #f8f9fb); color: var(--mauth-text-soft, #596579); font-size: 12px; }
-.approval-reason svg { flex: 0 0 auto; color: #c28711; }
-.approval-facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 2px 0 8px; }
+.approval-type { padding: 3px 6px; border-radius: 5px; background: color-mix(in srgb, var(--mauth-warning) 14%, transparent); color: var(--mauth-warning); font-size: 10px; }
+.approval-type--template { background: var(--mauth-primary-soft); color: var(--mauth-primary); }
+.approval-id, .approval-time { color: var(--mauth-text-soft); font-size: 12px; }
+.approval-reason { display: flex; gap: 7px; align-items: center; margin: 8px 0; padding: 7px 9px; border-radius: 7px; background: var(--mauth-surface-2); color: var(--mauth-text-mid); font-size: 12px; }
+.approval-reason svg { flex: 0 0 auto; color: var(--mauth-warning); }
+.approval-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; padding: 2px 0 8px; }
 .approval-facts div { display: grid; gap: 3px; }
-.approval-facts span { color: var(--mauth-text-soft, #718096); font-size: 11px; }
+.approval-facts span { color: var(--mauth-text-soft); font-size: 11px; }
 .approval-facts strong { font-size: 13px; font-weight: 600; }
 /* 整卡可点开详情：hover 抬升 + 主色描边，键盘可达；底部操作按钮各自 .stop 不冒泡 */
 .approval-card--interactive { cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
-.approval-card--interactive:hover { border-color: color-mix(in srgb, var(--mauth-primary, #5267d8) 38%, var(--mauth-border, #e5e7eb)); box-shadow: 0 4px 14px #17203314; transform: translateY(-1px); }
-.approval-card--interactive:focus-visible { outline: 2px solid var(--mauth-primary, #5267d8); outline-offset: 2px; }
-.approval-preview { margin: 0 0 9px; padding: 10px 12px; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 8px; background: var(--mauth-surface-2, #f8f9fb); font-size: 12px; }
+.approval-card--interactive:hover { border-color: color-mix(in srgb, var(--mauth-primary) 38%, var(--mauth-border)); box-shadow: var(--e2); transform: translateY(-1px); }
+.approval-card--interactive:focus-visible { outline: 2px solid var(--mauth-primary); outline-offset: 2px; }
+.approval-preview { margin: 0 0 9px; padding: 10px 12px; border: 1px solid var(--mauth-border); border-radius: 8px; background: var(--mauth-surface-2); font-size: 12px; }
 .approval-preview p { margin: 7px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-preview pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.approval-card__actions { justify-content: flex-end; padding: 8px 0; border-top: 1px solid var(--mauth-border, #e5e7eb); }
-.approval-card__actions > span { flex: 1; color: var(--mauth-text-soft, #718096); font-size: 11px; }
-.approval-empty { display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 220px; border: 1px dashed var(--mauth-border, #d8dde6); border-radius: 14px; color: var(--mauth-text-soft, #718096); }
+.approval-card__actions { flex-wrap: wrap; justify-content: flex-end; padding: 8px 0; border-top: 1px solid var(--mauth-border); }
+.approval-card__actions > span { flex: 1; color: var(--mauth-text-soft); font-size: 11px; }
+.approval-empty { display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 220px; border: 1px dashed var(--mauth-border); border-radius: 14px; color: var(--mauth-text-soft); }
 .approval-empty--done { display: grid; align-content: center; justify-items: center; gap: 7px; }
-.approval-empty--done strong { color: var(--mauth-text, #263142); }
-.approval-empty__icon { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 5px; border-radius: 50%; background: #e8f7ef; color: #228451; }
-.approval-permission-note { display: flex; gap: 14px; align-items: flex-start; max-width: 820px; padding: 20px; border: 1px solid #efcf89; border-radius: 12px; background: color-mix(in srgb, #fff4d6 38%, var(--mauth-surface, white)); color: #785300; }
-.approval-permission-note > div { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 auto; border-radius: 10px; background: #fff0c2; }
-.approval-permission-note strong { color: var(--mauth-text, #263142); }
-.approval-permission-note p { margin: 7px 0 0; color: var(--mauth-text-soft, #718096); font-size: 13px; line-height: 1.65; }
+.approval-empty--done strong { color: var(--mauth-text); }
+.approval-empty__icon { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 5px; border-radius: 50%; background: var(--mauth-success-soft); color: var(--mauth-success); }
+.approval-permission-note { display: flex; gap: 14px; align-items: flex-start; max-width: 820px; padding: 20px; border: 1px solid color-mix(in srgb, var(--mauth-warning) 45%, var(--mauth-border)); border-radius: 12px; background: color-mix(in srgb, var(--mauth-warning) 10%, var(--mauth-surface)); color: var(--mauth-warning); }
+.approval-permission-note > div { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 auto; border-radius: 10px; background: color-mix(in srgb, var(--mauth-warning) 18%, transparent); }
+.approval-permission-note strong { color: var(--mauth-text); }
+.approval-permission-note p { margin: 7px 0 0; color: var(--mauth-text-soft); font-size: 13px; line-height: 1.65; }
 .approval-preview-mask { z-index: 80; }
 /* 全局 .modal__head 无 space-between：关闭按钮显式靠右，避免贴着标题 */
 .approval-dialog-close { margin-left: auto; }
@@ -621,30 +624,30 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-preview-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .approval-preview-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .approval-preview-title-wrap h3 { margin: 0 0 3px; font-size: 15px; }
-.approval-preview-title-wrap p { margin: 0; color: var(--mauth-text-soft, #718096); font-size: 12px; }
-.approval-preview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px 0; }
-.approval-preview-switch { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 8px; background: var(--mauth-surface-2, #f8f9fb); }
-.approval-preview-switch button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--mauth-text-soft, #718096); cursor: pointer; font: inherit; font-size: 12px; }
-.approval-preview-switch button.is-on { background: var(--mauth-surface, #fff); color: var(--mauth-primary, #5267d8); box-shadow: 0 1px 3px #17203312; }
-.approval-preview-subject, .approval-preview-vars { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 12px 18px 0; padding: 9px 11px; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 8px; background: var(--mauth-surface-2, #f8f9fb); font-size: 12px; }
-.approval-preview-subject span, .approval-preview-vars > span { color: var(--mauth-text-soft, #718096); }
+.approval-preview-title-wrap p { margin: 0; color: var(--mauth-text-soft); font-size: 12px; }
+.approval-preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px 0; }
+.approval-preview-switch { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--mauth-border); border-radius: 8px; background: var(--mauth-surface-2); }
+.approval-preview-switch button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--mauth-text-soft); cursor: pointer; font: inherit; font-size: 12px; }
+.approval-preview-switch button.is-on { background: var(--mauth-surface); color: var(--mauth-primary); box-shadow: var(--e1); }
+.approval-preview-subject, .approval-preview-vars { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 12px 18px 0; padding: 9px 11px; border: 1px solid var(--mauth-border); border-radius: 8px; background: var(--mauth-surface-2); font-size: 12px; }
+.approval-preview-subject span, .approval-preview-vars > span { color: var(--mauth-text-soft); }
 .approval-preview-vars { align-items: center; background: transparent; border: 0; padding: 0; }
-.approval-preview-vars code { padding: 3px 6px; border-radius: 5px; background: var(--mauth-surface-2, #f3f4f6); color: var(--mauth-primary, #5267d8); font-size: 11px; }
-.approval-template-rendered, .approval-preview-source { margin: 12px 18px; padding: 16px; min-height: 150px; max-height: 52vh; overflow: auto; border: 1px solid var(--mauth-border, #e5e7eb); border-radius: 9px; background: var(--mauth-surface, #fff); color: var(--mauth-text, #263142); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
-.approval-preview-source { background: var(--mauth-surface-2, #f8f9fb); white-space: pre-wrap; font: 12px/1.7 var(--font-mono, ui-monospace, monospace); }
+.approval-preview-vars code { padding: 3px 6px; border-radius: 5px; background: var(--mauth-surface-2); color: var(--mauth-primary); font-size: 11px; }
+.approval-template-rendered, .approval-preview-source { margin: 12px 18px; padding: 16px; min-height: 150px; max-height: 52vh; overflow: auto; border: 1px solid var(--mauth-border); border-radius: 9px; background: var(--mauth-surface); color: var(--mauth-text); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.approval-preview-source { background: var(--mauth-surface-2); white-space: pre-wrap; font: 12px/1.7 var(--font-mono, ui-monospace, monospace); }
 .approval-template-rendered :deep(.nmd-h) { margin: 12px 0 5px; font-weight: 650; }
 .approval-template-rendered :deep(.nmd-p) { margin: 7px 0; }
 .approval-template-rendered :deep(.nmd-list) { margin: 7px 0; padding-left: 22px; }
-.approval-template-rendered :deep(.nmd-quote) { margin: 9px 0; padding: 5px 10px; border-left: 3px solid var(--mauth-primary, #5267d8); background: color-mix(in srgb, var(--mauth-primary, #5267d8) 8%, white); }
-.approval-template-rendered :deep(.nmd-pre) { margin: 9px 0; padding: 9px 11px; border-radius: 7px; background: var(--mauth-surface-2, #f3f4f6); overflow: auto; }
+.approval-template-rendered :deep(.nmd-quote) { margin: 9px 0; padding: 5px 10px; border-left: 3px solid var(--mauth-primary); background: var(--mauth-primary-soft); }
+.approval-template-rendered :deep(.nmd-pre) { margin: 9px 0; padding: 9px 11px; border-radius: 7px; background: var(--mauth-surface-2); overflow: auto; }
 .approval-template-rendered :deep(.nmd-code) { font: 12px/1.6 var(--font-mono, ui-monospace, monospace); }
-.approval-template-rendered :deep(.nmd-link) { color: var(--mauth-primary, #5267d8); text-decoration: underline; }
-.approval-preview-footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 18px; border-top: 1px solid var(--mauth-border, #e5e7eb); }
-.approval-preview-footer > span { color: var(--mauth-text-soft, #718096); font-size: 11px; }
+.approval-template-rendered :deep(.nmd-link) { color: var(--mauth-primary); text-decoration: underline; }
+.approval-preview-footer { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 18px; border-top: 1px solid var(--mauth-border); }
+.approval-preview-footer > span { color: var(--mauth-text-soft); font-size: 11px; }
 .approval-preview-footer > div { display: flex; gap: 8px; }
-/* 发送审批详情弹窗：事实区三列，内容区跟随弹窗内边距 */
+/* 发送审批详情弹窗：事实区三列（窄屏自动折行），内容区跟随弹窗内边距 */
 .approval-reason--detail { margin: 12px 18px 6px; }
-.approval-facts--detail { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 6px 18px 14px; }
+.approval-facts--detail { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); padding: 6px 18px 14px; }
 .approval-batch-content { padding: 0 18px 16px; }
 .approval-preview-subject--in-dialog { margin: 0 0 8px; }
 .approval-template-rendered--in-dialog, .approval-preview-source--in-dialog { margin: 0; }
@@ -652,12 +655,12 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-preview-body .approval-template-rendered, .approval-preview-body .approval-preview-source { max-height: none; }
 /* 历史记录行可点开详情 */
 .approval-history__row { cursor: pointer; }
-.approval-history__row:hover { background: color-mix(in srgb, var(--mauth-primary, #5267d8) 6%, transparent); }
-.approval-history__row:focus-visible { outline: 2px solid var(--mauth-primary, #5267d8); outline-offset: -2px; }
-.approval-template-summary { display: flex; align-items: center; gap: 12px; margin: 6px 0 8px; color: var(--mauth-text-soft, #718096); font-size: 11px; }
-.approval-history-note { margin: 0 2px; color: var(--mauth-text-soft, #718096); font-size: 11px; line-height: 1.5; }
+.approval-history__row:hover { background: color-mix(in srgb, var(--mauth-primary) 6%, transparent); }
+.approval-history__row:focus-visible { outline: 2px solid var(--mauth-primary); outline-offset: -2px; }
+.approval-template-summary { display: flex; align-items: center; gap: 12px; margin: 6px 0 8px; color: var(--mauth-text-soft); font-size: 11px; }
+.approval-history-note { margin: 0 2px; color: var(--mauth-text-soft); font-size: 11px; line-height: 1.5; }
 .approval-history-panel { padding: 0; overflow: hidden; }
-.approval-history__sub { display: block; margin-top: 2px; color: var(--mauth-text-soft, #718096); font-size: 11px; }
-.approval-history-pager { padding: 9px 14px; border-top: 1px solid var(--mauth-border, #e5e7eb); }
+.approval-history__sub { display: block; margin-top: 2px; color: var(--mauth-text-soft); font-size: 11px; }
+.approval-history-pager { padding: 9px 14px; border-top: 1px solid var(--mauth-border); }
 @media (max-width: 720px) { .approval-hero { align-items: flex-start; padding: 18px; } .approval-count { min-width: 76px; } .approval-filters { overflow-x: auto; } .approval-filters button { flex: 0 0 auto; padding: 8px; } .approval-filters .approval-refresh { margin-left: 0; } .approval-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .approval-card { padding-inline: 14px; } .approval-card__top { align-items: flex-start; flex-direction: column; gap: 7px; } .approval-card__actions { flex-wrap: wrap; } }
 </style>

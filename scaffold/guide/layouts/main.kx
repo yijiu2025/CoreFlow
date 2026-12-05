@@ -11,9 +11,6 @@
       @menu 日志审计 {
         @navigate click -> /monitor/oper-log
       }
-      @menu 开发工具 {
-        @navigate click -> /tool/generator
-      }
     }
     @button 收起侧栏 {
       @navigate click -> @state railCollapsed = !railCollapsed

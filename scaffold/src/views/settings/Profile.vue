@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 个人设置（主题 + 登录设备）
  *
@@ -72,7 +75,7 @@ function scheduleProfileSave(): void {
       profileState.value = 'saved';
     } catch (err) {
       profileState.value = 'error';
-      profileError.value = err instanceof Error ? err.message : '保存失败';
+      profileError.value = err instanceof Error ? err.message : t('保存失败');
     }
   }, 600);
 }
@@ -112,7 +115,7 @@ async function onPickAvatar(event: Event): Promise<void> {
     if (auth.me) auth.me.profile = { nickname: nickname.value || auth.me.username, avatar: saved.avatar };
     profileState.value = 'saved';
   } catch (err) {
-    avatarError.value = err instanceof Error ? err.message : '上传失败';
+    avatarError.value = err instanceof Error ? err.message : t('上传失败');
   } finally {
     uploading.value = false;
   }
@@ -173,7 +176,7 @@ async function submitUsername(): Promise<void> {
     if (auth.me) auth.me.username = result.username;
     usernameSaved.value = true;
   } catch (err) {
-    usernameError.value = err instanceof Error ? err.message : '修改失败';
+    usernameError.value = err instanceof Error ? err.message : t('修改失败');
   } finally {
     savingUsername.value = false;
   }
@@ -221,7 +224,7 @@ async function loadDevices(): Promise<void> {
     const result = await myDevices();
     devices.value = result.devices;
   } catch (err) {
-    devicesError.value = err instanceof Error ? err.message : '设备列表加载失败';
+    devicesError.value = err instanceof Error ? err.message : t('设备列表加载失败');
   } finally {
     devicesLoading.value = false;
   }
@@ -256,7 +259,7 @@ function deviceKind(row: MyDeviceRow): string {
   const ua = String(row.userAgent || '').toLowerCase();
   if (/iphone|android|mobile/.test(ua)) return '手机';
   if (/ipad|tablet/.test(ua)) return '平板';
-  return row.deviceId ? '浏览器' : '未知';
+  return row.deviceId ? '浏览器' : t('未知');
 }
 
 /**
@@ -323,7 +326,7 @@ async function kickDevice(row: MyDeviceRow): Promise<void> {
     ? '这是你当前正在使用的设备，确认后本次登录会立即退出。\n\n确定继续？'
     : `确认让设备「${row.deviceId}」下线？\n\n该设备上的登录会话会立即失效。`;
   const ok = await confirmStore.ask({
-    title: row.isCurrent ? '下线当前设备' : '下线设备',
+    title: row.isCurrent ? '下线当前设备' : t('下线设备'),
     message: tip.replace(/\n\n确定继续？$/, ''),
     confirmText: '下线',
     danger: true
@@ -351,7 +354,7 @@ async function kickDevice(row: MyDeviceRow): Promise<void> {
           : `「${row.deviceId}」没有需要下线的会话`;
     await loadDevices();
   } catch (err) {
-    devicesError.value = err instanceof Error ? err.message : '踢下线失败';
+    devicesError.value = err instanceof Error ? err.message : t('踢下线失败');
   } finally {
     kicking.value = null;
   }
@@ -376,10 +379,10 @@ async function kickOthers(): Promise<void> {
   devicesError.value = '';
   try {
     const { kicked } = await kickOtherDevices();
-    deviceNotice.value = kicked > 0 ? `已退出 ${kicked} 个其他会话` : '没有其他活跃会话';
+    deviceNotice.value = kicked > 0 ? `已退出 ${kicked} 个其他会话` : t('没有其他活跃会话');
     await loadDevices();
   } catch (err) {
-    devicesError.value = err instanceof Error ? err.message : '退出其他设备失败';
+    devicesError.value = err instanceof Error ? err.message : t('退出其他设备失败');
   } finally {
     kickingAll.value = false;
   }
@@ -410,12 +413,12 @@ async function pruneRevoked(): Promise<void> {
   devicesError.value = '';
   try {
     const { removed } = await pruneMyRevokedDevices();
-    deviceNotice.value = removed > 0 ? `已清理 ${removed} 条已下线记录` : '没有需要清理的记录';
+    deviceNotice.value = removed > 0 ? `已清理 ${removed} 条已下线记录` : t('没有需要清理的记录');
     // 清完回到「只看在线」：否则列表停在一片空行上，像是丢数据了
     showRevoked.value = false;
     await loadDevices();
   } catch (err) {
-    devicesError.value = err instanceof Error ? err.message : '清理失败';
+    devicesError.value = err instanceof Error ? err.message : t('清理失败');
   } finally {
     pruning.value = false;
   }

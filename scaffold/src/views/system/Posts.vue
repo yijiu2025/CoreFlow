@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 岗位管理
  *
@@ -120,7 +123,7 @@ async function submit(): Promise<void> {
     dialogOpen.value = false;
     await list.load();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '保存失败');
+    notify(err instanceof Error ? err.message : t('保存失败'));
   }
 }
 
@@ -142,7 +145,7 @@ async function remove(row: PostRow): Promise<void> {
     notify('已删除');
     await list.load();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '删除失败');
+    notify(err instanceof Error ? err.message : t('删除失败'));
   }
 }
 

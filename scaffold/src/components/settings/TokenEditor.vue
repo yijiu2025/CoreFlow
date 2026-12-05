@@ -12,7 +12,7 @@
 -->
 <template>
   <div class="tok">
-    <div class="tok__tabs" role="tablist" aria-label="材质">
+    <div class="tok__tabs" role="tablist" :aria-label="t('材质')">
       <button
         v-for="item in MATERIALS"
         :key="item.id"
@@ -159,6 +159,9 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 import { computed, ref } from 'vue';
 import { ChevronRight } from 'lucide-vue-next';
 import { MATERIALS, tokensOfMaterial } from '@/theme/materials';
@@ -197,15 +200,15 @@ const COLLAPSIBLE_GROUPS = ['工作台'];
 
 /** 两个模式（顺序 = 分段控件的顺序） */
 const MODES = [
-  { id: 'theme', name: '跟随主题' },
-  { id: 'custom', name: '自定义' }
+  { id: 'theme', name: t('跟随主题') },
+  { id: 'custom', name: t('自定义') }
 ] as const;
 
 type GroupMode = (typeof MODES)[number]['id'];
 
 /** 各组的一句说明（只有可收拢的组需要） */
 const GROUP_NOTES: Record<string, string> = {
-  工作台: '只作用于工作台这一页：卡面光泽、成功率、头像与入口图标、「今天」那根柱子。默认跟着主题色走；选「自定义」才会逐项露出，改哪项只影响哪项。'
+  工作台: t('只作用于工作台这一页：卡面光泽、成功率、头像与入口图标、「今天」那根柱子。默认跟着主题色走；选「自定义」才会逐项露出，改哪项只影响哪项。')
 };
 
 /** 明确点过「自定义」的组（还没改任何项时靠它保持展开） */

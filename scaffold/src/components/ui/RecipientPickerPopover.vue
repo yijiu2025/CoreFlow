@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 告警收件人 · 数据库多源选择器浮层
  *
@@ -78,11 +81,11 @@ const emit = defineEmits<{
 }>();
 
 const KIND_LABEL: Record<PickerKind, string> = {
-  email: '邮箱',
-  user: '用户',
-  role: '角色',
-  permission: '权限',
-  dept: '部门'
+  email: t('邮箱'),
+  user: t('用户'),
+  role: t('角色'),
+  permission: t('权限'),
+  dept: t('部门')
 };
 
 const kindLabel = computed(() => KIND_LABEL[props.kind]);
@@ -137,9 +140,9 @@ function toUserOption(row: UserRow): PickerOption | null {
     };
   }
   const flags = [
-    row.email || '未绑定邮箱',
+    row.email || t('未绑定邮箱'),
     row.dept_name || '',
-    row.status !== 1 ? '已停用 · 当前不会送达' : ''
+    row.status !== 1 ? t('已停用 · 当前不会送达') : ''
   ].filter(Boolean);
   return {
     key: `u-${row.id}`,
@@ -257,7 +260,7 @@ const groups = computed(() => {
   if (props.kind !== 'permission') return [{ name: '', items: visibleItems.value }];
   const map = new Map<string, PickerOption[]>();
   for (const item of visibleItems.value) {
-    const name = item.group || '其它';
+    const name = item.group || t('其它');
     if (!map.has(name)) map.set(name, []);
     (map.get(name) as PickerOption[]).push(item);
   }
@@ -283,7 +286,7 @@ const listHint = computed(() => {
   if (isUserKind.value) {
     return total.value > 20 ? `共 ${total.value} 个用户，显示前 20，输入关键词缩小范围` : '';
   }
-  return baseItems.value.length > 300 ? '输入关键词缩小范围' : '';
+  return baseItems.value.length > 300 ? t('输入关键词缩小范围') : '';
 });
 
 /** 命中片段：用 <strong> 高亮，不用 <mark> */
@@ -391,7 +394,7 @@ async function load(query: string, force: boolean): Promise<void> {
     cache.error = false;
     cache.loading = false;
     status.value = 'ready';
-    const countLabel = props.kind === 'email' ? '可收信邮箱' : kindLabel.value;
+    const countLabel = props.kind === 'email' ? t('可收信邮箱') : kindLabel.value;
     announce(`找到 ${visibleItems.value.length} 个${countLabel}`);
     if (pendingFocus) {
       pendingFocus = false;
@@ -498,7 +501,7 @@ function toggle(item: PickerOption): void {
   if (item.disabled) return;
   const wasSelected = isSelected(item);
   emit('toggle', props.kind, item.wire, item.label);
-  announce(`${wasSelected ? '已移除' : '已添加'} ${kindLabel.value} ${item.label}`);
+  announce(`${wasSelected ? t('已移除') : t('已添加')} ${kindLabel.value} ${item.label}`);
 }
 
 function removeSelected(value: string): void {
@@ -644,14 +647,14 @@ watch([status, expanded, () => visibleItems.value.length, () => applied.value], 
       <div class="recipient-picker__head">
         <div class="recipient-picker__headline">
           <strong class="recipient-picker__title">{{ kindLabel }}</strong>
-          <span class="recipient-picker__count">已添加 {{ selected.length }} 项</span>
+          <span class="recipient-picker__count">{{ t('已添加') }}{{ selected.length }}{{ t('项') }}</span>
           <button
             v-if="selected.length > 3"
             type="button"
             class="recipient-picker__text-btn"
             :aria-expanded="expanded"
             @click="expanded = !expanded"
-          >{{ expanded ? '收起' : '展开' }}</button>
+          >{{ expanded ? t('收起') : t('展开') }}</button>
         </div>
         <div v-if="selected.length" class="recipient-picker__summary" :class="{ 'is-expanded': expanded }">
           <span v-for="(item, index) in (expanded ? selected : summaryItems.map(row => row.value))" :key="item" class="recipient-picker__sum-chip">
@@ -686,15 +689,15 @@ watch([status, expanded, () => visibleItems.value.length, () => applied.value], 
       </div>
 
       <div v-else-if="status === 'error'" class="recipient-picker__error">
-        <span>{{ kindLabel }}列表没有加载出来</span>
-        <button type="button" class="recipient-picker__retry" @click="retry">重试</button>
+        <span>{{ kindLabel }}{{ t('列表没有加载出来') }}</span>
+        <button type="button" class="recipient-picker__retry" @click="retry">{{ t('重试') }}</button>
       </div>
 
       <div v-else-if="!visibleItems.length" class="recipient-picker__empty">
         <template v-if="applied">
           <span>{{ kind === 'email' ? `没有匹配「${applied}」的可收信邮箱` : `没有匹配「${applied}」的${kindLabel}` }}</span>
-          <span v-if="kind === 'email'" class="recipient-picker__empty-sub">已隐藏未绑邮箱的账号</span>
-          <button type="button" class="recipient-picker__text-btn" @click="clearSearch">清空搜索</button>
+          <span v-if="kind === 'email'" class="recipient-picker__empty-sub">{{ t('已隐藏未绑邮箱的账号') }}</span>
+          <button type="button" class="recipient-picker__text-btn" @click="clearSearch">{{ t('清空搜索') }}</button>
         </template>
         <span v-else>暂无{{ kind === 'email' ? '可收信邮箱' : kindLabel }}，请到管理页创建</span>
       </div>

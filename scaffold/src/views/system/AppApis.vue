@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 应用接口开关（整页）
  *
@@ -72,12 +75,12 @@ onMounted(() => {
   <div class="app-apis">
     <header class="app-apis__head">
       <div class="app-apis__titles">
-        <h1 class="app-apis__title">{{ appName }} · 接口开关</h1>
+        <h1 class="app-apis__title">{{ appName }}{{ t('· 接口开关') }}</h1>
         <p v-if="summary" class="app-apis__sub">{{ summary }}</p>
       </div>
       <button class="btn btn--ghost btn--sm" type="button" :disabled="loading" @click="load">
         <RefreshCw :size="14" :class="{ 'is-spin': loading }" />
-        刷新
+        {{ t('刷新') }}
       </button>
     </header>
 

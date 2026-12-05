@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 通知模板编辑台
  *
@@ -430,7 +433,7 @@ async function onImagePicked(event: Event): Promise<void> {
     insertAtCursor(snippet);
     toast.push('图片已插入正文。', 'ok');
   } catch (error) {
-    toast.push(error instanceof Error ? error.message : '图片上传失败', 'danger');
+    toast.push(error instanceof Error ? error.message : t('图片上传失败'), 'danger');
   } finally {
     imageUploading.value = false;
   }
@@ -533,7 +536,7 @@ const sampleDefs = computed<NoticeVariableDef[]>(() =>
 
 const previewSubject = computed(() => {
   const subject = substituteNoticeVariables(form.subject, sampleDefs.value).trim();
-  return subject || '（标题留空，其他渠道不显示）';
+  return subject || t('（标题留空，其他渠道不显示）');
 });
 
 /** v-html 的唯一入口：markdown 走白名单渲染器，html 走白名单清洗，纯文本只转义 */
@@ -625,10 +628,10 @@ function submit(): void {
 /* ── 审批与版本历史 ─────────────────────────────────────── */
 
 const STATUS_LABELS: Record<NoticeTemplateStatus, string> = {
-  draft: '草稿',
-  pending: '待审批',
-  published: '已发布',
-  rejected: '已驳回'
+  draft: t('草稿'),
+  pending: t('待审批'),
+  published: t('已发布'),
+  rejected: t('已驳回')
 };
 
 const versionsOpen = ref(false);
@@ -650,10 +653,10 @@ async function doReview(action: 'submit' | 'publish' | 'reject'): Promise<void> 
     const updated = await reviewNoticeTemplate(id, action);
     form.status = updated.status || form.status;
     form.version = updated.version || form.version;
-    toast.push(action === 'publish' ? '已发布，自动匹配立即生效' : action === 'submit' ? '已提交审批' : '已驳回');
+    toast.push(action === 'publish' ? t('已发布，自动匹配立即生效') : action === 'submit' ? t('已提交审批') : t('已驳回'));
     emit('refreshed');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '操作失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('操作失败'), 'danger');
   }
 }
 
@@ -670,7 +673,7 @@ async function openVersions(): Promise<void> {
     versions.value = res.rows || [];
     versionsOpen.value = true;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '版本加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('版本加载失败'), 'danger');
   } finally {
     versionsLoading.value = false;
   }
@@ -694,32 +697,32 @@ async function doRollback(version: number): Promise<void> {
     toast.push(`已回滚到 v${version}，请重新审批发布`);
     emit('refreshed');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '回滚失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('回滚失败'), 'danger');
   }
 }
 </script>
 
 <template>
   <div class="modal-mask" @mousedown="mask.mousedown" @click="mask.click">
-    <div class="modal modal--xl" role="dialog" aria-modal="true" aria-label="模板编辑">
+    <div class="modal modal--xl" role="dialog" aria-modal="true" :aria-label="t('模板编辑')">
       <header class="modal__head">
-        <span class="modal__title">{{ props.template ? '编辑模板' : '新建模板' }}</span>
+        <span class="modal__title">{{ props.template ? t('编辑模板') : t('新建模板') }}</span>
         <span v-if="props.template" class="tag tpl-status" :class="`tpl-status--${form.status}`">
           {{ STATUS_LABELS[form.status] }} · v{{ form.version }}
         </span>
 
         <div class="filterbar__actions">
-          <button class="btn btn--sm" type="button" @click="openVersions">版本历史</button>
+          <button class="btn btn--sm" type="button" @click="openVersions">{{ t('版本历史') }}</button>
         </div>
       </header>
 
       <div class="modal__body tpl-editor">
         <!-- 视图切换：分屏 / 仅源码 / 仅预览；窄屏也能在源码和预览间切换 -->
         <div class="tpl-editor__viewbar">
-          <div class="tpl-editor__view-switch" role="group" aria-label="编辑视图">
-            <button type="button" :class="{ 'is-on': viewMode === 'split' }" :aria-pressed="viewMode === 'split'" @click="viewMode = 'split'">分屏</button>
-            <button type="button" :class="{ 'is-on': viewMode === 'source' }" :aria-pressed="viewMode === 'source'" @click="viewMode = 'source'">源码</button>
-            <button type="button" :class="{ 'is-on': viewMode === 'preview' }" :aria-pressed="viewMode === 'preview'" @click="viewMode = 'preview'">预览</button>
+          <div class="tpl-editor__view-switch" role="group" :aria-label="t('编辑视图')">
+            <button type="button" :class="{ 'is-on': viewMode === 'split' }" :aria-pressed="viewMode === 'split'" @click="viewMode = 'split'">{{ t('分屏') }}</button>
+            <button type="button" :class="{ 'is-on': viewMode === 'source' }" :aria-pressed="viewMode === 'source'" @click="viewMode = 'source'">{{ t('源码') }}</button>
+            <button type="button" :class="{ 'is-on': viewMode === 'preview' }" :aria-pressed="viewMode === 'preview'" @click="viewMode = 'preview'">{{ t('预览') }}</button>
           </div>
           <div class="tpl-editor__view-tools">
             <button
@@ -727,18 +730,18 @@ async function doRollback(version: number): Promise<void> {
               :class="{ 'is-active': fullscreen }"
               type="button"
               :aria-pressed="fullscreen"
-              :title="fullscreen ? '收起全屏（Esc）' : '展开全屏编辑'"
+              :title="fullscreen ? t('收起全屏（Esc）') : t('展开全屏编辑')"
               @click="toggleFullscreen"
             >
               <Minimize2 v-if="fullscreen" :size="14" />
               <Maximize2 v-else :size="14" />
-              {{ fullscreen ? '收起全屏' : '展开全屏' }}
+              {{ fullscreen ? t('收起全屏') : t('展开全屏') }}
             </button>
-            <button v-if="form.format === 'html'" class="btn btn--ghost btn--sm" type="button" title="整理块级标签的缩进与换行" @click="tidyHtml">整理代码</button>
+            <button v-if="form.format === 'html'" class="btn btn--ghost btn--sm" type="button" :title="t('整理块级标签的缩进与换行')" @click="tidyHtml">{{ t('整理代码') }}</button>
             <span class="tpl-editor__zoom">
-              <button type="button" aria-label="缩小预览" :disabled="previewZoom <= 0.7" @click="previewZoom = Math.max(0.7, previewZoom - 0.1)">−</button>
+              <button type="button" :aria-label="t('缩小预览')" :disabled="previewZoom <= 0.7" @click="previewZoom = Math.max(0.7, previewZoom - 0.1)">−</button>
               <span>{{ Math.round(previewZoom * 100) }}%</span>
-              <button type="button" aria-label="放大预览" :disabled="previewZoom >= 1.6" @click="previewZoom = Math.min(1.6, previewZoom + 0.1)">+</button>
+              <button type="button" :aria-label="t('放大预览')" :disabled="previewZoom >= 1.6" @click="previewZoom = Math.min(1.6, previewZoom + 0.1)">+</button>
             </span>
           </div>
         </div>
@@ -748,33 +751,33 @@ async function doRollback(version: number): Promise<void> {
           <div v-if="viewMode !== 'preview'" class="tpl-editor__form">
             <div class="tpl-editor__grid">
               <div class="field">
-                <span class="field__label">名称<span class="field__required">*</span></span>
-                <input v-model="form.name" class="input" type="text" placeholder="例如 用户创建通知" />
+                <span class="field__label">{{ t('名称') }}<span class="field__required">*</span></span>
+                <input v-model="form.name" class="input" type="text" :placeholder="t('例如 用户创建通知')" />
               </div>
 
               <div class="field">
-                <span class="field__label">语言</span>
+                <span class="field__label">{{ t('语言') }}</span>
                 <input v-model="form.language" class="input" type="text" placeholder="zh-CN" />
               </div>
 
               <div class="field">
-                <span class="field__label">状态</span>
+                <span class="field__label">{{ t('状态') }}</span>
                 <div class="tpl-editor__switch">
-                  <AppSwitch v-model="form.enabled" label="启用模板" />
+                  <AppSwitch v-model="form.enabled" :label="t('启用模板')" />
 
                 </div>
               </div>
 
               <div class="field">
-                <span class="field__label">正文格式</span>
-                <div class="tpl-format" role="group" aria-label="正文格式">
+                <span class="field__label">{{ t('正文格式') }}</span>
+                <div class="tpl-format" role="group" :aria-label="t('正文格式')">
                   <button
                     type="button"
                     :class="{ 'is-on': form.format === 'text' }"
                     :aria-pressed="form.format === 'text'"
                     @click="form.format = 'text'"
                   >
-                    纯文本
+                    {{ t('纯文本') }}
                   </button>
                   <button
                     type="button"
@@ -796,8 +799,8 @@ async function doRollback(version: number): Promise<void> {
               </div>
 
               <div class="field">
-                <span class="field__label">标题</span>
-                <input v-model="form.subject" class="input" type="text" placeholder="邮件主题；其他渠道可留空" />
+                <span class="field__label">{{ t('标题') }}</span>
+                <input v-model="form.subject" class="input" type="text" :placeholder="t('邮件主题；其他渠道可留空')" />
               </div>
             </div>
 
@@ -805,46 +808,46 @@ async function doRollback(version: number): Promise<void> {
             <Teleport to="body" :disabled="!fullscreen">
             <div class="field tpl-body-field" :class="{ 'tpl-body-field--full': fullscreen }">
               <div v-if="fullscreen" class="tpl-body-field__head">
-                <span class="tpl-body-field__title"><Code2 :size="16" /> 正文编辑 · 全屏</span>
+                <span class="tpl-body-field__title"><Code2 :size="16" /> {{ t('正文编辑 · 全屏') }}</span>
                 <div class="tpl-body-field__tools">
-                  <button v-if="form.format === 'html'" class="btn btn--ghost btn--sm" type="button" @click="tidyHtml">整理代码</button>
+                  <button v-if="form.format === 'html'" class="btn btn--ghost btn--sm" type="button" @click="tidyHtml">{{ t('整理代码') }}</button>
                   <button class="btn btn--ghost btn--sm" type="button" @click="toggleFullscreen">
-                    <Minimize2 :size="14" /> 收起全屏
+                    <Minimize2 :size="14" /> {{ t('收起全屏') }}
                   </button>
                 </div>
               </div>
-              <span v-if="!fullscreen" class="field__label">正文<span class="field__required">*</span></span>
-              <div class="tpl-toolbar" role="toolbar" aria-label="正文排版工具">
-                <button type="button" class="tpl-tool" title="加粗（Ctrl+B）" aria-label="加粗" @click="formatBold">
+              <span v-if="!fullscreen" class="field__label">{{ t('正文') }}<span class="field__required">*</span></span>
+              <div class="tpl-toolbar" role="toolbar" :aria-label="t('正文排版工具')">
+                <button type="button" class="tpl-tool" :title="t('加粗（Ctrl+B）')" :aria-label="t('加粗')" @click="formatBold">
                   <Bold :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="斜体（Ctrl+I）" aria-label="斜体" @click="formatItalic">
+                <button type="button" class="tpl-tool" :title="t('斜体（Ctrl+I）')" :aria-label="t('斜体')" @click="formatItalic">
                   <Italic :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="标题" aria-label="标题" @click="formatHeading">
+                <button type="button" class="tpl-tool" :title="t('标题')" :aria-label="t('标题')" @click="formatHeading">
                   <Heading2 :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="无序列表" aria-label="无序列表" @click="formatBullet">
+                <button type="button" class="tpl-tool" :title="t('无序列表')" :aria-label="t('无序列表')" @click="formatBullet">
                   <List :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="有序列表" aria-label="有序列表" @click="formatOrdered">
+                <button type="button" class="tpl-tool" :title="t('有序列表')" :aria-label="t('有序列表')" @click="formatOrdered">
                   <ListOrdered :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="引用" aria-label="引用" @click="formatQuote">
+                <button type="button" class="tpl-tool" :title="t('引用')" :aria-label="t('引用')" @click="formatQuote">
                   <Quote :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="代码块" aria-label="代码块" @click="formatCode">
+                <button type="button" class="tpl-tool" :title="t('代码块')" :aria-label="t('代码块')" @click="formatCode">
                   <Code2 :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="插入图片" aria-label="插入图片" :disabled="imageUploading" @click="triggerImageUpload">
+                <button type="button" class="tpl-tool" :title="t('插入图片')" :aria-label="t('插入图片')" :disabled="imageUploading" @click="triggerImageUpload">
                   <ImagePlus :size="15" />
                 </button>
-                <button type="button" class="tpl-tool" title="链接" aria-label="链接" @click="formatLink">
+                <button type="button" class="tpl-tool" :title="t('链接')" :aria-label="t('链接')" @click="formatLink">
                   <Link2 :size="15" />
                 </button>
                 <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="tpl-image-input" @change="onImagePicked" />
-                <select v-model="varToInsert" class="tpl-tool__var" aria-label="插入变量" @change="insertVariable">
-                  <option value="">插入变量…</option>
+                <select v-model="varToInsert" class="tpl-tool__var" :aria-label="t('插入变量')" @change="insertVariable">
+                  <option value="">{{ t('插入变量…') }}</option>
                   <option v-for="row in form.variableDefs" :key="row.uid" :value="row.key">
                     {{ row.label || row.key }}
                   </option>
@@ -857,7 +860,7 @@ async function doRollback(version: number): Promise<void> {
                 v-model="form.body"
                 :format="form.format"
                 :height="editorHeight"
-                placeholder="在这里写正文；需要替换的内容用双花括号包住变量名"
+                :placeholder="t('在这里写正文；需要替换的内容用双花括号包住变量名')"
               />
               <textarea
                 v-else
@@ -865,32 +868,28 @@ async function doRollback(version: number): Promise<void> {
                 v-model="form.body"
                 class="input tpl-editor__textarea"
                 rows="9"
-                placeholder="在这里写正文；需要替换的内容用双花括号包住变量名"
+                :placeholder="t('在这里写正文；需要替换的内容用双花括号包住变量名')"
                 @keydown="onBodyKeydown"
               ></textarea>
 
               <div v-if="htmlIssues.length" class="tpl-editor__issues">
-                <div class="tpl-editor__issues-head">HTML 结构提示 · {{ htmlIssues.length }} 处</div>
+                <div class="tpl-editor__issues-head">{{ t('HTML 结构提示 ·') }}{{ htmlIssues.length }}{{ t('处') }}</div>
                 <button
                   v-for="(issue, i) in visibleHtmlIssues"
                   :key="`${issue.from}-${i}`"
                   type="button"
                   class="tpl-editor__issue"
                   :class="`tpl-editor__issue--${issue.severity}`"
-                  title="点击定位到问题位置"
+                  :title="t('点击定位到问题位置')"
                   @click="jumpToIssue(issue)"
                 >
-                  <span class="tpl-editor__issue-tag">{{ issue.severity === 'error' ? '错误' : '提示' }}</span>
+                  <span class="tpl-editor__issue-tag">{{ issue.severity === 'error' ? t('错误') : t('提示') }}</span>
                   <span>{{ issue.message }}</span>
                 </button>
-                <span v-if="htmlIssues.length > visibleHtmlIssues.length" class="tpl-editor__issues-more">
-                  还有 {{ htmlIssues.length - visibleHtmlIssues.length }} 处，可在编辑器行号旁查看
-                </span>
+                <span v-if="htmlIssues.length > visibleHtmlIssues.length" class="tpl-editor__issues-more">{{ t('还有') }}{{ htmlIssues.length - visibleHtmlIssues.length }}{{ t('处，可在编辑器行号旁查看') }}</span>
               </div>
 
-              <p v-if="undeclaredKeys.length" class="tpl-editor__error">
-                正文或标题用到了还没登记的变量：{{ undeclaredKeys.join('、') }}。请在下方变量表里补一行。
-              </p>
+              <p v-if="undeclaredKeys.length" class="tpl-editor__error">{{ t('正文或标题用到了还没登记的变量：') }}{{ undeclaredKeys.join('、') }}{{ t('。请在下方变量表里补一行。') }}</p>
 
             </div>
             </Teleport>
@@ -899,8 +898,8 @@ async function doRollback(version: number): Promise<void> {
           <!-- 右：实时预览 -->
           <aside v-if="viewMode !== 'source'" class="tpl-editor__preview">
             <header class="tpl-editor__preview-head">
-              <span><Eye :size="15" /> 实时预览</span>
-              <span class="tag tag--info">{{ form.format === 'markdown' ? 'Markdown' : form.format === 'html' ? 'HTML' : '纯文本' }}</span>
+              <span><Eye :size="15" /> {{ t('实时预览') }}</span>
+              <span class="tag tag--info">{{ form.format === 'markdown' ? 'Markdown' : form.format === 'html' ? 'HTML' : t('纯文本') }}</span>
             </header>
             <div class="tpl-editor__preview-card">
               <strong>{{ previewSubject }}</strong>
@@ -915,33 +914,33 @@ async function doRollback(version: number): Promise<void> {
         <section class="tpl-editor__refvars">
           <header class="tpl-editor__refvars-head">
             <span>
-              可用变量
+              {{ t('可用变量') }}
 
             </span>
-            <select v-model="referenceSource" class="select tpl-editor__refvars-select" aria-label="选择变量来源">
-              <option value="">本模板声明的变量</option>
-              <option value="__global__">全局变量（自动补齐）</option>
+            <select v-model="referenceSource" class="select tpl-editor__refvars-select" :aria-label="t('选择变量来源')">
+              <option value="">{{ t('本模板声明的变量') }}</option>
+              <option value="__global__">{{ t('全局变量（自动补齐）') }}</option>
               <option v-for="source in variableSources" :key="source.code" :value="source.code" :title="source.code">
                 {{ source.label }}
               </option>
             </select>
           </header>
 
-          <p class="tpl-editor__refvars-example">{{ referenceSource === '__global__' ? '系统资料变量会按每位收件人自动填入；模板里只需写占位符，不用填写真实值。' : referenceEvent ? '事件变量由自动钩子的业务数据提供；手动发送时由操作人填写本次的值。' : '写入正文的占位符会自动登记到下面的变量表。' }}<span> 示例：{{ usageExample }}</span></p>
+          <p class="tpl-editor__refvars-example">{{ referenceSource === '__global__' ? t('系统资料变量会按每位收件人自动填入；模板里只需写占位符，不用填写真实值。') : referenceEvent ? t('事件变量由自动钩子的业务数据提供；手动发送时由操作人填写本次的值。') : t('写入正文的占位符会自动登记到下面的变量表。') }}<span>{{ t('示例：') }}{{ usageExample }}</span></p>
 
           <div v-if="referenceVariables.length" class="tpl-refvars">
             <div class="tpl-refvars__row tpl-refvars__row--head">
-              <span>显示名</span>
-              <span>变量名</span>
-              <span>来源</span>
-              <span>说明</span>
-              <span>示例值</span>
-              <span>操作</span>
+              <span>{{ t('显示名') }}</span>
+              <span>{{ t('变量名') }}</span>
+              <span>{{ t('来源') }}</span>
+              <span>{{ t('说明') }}</span>
+              <span>{{ t('示例值') }}</span>
+              <span>{{ t('操作') }}</span>
             </div>
             <div v-for="item in referenceVariables" :key="item.key" class="tpl-refvars__row">
               <span class="tpl-refvars__label">{{ item.label || item.key }}</span>
               <code class="tpl-refvars__key mono" :title="item.key">{{ item.key }}</code>
-              <span class="tpl-refvars__source">{{ item.autoFilled ? '系统自动填充' : '事件/发送参数' }}</span>
+              <span class="tpl-refvars__source">{{ item.autoFilled ? t('系统自动填充') : t('事件/发送参数') }}</span>
               <span class="tpl-refvars__desc">{{ item.description || '—' }}</span>
               <span class="tpl-refvars__example mono">{{ item.example || '—' }}</span>
               <span class="tpl-refvars__actions">
@@ -951,69 +950,69 @@ async function doRollback(version: number): Promise<void> {
                   :title="`插入变量 ${item.key}`"
                   @click="insertReferenceVariable(item)"
                 >
-                  插入
+                  {{ t('插入') }}
                 </button>
               </span>
             </div>
           </div>
-          <p v-else class="tpl-refvars__empty">当前来源没有变量；可切换来源查看，或在正文中写 <code v-text="'{{key}}'" />，系统会自动登记。</p>
+          <p v-else class="tpl-refvars__empty">{{ t('当前来源没有变量；可切换来源查看，或在正文中写') }} <code v-text="'{{key}}'" />{{ t('，系统会自动登记。') }}</p>
         </section>
 
         <!-- 变量表：横跨编辑台，给每列留够空间 -->
         <section class="tpl-editor__vars">
           <header class="tpl-editor__vars-head">
-            <span>模板变量</span>
+            <span>{{ t('模板变量') }}</span>
             <button class="btn btn--ghost btn--sm" type="button" @click="addVariable">
-              <Plus :size="14" /> 添加变量
+              <Plus :size="14" /> {{ t('添加变量') }}
             </button>
           </header>
 
           <div class="tpl-vars">
             <div class="tpl-vars__row tpl-vars__row--head">
-              <span>变量名</span>
-              <span>显示名</span>
-              <span>说明</span>
-              <span>默认值</span>
-              <span>示例值</span>
-              <span>必填</span>
+              <span>{{ t('变量名') }}</span>
+              <span>{{ t('显示名') }}</span>
+              <span>{{ t('说明') }}</span>
+              <span>{{ t('默认值') }}</span>
+              <span>{{ t('示例值') }}</span>
+              <span>{{ t('必填') }}</span>
               <span></span>
             </div>
             <div v-for="(row, index) in form.variableDefs" :key="row.uid" class="tpl-vars__row">
               <label class="tpl-vars__field">
-                <span class="tpl-vars__mobile-label">变量名</span>
-                <input v-model="row.key" class="input mono" type="text" placeholder="name" aria-label="变量名" />
-                <small :class="['tpl-vars__origin', { 'is-auto': variableOrigin(row.key) === '系统自动填充' }]">{{ row.key ? variableOrigin(row.key) : '填写变量名' }}</small>
+                <span class="tpl-vars__mobile-label">{{ t('变量名') }}</span>
+                <input v-model="row.key" class="input mono" type="text" placeholder="name" :aria-label="t('变量名')" />
+                <small :class="['tpl-vars__origin', { 'is-auto': variableOrigin(row.key) === t('系统自动填充') }]">{{ row.key ? variableOrigin(row.key) : t('填写变量名') }}</small>
               </label>
               <label class="tpl-vars__field">
-                <span class="tpl-vars__mobile-label">显示名</span>
-                <input v-model="row.label" class="input" type="text" placeholder="用户名" aria-label="显示名" />
+                <span class="tpl-vars__mobile-label">{{ t('显示名') }}</span>
+                <input v-model="row.label" class="input" type="text" :placeholder="t('用户名')" :aria-label="t('显示名')" />
               </label>
               <label class="tpl-vars__field">
-                <span class="tpl-vars__mobile-label">说明</span>
-                <input v-model="row.description" class="input" type="text" placeholder="这个变量用来做什么" aria-label="说明" />
+                <span class="tpl-vars__mobile-label">{{ t('说明') }}</span>
+                <input v-model="row.description" class="input" type="text" :placeholder="t('这个变量用来做什么')" :aria-label="t('说明')" />
               </label>
               <label class="tpl-vars__field">
-                <span class="tpl-vars__mobile-label">默认值</span>
-                <input v-model="row.defaultValue" class="input" type="text" placeholder="留空则取示例值" aria-label="默认值" />
+                <span class="tpl-vars__mobile-label">{{ t('默认值') }}</span>
+                <input v-model="row.defaultValue" class="input" type="text" :placeholder="t('留空则取示例值')" :aria-label="t('默认值')" />
               </label>
               <label class="tpl-vars__field">
-                <span class="tpl-vars__mobile-label">示例值</span>
-                <input v-model="row.example" class="input" type="text" placeholder="预览里显示的值" aria-label="示例值" />
+                <span class="tpl-vars__mobile-label">{{ t('示例值') }}</span>
+                <input v-model="row.example" class="input" type="text" :placeholder="t('预览里显示的值')" :aria-label="t('示例值')" />
               </label>
               <div class="tpl-vars__field">
-                <span class="tpl-vars__mobile-label">必填</span>
+                <span class="tpl-vars__mobile-label">{{ t('必填') }}</span>
                 <label class="tpl-vars__check">
                   <input v-model="row.required" type="checkbox" :aria-label="`${row.label || row.key} 必填`" />
-                  必填
+                  {{ t('必填') }}
                 </label>
               </div>
               <div class="tpl-vars__field">
-                <span class="tpl-vars__mobile-label">操作</span>
+                <span class="tpl-vars__mobile-label">{{ t('操作') }}</span>
                 <button
                   class="btn btn--ghost btn--sm btn--icon notice-tpl-danger"
                   type="button"
-                  :title="`删除 ${row.label || row.key || '变量'}`"
-                  :aria-label="`删除 ${row.label || row.key || '变量'}`"
+                  :title="`删除 ${row.label || row.key || t('变量')}`"
+                  :aria-label="`删除 ${row.label || row.key || t('变量')}`"
                   @click="removeVariable(index)"
                 >
                   <Trash2 :size="14" />
@@ -1021,24 +1020,24 @@ async function doRollback(version: number): Promise<void> {
               </div>
             </div>
             <p v-if="form.variableDefs.length === 0" class="tpl-vars__empty">
-              还没有模板变量。正文里写 <code v-text="'{{key}}'" /> 后会自动登记；系统资料变量不需要手工添加。
+              {{ t('还没有模板变量。正文里写') }} <code v-text="'{{key}}'" /> {{ t('后会自动登记；系统资料变量不需要手工添加。') }}
             </p>
           </div>
 
-          <p v-if="duplicateKeys.length" class="tpl-editor__error">变量名重复：{{ duplicateKeys.join('、') }}，请改成不同的名字。</p>
-          <p v-if="hasBlankRow" class="tpl-editor__error">有变量行填了内容却没写变量名，请补上或删掉这一行。</p>
+          <p v-if="duplicateKeys.length" class="tpl-editor__error">{{ t('变量名重复：') }}{{ duplicateKeys.join('、') }}{{ t('，请改成不同的名字。') }}</p>
+          <p v-if="hasBlankRow" class="tpl-editor__error">{{ t('有变量行填了内容却没写变量名，请补上或删掉这一行。') }}</p>
         </section>
       </div>
 
       <footer class="modal__foot">
-        <button class="btn btn--ghost" type="button" @click="emit('close')">取消</button>
+        <button class="btn btn--ghost" type="button" @click="emit('close')">{{ t('取消') }}</button>
         <template v-if="props.template">
           <button v-if="canSubmitReview" class="btn btn--sm" type="button" @click="doReview('submit')">
-            {{ form.status === 'rejected' ? '重新提交' : '提交审批' }}
+            {{ form.status === 'rejected' ? t('重新提交') : t('提交审批') }}
           </button>
           <template v-if="canDecideReview">
-            <button class="btn btn--sm" type="button" @click="doReview('reject')">驳回</button>
-            <button class="btn btn--primary btn--sm" type="button" @click="doReview('publish')">发布</button>
+            <button class="btn btn--sm" type="button" @click="doReview('reject')">{{ t('驳回') }}</button>
+            <button class="btn btn--primary btn--sm" type="button" @click="doReview('publish')">{{ t('发布') }}</button>
           </template>
         </template>
         <button class="btn btn--primary" type="button" @click="submit">保存</button>

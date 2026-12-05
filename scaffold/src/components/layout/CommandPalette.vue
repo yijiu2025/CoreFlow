@@ -26,7 +26,7 @@
           class="palette"
           role="dialog"
           aria-modal="true"
-          aria-label="命令面板"
+          :aria-label="t('命令面板')"
           @keydown="onKeydown"
         >
           <div class="palette__search">
@@ -36,12 +36,12 @@
               v-model="query"
               class="palette__input"
               type="text"
-              placeholder="搜索页面、用户或动作…"
+              :placeholder="t('搜索页面、用户或动作…')"
               autocomplete="off"
               spellcheck="false"
-              aria-label="搜索"
+              :aria-label="t('搜索')"
             />
-            <span v-if="searching" class="palette__loading">搜索中</span>
+            <span v-if="searching" class="palette__loading">{{ t('搜索中') }}</span>
             <kbd class="palette__kbd">Esc</kbd>
           </div>
 
@@ -89,6 +89,9 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 import { nextTick, ref, watch } from 'vue';
 import AppIcon from '@/components/ui/AppIcon.vue';
 import { hasIcon } from '@/components/ui/icon-registry';

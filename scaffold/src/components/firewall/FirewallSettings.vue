@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 防火墙安全策略 · 分区设置页
  *
@@ -125,7 +128,7 @@ const backTab = computed<'monitor' | 'telemetry'>(() => (route.query.back === 't
 
 const PROVIDERS = ['pow', 'turnstile', 'hcaptcha', 'google'];
 const PROVIDER_LABELS: Record<string, string> = {
-  pow: 'PoW（内置，无需密钥）',
+  pow: t('PoW（内置，无需密钥）'),
   turnstile: 'Cloudflare Turnstile',
   hcaptcha: 'hCaptcha',
   google: 'Google reCAPTCHA'
@@ -138,7 +141,7 @@ const EMPTY_ENTRY_HINT = '留空条目会匹配一切';
 const EMAIL_RE: RegExp = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const POSITIVE_INT_RE: RegExp = /^[1-9]\d*$/;
 const RECIPIENT_TYPE_LABEL: Record<string, string> = {
-  email: '邮箱', user: '用户', role: '角色', permission: '权限', dept: '部门', all: '全员'
+  email: t('邮箱'), user: t('用户'), role: t('角色'), permission: t('权限'), dept: t('部门'), all: t('全员')
 };
 
 /**
@@ -162,14 +165,14 @@ function classifyRecipient(raw: string) {
     value = text.slice(idx + 1).trim();
   }
 
-  const typeLabel: string = RECIPIENT_TYPE_LABEL[type] || '未知';
+  const typeLabel: string = RECIPIENT_TYPE_LABEL[type] || t('未知');
   if (type === 'all') {
     // all:xxx 后端同样按全员解析（value 被忽略），所以也算有效
     return { status: 'valid', type, typeLabel, value, reason: '' };
   }
   if (type === 'email') {
-    if (!value) return { status: 'invalid', type, typeLabel, value, reason: '邮箱地址不能为空，后端会忽略' };
-    if (!EMAIL_RE.test(value)) return { status: 'invalid', type, typeLabel, value, reason: '邮箱格式不正确，后端会忽略' };
+    if (!value) return { status: 'invalid', type, typeLabel, value, reason: t('邮箱地址不能为空，后端会忽略') };
+    if (!EMAIL_RE.test(value)) return { status: 'invalid', type, typeLabel, value, reason: t('邮箱格式不正确，后端会忽略') };
     return { status: 'valid', type, typeLabel, value, reason: '' };
   }
   if (type === 'user' || type === 'role' || type === 'dept') {
@@ -179,8 +182,8 @@ function classifyRecipient(raw: string) {
     return { status: 'valid', type, typeLabel, value, reason: '' };
   }
   if (type === 'permission') {
-    if (!value) return { status: 'invalid', type, typeLabel, value, reason: '权限码不能为空，后端会忽略' };
-    return { status: 'unverifiable', type, typeLabel, value, reason: '权限码语法合法，是否有人拥有需后端确认' };
+    if (!value) return { status: 'invalid', type, typeLabel, value, reason: t('权限码不能为空，后端会忽略') };
+    return { status: 'unverifiable', type, typeLabel, value, reason: t('权限码语法合法，是否有人拥有需后端确认') };
   }
   return { status: 'invalid', type, typeLabel, value, reason: `未知类型「${type || text}」，后端会忽略` };
 }
@@ -189,174 +192,174 @@ function classifyRecipient(raw: string) {
 /** 每组一个 id = URL 里的 section；分组顺序即首页卡片顺序 */
 const GROUPS: GroupDef[] = [
   {
-    id: 'switches', title: '总开关', desc: '防火墙总闸门与封禁拦截开关',
+    id: 'switches', title: t('总开关'), desc: t('防火墙总闸门与封禁拦截开关'),
     fields: [
-      { key: 'enableFirewall', label: '启用防火墙', kind: 'bool', inlineHint: '排障旁路，关闭后全部放行' },
-      { key: 'enableGlobalBlock', label: '启用封禁拦截', kind: 'bool' }
+      { key: 'enableFirewall', label: t(t('启用防火墙')), kind: 'bool', inlineHint: t(t('排障旁路，关闭后全部放行')) },
+      { key: 'enableGlobalBlock', label: t(t('启用封禁拦截')), kind: 'bool' }
     ]
   },
   {
-    id: 'blacklist', title: '黑名单', desc: '查看、搜索、移入移出 IP / 用户黑名单',
+    id: 'blacklist', title: t('黑名单'), desc: t('查看、搜索、移入移出 IP / 用户黑名单'),
     fields: []
   },
   {
-    id: 'whitelist', title: '白名单', desc: '查看、搜索、移入移出 IP 白名单',
+    id: 'whitelist', title: t('白名单'), desc: t('查看、搜索、移入移出 IP 白名单'),
     fields: []
   },
   {
-    id: 'scan', title: '扫描与豁免', desc: '404 扫描封禁阈值与免检路径',
+    id: 'scan', title: t('扫描与豁免'), desc: t('404 扫描封禁阈值与免检路径'),
     subgroups: [
-      { id: 'scan-block', title: '404 封禁', caption: '探测达到阈值后自动封禁来源' },
-      { id: 'scan-exempt', title: '免检前缀', caption: '命中前缀的请求跳过深度检测' },
-      { id: 'scan-probe', title: '探针路径', caption: '健康检查探针始终放行' }
+      { id: 'scan-block', title: t(t('404 封禁')), caption: t(t('探测达到阈值后自动封禁来源')) },
+      { id: 'scan-exempt', title: t(t('免检前缀')), caption: t(t('命中前缀的请求跳过深度检测')) },
+      { id: 'scan-probe', title: t(t('探针路径')), caption: t(t('健康检查探针始终放行')) }
     ],
     fields: [
-      { key: 'enableAutoBlacklist', label: '自动封禁扫描器', kind: 'bool', subgroup: 'scan-block' },
-      { key: 'maxNotFoundAttempts', label: '404 封禁阈值', kind: 'int', min: 1, subgroup: 'scan-block' },
-      { key: 'notFoundWindow', label: '404 计数窗口（秒）', kind: 'int', min: 1, subgroup: 'scan-block' },
-      { key: 'blacklistDuration', label: '封禁时长（秒）', kind: 'int', min: 1, subgroup: 'scan-block' },
-      { key: 'safePaths', label: '免检路径前缀', kind: 'stringArray', subgroup: 'scan-exempt', inlineHint: EMPTY_ENTRY_HINT },
-      { key: 'loopbackPrefixes', label: '回环地址前缀', kind: 'stringArray', subgroup: 'scan-exempt', inlineHint: EMPTY_ENTRY_HINT },
-      { key: 'internalIpPrefixes', label: '内网 IP 前缀', kind: 'stringArray', subgroup: 'scan-exempt', inlineHint: EMPTY_ENTRY_HINT },
-      { key: 'idcIpPrefixes', label: '机房 IP 前缀', kind: 'stringArray', subgroup: 'scan-exempt', inlineHint: EMPTY_ENTRY_HINT },
-      { key: 'probePaths', label: '探针路径', kind: 'stringArray', subgroup: 'scan-probe' }
+      { key: 'enableAutoBlacklist', label: t(t('自动封禁扫描器')), kind: 'bool', subgroup: 'scan-block' },
+      { key: 'maxNotFoundAttempts', label: t(t('404 封禁阈值')), kind: 'int', min: 1, subgroup: 'scan-block' },
+      { key: 'notFoundWindow', label: t(t('404 计数窗口（秒）')), kind: 'int', min: 1, subgroup: 'scan-block' },
+      { key: 'blacklistDuration', label: t(t('封禁时长（秒）')), kind: 'int', min: 1, subgroup: 'scan-block' },
+      { key: 'safePaths', label: t(t('免检路径前缀')), kind: 'stringArray', subgroup: 'scan-exempt', inlineHint: EMPTY_ENTRY_HINT },
+      { key: 'loopbackPrefixes', label: t(t('回环地址前缀')), kind: 'stringArray', subgroup: 'scan-exempt', inlineHint: EMPTY_ENTRY_HINT },
+      { key: 'internalIpPrefixes', label: t(t('内网 IP 前缀')), kind: 'stringArray', subgroup: 'scan-exempt', inlineHint: EMPTY_ENTRY_HINT },
+      { key: 'idcIpPrefixes', label: t(t('机房 IP 前缀')), kind: 'stringArray', subgroup: 'scan-exempt', inlineHint: EMPTY_ENTRY_HINT },
+      { key: 'probePaths', label: t(t('探针路径')), kind: 'stringArray', subgroup: 'scan-probe' }
     ]
   },
   {
-    id: 'ratelimit', title: '全局限频', desc: '窗口请求数、端点级限流与降级容量',
+    id: 'ratelimit', title: t('全局限频'), desc: t('窗口请求数、端点级限流与降级容量'),
     subgroups: [
-      { id: 'rate-global', title: '全局限流', caption: '改动开关需重启服务才生效' },
-      { id: 'rate-endpoint', title: '端点限流', caption: '与全局限流叠加，改动开关也需重启' },
-      { id: 'rate-fallback', title: '降级容量', caption: 'Redis 不可用时的内存上限' }
+      { id: 'rate-global', title: t(t('全局限流')), caption: t(t('改动开关需重启服务才生效')) },
+      { id: 'rate-endpoint', title: t(t('端点限流')), caption: t(t('与全局限流叠加，改动开关也需重启')) },
+      { id: 'rate-fallback', title: t(t('降级容量')), caption: t(t('Redis 不可用时的内存上限')) }
     ],
     fields: [
-      { key: 'enableRateLimit', label: '启用全局限流', kind: 'bool', subgroup: 'rate-global', restartRequired: true },
-      { key: 'rateLimitRequests', label: '窗口请求数', kind: 'int', min: 1, subgroup: 'rate-global' },
-      { key: 'rateLimitWindow', label: '窗口（秒）', kind: 'int', min: 1, subgroup: 'rate-global' },
-      { key: 'enableEndpointRateLimit', label: '启用端点级限流', kind: 'bool', subgroup: 'rate-endpoint', restartRequired: true },
-      { key: 'fallbackMaxKeys', label: '降级表容量', kind: 'int', min: 100, max: 5000000, subgroup: 'rate-fallback' }
+      { key: 'enableRateLimit', label: t(t('启用全局限流')), kind: 'bool', subgroup: 'rate-global', restartRequired: true },
+      { key: 'rateLimitRequests', label: t(t('窗口请求数')), kind: 'int', min: 1, subgroup: 'rate-global' },
+      { key: 'rateLimitWindow', label: t(t('窗口（秒）')), kind: 'int', min: 1, subgroup: 'rate-global' },
+      { key: 'enableEndpointRateLimit', label: t(t('启用端点级限流')), kind: 'bool', subgroup: 'rate-endpoint', restartRequired: true },
+      { key: 'fallbackMaxKeys', label: t(t('降级表容量')), kind: 'int', min: 100, max: 5000000, subgroup: 'rate-fallback' }
     ]
   },
   {
-    id: 'bruteforce', title: '暴力破解', desc: '账号/IP 失败阈值与锁定时长',
+    id: 'bruteforce', title: t('暴力破解'), desc: t('账号/IP 失败阈值与锁定时长'),
     fields: [
-      { key: 'enableBruteForce', label: '启用暴破防护', kind: 'bool' },
-      { key: 'bruteLimit', label: '账号失败阈值', kind: 'int', min: 1 },
-      { key: 'bruteWindow', label: '失败窗口（秒）', kind: 'int', min: 1 },
-      { key: 'accountLockTime', label: '账号锁定时长（秒）', kind: 'int', min: 1 },
-      { key: 'ipBlockTime', label: 'IP 封禁时长（秒）', kind: 'int', min: 1 },
-      { key: 'bruteIpLimit', label: 'IP 失败阈值', kind: 'int', min: 1 }
+      { key: 'enableBruteForce', label: t(t('启用暴破防护')), kind: 'bool' },
+      { key: 'bruteLimit', label: t(t('账号失败阈值')), kind: 'int', min: 1 },
+      { key: 'bruteWindow', label: t(t('失败窗口（秒）')), kind: 'int', min: 1 },
+      { key: 'accountLockTime', label: t(t('账号锁定时长（秒）')), kind: 'int', min: 1 },
+      { key: 'ipBlockTime', label: t(t('IP 封禁时长（秒）')), kind: 'int', min: 1 },
+      { key: 'bruteIpLimit', label: t(t('IP 失败阈值')), kind: 'int', min: 1 }
     ]
   },
   {
-    id: 'connlimit', title: '并发连接', desc: '单 IP 连接上限与僵尸连接回收',
+    id: 'connlimit', title: t('并发连接'), desc: t('单 IP 连接上限与僵尸连接回收'),
     fields: [
-      { key: 'enableConnLimit', label: '启用连接数闸门', kind: 'bool' },
-      { key: 'maxConn', label: '单 IP 最大连接', kind: 'int', min: 1 },
-      { key: 'connCleanupIntervalMs', label: '清理周期', kind: 'int', min: 1, displayUnit: { divisor: 1000, label: '秒' } },
-      { key: 'connStaleAfterMs', label: '静默回收阈值', kind: 'int', min: 1, displayUnit: { divisor: 1000, label: '秒' } },
-      { key: 'connHighWater', label: '活跃 IP 告警线', kind: 'int', min: 1 }
+      { key: 'enableConnLimit', label: t(t('启用连接数闸门')), kind: 'bool' },
+      { key: 'maxConn', label: t(t('单 IP 最大连接')), kind: 'int', min: 1 },
+      { key: 'connCleanupIntervalMs', label: t(t('清理周期')), kind: 'int', min: 1, displayUnit: { divisor: 1000, label: t(t('秒')) } },
+      { key: 'connStaleAfterMs', label: t(t('静默回收阈值')), kind: 'int', min: 1, displayUnit: { divisor: 1000, label: t(t('秒')) } },
+      { key: 'connHighWater', label: t(t('活跃 IP 告警线')), kind: 'int', min: 1 }
     ]
   },
   {
-    id: 'geo', title: '地理围栏', desc: '敏感路径、海外限流与内部路径规则',
+    id: 'geo', title: t('地理围栏'), desc: t('敏感路径、海外限流与内部路径规则'),
     fields: [
-      { key: 'enableGeoFilter', label: '启用地理围栏', kind: 'bool' },
-      { key: 'geoRules.sensitivePaths', label: '敏感路径', kind: 'stringArray' },
-      { key: 'geoRules.internalPrefixes', label: '内部路径前缀', kind: 'stringArray' },
-      { key: 'geoRules.overseasInternalLimit', label: '海外访问内部路径阈值', kind: 'int', min: 1 },
-      { key: 'geoRules.overseasLimit', label: '海外限流阈值', kind: 'int', min: 1 },
-      { key: 'geoRules.overseasWindow', label: '海外限流窗口（秒）', kind: 'int', min: 1 },
-      { key: 'geoRules.overseasBlockTime', label: '海外封禁时长（秒）', kind: 'int', min: 1 }
+      { key: 'enableGeoFilter', label: t(t('启用地理围栏')), kind: 'bool' },
+      { key: 'geoRules.sensitivePaths', label: t(t('敏感路径')), kind: 'stringArray' },
+      { key: 'geoRules.internalPrefixes', label: t(t('内部路径前缀')), kind: 'stringArray' },
+      { key: 'geoRules.overseasInternalLimit', label: t(t('海外访问内部路径阈值')), kind: 'int', min: 1 },
+      { key: 'geoRules.overseasLimit', label: t(t('海外限流阈值')), kind: 'int', min: 1 },
+      { key: 'geoRules.overseasWindow', label: t(t('海外限流窗口（秒）')), kind: 'int', min: 1 },
+      { key: 'geoRules.overseasBlockTime', label: t(t('海外封禁时长（秒）')), kind: 'int', min: 1 }
     ]
   },
   {
-    id: 'bot', title: 'Bot 检测', desc: 'UA 特征匹配与挑战阈值',
+    id: 'bot', title: t('Bot 检测'), desc: t('UA 特征匹配与挑战阈值'),
     fields: [
-      { key: 'enableBotChallenge', label: '启用 Bot 检测', kind: 'bool' },
-      { key: 'botPatterns', label: 'Bot UA 特征', kind: 'stringArray', terms: ['UA'], inlineHint: EMPTY_ENTRY_HINT },
-      { key: 'browserPatterns', label: '浏览器 UA 特征', kind: 'stringArray', terms: ['UA'], inlineHint: EMPTY_ENTRY_HINT },
-      { key: 'botChallengeNoUaLimit', label: '无 UA 挑战阈值', kind: 'int', min: 1 },
-      { key: 'botChallengeBotLimit', label: 'Bot UA 挑战阈值', kind: 'int', min: 1 },
-      { key: 'botChallengeBrowserLimit', label: '浏览器 UA 挑战阈值', kind: 'int', min: 1 }
+      { key: 'enableBotChallenge', label: t(t('启用 Bot 检测')), kind: 'bool' },
+      { key: 'botPatterns', label: t(t('Bot UA 特征')), kind: 'stringArray', terms: ['UA'], inlineHint: EMPTY_ENTRY_HINT },
+      { key: 'browserPatterns', label: t('浏览器 UA 特征'), kind: 'stringArray', terms: ['UA'], inlineHint: EMPTY_ENTRY_HINT },
+      { key: 'botChallengeNoUaLimit', label: t('无 UA 挑战阈值'), kind: 'int', min: 1 },
+      { key: 'botChallengeBotLimit', label: t('Bot UA 挑战阈值'), kind: 'int', min: 1 },
+      { key: 'botChallengeBrowserLimit', label: t('浏览器 UA 挑战阈值'), kind: 'int', min: 1 }
     ]
   },
   {
-    id: 'challenge', title: '人机挑战', desc: '验证方式、难度与递进策略',
+    id: 'challenge', title: t('人机挑战'), desc: t('验证方式、难度与递进策略'),
     subgroups: [
-      { id: 'challenge-base', title: '基础策略', caption: '所有访客共用这套基准' },
-      { id: 'challenge-reputation', title: '递进难度', caption: '按该 IP 近期挑战结果上下浮动' },
-      { id: 'challenge-page', title: '挑战页', caption: '留空使用内置挑战页' }
+      { id: 'challenge-base', title: t(t('基础策略')), caption: t(t('所有访客共用这套基准')) },
+      { id: 'challenge-reputation', title: t(t('递进难度')), caption: t(t('按该 IP 近期挑战结果上下浮动')) },
+      { id: 'challenge-page', title: t(t('挑战页')), caption: t(t('留空使用内置挑战页')) }
     ],
     fields: [
-      { key: 'enableChallenge', label: '启用人机挑战', kind: 'bool', subgroup: 'challenge-base' },
+      { key: 'enableChallenge', label: t(t('启用人机挑战')), kind: 'bool', subgroup: 'challenge-base' },
       {
-        key: 'challengeProvider', label: '验证方式', kind: 'enum', values: PROVIDERS,
+        key: 'challengeProvider', label: t(t('验证方式')), kind: 'enum', values: PROVIDERS,
         valueLabels: PROVIDER_LABELS, subgroup: 'challenge-base', terms: ['PoW'],
-        inlineHint: '内嵌页仅支持 PoW'
+        inlineHint: t('内嵌页仅支持 PoW')
       },
-      { key: 'challengeDifficulty', label: '基准难度', kind: 'int', min: 1, max: 5, subgroup: 'challenge-base' },
-      { key: 'challengeReputationEnabled', label: '启用递进难度', kind: 'bool', subgroup: 'challenge-reputation' },
-      { key: 'challengeDifficultyMin', label: '难度下限', kind: 'int', min: 1, max: 5, subgroup: 'challenge-reputation' },
-      { key: 'challengeDifficultyMax', label: '难度上限', kind: 'int', min: 1, max: 5, subgroup: 'challenge-reputation' },
-      { key: 'challengeReputationHardenAfterFails', label: '答错升档次数', kind: 'int', min: 1, subgroup: 'challenge-reputation' },
-      { key: 'challengeReputationHardenStrongAfterFails', label: '答错强升档次数', kind: 'int', min: 1, subgroup: 'challenge-reputation' },
-      { key: 'challengeReputationRelaxAfterPasses', label: '通过降档次数', kind: 'int', min: 1, subgroup: 'challenge-reputation' },
-      { key: 'challengeReputationWindowSec', label: '难度计数窗口（秒）', kind: 'int', min: 30, subgroup: 'challenge-reputation' },
-      { key: 'challengePageUrl', label: '独立挑战页地址', kind: 'string', placeholder: '留空使用内置页', subgroup: 'challenge-page' }
+      { key: 'challengeDifficulty', label: t('基准难度'), kind: 'int', min: 1, max: 5, subgroup: 'challenge-base' },
+      { key: 'challengeReputationEnabled', label: t('启用递进难度'), kind: 'bool', subgroup: 'challenge-reputation' },
+      { key: 'challengeDifficultyMin', label: t('难度下限'), kind: 'int', min: 1, max: 5, subgroup: 'challenge-reputation' },
+      { key: 'challengeDifficultyMax', label: t('难度上限'), kind: 'int', min: 1, max: 5, subgroup: 'challenge-reputation' },
+      { key: 'challengeReputationHardenAfterFails', label: t('答错升档次数'), kind: 'int', min: 1, subgroup: 'challenge-reputation' },
+      { key: 'challengeReputationHardenStrongAfterFails', label: t('答错强升档次数'), kind: 'int', min: 1, subgroup: 'challenge-reputation' },
+      { key: 'challengeReputationRelaxAfterPasses', label: t('通过降档次数'), kind: 'int', min: 1, subgroup: 'challenge-reputation' },
+      { key: 'challengeReputationWindowSec', label: t('难度计数窗口（秒）'), kind: 'int', min: 30, subgroup: 'challenge-reputation' },
+      { key: 'challengePageUrl', label: t('独立挑战页地址'), kind: 'string', placeholder: t('留空使用内置页'), subgroup: 'challenge-page' }
     ]
   },
   {
-    id: 'device', title: '设备与匿名', desc: '设备维度封禁与匿名请求短路',
+    id: 'device', title: t('设备与匿名'), desc: t('设备维度封禁与匿名请求短路'),
     fields: [
-      { key: 'enableDeviceBlock', label: '启用设备维度封禁', kind: 'bool' },
-      { key: 'skipDeepCheckForAnonymous', label: '匿名请求跳过深度检测', kind: 'bool' }
+      { key: 'enableDeviceBlock', label: t(t('启用设备维度封禁')), kind: 'bool' },
+      { key: 'skipDeepCheckForAnonymous', label: t(t('匿名请求跳过深度检测')), kind: 'bool' }
     ]
   },
   {
-    id: 'alert', title: '攻击告警', desc: '邮件 / Webhook 告警与冷却时间',
+    id: 'alert', title: t('攻击告警'), desc: t('邮件 / Webhook 告警与冷却时间'),
     subgroups: [
-      { id: 'master', title: '总开关', caption: '至少配置一个通知通道，否则不会发告警' },
-      { id: 'alert-mail', title: '邮件通知', caption: '收件人写错不会发送，请核对格式' },
-      { id: 'alert-webhook', title: 'Webhook 通知', caption: '默认只允许公网地址，防止被诱导打到内网' },
-      { id: 'alert-cooldown', title: '冷却与限流', caption: '同类告警多久合并一次' }
+      { id: 'master', title: t(t('总开关')), caption: t(t('至少配置一个通知通道，否则不会发告警')) },
+      { id: 'alert-mail', title: t(t('邮件通知')), caption: t(t('收件人写错不会发送，请核对格式')) },
+      { id: 'alert-webhook', title: t(t('Webhook 通知')), caption: t(t('默认只允许公网地址，防止被诱导打到内网')) },
+      { id: 'alert-cooldown', title: t(t('冷却与限流')), caption: t(t('同类告警多久合并一次')) }
     ],
     fields: [
       {
-        key: 'alert.enabled', label: '启用告警', kind: 'bool', subgroup: 'master',
-        helpMode: 'inline', inlineHint: '关闭后不发送告警'
+        key: 'alert.enabled', label: t(t('启用告警')), kind: 'bool', subgroup: 'master',
+        helpMode: 'inline', inlineHint: t(t('关闭后不发送告警'))
       },
       {
-        key: 'alert.email', label: '告警邮箱', kind: 'string', placeholder: '留空不发邮件',
+        key: 'alert.email', label: t(t('告警邮箱')), kind: 'string', placeholder: t(t('留空不发邮件')),
         subgroup: 'alert-mail', dependsOn: 'alert.enabled',
-        helpMode: 'inline', inlineHint: '留空不发邮件'
+        helpMode: 'inline', inlineHint: t(t('留空不发邮件'))
       },
       {
-        key: 'alert.recipients', label: '告警收件人', kind: 'stringArray', syntax: 'recipients',
-        example: 'all 或 user:123，多个用回车分隔',
+        key: 'alert.recipients', label: t(t('告警收件人')), kind: 'stringArray', syntax: 'recipients',
+        example: t(t('all 或 user:123，多个用回车分隔')),
         subgroup: 'alert-mail', dependsOn: 'alert.enabled',
         inlineHint: 'email:/user:/role:/permission:/dept:/all'
       },
       {
-        key: 'alert.webhookUrl', label: '告警 Webhook', kind: 'string', placeholder: '留空不调用',
+        key: 'alert.webhookUrl', label: t(t('告警 Webhook')), kind: 'string', placeholder: t(t('留空不调用')),
         subgroup: 'alert-webhook', dependsOn: 'alert.enabled', terms: ['Webhook', 'SSRF'],
-        helpMode: 'inline', inlineHint: '留空不调用'
+        helpMode: 'inline', inlineHint: t('留空不调用')
       },
       {
-        key: 'alert.allowPrivateWebhook', label: '允许内网 Webhook', kind: 'bool',
+        key: 'alert.allowPrivateWebhook', label: t('允许内网 Webhook'), kind: 'bool',
         subgroup: 'alert-webhook', dependsOn: 'alert.enabled', terms: ['SSRF'],
-        inlineHint: '默认拒绝内网地址（SSRF 防护）'
+        inlineHint: t('默认拒绝内网地址（SSRF 防护）')
       },
       {
-        key: 'alert.cooldownMs', label: '告警冷却', kind: 'int', min: 0,
-        displayUnit: { divisor: 60000, label: '分钟', zeroLabel: '不限流' },
+        key: 'alert.cooldownMs', label: t('告警冷却'), kind: 'int', min: 0,
+        displayUnit: { divisor: 60000, label: t('分钟'), zeroLabel: t('不限流') },
         subgroup: 'alert-cooldown', dependsOn: 'alert.enabled',
-        helpMode: 'inline', inlineHint: '0 表示不限流'
+        helpMode: 'inline', inlineHint: t('0 表示不限流')
       }
     ]
   },
   {
-    id: 'audit', title: '操作日志', desc: '谁在什么时候改过防火墙配置',
+    id: 'audit', title: t('操作日志'), desc: t('谁在什么时候改过防火墙配置'),
     fields: []
   }
 ];
@@ -367,65 +370,65 @@ const GROUPS: GroupDef[] = [
  * 面板不自己发明语义，避免和后端校验口径打架。
  */
 const FIELD_HELP: Record<string, string> = {
-  enableFirewall: '排障用的整机旁路。关闭后所有防护直接放行，连计数都不做。',
-  enableGlobalBlock: '关闭后黑名单与连接数封禁不再拦截，其余防护照常。',
-  enableAutoBlacklist: '404 探测达到阈值后，自动把来源 IP 封禁一段时间。',
-  maxNotFoundAttempts: '计数窗口内的 404 次数达到此值就触发封禁。',
-  notFoundWindow: '统计 404 次数的时间窗口（秒）。',
-  blacklistDuration: '自动封禁持续多久（秒）。',
-  safePaths: '这些路径前缀不参与深度检测。留空前缀等于放行一切，谨慎添加。',
-  loopbackPrefixes: '视为本机的地址前缀，不做地理与信誉判定。',
-  internalIpPrefixes: '内网 IP 段，豁免部分外部来源检查。',
-  idcIpPrefixes: '机房 IP 段，用于识别代理与扫描器。',
-  probePaths: '健康检查探针路径，始终放行，不计入异常。',
-  enableRateLimit: '全局请求频率限制总开关。插件注册期读取，改动需重启服务生效。',
-  rateLimitRequests: '单个窗口内允许的 requests 数，超过即限流。',
-  rateLimitWindow: '限频窗口长度（秒）。',
-  enableEndpointRateLimit: '对单个端点额外限频，与全局限流叠加。插件注册期读取，改动需重启服务生效。',
-  fallbackMaxKeys: 'Redis 不可用时的降级表容量上限。太小会把正常流量当攻击，太大吃内存。可用滑块粗调 + 数字框精调。',
-  enableBruteForce: '登录失败频率防护总开关。',
-  bruteLimit: '同一账号在窗口内失败多少次触发锁定。',
-  bruteWindow: '账号失败次数的统计窗口（秒）。',
-  accountLockTime: '账号达到阈值后锁定时长（秒）。',
-  ipBlockTime: 'IP 达到阈值后封禁时长（秒）。',
-  bruteIpLimit: '同一 IP 在窗口内失败多少次触发封禁。',
-  enableConnLimit: '单 IP 并发连接数闸门。',
-  maxConn: '单个 IP 允许的最大在飞连接数。',
-  connCleanupIntervalMs: '多久扫描一次僵尸连接。',
-  connStaleAfterMs: '连接静默多久视为僵尸并回收。',
-  connHighWater: '活跃 IP 数达到此值时记告警线。',
-  enableGeoFilter: '地理围栏总开关。',
-  'geoRules.sensitivePaths': '命中这些 URL 路径时才执行海外访问限制。',
-  'geoRules.internalPrefixes': '内部路径前缀。注意这里是 URL 路径，不是 IP 网段。',
-  'geoRules.overseasInternalLimit': '海外访问内部路径的次数阈值。',
-  'geoRules.overseasLimit': '海外请求的限流阈值。',
-  'geoRules.overseasWindow': '海外限流的统计窗口（秒）。',
-  'geoRules.overseasBlockTime': '海外超限后的封禁时长（秒）。',
-  enableBotChallenge: 'UA 特征匹配与挑战阈值的总开关，关闭后 Bot 检测整条跳过。',
-  botPatterns: '命中任一 UA 特征视为机器人。按顺序匹配，建议把最特征的放前面。',
-  browserPatterns: '命中任一 UA 特征视为正常浏览器。',
-  botChallengeNoUaLimit: '没有 UA 的请求累计多少次触发挑战。',
-  botChallengeBotLimit: '命中 Bot UA 的请求累计多少次触发挑战。',
-  botChallengeBrowserLimit: '命中浏览器 UA 的请求累计多少次触发挑战。',
-  enableChallenge: '人机挑战总开关，关闭后不再发 428 挑战。',
-  challengeProvider: 'pow 自包含无需外部密钥；其余三种需要对应站点的密钥，且只在高难度档使用。',
-  challengeDifficulty: '基准难度 1~5。越高客户端计算越久；5 已接近可用上限。',
-  challengeReputationEnabled: '开启后按该 IP 近期的挑战结果浮动难度，而不是固定基准值。',
-  challengeDifficultyMin: '递进难度下限，最低 1。',
-  challengeDifficultyMax: '递进难度上限，最高 5；基准难度仍独立生效。',
-  challengeReputationHardenAfterFails: '答错多少次升一档难度。',
-  challengeReputationHardenStrongAfterFails: '答错多少次直接强升多档。',
-  challengeReputationRelaxAfterPasses: '通过多少次降一档难度。',
-  challengeReputationWindowSec: '升档/降档的计数窗口（秒）。太短分不开偶发和反复，太长误伤背得久。',
-  challengePageUrl: '留空使用内置挑战页；非空填站内相对路径。',
-  enableDeviceBlock: '按设备维度封禁，可跨 IP 拦截同一设备。',
-  skipDeepCheckForAnonymous: '性能取舍：匿名请求跳过深度检测，只走基础封禁与限流。',
-  'alert.enabled': '攻击告警总开关。',
-  'alert.email': '接收告警邮件的地址，留空不发；发信走通知系统的统一 SMTP 配置。',
-  'alert.recipients': '多源收件人，每条一个标签：email:地址 / user:用户ID / role:角色ID / permission:权限码 / dept:部门ID / all（全员）。裸邮箱合法；permission 码含冒号合法；all 不区分大小写。按权限会命中拥有该权限的角色与个人授权；部门范围以服务端实际解析为准；只发给当前正常的账号。',
-  'alert.webhookUrl': '告警 Webhook 地址，留空不调用，由系统直接外发；默认只允许公网 http(s) 地址。',
-  'alert.allowPrivateWebhook': '默认拦截指向内网的告警地址，防止告警被诱导打到内网服务（SSRF）。只有目标确实是你自己的内网服务时才开启，开启后请自行保证该地址可信。',
-  'alert.cooldownMs': '同类告警多久合并一次；填 0 表示不限流（用于只发一条的调试场景）。'
+  enableFirewall: t('排障用的整机旁路。关闭后所有防护直接放行，连计数都不做。'),
+  enableGlobalBlock: t('关闭后黑名单与连接数封禁不再拦截，其余防护照常。'),
+  enableAutoBlacklist: t('404 探测达到阈值后，自动把来源 IP 封禁一段时间。'),
+  maxNotFoundAttempts: t('计数窗口内的 404 次数达到此值就触发封禁。'),
+  notFoundWindow: t('统计 404 次数的时间窗口（秒）。'),
+  blacklistDuration: t('自动封禁持续多久（秒）。'),
+  safePaths: t('这些路径前缀不参与深度检测。留空前缀等于放行一切，谨慎添加。'),
+  loopbackPrefixes: t('视为本机的地址前缀，不做地理与信誉判定。'),
+  internalIpPrefixes: t('内网 IP 段，豁免部分外部来源检查。'),
+  idcIpPrefixes: t('机房 IP 段，用于识别代理与扫描器。'),
+  probePaths: t('健康检查探针路径，始终放行，不计入异常。'),
+  enableRateLimit: t('全局请求频率限制总开关。插件注册期读取，改动需重启服务生效。'),
+  rateLimitRequests: t('单个窗口内允许的 requests 数，超过即限流。'),
+  rateLimitWindow: t('限频窗口长度（秒）。'),
+  enableEndpointRateLimit: t('对单个端点额外限频，与全局限流叠加。插件注册期读取，改动需重启服务生效。'),
+  fallbackMaxKeys: t('Redis 不可用时的降级表容量上限。太小会把正常流量当攻击，太大吃内存。可用滑块粗调 + 数字框精调。'),
+  enableBruteForce: t('登录失败频率防护总开关。'),
+  bruteLimit: t('同一账号在窗口内失败多少次触发锁定。'),
+  bruteWindow: t('账号失败次数的统计窗口（秒）。'),
+  accountLockTime: t('账号达到阈值后锁定时长（秒）。'),
+  ipBlockTime: t('IP 达到阈值后封禁时长（秒）。'),
+  bruteIpLimit: t('同一 IP 在窗口内失败多少次触发封禁。'),
+  enableConnLimit: t('单 IP 并发连接数闸门。'),
+  maxConn: t('单个 IP 允许的最大在飞连接数。'),
+  connCleanupIntervalMs: t('多久扫描一次僵尸连接。'),
+  connStaleAfterMs: t('连接静默多久视为僵尸并回收。'),
+  connHighWater: t('活跃 IP 数达到此值时记告警线。'),
+  enableGeoFilter: t('地理围栏总开关。'),
+  'geoRules.sensitivePaths': t('命中这些 URL 路径时才执行海外访问限制。'),
+  'geoRules.internalPrefixes': t('内部路径前缀。注意这里是 URL 路径，不是 IP 网段。'),
+  'geoRules.overseasInternalLimit': t('海外访问内部路径的次数阈值。'),
+  'geoRules.overseasLimit': t('海外请求的限流阈值。'),
+  'geoRules.overseasWindow': t('海外限流的统计窗口（秒）。'),
+  'geoRules.overseasBlockTime': t('海外超限后的封禁时长（秒）。'),
+  enableBotChallenge: t('UA 特征匹配与挑战阈值的总开关，关闭后 Bot 检测整条跳过。'),
+  botPatterns: t('命中任一 UA 特征视为机器人。按顺序匹配，建议把最特征的放前面。'),
+  browserPatterns: t('命中任一 UA 特征视为正常浏览器。'),
+  botChallengeNoUaLimit: t('没有 UA 的请求累计多少次触发挑战。'),
+  botChallengeBotLimit: t('命中 Bot UA 的请求累计多少次触发挑战。'),
+  botChallengeBrowserLimit: t('命中浏览器 UA 的请求累计多少次触发挑战。'),
+  enableChallenge: t('人机挑战总开关，关闭后不再发 428 挑战。'),
+  challengeProvider: t('pow 自包含无需外部密钥；其余三种需要对应站点的密钥，且只在高难度档使用。'),
+  challengeDifficulty: t('基准难度 1~5。越高客户端计算越久；5 已接近可用上限。'),
+  challengeReputationEnabled: t('开启后按该 IP 近期的挑战结果浮动难度，而不是固定基准值。'),
+  challengeDifficultyMin: t('递进难度下限，最低 1。'),
+  challengeDifficultyMax: t('递进难度上限，最高 5；基准难度仍独立生效。'),
+  challengeReputationHardenAfterFails: t('答错多少次升一档难度。'),
+  challengeReputationHardenStrongAfterFails: t('答错多少次直接强升多档。'),
+  challengeReputationRelaxAfterPasses: t('通过多少次降一档难度。'),
+  challengeReputationWindowSec: t('升档/降档的计数窗口（秒）。太短分不开偶发和反复，太长误伤背得久。'),
+  challengePageUrl: t('留空使用内置挑战页；非空填站内相对路径。'),
+  enableDeviceBlock: t('按设备维度封禁，可跨 IP 拦截同一设备。'),
+  skipDeepCheckForAnonymous: t('性能取舍：匿名请求跳过深度检测，只走基础封禁与限流。'),
+  'alert.enabled': t('攻击告警总开关。'),
+  'alert.email': t('接收告警邮件的地址，留空不发；发信走通知系统的统一 SMTP 配置。'),
+  'alert.recipients': t('多源收件人，每条一个标签：email:地址 / user:用户ID / role:角色ID / permission:权限码 / dept:部门ID / all（全员）。裸邮箱合法；permission 码含冒号合法；all 不区分大小写。按权限会命中拥有该权限的角色与个人授权；部门范围以服务端实际解析为准；只发给当前正常的账号。'),
+  'alert.webhookUrl': t('告警 Webhook 地址，留空不调用，由系统直接外发；默认只允许公网 http(s) 地址。'),
+  'alert.allowPrivateWebhook': t('默认拦截指向内网的告警地址，防止告警被诱导打到内网服务（SSRF）。只有目标确实是你自己的内网服务时才开启，开启后请自行保证该地址可信。'),
+  'alert.cooldownMs': t('同类告警多久合并一次；填 0 表示不限流（用于只发一条的调试场景）。')
 };
 
 /**
@@ -433,21 +436,21 @@ const FIELD_HELP: Record<string, string> = {
  * 黑名单/白名单放到第一组 —— 用户最常进来"看谁在名单里"，不该翻完 13 张卡才找到。
  */
 const NAV_GROUPS = [
-  { title: '核心管理', hint: '总开关与名单，日常最常用', ids: ['switches', 'blacklist', 'whitelist'] },
+  { title: t('核心管理'), hint: t('总开关与名单，日常最常用'), ids: ['switches', 'blacklist', 'whitelist'] },
   {
-    title: '防护闸门',
-    hint: '各道防线的开关与阈值',
+    title: t('防护闸门'),
+    hint: t('各道防线的开关与阈值'),
     ids: ['scan', 'ratelimit', 'bruteforce', 'connlimit', 'geo', 'bot', 'challenge', 'device']
   },
-  { title: '运维与告警', hint: '告警通道与操作留痕', ids: ['alert', 'audit'] }
+  { title: t('运维与告警'), hint: t('告警通道与操作留痕'), ids: ['alert', 'audit'] }
 ];
 
 const EVENT_LABEL: Record<string, string> = {
-  FIREWALL_SETTINGS_UPDATE: '修改安全策略',
-  FIREWALL_NODE_UPDATE: '更新防御节点',
-  FIREWALL_NODE_DETECT: '自动获取节点',
-  FIREWALL_LIST_CHANGE: '名单变更',
-  FIREWALL_TELEMETRY_CLEAR: '清空遥测统计'
+  FIREWALL_SETTINGS_UPDATE: t('修改安全策略'),
+  FIREWALL_NODE_UPDATE: t('更新防御节点'),
+  FIREWALL_NODE_DETECT: t('自动获取节点'),
+  FIREWALL_LIST_CHANGE: t('名单变更'),
+  FIREWALL_TELEMETRY_CLEAR: t('清空遥测统计')
 };
 
 const section = computed(() => props.section || '');
@@ -604,9 +607,9 @@ function tagHint(field: FieldDef): string {
 
 /** 收起态的一行摘要：只展示当前值，不展示控件 */
 function collapsedSummary(field: FieldDef): string {
-  if (field.kind === 'stringArray') return (arrayText[field.key] || '').split('\n').filter(Boolean).join('、') || '未填写';
+  if (field.kind === 'stringArray') return (arrayText[field.key] || '').split('\n').filter(Boolean).join('、') || t('未填写');
   const value = getPath(form, field.key);
-  return value === undefined || value === null || value === '' ? '未填写' : String(toDisplay(field, value));
+  return value === undefined || value === null || value === '' ? t('未填写') : String(toDisplay(field, value));
 }
 
 /**
@@ -640,10 +643,10 @@ function fieldSubgroups(group: GroupDef | undefined): FieldSubgroup[] {
   }
   // 被 dependsOn 指向、却没有显式声明的 bool 字段 → 自动成为 master 卡
   if (masters.size && !declared.some(sub => sub.id === 'master') && buckets.has('master')) {
-    result.unshift({ id: 'master', title: '总开关', fields: buckets.get('master') as FieldDef[] });
+    result.unshift({ id: 'master', title: t('总开关'), fields: buckets.get('master') as FieldDef[] });
   }
   const other = buckets.get('other');
-  if (other?.length) result.push({ id: 'other', title: '其他设置', fields: other });
+  if (other?.length) result.push({ id: 'other', title: t('其他设置'), fields: other });
   return result;
 }
 
@@ -653,8 +656,8 @@ const channelStatus = computed(() => {
   const recipients = getPath(form, 'alert.recipients');
   const webhook = String(getPath(form, 'alert.webhookUrl') || '').trim();
   return [
-    { key: 'email', label: '邮箱', ok: Boolean(email) },
-    { key: 'recipients', label: '收件人', ok: Array.isArray(recipients) && recipients.length > 0 },
+    { key: 'email', label: t('邮箱'), ok: Boolean(email) },
+    { key: 'recipients', label: t('收件人'), ok: Array.isArray(recipients) && recipients.length > 0 },
     { key: 'webhook', label: 'Webhook', ok: Boolean(webhook) }
   ];
 });
@@ -731,9 +734,9 @@ function hasUnsavedChanges(): boolean {
 async function guardLeave(): Promise<boolean> {
   if (!hasUnsavedChanges()) return true;
   const ok = await confirm.ask({
-    title: '放弃未保存的改动？',
-    message: '当前区有未保存的改动，离开后将丢失。',
-    confirmText: '放弃'
+    title: t('放弃未保存的改动？'),
+    message: t('当前区有未保存的改动，离开后将丢失。'),
+    confirmText: t('放弃')
   });
   return !ok;
 }
@@ -814,7 +817,7 @@ async function load(): Promise<void> {
       whitelist.value = (await firewallWhitelist()) || [];
     }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -845,12 +848,12 @@ async function save(): Promise<void> {
     key => key === 'enableRateLimit' || key === 'enableEndpointRateLimit'
   );
   const effectHint = needRestart
-    ? '其中限流开关在插件注册期读取，需重启服务后才生效。'
-    : '保存后立即生效，无需重启。';
+    ? t('其中限流开关在插件注册期读取，需重启服务后才生效。')
+    : t('保存后立即生效，无需重启。');
   const showValue = (item: ChangedField, value: any): string => {
-    if (item.field.kind === 'stringArray') return Array.isArray(value) && value.length ? value.join('、') : '（空）';
+    if (item.field.kind === 'stringArray') return Array.isArray(value) && value.length ? value.join('、') : t('（空）');
     if (item.field.displayUnit) return `${toDisplay(item.field, value)}${item.field.displayUnit.label}（=${value ?? 0} 毫秒）`;
-    return String(value ?? '（空）');
+    return String(value ?? t('（空）'));
   };
   const details = changed
     .map(item => `· ${item.field.label}：${showValue(item, item.from)} → ${showValue(item, item.to)}`)
@@ -864,7 +867,7 @@ async function save(): Promise<void> {
   const ok = await confirm.ask({
     title: `保存${group.title}`,
     message: `将保存 ${changed.length} 项：\n${details}\n${effectHint}${dimHint}${recipientHint}关闭防护开关会让对应检测不再拦截，请确认后再保存。`,
-    confirmText: '保存'
+    confirmText: t('保存')
   });
   if (!ok) return;
 
@@ -892,7 +895,7 @@ async function save(): Promise<void> {
     showAuditLink.value = true;
     if (misplaced.length) misplacedNotice.value = `后端已归位错位的键：${misplaced.join('、')}。请检查配置来源。`;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '保存失败';
+    error.value = err instanceof Error ? err.message : t('保存失败');
   } finally {
     saving.value = false;
   }
@@ -905,12 +908,12 @@ async function mutateList(list: ListId, op: 'add' | 'remove', values: string[], 
   notice.value = '';
   try {
     const result = await changeFirewallList({ list, op, values, kind });
-    const message = `${op === 'add' ? '移入' : '移出'} ${result.applied.length} 项${result.invalid.length ? `，忽略非法值 ${result.invalid.length} 项` : ''}`;
+    const message = `${op === 'add' ? t('移入') : t('移出')} ${result.applied.length} 项${result.invalid.length ? `，忽略非法值 ${result.invalid.length} 项` : ''}`;
     await load();
     notice.value = message;
     return true;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '操作失败';
+    error.value = err instanceof Error ? err.message : t('操作失败');
     return false;
   } finally {
     listBusy.value = false;
@@ -929,9 +932,9 @@ async function addValues(list: ListId): Promise<void> {
 
 async function removeValue(list: ListId, value: string): Promise<void> {
   const ok = await confirm.ask({
-    title: '移出名单',
+    title: t('移出名单'),
     message: `将 ${value} 从当前名单移出，移出后将不再享受该名单的策略。`,
-    confirmText: '移出'
+    confirmText: t('移出')
   });
   if (!ok) return;
   await mutateList(list, 'remove', [value]);
@@ -939,9 +942,9 @@ async function removeValue(list: ListId, value: string): Promise<void> {
 
 async function unblock(row: ListRow): Promise<void> {
   const ok = await confirm.ask({
-    title: '解除封禁',
+    title: t('解除封禁'),
     message: `将解除 ${row.kind || 'ip'} ${row.value || ''} 的封禁，请求会立即重新接受检测。`,
-    confirmText: '解封'
+    confirmText: t('解封')
   });
   if (!ok) return;
   await mutateList('blocked', 'remove', [String(row.value || '')], row.kind || 'ip');
@@ -963,9 +966,9 @@ async function removeDynamicWhitelist(row: ListRow): Promise<void> {
   const value = String(row.value || '');
   if (!value) return;
   const ok = await confirm.ask({
-    title: '移出白名单',
+    title: t('移出白名单'),
     message: `将 ${row.kind || 'ip'} ${value} 移出白名单，移出后该对象重新接受封禁检查。`,
-    confirmText: '移出'
+    confirmText: t('移出')
   });
   if (!ok) return;
   await mutateList('activeWhitelist', 'remove', [value], row.kind || 'ip');
@@ -1024,11 +1027,11 @@ watch(() => props.section, () => {
     <!-- 功能区首页 -->
     <template v-if="!section">
       <div class="page__head">
-        <h2 class="page__title">防火墙安全策略</h2>
-        <span class="page__sub">按功能区配置，保存后即时生效（限流开关需重启）</span>
+        <h2 class="page__title">{{ t('防火墙安全策略') }}</h2>
+        <span class="page__sub">{{ t('按功能区配置，保存后即时生效（限流开关需重启）') }}</span>
       </div>
       <p v-if="error" class="tag tag--off">{{ error }}</p>
-      <p v-if="!canWrite" class="tag tag--off">当前账号没有配置防火墙的权限，可查看但无法保存</p>
+      <p v-if="!canWrite" class="tag tag--off">{{ t('当前账号没有配置防火墙的权限，可查看但无法保存') }}</p>
       <div v-for="nav in navSections" :key="nav.title" class="fw-nav-group">
         <div class="fw-nav-group__head">
           <strong>{{ nav.title }}</strong>
@@ -1039,8 +1042,8 @@ watch(() => props.section, () => {
             <span class="fw-nav__title">{{ group.title }}</span>
             <span class="fw-nav__desc">{{ group.desc }}</span>
             <span class="fw-nav__meta">
-              {{ group.id === 'audit' ? '最近 100 条' : group.fields.length ? `${group.fields.length} 项配置` : '成员管理' }}
-              <em>进入 ›</em>
+              {{ group.id === 'audit' ? t('最近 100 条') : group.fields.length ? `${group.fields.length} 项配置` : t('成员管理') }}
+              <em>{{ t('进入 ›') }}</em>
             </span>
           </button>
         </div>

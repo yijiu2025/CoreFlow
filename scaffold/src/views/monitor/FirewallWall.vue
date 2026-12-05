@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: __i18nT } = useI18n();
+
 /**
  * 防火墙全屏安全大屏（1:1 复刻旧独立防火墙前端 MainLayout + DashboardView）
  *
@@ -124,11 +127,11 @@ const savingSource = ref(false);
 const nodeHint = ref('');
 const activeIpApi = ref('auto');
 const IP_SOURCES = [
-  { id: 'auto', label: '自动选择', desc: '依次尝试可用源，最稳' },
-  { id: 'ip-api', label: 'ip-api.com', desc: '国内中文归属地，字段最全' },
-  { id: 'ipwho', label: 'ipwho.is', desc: '免费无 Key，字段齐全' },
-  { id: 'ipip', label: '国内出口', desc: 'ipip.net 视角，无坐标' },
-  { id: 'ipify', label: 'ipify', desc: '只给 IP，本地库补归属地' }
+  { id: 'auto', label: __i18nT('自动选择'), desc: __i18nT('依次尝试可用源，最稳') },
+  { id: 'ip-api', label: 'ip-api.com', desc: __i18nT('国内中文归属地，字段最全') },
+  { id: 'ipwho', label: 'ipwho.is', desc: __i18nT('免费无 Key，字段齐全') },
+  { id: 'ipip', label: __i18nT('国内出口'), desc: __i18nT('ipip.net 视角，无坐标') },
+  { id: 'ipify', label: 'ipify', desc: __i18nT('只给 IP，本地库补归属地') }
 ] as const;
 type IpSourceId = (typeof IP_SOURCES)[number]['id'];
 
@@ -204,7 +207,7 @@ const logRows = computed(() => [...records.value].reverse().slice(0, 60));
 const advice = computed(() =>
   Number(summary.value.totalBlocked) > 0
     ? `检测到当前拦截率为 ${blockRate()}%，建议检查高频拦截 IP 并加入黑名单。`
-    : '当前系统运行平稳，未检测到异常攻击流量。'
+    : __i18nT('当前系统运行平稳，未检测到异常攻击流量。')
 );
 
 /* ── 地图 ────────────────────────────────────────────────── */
@@ -216,7 +219,7 @@ function getCoord(data: unknown): [number, number] {
     if (Number.isFinite(lo) && Number.isFinite(la) && (lo !== 0 || la !== 0)) return [lo, la];
   }
   const name = typeof data === 'string' ? data : (data as { region?: string; name?: string } | null)?.region
-    || (data as { name?: string } | null)?.name || '中国';
+    || (data as { name?: string } | null)?.name || __i18nT('中国');
   const base = String(name).split('-')[0].replace(/省|市|自治区|壮族|回族|维吾尔|特别行政区/g, '');
   return chinaGeoCoordMap[base] || globalGeoCoordMap[base] || globalGeoCoordMap['中国'];
 }
@@ -281,7 +284,7 @@ async function initMap(): Promise<void> {
         map: 'fw-world-china',
         roam: true,
         zoom: 1.2,
-        center: getCoord(node.value || '中国'),
+        center: getCoord(node.value || __i18nT('中国')),
         label: { show: false },
         itemStyle: {
           areaColor: isDark.value ? 'rgba(15, 23, 42, 0.4)' : 'rgba(240, 244, 248, 0.6)',
@@ -316,7 +319,7 @@ async function initMap(): Promise<void> {
     chart.on('finished', updateNodePixel);
     setTimeout(updateNodePixel, 150);
   } catch (err) {
-    errorMessage.value = `地图加载失败：${err instanceof Error ? err.message : '未知错误'}`;
+    errorMessage.value = `地图加载失败：${err instanceof Error ? err.message : __i18nT('未知错误')}`;
   }
 }
 
@@ -406,7 +409,7 @@ async function load(showSpinner = false): Promise<void> {
     challenge.value = (chal as Record<string, unknown>) ?? {};
     lastUpdate.value = new Date();
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : __i18nT('加载失败');
   }
 }
 
@@ -529,10 +532,10 @@ async function detectNode(): Promise<void> {
       if ((key === 'lat' || key === 'lon') && Number(value) === 0) continue;
       nodeDraft.value[key] = value;
     }
-    const label = IP_SOURCES.find(item => item.id === info.source)?.label || String(info.source || '未知源');
+    const label = IP_SOURCES.find(item => item.id === info.source)?.label || String(info.source || __i18nT('未知源'));
     nodeHint.value = `已获取 ${String(info.ip || '')}（来源 ${label}），确认后点保存`;
   } catch (err) {
-    nodeHint.value = err instanceof Error ? err.message : '获取失败，请手动填写或切换数据源';
+    nodeHint.value = err instanceof Error ? err.message : __i18nT('获取失败，请手动填写或切换数据源');
   } finally {
     detectingNode.value = false;
   }
@@ -549,7 +552,7 @@ async function selectSource(id: IpSourceId): Promise<void> {
     nodeHint.value = `数据源已切换为 ${IP_SOURCES.find(item => item.id === id)?.label || id}`;
   } catch (err) {
     activeIpApi.value = previous;
-    nodeHint.value = err instanceof Error ? `数据源保存失败：${err.message}` : '数据源保存失败，已还原';
+    nodeHint.value = err instanceof Error ? `数据源保存失败：${err.message}` : __i18nT('数据源保存失败，已还原');
   } finally {
     savingSource.value = false;
   }
@@ -574,7 +577,7 @@ async function saveNode(): Promise<void> {
       updateNodePixel();
     }
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '保存失败';
+    errorMessage.value = err instanceof Error ? err.message : __i18nT('保存失败');
   } finally {
     savingNode.value = false;
   }
@@ -595,7 +598,7 @@ watch(showTrajectory, async value => {
     await updateFirewallSettings({ showTrajectory: value });
     savedTrajectory = value;
   } catch (err) {
-    errorMessage.value = `轨迹开关保存失败：${err instanceof Error ? err.message : '未知错误'}`;
+    errorMessage.value = `轨迹开关保存失败：${err instanceof Error ? err.message : __i18nT('未知错误')}`;
     showTrajectory.value = savedTrajectory;
   }
 });
@@ -639,7 +642,7 @@ onUnmounted(() => {
         </div>
         <div class="fw-wall__node-label">
           <span class="fw-wall__node-code">{{ String(node.name || 'CORE') }}</span>
-          <span>{{ String(node.country || '未知') }} · {{ String(node.region || '未知') }}</span>
+          <span>{{ String(node.country || __i18nT('未知')) }} · {{ String(node.region || __i18nT('未知')) }}</span>
         </div>
       </div>
       <div class="fw-wall__glow"></div>
@@ -650,12 +653,12 @@ onUnmounted(() => {
       <!-- 顶部导航：跟着 HUD 一起显隐，隐藏后只留右下角 HUD 按钮可恢复 -->
       <header v-show="uiVisible" class="fw-wall__header">
         <div class="fw-wall__brand">
-          <button type="button" class="fw-wall__icon-btn" title="返回管理后台" @click="goBack">
+          <button type="button" class="fw-wall__icon-btn" :title="__i18nT(__i18nT('返回管理后台'))" @click="goBack">
             <ArrowLeft :size="18" />
           </button>
           <div class="fw-wall__brand-mark"><ShieldAlert :size="20" /></div>
           <div class="fw-wall__brand-text">
-            <strong>防火墙安全大屏</strong>
+            <strong>{{ __i18nT(__i18nT('防火墙安全大屏')) }}</strong>
             <span>FIREWALL THREAT INTELLIGENCE</span>
           </div>
         </div>
@@ -675,8 +678,8 @@ onUnmounted(() => {
         </div>
         <div class="fw-wall__header-actions">
           <span class="fw-wall__live"><i></i>{{ clockText() }}</span>
-          <button type="button" class="fw-wall__icon-btn" title="刷新" @click="load(true)"><RefreshCw :size="16" /></button>
-          <button type="button" class="fw-wall__icon-btn" title="切换明暗" @click="toggleTheme">
+          <button type="button" class="fw-wall__icon-btn" :title="__i18nT(__i18nT('刷新'))" @click="load(true)"><RefreshCw :size="16" /></button>
+          <button type="button" class="fw-wall__icon-btn" :title="__i18nT(__i18nT('切换明暗'))" @click="toggleTheme">
             <Monitor v-if="isDark" :size="16" />
             <Layout v-else :size="16" />
           </button>
@@ -684,19 +687,19 @@ onUnmounted(() => {
             type="button"
             class="fw-wall__icon-btn"
             :class="{ 'is-active': showTrajectory }"
-            :title="`${showTrajectory ? '关闭' : '开启'}攻击轨迹动画${canWrite ? '（保存到服务端）' : '（仅本页临时切换）'}`"
+            :title="`${showTrajectory ? __i18nT('关闭') : __i18nT('开启')}攻击轨迹动画${canWrite ? __i18nT('（保存到服务端）') : __i18nT('（仅本页临时切换）')}`"
             @click="showTrajectory = !showTrajectory"
           >
             <Route :size="16" />
           </button>
-          <button v-if="canWrite" type="button" class="fw-wall__icon-btn" title="节点设置" @click="openNodeDialog">
+          <button v-if="canWrite" type="button" class="fw-wall__icon-btn" :title="__i18nT(__i18nT('节点设置'))" @click="openNodeDialog">
             <Settings2 :size="16" />
           </button>
         </div>
       </header>
 
       <!-- HUD 隐藏时的独立数字条：只留观察用的四个数，不恢复整排控件 -->
-      <div v-if="!uiVisible" class="fw-wall__hud-stats" aria-label="防火墙关键指标">
+      <div v-if="!uiVisible" class="fw-wall__hud-stats" :aria-label="__i18nT(__i18nT('防火墙关键指标'))">
         <span class="fw-wall__hud-stat" :title="`总请求 ${num(summary.totalRequests)}`">{{ num(summary.totalRequests) }}</span>
         <i></i>
         <span class="fw-wall__hud-stat is-danger" :title="`已拦截 ${num(summary.totalBlocked)}`">{{ num(summary.totalBlocked) }}</span>
@@ -714,14 +717,14 @@ onUnmounted(() => {
         <div class="fw-wall__left">
           <section class="fw-wall__card fw-wall__card--stream">
             <div class="fw-wall__card-head">
-              <h2><Activity :size="16" />实时访问流水</h2>
+              <h2><Activity :size="16" />{{ __i18nT(__i18nT('实时访问流水')) }}</h2>
               <div class="fw-wall__dots"><i></i><i></i></div>
             </div>
             <div class="fw-wall__table-head">
-              <span class="fw-wall__col-method">方法</span>
-              <span class="fw-wall__col-url">接口 / 执行者</span>
-              <span class="fw-wall__col-region">区域</span>
-              <span class="fw-wall__col-status">状态</span>
+              <span class="fw-wall__col-method">{{ __i18nT(__i18nT('方法')) }}</span>
+              <span class="fw-wall__col-url">{{ __i18nT(__i18nT('接口 / 执行者')) }}</span>
+              <span class="fw-wall__col-region">{{ __i18nT(__i18nT('区域')) }}</span>
+              <span class="fw-wall__col-status">{{ __i18nT(__i18nT('状态')) }}</span>
             </div>
             <div class="fw-wall__table-body">
               <div
@@ -738,7 +741,7 @@ onUnmounted(() => {
                   </span>
                   <small>{{ log.ip || '—' }}</small>
                 </span>
-                <span class="fw-wall__col-region">{{ log.region || '未知' }}</span>
+                <span class="fw-wall__col-region">{{ log.region || __i18nT('未知') }}</span>
                 <span class="fw-wall__col-status" :class="log.blocked || isErrorStatus(log.statusCode) ? 'is-bad' : 'is-ok'">
                   <ShieldAlert v-if="log.blocked" :size="12" />
                   {{ log.statusCode || (log.blocked ? 403 : 200) }}
@@ -746,7 +749,7 @@ onUnmounted(() => {
               </div>
               <div v-if="!logRows.length" class="fw-wall__empty">
                 <WifiOff :size="48" />
-                <p>系统就绪。等待流量接入...</p>
+                <p>{{ __i18nT(__i18nT('系统就绪。等待流量接入...')) }}</p>
               </div>
             </div>
           </section>
@@ -759,45 +762,45 @@ onUnmounted(() => {
         <div class="fw-wall__right">
           <section class="fw-wall__card fw-wall__card--region">
             <div class="fw-wall__card-head">
-              <h2><MapPin :size="13" />访问来源排行</h2>
+              <h2><MapPin :size="13" />{{ __i18nT(__i18nT('访问来源排行')) }}</h2>
             </div>
             <div class="fw-wall__card-body">
               <div v-for="(item, index) in regionTop" :key="item.region" class="fw-wall__region-row" :style="{ animationDelay: `${index * 100}ms` }">
                 <div class="fw-wall__region-line">
                   <span class="fw-wall__region-name"><i>{{ String(index + 1).padStart(2, '0') }}</i>{{ item.region }}</span>
-                  <span class="fw-wall__region-count"><b>{{ item.count }}</b><em>次访问</em></span>
+                  <span class="fw-wall__region-count"><b>{{ item.count }}</b><em>{{ __i18nT(__i18nT('次访问')) }}</em></span>
                 </div>
                 <div class="fw-wall__track">
                   <div class="fw-wall__bar" :style="{ width: rankWidth(item.count, regionTop || []), background: isDark ? `linear-gradient(90deg, transparent, ${['#06b6d4','#6366f1','#8b5cf6','#ec4899','#f59e0b'][index % 5]})` : ['#4f46e5','#6366f1','#8b5cf6','#a855f7','#d946ef'][index % 5] }"></div>
                 </div>
               </div>
-              <div v-if="!regionTop.length" class="fw-wall__empty-small"><Globe :size="32" /><span>正在等待全球流量数据...</span></div>
+              <div v-if="!regionTop.length" class="fw-wall__empty-small"><Globe :size="32" /><span>{{ __i18nT(__i18nT('正在等待全球流量数据...')) }}</span></div>
             </div>
           </section>
 
           <section class="fw-wall__card fw-wall__card--path">
             <div class="fw-wall__card-head">
-              <h2><Database :size="13" />高频访问路径</h2>
+              <h2><Database :size="13" />{{ __i18nT(__i18nT('高频访问路径')) }}</h2>
             </div>
             <div class="fw-wall__card-body">
               <div v-for="(item, index) in pathTop" :key="`${item.path}-${index}`" class="fw-wall__path-row" :style="{ animationDelay: `${index * 80}ms` }">
                 <div class="fw-wall__path-line">
                   <div class="fw-wall__path-info">
-                    <span class="fw-wall__path-label">接口<em v-if="item.apiName">{{ item.apiName }}</em></span>
+                    <span class="fw-wall__path-label">{{ __i18nT(__i18nT('接口')) }}<em v-if="item.apiName">{{ item.apiName }}</em></span>
                     <b :title="item.path">{{ simplifyPath(item.path) }}</b>
                   </div>
-                  <div class="fw-wall__path-hits"><span>次数</span><b>{{ item.count }}</b></div>
+                  <div class="fw-wall__path-hits"><span>{{ __i18nT(__i18nT('次数')) }}</span><b>{{ item.count }}</b></div>
                 </div>
                 <div class="fw-wall__track fw-wall__track--slim">
                   <div class="fw-wall__bar" :style="{ width: rankWidth(item.count, pathTop || []) }"></div>
                 </div>
               </div>
-              <div v-if="!pathTop.length" class="fw-wall__empty-small"><Database :size="32" /><span>暂无实时流量</span></div>
+              <div v-if="!pathTop.length" class="fw-wall__empty-small"><Database :size="32" /><span>{{ __i18nT(__i18nT('暂无实时流量')) }}</span></div>
             </div>
           </section>
 
           <section class="fw-wall__card fw-wall__card--advice">
-            <div class="fw-wall__advice-head"><Info :size="16" />实时防御建议</div>
+            <div class="fw-wall__advice-head"><Info :size="16" />{{ __i18nT(__i18nT('实时防御建议')) }}</div>
             <p>{{ advice }}</p>
           </section>
         </div>
@@ -807,7 +810,7 @@ onUnmounted(() => {
       <button
         type="button"
         class="fw-wall__hud"
-        :title="uiVisible ? '隐藏面板' : '显示面板'"
+        :title="uiVisible ? __i18nT('隐藏面板') : __i18nT('显示面板')"
         @click="uiVisible = !uiVisible"
       >
         <Monitor v-if="uiVisible" :size="22" />
@@ -818,21 +821,21 @@ onUnmounted(() => {
     <!-- 节点设置弹窗：Teleport 到 body，避免被 overflow 容器裁切 -->
     <Teleport to="body">
       <div v-if="showNodeDialog" class="fw-wall__mask" :class="{ dark: isDark }" @click.self="closeNodeDialog">
-        <div class="fw-wall__dialog" role="dialog" aria-modal="true" aria-label="节点设置">
+        <div class="fw-wall__dialog" role="dialog" aria-modal="true" :aria-label="__i18nT(__i18nT('节点设置'))">
           <div class="fw-wall__dialog-head">
             <div class="fw-wall__dialog-title">
               <span class="fw-wall__dialog-icon"><MapPin :size="18" /></span>
               <div>
-                <strong>防御节点定位</strong>
-                <small>设置大屏地图锚点与定位数据源</small>
+                <strong>{{ __i18nT(__i18nT('防御节点定位')) }}</strong>
+                <small>{{ __i18nT(__i18nT('设置大屏地图锚点与定位数据源')) }}</small>
               </div>
             </div>
-            <button type="button" aria-label="关闭" @click="closeNodeDialog">×</button>
+            <button type="button" :aria-label="__i18nT(__i18nT('关闭'))" @click="closeNodeDialog">×</button>
           </div>
 
           <div class="fw-wall__dialog-body">
             <div class="fw-wall__section">
-              <div class="fw-wall__section-head"><Globe :size="14" />定位数据源</div>
+              <div class="fw-wall__section-head"><Globe :size="14" />{{ __i18nT(__i18nT('定位数据源')) }}</div>
               <div class="fw-wall__source-grid">
                 <button
                   v-for="source in IP_SOURCES"
@@ -852,35 +855,35 @@ onUnmounted(() => {
               </div>
               <button type="button" class="fw-wall__detect" :disabled="detectingNode" @click="detectNode">
                 <RefreshCw :size="15" :class="{ 'is-spin': detectingNode }" />
-                {{ detectingNode ? '正在获取…' : '自动获取当前 IP' }}
+                {{ detectingNode ? __i18nT('正在获取…') : __i18nT('自动获取当前 IP') }}
               </button>
               <p v-if="nodeHint" class="fw-wall__hint" role="status">{{ nodeHint }}</p>
             </div>
 
             <div class="fw-wall__section">
-              <div class="fw-wall__section-head"><MapPin :size="14" />节点信息</div>
+              <div class="fw-wall__section-head"><MapPin :size="14" />{{ __i18nT(__i18nT('节点信息')) }}</div>
               <div class="fw-wall__fields">
-                <label><span>名称</span><input v-model="nodeDraft.name" type="text" maxlength="100" placeholder="例如：主节点" /></label>
-                <label><span>公网 IP</span><input v-model="nodeDraft.ip" type="text" maxlength="100" placeholder="自动获取或手动填写" /></label>
-                <label><span>国家</span><input v-model="nodeDraft.country" type="text" maxlength="100" /></label>
-                <label><span>省份</span><input v-model="nodeDraft.region" type="text" maxlength="100" /></label>
-                <label><span>城市</span><input v-model="nodeDraft.city" type="text" maxlength="100" /></label>
+                <label><span>{{ __i18nT(__i18nT('名称')) }}</span><input v-model="nodeDraft.name" type="text" maxlength="100" :placeholder="__i18nT(__i18nT('例如：主节点'))" /></label>
+                <label><span>{{ __i18nT(__i18nT('公网 IP')) }}</span><input v-model="nodeDraft.ip" type="text" maxlength="100" :placeholder="__i18nT(__i18nT('自动获取或手动填写'))" /></label>
+                <label><span>{{ __i18nT(__i18nT('国家')) }}</span><input v-model="nodeDraft.country" type="text" maxlength="100" /></label>
+                <label><span>{{ __i18nT(__i18nT('省份')) }}</span><input v-model="nodeDraft.region" type="text" maxlength="100" /></label>
+                <label><span>{{ __i18nT(__i18nT('城市')) }}</span><input v-model="nodeDraft.city" type="text" maxlength="100" /></label>
                 <label>
-                  <span>经纬度</span>
+                  <span>{{ __i18nT(__i18nT('经纬度')) }}</span>
                   <span class="fw-wall__coord">
-                    <input v-model="nodeDraft.lat" type="number" step="any" min="-90" max="90" placeholder="纬度" />
-                    <input v-model="nodeDraft.lon" type="number" step="any" min="-180" max="180" placeholder="经度" />
+                    <input v-model="nodeDraft.lat" type="number" step="any" min="-90" max="90" :placeholder="__i18nT(__i18nT('纬度'))" />
+                    <input v-model="nodeDraft.lon" type="number" step="any" min="-180" max="180" :placeholder="__i18nT(__i18nT('经度'))" />
                   </span>
                 </label>
               </div>
-              <p class="fw-wall__note">自动获取只回填表单，不会直接保存；确认无误后点「保存」才写入配置。</p>
+              <p class="fw-wall__note">{{ __i18nT(__i18nT('自动获取只回填表单，不会直接保存；确认无误后点「保存」才写入配置。')) }}</p>
             </div>
           </div>
 
           <div class="fw-wall__dialog-foot">
-            <button type="button" @click="closeNodeDialog">取消</button>
+            <button type="button" @click="closeNodeDialog">{{ __i18nT(__i18nT('取消')) }}</button>
             <button type="button" class="is-primary" :disabled="savingNode" @click="saveNode">
-              {{ savingNode ? '保存中…' : '保存' }}
+              {{ savingNode ? __i18nT('保存中…') : __i18nT('保存') }}
             </button>
           </div>
         </div>

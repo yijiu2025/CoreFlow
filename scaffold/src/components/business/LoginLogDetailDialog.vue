@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 登录日志详情（弹窗）
  *
@@ -74,7 +77,7 @@ const accountTag = computed(() => {
   if (props.row?.user_status === -1) return '已注销';
   if (!props.row?.username) return '未识别';
   // 被管理员踢下线时，当事人是"被操作账号"，标「本人」会误导成自己点的
-  return isForeignAction.value ? '被操作账号' : '本人';
+  return isForeignAction.value ? t('被操作账号') : t('本人');
 });
 
 /** 复制反馈：'idle' | 'ok' | 'fail' */
@@ -133,7 +136,7 @@ const rawPretty = computed(() => {
 function valueOf(value: unknown): string {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'object') return JSON.stringify(value, null, 2);
-  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (typeof value === 'boolean') return value ? t('是') : t('否');
   return String(value);
 }
 
@@ -222,14 +225,14 @@ watch(
   <div v-if="row" class="modal-mask" v-mask-close="() => emit('close')">
     <div class="modal modal--md sess-detail" role="dialog" aria-modal="true" aria-labelledby="sess-detail-title">
       <header class="modal__head">
-        <span id="sess-detail-title" class="modal__title">登录详情</span>
+        <span id="sess-detail-title" class="modal__title">{{ t('登录详情') }}</span>
         <!-- 成功/失败紧贴标题：它是这条记录的**结论**，不该被单号隔开 -->
         <span class="tag" :class="row.status === 1 ? 'tag--ok' : 'tag--off'">
-          {{ row.status === 1 ? '成功' : '失败' }}
+          {{ row.status === 1 ? t('成功') : t('失败') }}
         </span>
         <!-- 单号只是索引：右推、弱化，不与标题抢位置 -->
         <span class="sess-id mono">#{{ row.id }}</span>
-        <button class="sess-detail__close" type="button" aria-label="关闭" @click="emit('close')">
+        <button class="sess-detail__close" type="button" :aria-label="t('关闭')" @click="emit('close')">
           <X :size="16" />
         </button>
       </header>
@@ -237,21 +240,21 @@ watch(
       <div class="modal__body sess-detail__body">
         <!-- ① 概览：先给一句人话，再列字段 -->
         <section class="sess-block">
-          <h3 class="sess-block__title">概览</h3>
+          <h3 class="sess-block__title">{{ t('概览') }}</h3>
           <p class="sess-summary">
             <!-- 状态词单独着色：红/绿是这张弹窗里唯一"一眼定性"的信息，正文保持中性 -->
             <span class="sess-summary__state" :class="row.status === 1 ? 'is-ok' : 'is-fail'">
-              {{ row.status === 1 ? '登录成功' : '登录失败' }}
+              {{ row.status === 1 ? t('登录成功') : t('登录失败') }}
             </span>
             <span v-if="summaryRest" class="sess-summary__rest"> · {{ summaryRest }}</span>
           </p>
           <dl class="sess-kv">
             <div>
-              <dt>时间</dt>
+              <dt>{{ t('时间') }}</dt>
               <dd class="mono">{{ when(row.created_at) }}</dd>
             </div>
             <div>
-              <dt>账号（{{ accountTag }}）</dt>
+              <dt>{{ t('账号（') }}{{ accountTag }}）</dt>
               <dd>
                 <template v-if="row.user_status === -1 && row.prev_username"> 注销-{{ row.prev_username }} </template>
                 <template v-else>{{ row.username || '—' }}</template>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 登录脉搏（工作台主卡）
  *
@@ -30,9 +33,9 @@ type PulseRange = '24h' | '7d' | '30d';
 
 /** 时间档：`label` 给分段器，`text` 给读数区（"近 24 小时"读起来比"24 小时"完整） */
 const RANGES: Array<{ value: PulseRange; label: string; text: string }> = [
-  { value: '24h', label: '24 小时', text: '近 24 小时' },
-  { value: '7d', label: '7 天', text: '近 7 天' },
-  { value: '30d', label: '30 天', text: '近 30 天' }
+  { value: '24h', label: t('24 小时'), text: t('近 24 小时') },
+  { value: '7d', label: t('7 天'), text: t('近 7 天') },
+  { value: '30d', label: t('30 天'), text: t('近 30 天') }
 ];
 
 const range = ref<PulseRange>('24h');
@@ -63,7 +66,7 @@ async function loadPulse(): Promise<void> {
     statsRange.value = wanted;
   } catch (err) {
     if (ticket !== requestId) return;
-    errorMessage.value = err instanceof Error ? err.message : '登录脉搏加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('登录脉搏加载失败');
   } finally {
     if (ticket === requestId) loading.value = false;
   }
@@ -123,6 +126,9 @@ const prevTotal = computed(() => Number(stats.value?.prevTotal ?? 0));
 const fresh = computed(() => prevTotal.value === 0 && total.value > 0);
 const delta = computed(() => {
   if (fresh.value) return null;
+  // 上期为 0 且本期也为 0：0/0 = NaN，胶囊会显示「±NaN%」。
+  // fresh 已覆盖「上期 0 且本期有量」，剩下的就是两期都空 ⇒ 真正的持平。
+  if (prevTotal.value === 0) return 0;
   return Math.round(((total.value - prevTotal.value) / prevTotal.value) * 1000) / 10;
 });
 
@@ -206,8 +212,8 @@ loadPulse();
     <span class="pulse__glow" aria-hidden="true" />
 
     <header class="pulse__head">
-      <h2 id="login-pulse-title" class="pulse__title">登录脉搏</h2>
-      <div ref="rangeRoot" class="pulse__ranges" role="radiogroup" aria-label="统计时间范围">
+      <h2 id="login-pulse-title" class="pulse__title">{{ t('登录脉搏') }}</h2>
+      <div ref="rangeRoot" class="pulse__ranges" role="radiogroup" :aria-label="t('统计时间范围')">
         <span class="pulse__thumb" aria-hidden="true" :style="thumbStyle" />
         <button
           v-for="item in RANGES"
@@ -226,40 +232,40 @@ loadPulse();
     <div class="pulse__body">
       <div class="pulse__figure">
         <p class="pulse__total">
-          <strong><Odometer :value="stats ? total : null" /></strong><sup>次</sup>
+          <strong><Odometer :value="stats ? total : null" /></strong><sup>{{ t('次') }}</sup>
         </p>
         <p class="pulse__delta">
-          <DeltaPill :value="delta" :fresh="fresh" label="较上一等长周期" />
-          <span class="pulse__faint">较上一周期</span>
+          <DeltaPill :value="delta" :fresh="fresh" :label="t('较上一等长周期')" />
+          <span class="pulse__faint">{{ t('较上一周期') }}</span>
         </p>
         <dl class="pulse__readouts">
           <div>
-            <dt>峰值</dt>
+            <dt>{{ t('峰值') }}</dt>
             <dd>{{ peak }}</dd>
           </div>
           <div>
-            <dt>均值</dt>
+            <dt>{{ t('均值') }}</dt>
             <dd>{{ mean }}</dd>
           </div>
           <div>
-            <dt>范围</dt>
+            <dt>{{ t('范围') }}</dt>
             <dd class="pulse__scope">{{ rangeText }}</dd>
           </div>
         </dl>
       </div>
 
       <div class="pulse__chart">
-        <TrendChart :values="values" :labels="labels" primary-label="登录" :height="212" unit=" 次" tone="ink" />
-        <p v-if="isEmpty" class="pulse__empty">该时间范围内没有登录记录</p>
+        <TrendChart :values="values" :labels="labels" :primary-label="t('登录')" :height="212" :unit="t(' 次')" tone="ink" />
+        <p v-if="isEmpty" class="pulse__empty">{{ t('该时间范围内没有登录记录') }}</p>
         <p v-else-if="archiveNote" class="pulse__archive">{{ archiveNote }}</p>
         <p v-if="errorMessage" class="pulse__error" role="alert">{{ errorMessage }}</p>
       </div>
     </div>
 
     <div class="pulse__actions">
-      <router-link to="/monitor/login-log" class="pulse__link"> 查看登录日志<ArrowRight :size="14" /> </router-link>
+      <router-link to="/monitor/login-log" class="pulse__link"> {{ t('查看登录日志') }}<ArrowRight :size="14" /> </router-link>
       <button class="pulse__refresh" type="button" :disabled="loading" @click="loadPulse">
-        <RefreshCw :size="14" :class="{ 'is-spin': loading }" />{{ loading ? '刷新中…' : '刷新' }}
+        <RefreshCw :size="14" :class="{ 'is-spin': loading }" />{{ loading ? t('刷新中…') : t('刷新') }}
       </button>
     </div>
   </section>

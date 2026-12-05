@@ -99,11 +99,13 @@ const cells = computed(() => {
   font-feature-settings: 'tnum' 1;
 }
 
-/* 一位 = 一扇 1em 高的窗，竖带在窗里上下滑 */
+/* 一位 = 一扇 1.08em 高的窗（留 0.08em 呼吸余量防止抗锯齿裁切），竖带在窗里上下滑 */
 .odo-cell {
   position: relative;
   display: inline-block;
-  height: 1em;
+  height: 1.08em;
+  line-height: 1.08;
+  vertical-align: middle;
   overflow: hidden;
 }
 

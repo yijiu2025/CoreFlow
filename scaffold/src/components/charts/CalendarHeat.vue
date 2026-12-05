@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 年度日历热力（参考 GitHub 贡献图：横轴每一周，纵轴周一…周日）
  *
@@ -131,7 +134,7 @@ function delayOf(dow: number, col: number): string {
 function label(cell: DayCell): string {
   const time = Date.parse(`${cell.date}T00:00:00Z`);
   const weekday = WEEK[dowOf(time)];
-  return `${cell.date}（${weekday}），${cell.total ? `${cell.total} ${props.unit}` : '无记录'}`;
+  return `${cell.date}（${weekday}），${cell.total ? `${cell.total} ${props.unit}` : t('无记录')}`;
 }
 </script>
 

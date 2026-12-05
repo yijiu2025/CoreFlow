@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 部门变更历史（弹窗）
  *
@@ -30,9 +33,9 @@ const errorMessage = ref('');
 
 /** 事件 → 展示文案与色调 */
 const EVENT_META: Record<DeptHistoryRow['event'], { label: string; tone: 'ok' | 'info' | 'off' }> = {
-  DEPT_CREATE: { label: '新建', tone: 'ok' },
-  DEPT_UPDATE: { label: '编辑', tone: 'info' },
-  DEPT_DELETE: { label: '删除', tone: 'off' }
+  DEPT_CREATE: { label: t('新建'), tone: 'ok' },
+  DEPT_UPDATE: { label: t('编辑'), tone: 'info' },
+  DEPT_DELETE: { label: t('删除'), tone: 'off' }
 };
 
 /** 时间显示（本地时区，秒级足够） */
@@ -54,7 +57,7 @@ async function load(): Promise<void> {
     const page = await deptHistory(props.deptId);
     rows.value = page.rows;
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -78,15 +81,15 @@ watch(
   <div v-if="deptId !== null" class="modal-mask" v-mask-close="() => emit('close')">
     <div class="modal modal--md dept-history">
       <header class="modal__head">
-        <span class="modal__title">变更历史 · {{ deptName }}</span>
-        <button class="dept-history__close" type="button" aria-label="关闭" @click="emit('close')">×</button>
+        <span class="modal__title">{{ t('变更历史 ·') }}{{ deptName }}</span>
+        <button class="dept-history__close" type="button" :aria-label="t('关闭')" @click="emit('close')">×</button>
       </header>
 
       <div class="modal__body dept-history__body">
         <p v-if="errorMessage" class="field__error">{{ errorMessage }}</p>
-        <p v-if="loading" class="dept-history__empty">加载中…</p>
+        <p v-if="loading" class="dept-history__empty">{{ t('加载中…') }}</p>
         <p v-else-if="rows.length === 0" class="dept-history__empty">
-          还没有变更记录（这条审计从本次上线开始记，之前的改动不会有）
+          {{ t('还没有变更记录（这条审计从本次上线开始记，之前的改动不会有）') }}
         </p>
 
         <ol v-else class="dept-history__list">
@@ -95,12 +98,12 @@ watch(
             <div class="dept-event__main">
               <p class="dept-event__line">
                 <span class="tag" :class="`tag--${EVENT_META[row.event].tone}`">{{ EVENT_META[row.event].label }}</span>
-                <b>{{ row.operator_name || '系统' }}</b>
+                <b>{{ row.operator_name || t('系统') }}</b>
                 <span v-if="row.operator_email" class="dept-event__email">{{ row.operator_email }}</span>
-                <span v-if="row.operator_deleted" class="tag tag--off">账号已删除</span>
+                <span v-if="row.operator_deleted" class="tag tag--off">{{ t('账号已删除') }}</span>
                 <span class="dept-event__time mono">{{ when(row.created_at) }}</span>
               </p>
-              <p v-if="row.operator_deleted === false && row.ip" class="dept-event__meta mono">来自 {{ row.ip }}</p>
+              <p v-if="row.operator_deleted === false && row.ip" class="dept-event__meta mono">{{ t('来自') }}{{ row.ip }}</p>
 
               <!-- 字段级 diff：改了什么、从什么改成什么 -->
               <ul v-if="row.changes.length" class="dept-event__changes">
@@ -111,8 +114,7 @@ watch(
                   <span class="dept-event__to">{{ change.to }}</span>
                 </li>
               </ul>
-              <p v-else-if="row.event === 'DEPT_DELETE'" class="dept-event__meta">
-                删除时的名称：{{ row.dept_name || '（未记录）' }}
+              <p v-else-if="row.event === 'DEPT_DELETE'" class="dept-event__meta">{{ t('删除时的名称：') }}{{ row.dept_name || t('（未记录）') }}
               </p>
             </div>
           </li>

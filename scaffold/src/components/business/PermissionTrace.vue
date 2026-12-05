@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 权限溯源（图谱舞台，三层下钻）
  *
@@ -37,10 +40,11 @@ import {
 type Kind = 'user' | 'role' | 'menu';
 
 const focus = defineModel<string | null>('focus', { default: null });
+const { compact = false } = defineProps<{ compact?: boolean }>();
 
 /** 分类色：用户=2 蓝、角色=3 紫、菜单=5 绿（与 --cat-N 对应） */
 const CAT = { user: 2, role: 3, menu: 5 } as const;
-const KIND_LABEL: Record<Kind, string> = { user: '用户', role: '角色', menu: '菜单' };
+const KIND_LABEL: Record<Kind, string> = { user: t('用户'), role: t('角色'), menu: t('菜单') };
 const KIND_ICON: Record<Kind, string> = { user: 'Users', role: 'ShieldCheck', menu: 'ListTree' };
 
 const size = ref({ w: 0, h: 0 });
@@ -55,7 +59,7 @@ onMounted(async () => {
     await loadPermissionGraph(true);
     burst.value = Date.now();
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '权限关系加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('权限关系加载失败');
   } finally {
     loading.value = false;
   }
@@ -197,7 +201,7 @@ function entriesOf(idx: PermissionIndex, kind: Kind): Entry[] {
       return {
         id: `role:${r.id}`,
         label: r.name,
-        sub: users ? `${users} 人持有 · ${pageCount} 个页面` : '闲置 · 没有持有人',
+        sub: users ? `${users} 人持有 · ${pageCount} 个页面` : t('闲置 · 没有持有人'),
         tone: users ? undefined : 'danger'
       };
     });
@@ -210,7 +214,7 @@ function entriesOf(idx: PermissionIndex, kind: Kind): Entry[] {
         return {
           id: `user:${u.id}`,
           label: u.username,
-          sub: roles ? `${u.dept_name ?? '未分配部门'} · ${roles} 个角色` : '未分配角色',
+          sub: roles ? `${u.dept_name ?? t('未分配部门')} · ${roles} 个角色` : t('未分配角色'),
           tone: u.status !== 1 ? 'off' : roles ? undefined : 'danger'
         };
       });
@@ -222,7 +226,7 @@ function entriesOf(idx: PermissionIndex, kind: Kind): Entry[] {
       return {
         id: `menu:${m.id}`,
         label: m.name,
-        sub: grants ? `${grants} 个角色授予` : '孤立 · 仅超级管理员可见',
+        sub: grants ? `${grants} 个角色授予` : t('孤立 · 仅超级管理员可见'),
         tone: m.status !== 1 ? 'off' : grants ? undefined : 'danger'
       };
     });
@@ -366,9 +370,9 @@ const scene = computed<{ nodes: GraphNode[]; links: GraphLink[] }>(() => {
     menu: idx.graph.menus.length
   };
   const subs: Record<Kind, string> = {
-    user: idx.graph.usersVisible ? '刻度：已分配角色占比' : '无用户查询权限',
-    role: '刻度：有人持有占比',
-    menu: '刻度：已授权页面占比'
+    user: idx.graph.usersVisible ? t('刻度：已分配角色占比') : t('无用户查询权限'),
+    role: t('刻度：有人持有占比'),
+    menu: t('刻度：已授权页面占比')
   };
   const pageMenus = idx.graph.menus.filter(m => m.type === 'menu');
   const ratios: Record<Kind, number> = {
@@ -388,7 +392,7 @@ const scene = computed<{ nodes: GraphNode[]; links: GraphLink[] }>(() => {
       x: core.x,
       y: core.y,
       size: W < 640 ? 72 : 104,
-      label: '权限全景',
+      label: t('权限全景'),
       sub: `${idx.graph.userRoles.length} 条授权`,
       kind: 'core',
       interactive: false,
@@ -422,7 +426,7 @@ const scene = computed<{ nodes: GraphNode[]; links: GraphLink[] }>(() => {
     const k = cluster.value as Kind;
     const coreX = Math.max(84, W * 0.07);
     const colX = coreX + 150;
-    nodes.push({ id: 'core', x: coreX, y: cy, size: 64, label: '权限全景', kind: 'core', interactive: false });
+    nodes.push({ id: 'core', x: coreX, y: cy, size: 64, label: t('权限全景'), kind: 'core', interactive: false });
 
     const order: Kind[] = (['user', 'role', 'menu'] as Kind[]).filter(x => x !== k);
     const slots: Array<{ kind: Kind; y: number }> = [
@@ -808,18 +812,18 @@ const card = computed<EntityCard | null>(() => {
     const granted = grantedOf(idx, Number(role.id));
     const pageList = pages(idx, granted);
     return {
-      kindLabel: isSuperRole(role) ? '内置超管 · 拥有全部菜单' : '角色',
+      kindLabel: isSuperRole(role) ? t('内置超管 · 拥有全部菜单') : t('角色'),
       title: role.name,
       subtitle: role.code,
       status: `${pageList.length} 个页面 · ${users.length} 人持有`,
       tiles: [
-        { label: '授权页面', value: pageList.length },
-        { label: '持有用户', value: idx.graph.usersVisible ? users.length : '—' },
-        { label: '权限码', value: (role.permissions ?? []).length }
+        { label: t(t('授权页面')), value: pageList.length },
+        { label: t(t('持有用户')), value: idx.graph.usersVisible ? users.length : '—' },
+        { label: t(t('权限码')), value: (role.permissions ?? []).length }
       ],
       groups: [
-        { title: '持有用户', ...cap(users.map(chipUser).filter(notNull)) },
-        { title: '可访问页面', ...cap(pageList.map(chipMenu)) }
+        { title: t(t('持有用户')), ...cap(users.map(chipUser).filter(notNull)) },
+        { title: t(t('可访问页面')), ...cap(pageList.map(chipMenu)) }
       ]
     };
   }
@@ -830,18 +834,18 @@ const card = computed<EntityCard | null>(() => {
     const menuIds = menusOfUser(idx, Number(user.id));
     const pageList = pages(idx, menuIds);
     return {
-      kindLabel: user.status === 1 ? '用户' : '用户 · 已停用',
+      kindLabel: user.status === 1 ? t('用户') : t('用户 · 已停用'),
       title: user.username,
-      subtitle: user.dept_name ?? '未分配部门',
+      subtitle: user.dept_name ?? t('未分配部门'),
       status: `${roleIds.length} 个角色 · ${pageList.length} 个页面`,
       tiles: [
-        { label: '角色', value: roleIds.length },
-        { label: '可访问页面', value: pageList.length },
-        { label: '按钮', value: [...menuIds].filter(id => idx.menu.get(Number(id))?.type === 'btn').length }
+        { label: t(t('角色')), value: roleIds.length },
+        { label: t(t('可访问页面')), value: pageList.length },
+        { label: t(t('按钮')), value: [...menuIds].filter(id => idx.menu.get(Number(id))?.type === 'btn').length }
       ],
       groups: [
-        { title: '持有角色', ...cap(roleIds.map(chipRole).filter(notNull)) },
-        { title: '可访问页面', ...cap(pageList.map(chipMenu)) }
+        { title: t(t('持有角色')), ...cap(roleIds.map(chipRole).filter(notNull)) },
+        { title: t(t('可访问页面')), ...cap(pageList.map(chipMenu)) }
       ]
     };
   }
@@ -850,20 +854,20 @@ const card = computed<EntityCard | null>(() => {
   const holders = holdersOfMenu(idx, Number(menu.id));
   const buttons = buttonsUnder(idx, Number(menu.id));
   return {
-    kindLabel: menu.type === 'btn' ? '按钮' : menu.type === 'dir' ? '目录' : '页面',
+    kindLabel: menu.type === 'btn' ? t('按钮') : menu.type === 'dir' ? t('目录') : t('页面'),
     title: menu.name,
     subtitle: menu.permission ?? menu.path ?? '',
     status: menuPath(idx, Number(menu.id))
       .map(m => m.name)
       .join(' / '),
     tiles: [
-      { label: '授予角色', value: holders.roles.length },
-      { label: '覆盖用户', value: idx.graph.usersVisible ? holders.users.length : '—' },
-      { label: '下级按钮', value: buttons.length }
+      { label: t(t('授予角色')), value: holders.roles.length },
+      { label: t(t('覆盖用户')), value: idx.graph.usersVisible ? holders.users.length : '—' },
+      { label: t(t('下级按钮')), value: buttons.length }
     ],
     groups: [
-      { title: '授予角色', ...cap(holders.roles.map(r => chipRole(r.id)).filter(notNull)) },
-      { title: '可访问用户', ...cap(holders.users.map(u => chipUser(u.id)).filter(notNull)) }
+      { title: t(t('授予角色')), ...cap(holders.roles.map(r => chipRole(r.id)).filter(notNull)) },
+      { title: t(t('可访问用户')), ...cap(holders.users.map(u => chipUser(u.id)).filter(notNull)) }
     ]
   };
 });
@@ -881,12 +885,13 @@ const entityLabel = computed(() => {
 </script>
 
 <template>
-  <div class="trace">
+  <div class="trace" :class="{ 'is-compact': compact }">
     <RelationGraph
       v-model:size="size"
       class="trace-graph"
+      :compact="compact"
       variant="stage"
-      label="权限溯源图"
+      :label="t('权限溯源图')"
       :nodes="scene.nodes"
       :links="scene.links"
       :active-id="parsed ? focus : null"
@@ -900,12 +905,12 @@ const entityLabel = computed(() => {
       @hover="onHover"
     >
       <template #tl>
-        <nav class="trace-crumbs m-float" aria-label="溯源路径">
-          <button v-if="layer !== 'hub'" class="trace-back" type="button" aria-label="返回上一层" @click="back">
+        <nav class="trace-crumbs m-float" :aria-label="t('溯源路径')">
+          <button v-if="layer !== 'hub'" class="trace-back" type="button" :aria-label="t('返回上一层')" @click="back">
             <AppIcon name="chevronLeft" :size="14" />
           </button>
           <button type="button" :class="['trace-crumb', { 'is-current': layer === 'hub' }]" @click="home">
-            <AppIcon name="ShieldCheck" :size="13" />权限全景
+            <AppIcon name="ShieldCheck" :size="13" />{{ t('权限全景') }}
           </button>
           <template v-if="cluster && layer !== 'hub'">
             <span class="trace-sep" aria-hidden="true">/</span>
@@ -932,7 +937,7 @@ const entityLabel = computed(() => {
       </template>
 
       <!-- 实体信息卡：替代参考项目的 InsightPanel 分析栏 -->
-      <aside v-if="card" class="trace-panel">
+      <aside v-if="card" class="trace-panel" :class="{ 'is-compact': compact }">
         <header class="trace-panel__head">
           <div>
             <p class="trace-panel__kind">{{ card.kindLabel }}</p>

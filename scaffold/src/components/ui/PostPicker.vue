@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 岗位选择器（与角色选择器同构，去掉应用维度）
  *
@@ -195,7 +198,7 @@ const allGroups = computed<Array<{ key: string; label: string; posts: PostOption
     .sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : a[0].localeCompare(b[0], 'zh-CN')))
     .map(([key, items]) => ({
       key: key || '__all',
-      label: key || '全部岗位',
+      label: key || t('全部岗位'),
       posts: [...items].sort((a, b) => String(a.post_code).localeCompare(String(b.post_code)) || a.id - b.id)
     }));
 });
@@ -288,7 +291,7 @@ const pickedChips = computed<PickedChip[]>(() => {
   // 不在选项里的 id：选项没加载全或岗位被删了 —— 原样保留并说清楚
   for (const id of props.modelValue) {
     if (known.has(id)) continue;
-    out.push({ id, prefix: `#${id}`, name: '选项未加载', known: false });
+    out.push({ id, prefix: `#${id}`, name: t('选项未加载'), known: false });
   }
   return out;
 });
@@ -479,8 +482,8 @@ onBeforeUnmount(() => {
           class="rp-search__input"
           type="text"
           :disabled="loading"
-          placeholder="搜索岗位名 / 编码"
-          aria-label="搜索岗位"
+          :placeholder="t('搜索岗位名 / 编码')"
+          :aria-label="t('搜索岗位')"
           autocomplete="off"
           spellcheck="false"
           @input="onSearchInput"
@@ -488,7 +491,7 @@ onBeforeUnmount(() => {
           @compositionend="onCompositionEnd"
           @keydown="onSearchKeydown"
         />
-        <button v-if="query" class="rp-search__clear" type="button" aria-label="清空搜索" @click="clearQuery(true)">
+        <button v-if="query" class="rp-search__clear" type="button" :aria-label="t('清空搜索')" @click="clearQuery(true)">
           <X :size="13" aria-hidden="true" />
         </button>
       </div>
@@ -497,10 +500,10 @@ onBeforeUnmount(() => {
         class="rp-tools__clear"
         type="button"
         :disabled="removableCount === 0"
-        title="清空已选岗位"
+        :title="t('清空已选岗位')"
         @click="clearAll"
       >
-        清空已选
+        {{ t('清空已选') }}
       </button>
     </div>
 
@@ -512,7 +515,7 @@ onBeforeUnmount(() => {
           v-for="chip in visiblePicked"
           :key="chip.id"
           :class="['rp-chip', { 'rp-chip--unknown': !chip.known }]"
-          :title="chip.known ? chip.name : '不在当前选项里，会原样保留'"
+          :title="chip.known ? chip.name : t('不在当前选项里，会原样保留')"
         >
           <span class="rp-chip__text">
             <template v-if="chip.prefix">{{ chip.prefix }} · </template>{{ chip.name }}

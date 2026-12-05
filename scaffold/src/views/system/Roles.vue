@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 角色管理
  *
@@ -31,6 +34,7 @@ import {
   saveRoleMenus,
   updateRole
 } from '@/api/system';
+import { invalidatePermissionGraph } from '@/composables/permissionGraph';
 import type { DeptNode, MenuNode, RoleRow } from '@/api/types';
 import type { MatrixRole } from '@/components/business/PermissionMatrix.vue';
 import { matchPermission } from '@/utils/permission';
@@ -803,7 +807,7 @@ async function load(): Promise<void> {
      */
     if (appFilter.value && !appTabs.value.some(tab => tab.id === appFilter.value)) appFilter.value = '';
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -873,10 +877,12 @@ async function saveMatrix(changes: Array<{ roleId: number; menuIds: number[] }>)
   matrixSaving.value = true;
   try {
     await Promise.all(changes.map(c => saveRoleMenus(c.roleId, c.menuIds)));
+    // 角色-菜单关系变了：丢弃权限整图缓存
+    invalidatePermissionGraph();
     notify(`已保存 ${changes.length} 个角色的菜单授权`);
     await load();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '保存失败');
+    notify(err instanceof Error ? err.message : t('保存失败'));
   } finally {
     matrixSaving.value = false;
   }
@@ -894,7 +900,7 @@ async function ensureCatalog(): Promise<void> {
   try {
     catalog.value = await permissionCatalog();
   } catch (err) {
-    formError.value = err instanceof Error ? err.message : '权限码目录加载失败';
+    formError.value = err instanceof Error ? err.message : t('权限码目录加载失败');
   } finally {
     catalogLoading.value = false;
   }
@@ -910,7 +916,7 @@ async function ensureTrees(): Promise<void> {
   try {
     trees.value = await menuTree();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '菜单树加载失败');
+    notify(err instanceof Error ? err.message : t('菜单树加载失败'));
   }
 }
 
@@ -1042,10 +1048,12 @@ async function submitForm(): Promise<void> {
       });
       notify('已创建');
     }
+    // 角色权限码/数据范围变更：丢弃权限整图缓存（角色关系属于权限图的一部分）
+    invalidatePermissionGraph();
     formOpen.value = false;
     await load();
   } catch (err) {
-    formError.value = err instanceof Error ? err.message : '保存失败';
+    formError.value = err instanceof Error ? err.message : t('保存失败');
   } finally {
     submitting.value = false;
   }
@@ -1083,7 +1091,7 @@ async function openMenus(row: RoleRow): Promise<void> {
     }
     checked.value = [...normalized];
   } catch (err) {
-    notify(err instanceof Error ? err.message : '读取授权失败');
+    notify(err instanceof Error ? err.message : t('读取授权失败'));
   }
 }
 
@@ -1093,11 +1101,12 @@ async function submitMenus(): Promise<void> {
   saving.value = true;
   try {
     await saveRoleMenus(activeRole.value.id, checked.value);
+    invalidatePermissionGraph();
     dialogOpen.value = false;
     notify('授权已保存');
     await load();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '保存失败');
+    notify(err instanceof Error ? err.message : t('保存失败'));
   } finally {
     saving.value = false;
   }
@@ -1118,10 +1127,11 @@ async function remove(row: RoleRow): Promise<void> {
   if (!ok) return;
   try {
     await removeRole(row.id);
+    invalidatePermissionGraph();
     notify('已删除');
     await load();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '删除失败');
+    notify(err instanceof Error ? err.message : t('删除失败'));
   }
 }
 

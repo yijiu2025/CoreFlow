@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 组织架构画布（Full-bleed Canvas）
  *
@@ -472,8 +475,8 @@ defineExpose({ fit, focusNode });
         <span class="org-strip" aria-hidden="true" />
         <span class="org-name">{{ n.dept.name }}</span>
         <span class="org-meta">
-          <span class="org-leader">{{ n.dept.leader || '未设负责人' }}</span>
-          <span class="org-count tnum">{{ n.dept.user_count ?? 0 }} 人</span>
+          <span class="org-leader">{{ n.dept.leader || t('未设负责人') }}</span>
+          <span class="org-count tnum">{{ n.dept.user_count ?? 0 }}{{ t('人') }}</span>
         </span>
         <!--
           快捷「+」：加下级不用"先选中 → 再去右下角点"，卡片角上就能开。
@@ -493,7 +496,7 @@ defineExpose({ fit, focusNode });
           v-if="n.hasChildren"
           type="button"
           class="org-toggle"
-          :aria-label="collapsed.has(n.dept.id) ? '展开下级' : '收起下级'"
+          :aria-label="collapsed.has(n.dept.id) ? t('展开下级') : t('收起下级')"
           @click.stop="toggle(n.dept.id)"
         >
           {{ collapsed.has(n.dept.id) ? (n.dept.children?.length ?? 0) : '−' }}
@@ -506,19 +509,19 @@ defineExpose({ fit, focusNode });
     <div class="org-panel is-bl"><slot name="bl" /></div>
     <div class="org-panel is-br"><slot name="br" /></div>
 
-    <div class="org-controls m-float" role="group" aria-label="画布缩放">
-      <button class="org-ctl" type="button" aria-label="放大" @click="zoomAt(1.2)">
+    <div class="org-controls m-float" role="group" :aria-label="t('画布缩放')">
+      <button class="org-ctl" type="button" :aria-label="t('放大')" @click="zoomAt(1.2)">
         <AppIcon name="plus" :size="14" />
       </button>
-      <button class="org-ctl" type="button" aria-label="缩小" @click="zoomAt(1 / 1.2)">
+      <button class="org-ctl" type="button" :aria-label="t('缩小')" @click="zoomAt(1 / 1.2)">
         <AppIcon name="minus" :size="14" />
       </button>
-      <button class="org-ctl" type="button" aria-label="适应画布" @click="fit()">
+      <button class="org-ctl" type="button" :aria-label="t('适应画布')" @click="fit()">
         <AppIcon name="fit" :size="14" />
       </button>
       <span class="org-ctl-sep" aria-hidden="true" />
       <!-- 画布视图没有工具栏，刷新只能放这儿：多标签页并行改部门时很需要 -->
-      <button class="org-ctl" type="button" aria-label="刷新" title="刷新" @click="emit('refresh')">
+      <button class="org-ctl" type="button" :aria-label="t('刷新')" :title="t('刷新')" @click="emit('refresh')">
         <AppIcon name="refresh" :size="14" />
       </button>
     </div>

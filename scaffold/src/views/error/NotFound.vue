@@ -7,9 +7,11 @@
 import { useRouter } from 'vue-router';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { ThemeView } from 'skinsuite/vue';
+import { useLocale } from '@/composables/useLocale';
 import type { NotFoundViewContext } from '@/theme/views/not-found';
 
 const router = useRouter();
+const { t } = useLocale();
 
 /** 当前渲染设备（版式目录按设备查；本页只靠 CSS 适配） */
 const device = useRenderDevice();
@@ -26,7 +28,10 @@ function goDashboard(): void {
  * 版式只读它们，不再自己判权限、不再自己取数。
  */
 const ctx: NotFoundViewContext = {
-  goDashboard
+  goDashboard,
+  title: t('error.notFoundTitle'),
+  desc: t('error.notFoundDesc'),
+  backLabel: t('error.goDashboard')
 };
 </script>
 

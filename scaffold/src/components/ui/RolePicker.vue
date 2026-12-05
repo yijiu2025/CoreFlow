@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 角色选择器（先选应用 → 再选角色 / 搜索 / 已选摘要）
  *
@@ -234,7 +237,7 @@ const allGroups = computed<Array<{ appId: string; label: string; roles: RoleOpti
   return [...buckets.entries()]
     .map(([appId, list]) => ({
       appId,
-      label: list[0]?.app_label || (appId === 'GLOBAL' ? '全局' : appId),
+      label: list[0]?.app_label || (appId === 'GLOBAL' ? t('全局') : appId),
       roles: [...list].sort((a, b) => b.rank_level - a.rank_level || a.id - b.id)
     }))
     .sort((a, b) => {
@@ -327,7 +330,7 @@ const showApps = computed(() => allGroups.value.length >= 2);
 
 /** 索引条：全部 + 各应用（计数从 `props.roles` 派生，与后端应用表无关） */
 const appChips = computed<Array<{ id: string | null; label: string; count: number }>>(() => [
-  { id: null, label: '全部', count: props.roles.length },
+  { id: null, label: t('全部'), count: props.roles.length },
   ...allGroups.value.map(group => ({ id: group.appId, label: group.label, count: group.roles.length }))
 ]);
 
@@ -387,7 +390,7 @@ const pickedChips = computed<PickedChip[]>(() => {
   // 不在选项里的 id：可能是选项没加载全，也可能是角色被删了。原样保留 + 说清楚
   for (const id of props.modelValue) {
     if (known.has(id)) continue;
-    out.push({ id, appLabel: `#${id}`, name: '选项未加载', state: 'unknown' });
+    out.push({ id, appLabel: `#${id}`, name: t('选项未加载'), state: 'unknown' });
   }
   return out;
 });
@@ -684,8 +687,8 @@ const defaultLive = computed(() => {
   if (appliedQuery.value) return `找到 ${visibleCount.value} 个角色`;
   const scope =
     activeApp.value === null
-      ? '全部'
-      : allGroups.value.find(group => group.appId === activeApp.value)?.label ?? '全部';
+      ? t('全部')
+      : allGroups.value.find(group => group.appId === activeApp.value)?.label ?? t('全部');
   return `已选 ${props.modelValue.length} 个角色 · 当前显示 ${scope} 的 ${visibleCount.value} 个`;
 });
 
@@ -704,8 +707,8 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
           class="rp-search__input"
           type="text"
           :disabled="loading"
-          placeholder="搜索角色名 / 编码"
-          aria-label="搜索角色"
+          :placeholder="t('搜索角色名 / 编码')"
+          :aria-label="t('搜索角色')"
           autocomplete="off"
           spellcheck="false"
           @input="onSearchInput"
@@ -713,7 +716,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
           @compositionend="onCompositionEnd"
           @keydown="onSearchKeydown"
         />
-        <button v-if="query" class="rp-search__clear" type="button" aria-label="清空搜索" @click="clearQuery(true)">
+        <button v-if="query" class="rp-search__clear" type="button" :aria-label="t('清空搜索')" @click="clearQuery(true)">
           <X :size="13" aria-hidden="true" />
         </button>
       </div>
@@ -722,10 +725,10 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
         class="rp-tools__clear"
         type="button"
         :disabled="removableCount === 0"
-        :title="removableCount === 0 ? '越权角色不能在这里移除' : '清空可移除的已选角色'"
+        :title="removableCount === 0 ? t('越权角色不能在这里移除') : t('清空可移除的已选角色')"
         @click="clearAll"
       >
-        清空已选
+        {{ t('清空已选') }}
       </button>
     </div>
 
@@ -736,7 +739,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
       ref="appsEl"
       :class="['rp-apps', { 'is-searching': !!appliedQuery }]"
       role="radiogroup"
-      aria-label="按应用筛选"
+      :aria-label="t('按应用筛选')"
       @keydown="onAppsKeydown"
     >
       <button
@@ -773,9 +776,9 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
           :class="['rp-chip', `rp-chip--${chip.state}`]"
           :title="
             chip.state === 'locked'
-              ? '不在你的管理范围，保存时不会变更'
+              ? t('不在你的管理范围，保存时不会变更')
               : chip.state === 'unknown'
-                ? '不在当前选项里，会原样保留'
+                ? t('不在当前选项里，会原样保留')
                 : `${chip.appLabel} · ${chip.name}`
           "
         >
@@ -799,24 +802,24 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
         :aria-expanded="pickedOpen"
         @click="pickedOpen = !pickedOpen"
       >
-        {{ pickedOpen ? '收起' : `+${pickedChips.length - 3}` }}
+        {{ pickedOpen ? t('收起') : `+${pickedChips.length - 3}` }}
       </button>
       <button
         v-if="!readonly"
         class="rp-picked__clear"
         type="button"
         :disabled="removableCount === 0"
-        :title="removableCount === 0 ? '越权角色不能在这里移除' : '清空已选角色'"
+        :title="removableCount === 0 ? t('越权角色不能在这里移除') : t('清空已选角色')"
         @click="clearAll"
       >
-        清空
+        {{ t('清空') }}
       </button>
     </div>
 
     <!-- 加载失败：只报"没加载出来"+ 重试，绝不说"暂无可分配角色" -->
     <div v-if="failed" class="rp-error">
-      <span class="rp-error__text">角色选项没有加载出来</span>
-      <button class="rp-error__retry" type="button" @click="emit('retry')">重试</button>
+      <span class="rp-error__text">{{ t('角色选项没有加载出来') }}</span>
+      <button class="rp-error__retry" type="button" @click="emit('retry')">{{ t('重试') }}</button>
     </div>
 
     <!-- 加载中：3 行骨架，与真实行同高，跳版最小 -->
@@ -827,12 +830,12 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
     </div>
 
     <!-- 确实一个可选角色都没有 -->
-    <p v-else-if="!roles.length" class="rp-empty">暂无可分配角色</p>
+    <p v-else-if="!roles.length" class="rp-empty">{{ t('暂无可分配角色') }}</p>
 
     <!-- 有关键词但 0 命中 -->
     <div v-else-if="!rows.length" class="rp-empty">
-      <span>没有匹配「{{ appliedQuery }}」的角色</span>
-      <button class="rp-empty__clear" type="button" @click="clearQuery(true)">清空搜索</button>
+      <span>{{ t('没有匹配「') }}{{ appliedQuery }}{{ t('」的角色') }}</span>
+      <button class="rp-empty__clear" type="button" @click="clearQuery(true)">{{ t('清空搜索') }}</button>
     </div>
 
     <div v-else class="rp-listwrap" :class="{ 'is-scroll': scrollable && !atEnd }">
@@ -841,14 +844,14 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
         class="rp-list"
         role="listbox"
         aria-multiselectable="true"
-        aria-label="角色（可多选）"
+        :aria-label="t('角色（可多选）')"
         @scroll.passive="measureList"
       >
         <section v-for="group in filteredGroups" :key="group.appId" class="rp-group" role="group" :aria-label="group.label">
           <header class="rp-group__head">
             <span class="rp-group__label">{{ group.label }}</span>
             <span class="rp-group__count mono">{{ group.roles.length }}</span>
-            <span v-if="readonly || group.manageable === 0" class="tag tag--off">只读</span>
+            <span v-if="readonly || group.manageable === 0" class="tag tag--off">{{ t('只读') }}</span>
             <button v-else class="rp-group__all" type="button" @click="toggleGroup(group)">
               {{ group.allPicked ? `清空 ${group.manageable} 个` : `全选 ${group.manageable} 个` }}
             </button>
@@ -866,9 +869,9 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
               :data-rp-idx="rowIndexById.get(role.id) ?? 0"
               :title="
                 readonly
-                  ? '只读：不能修改自己账号的角色'
+                  ? t('只读：不能修改自己账号的角色')
                   : role.manageable === false
-                    ? '不在你的管理范围（应用域或职级限制）'
+                    ? t('不在你的管理范围（应用域或职级限制）')
                     : `${role.code} · 职级 ${role.rank_level}`
               "
               @click="onRowClick(role)"

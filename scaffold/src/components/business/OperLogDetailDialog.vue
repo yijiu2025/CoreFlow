@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 操作日志详情（弹窗）
  *
@@ -24,17 +27,22 @@
  * @since 2026-11-11
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Check, Code2, Copy, X } from 'lucide-vue-next';
+import { Check, Code2, Copy, Trash2, X } from 'lucide-vue-next';
 import { appText, payloadLabelOf, summarizeOperEvent } from '@/utils/operLogSummary';
 import { shortUserAgent } from '@/utils/loginLogSummary';
 import type { OperLogRow } from '@/api/types';
 
-const props = defineProps<{
-  /** 要展示的行（null = 关闭） */
-  row: OperLogRow | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** 要展示的行（null = 关闭） */
+    row: OperLogRow | null;
+    /** 是否允许单条删除（由容器按 admin:log:remove 判定；默认否，兼容"我的动态"复用） */
+    canRemove?: boolean;
+  }>(),
+  { canRemove: false }
+);
 
-const emit = defineEmits<{ (e: 'close'): void }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'remove', row: OperLogRow): void }>();
 
 /** 复制结果反馈：'idle' | 'ok' | 'fail' */
 const copyState = ref<'idle' | 'ok' | 'fail'>('idle');
@@ -281,9 +289,9 @@ watch(
   <div v-if="row" class="modal-mask" v-mask-close="() => emit('close')">
     <div class="modal modal--md oper-detail" role="dialog" aria-modal="true" aria-labelledby="oper-detail-title">
       <header class="modal__head">
-        <span id="oper-detail-title" class="modal__title">操作详情</span>
+        <span id="oper-detail-title" class="modal__title">{{ t('操作详情') }}</span>
         <span class="tag" :class="row.status === 1 ? 'tag--ok' : 'tag--off'">
-          {{ row.status === 1 ? '成功' : '失败' }}
+          {{ row.status === 1 ? t('成功') : t('失败') }}
         </span>
         <!--
           单号是索引不是正文：右推 + 弱化，别夹在标题和状态之间。
@@ -291,7 +299,18 @@ watch(
           概览数据补成同一形状来复用本弹窗）—— 没有真实单号就不显示，别摆个 `#0`。
         -->
         <span v-if="row.id" class="oper-id mono">#{{ row.id }}</span>
-        <button class="oper-detail__close" type="button" aria-label="关闭" @click="emit('close')">
+        <!-- 单条删除：仅当容器给了 admin:log:remove 时出现；带确认由容器负责，删除后关闭并刷新 -->
+        <button
+          v-if="canRemove && row.id"
+          class="oper-detail__remove"
+          type="button"
+          :title="t('删除这条日志（需确认）')"
+          :aria-label="t('删除这条日志')"
+          @click="emit('remove', row)"
+        >
+          <Trash2 :size="15" />
+        </button>
+        <button class="oper-detail__close" type="button" :aria-label="t('关闭')" @click="emit('close')">
           <X :size="16" />
         </button>
       </header>
@@ -302,53 +321,51 @@ watch(
              只看它会误以为是"被操作的那个账号"做的。 -->
         <p class="oper-summary">
           <!-- 名字缺失时退到 user_id，最后才说"系统"：把有账号的事件写成系统会误导追责 -->
-          <span class="oper-summary__actor">{{ row.username || (row.user_id ? `用户 #${row.user_id}` : '系统') }}</span>
+          <span class="oper-summary__actor">{{ row.username || (row.user_id ? `用户 #${row.user_id}` : t('系统')) }}</span>
           <span>{{ summarizeOperEvent(row) }}</span>
         </p>
 
         <section class="oper-block">
-          <h3 class="oper-block__title">基本信息</h3>
+          <h3 class="oper-block__title">{{ t('基本信息') }}</h3>
           <dl class="oper-kv">
             <div>
-              <dt>时间</dt>
+              <dt>{{ t('时间') }}</dt>
               <dd class="mono">{{ when(row.created_at) }}</dd>
             </div>
             <!-- 操作者 = `audit_logs.user_id` 指向的人（谁点的按钮）。
                  不能只给显示名：username 可改、重名，注销后还会变成「已注销用户#N」，
                  补上邮箱 / uid / 用户 ID 才能对应到具体账户 -->
             <div class="oper-account">
-              <dt>操作者</dt>
+              <dt>{{ t('操作者') }}</dt>
               <dd>
                 <span class="oper-account__name">{{ row.username || '—' }}</span>
                 <span v-if="row.email" class="oper-account__meta mono" :title="row.email">{{ row.email }}</span>
                 <span v-if="row.uid" class="oper-account__meta mono" :title="row.uid">
                   uid · {{ shortUid(row.uid) }}
                 </span>
-                <span v-if="!row.email && !row.uid && row.user_id" class="oper-account__meta mono">
-                  用户 #{{ row.user_id }}
+                <span v-if="!row.email && !row.uid && row.user_id" class="oper-account__meta mono">{{ t('用户 #') }}{{ row.user_id }}
                 </span>
-                <span v-if="!row.user_id" class="oper-account__meta">系统事件（无关联账号）</span>
+                <span v-if="!row.user_id" class="oper-account__meta">{{ t('系统事件（无关联账号）') }}</span>
               </dd>
             </div>
             <!-- 被操作账号：只在载荷里带了目标时出现。没有就不能凭空填一个 ——
                  有它才能回答"这是在改别人，还是他改自己" -->
             <div v-if="targetAccount" class="oper-account">
-              <dt>被操作账号</dt>
+              <dt>{{ t('被操作账号') }}</dt>
               <dd>
                 <span class="oper-account__name">{{ targetAccount.name || `用户 #${targetAccount.id}` }}</span>
-                <span v-if="targetAccount.name && targetAccount.id" class="oper-account__meta mono">
-                  用户 #{{ targetAccount.id }}
+                <span v-if="targetAccount.name && targetAccount.id" class="oper-account__meta mono">{{ t('用户 #') }}{{ targetAccount.id }}
                 </span>
-                <span v-else-if="targetAccount.name" class="oper-account__meta"> 载荷只记了名字，没有用户 ID </span>
-                <span v-if="targetIsSelf" class="oper-account__meta">与操作者同一人（本人操作）</span>
+                <span v-else-if="targetAccount.name" class="oper-account__meta"> {{ t('载荷只记了名字，没有用户 ID') }} </span>
+                <span v-if="targetIsSelf" class="oper-account__meta">{{ t('与操作者同一人（本人操作）') }}</span>
               </dd>
             </div>
             <div>
-              <dt>模块</dt>
+              <dt>{{ t('模块') }}</dt>
               <dd :title="row.module || ''">{{ appText(row.module) || '—' }}</dd>
             </div>
             <div>
-              <dt>事件</dt>
+              <dt>{{ t('事件') }}</dt>
               <dd class="mono">{{ row.action || '—' }}</dd>
             </div>
           </dl>
@@ -356,21 +373,21 @@ watch(
 
         <!-- ② 来源：排查时最常问"哪台机器、从哪来"，设备码单独给复制 -->
         <section class="oper-block">
-          <h3 class="oper-block__title">来源</h3>
+          <h3 class="oper-block__title">{{ t('来源') }}</h3>
           <dl class="oper-kv">
             <div>
               <dt>IP</dt>
               <dd class="mono">{{ row.ip || '—' }}</dd>
             </div>
             <div class="oper-dev">
-              <dt>设备</dt>
+              <dt>{{ t('设备') }}</dt>
               <dd>
                 <template v-if="row.device_id">
                   <span class="mono oper-dev__code">{{ row.device_id }}</span>
                   <button class="oper-mini" type="button" @click="copyDevice">
                     <Check v-if="deviceCopyState === 'ok'" :size="11" />
                     <Copy v-else :size="11" />
-                    {{ deviceCopyState === 'ok' ? '已复制' : deviceCopyState === 'fail' ? '复制失败' : '复制' }}
+                    {{ deviceCopyState === 'ok' ? t('已复制') : deviceCopyState === 'fail' ? t('复制失败') : t('复制') }}
                   </button>
                 </template>
                 <span v-else class="oper-muted">未记录（该事件写入时未采集设备码）</span>
@@ -499,6 +516,27 @@ watch(
 .oper-detail__close:hover {
   background: var(--mauth-hover);
   color: var(--mauth-text);
+}
+
+/* 单条删除：危险色描边，和"关闭"同为图标键但语义相反，悬停才显色，避免误触 */
+.oper-detail__remove {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--mauth-radius-xs);
+  background: transparent;
+  color: var(--mauth-text-faint);
+  cursor: pointer;
+  transition:
+    background 0.16s var(--ease),
+    color 0.16s var(--ease);
+}
+
+.oper-detail__remove:hover {
+  background: var(--mauth-danger-soft, transparent);
+  color: var(--mauth-danger);
 }
 
 .oper-detail__body {

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 菜单管理（表格 + 树形缩进）
  *
@@ -262,7 +265,7 @@ async function load(): Promise<void> {
       collapsedInitialized = true;
     }
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -368,7 +371,7 @@ const dialogTitle = computed(() => {
   if (editingId.value) return '编辑菜单';
   if (!form.parentId) return '新建菜单';
   const parent = findNode(form.parentId);
-  return parent ? `在「${parent.name}」下新建${TYPE_TEXT[form.type]}` : '新建菜单';
+  return parent ? `在「${parent.name}」下新建${TYPE_TEXT[form.type]}` : t('新建菜单');
 });
 
 /**
@@ -429,7 +432,7 @@ async function submit(): Promise<void> {
     }
     await refreshAll();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '保存失败');
+    notify(err instanceof Error ? err.message : t('保存失败'));
   }
 }
 
@@ -451,7 +454,7 @@ async function remove(node: MenuNode): Promise<void> {
     notify('已删除');
     await refreshAll();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '删除失败');
+    notify(err instanceof Error ? err.message : t('删除失败'));
   }
 }
 
@@ -473,15 +476,15 @@ async function toggleVisible(node: MenuNode, value: boolean): Promise<void> {
       value
         ? isBtn
           ? '已显示：持有该权限码的角色能看到这个按钮'
-          : '已显示'
+          : t('已显示')
         : isBtn
           ? '已隐藏：所有角色都不再显示这个按钮（授权保留）'
-          : '已隐藏：所有角色的侧栏都不再出现'
+          : t('已隐藏：所有角色的侧栏都不再出现')
     );
     // 必须刷 me：当前会话里的 permissions 是后端算好的生效码，停用/下架按钮会改变它
     await refreshAll();
   } catch (err) {
-    notify(err instanceof Error ? err.message : '更新失败');
+    notify(err instanceof Error ? err.message : t('更新失败'));
   }
 }
 

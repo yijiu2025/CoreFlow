@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 用户选择器（输入即搜，选中回填用户名）
  *
@@ -256,8 +259,8 @@ onBeforeUnmount(() => {
         v-if="keyword"
         class="upick__clear"
         type="button"
-        title="清空"
-        aria-label="清空负责人"
+        :title="t('清空')"
+        :aria-label="t('清空负责人')"
         :disabled="props.disabled"
         @click="clear"
       >
@@ -273,7 +276,7 @@ onBeforeUnmount(() => {
         role="listbox"
         :style="{ top: `${anchor.top}px`, left: `${anchor.left}px`, width: `${anchor.width}px` }"
       >
-        <li v-if="loading" class="upick__empty">搜索中…</li>
+        <li v-if="loading" class="upick__empty">{{ t('搜索中…') }}</li>
         <li
           v-for="(user, index) in options"
           :key="user.id"
@@ -289,12 +292,12 @@ onBeforeUnmount(() => {
           -->
           <span class="upick__body">
             <span class="upick__name">{{ user.username }}</span>
-            <span class="upick__email" :title="user.email || ''">{{ user.email || '未绑邮箱' }}</span>
+            <span class="upick__email" :title="user.email || ''">{{ user.email || t('未绑邮箱') }}</span>
           </span>
-          <span class="upick__meta">{{ user.dept_name || '未分配部门' }}</span>
-          <span v-if="user.status === 0" class="tag tag--off">已停用</span>
+          <span class="upick__meta">{{ user.dept_name || t('未分配部门') }}</span>
+          <span v-if="user.status === 0" class="tag tag--off">{{ t('已停用') }}</span>
         </li>
-        <li v-if="!loading && options.length === 0" class="upick__empty">没搜到匹配的账号</li>
+        <li v-if="!loading && options.length === 0" class="upick__empty">{{ t('没搜到匹配的账号') }}</li>
       </ul>
     </Teleport>
   </div>
@@ -358,7 +361,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--mauth-border-strong);
   border-radius: 8px;
   background: var(--mauth-surface);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--mauth-text) 14%, transparent);
+  box-shadow: var(--e2);
 }
 
 .upick__item {

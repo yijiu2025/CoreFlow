@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 防火墙三视图共享页签（监控 / 遥测大盘 / 安全策略）
  *
@@ -21,9 +24,9 @@ const router = useRouter();
 const route = useRoute();
 
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'monitor', label: '监控' },
-  { id: 'telemetry', label: '遥测大盘' },
-  { id: 'settings', label: '安全策略' }
+  { id: 'monitor', label: t('监控') },
+  { id: 'telemetry', label: t('遥测大盘') },
+  { id: 'settings', label: t('安全策略') }
 ];
 
 /** 从设置页切走时，把进来时带的来源页签原样传回去 */
@@ -43,7 +46,7 @@ function go(tab: Tab): void {
 </script>
 
 <template>
-  <div class="tabbar" role="tablist" aria-label="防火墙视图">
+  <div class="tabbar" role="tablist" :aria-label="t('防火墙视图')">
     <button
       v-for="tab in TABS"
       :key="tab.id"

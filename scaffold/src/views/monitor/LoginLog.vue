@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 登录日志
  *
@@ -170,7 +173,7 @@ async function load(): Promise<void> {
     stats.value = summary;
     heat.value = map;
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -218,7 +221,7 @@ async function loadYear(): Promise<void> {
     const result = await loginCalendar(365, heatOffset.value);
     yearSeries.value = result.series;
   } catch (err) {
-    notify(err instanceof Error ? err.message : '年度序列加载失败');
+    notify(err instanceof Error ? err.message : t('年度序列加载失败'));
   } finally {
     yearLoading.value = false;
   }
@@ -256,7 +259,7 @@ async function loadHeat(): Promise<void> {
   try {
     heat.value = await loginHeatmap(HEAT_DAYS, heatOffset.value);
   } catch (err) {
-    notify(err instanceof Error ? err.message : '热力加载失败');
+    notify(err instanceof Error ? err.message : t('热力加载失败'));
   }
 }
 
@@ -295,7 +298,7 @@ async function exportCsv(): Promise<void> {
     // 带上全部筛选条件：否则导出的文件比屏幕上的多出一堆行
     await exportLoginLogs({ ...filters.value });
   } catch (err) {
-    notify(err instanceof Error ? err.message : '导出失败');
+    notify(err instanceof Error ? err.message : t('导出失败'));
   }
 }
 

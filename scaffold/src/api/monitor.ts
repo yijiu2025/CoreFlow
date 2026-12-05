@@ -35,11 +35,21 @@ export function operLogStats(range: string): Promise<LogStats> {
   return get(`${BASE}/oper-logs/stats`, { range });
 }
 
+/** 操作日志泳道块（后端按「模块 × 小时」聚合） */
+export interface OperTimelineBlockDto {
+  startSec: number;
+  endSec: number;
+  count: number;
+  failed: number;
+  maxCost: number;
+  ids: number[];
+}
+
 /** 操作日志泳道 */
 export function operTimeline(date?: string): Promise<{
   date: string;
   nowSec: number | null;
-  lanes: Array<{ module: string; count: number; blocks: Array<Record<string, unknown>> }>;
+  lanes: Array<{ module: string; count: number; blocks: OperTimelineBlockDto[] }>;
 }> {
   return get(`${BASE}/oper-logs/timeline`, date ? { date } : undefined);
 }

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 权限矩阵：行 = 菜单树（目录可折叠），列 = 角色
  *
@@ -368,7 +371,7 @@ function save(): void {
   );
 }
 
-const TYPE_LABEL: Record<string, string> = { dir: '目录', menu: '菜单', btn: '按钮' };
+const TYPE_LABEL: Record<string, string> = { dir: t('目录'), menu: t('菜单'), btn: t('按钮') };
 
 /**
  * 某角色**生效中**的授权数量
@@ -406,12 +409,12 @@ defineExpose({ dirty: computed(() => changeCount.value > 0), reset });
 <template>
   <div class="matrix" :style="{ '--mx-cols': roles.length }" @pointerleave="hoverRow = hoverCol = null">
     <!-- 筛选控件在宿主页的筛选条里（与视图切换、角色搜索同一行），这里不再重复一排 -->
-    <div v-if="index.length === 0" class="mx-empty">当前筛选下没有菜单，清空筛选条件或换个关键词。</div>
+    <div v-if="index.length === 0" class="mx-empty">{{ t('当前筛选下没有菜单，清空筛选条件或换个关键词。') }}</div>
     <div class="mx-scroll">
       <div class="mx-grid" role="grid" :aria-rowcount="visibleRows.length + 1" :aria-colcount="roles.length + 1">
         <div class="mx-head" role="row">
           <div class="mx-corner" role="columnheader">
-            <span class="eyebrow">菜单 × 角色</span>
+            <span class="eyebrow">{{ t('菜单 × 角色') }}</span>
             <!-- 行数放在表头角落：它属于这张表，不该占筛选条那一行的宽度 -->
             <span class="mx-corner__count tnum">{{ index.length }}/{{ totalRowCount }}</span>
           </div>
@@ -424,11 +427,11 @@ defineExpose({ dirty: computed(() => changeCount.value > 0), reset });
             <span class="mx-role-name">{{ r.name }}</span>
             <span class="mx-role-meta tnum">{{
               r.menuLocked
-                ? '全部 · 不可改'
+                ? t('全部 · 不可改')
                 : r.builtin
                   ? editable
-                    ? '内置 · 菜单可调'
-                    : '内置'
+                    ? t('内置 · 菜单可调')
+                    : t('内置')
                   : `${grantCount(r.id)} 项`
             }}</span>
           </div>
@@ -445,7 +448,7 @@ defineExpose({ dirty: computed(() => changeCount.value > 0), reset });
                 v-if="row.descendants.length"
                 type="button"
                 :class="['tree-toggle', { 'is-open': !collapsed.has(row.menu.id) }]"
-                :aria-label="collapsed.has(row.menu.id) ? '展开' : '收起'"
+                :aria-label="collapsed.has(row.menu.id) ? t('展开') : t('收起')"
                 @click="toggleCollapse(row.menu.id)"
               >
                 <AppIcon name="chevronRight" :size="14" />
@@ -500,16 +503,16 @@ defineExpose({ dirty: computed(() => changeCount.value > 0), reset });
 
     <Teleport to="body">
       <Transition :css="false" @enter="floatBarEnter" @leave="floatBarLeave">
-        <div v-if="changeCount" class="float-bar" role="region" aria-label="未保存的权限变更">
+        <div v-if="changeCount" class="float-bar" role="region" :aria-label="t('未保存的权限变更')">
           <span class="float-bar-count"
-            >未保存 <b class="tnum">{{ changeCount }}</b> 项 · {{ changes.length }} 个角色</span
+            >{{ t('未保存') }} <b class="tnum">{{ changeCount }}</b>{{ t('项 ·') }}{{ changes.length }}{{ t('个角色') }}</span
           >
           <span class="float-bar-sep" aria-hidden="true" />
           <button class="btn btn--ghost btn--sm float-bar-clear" type="button" :disabled="saving" @click="reset">
-            撤销
+            {{ t('撤销') }}
           </button>
           <button class="btn btn--primary btn--sm" type="button" :disabled="saving" @click="save">
-            {{ saving ? '保存中…' : '保存变更' }}
+            {{ saving ? t('保存中…') : t('保存变更') }}
           </button>
         </div>
       </Transition>

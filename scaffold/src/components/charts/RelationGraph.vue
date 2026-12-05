@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: __i18nT } = useI18n();
+
 /**
  * 关系图（图谱舞台）
  *
@@ -89,6 +92,8 @@ const props = withDefaults(defineProps<{
   burstKey?: number | string
   label?: string
   pannable?: boolean
+  /** 移动端图谱版式：收起右侧大信息卡、紧凑工具栏、舞台限高（由版式层按 device 传入） */
+  compact?: boolean
 }>(), {
   activeId: null,
   highlight: null,
@@ -100,6 +105,7 @@ const props = withDefaults(defineProps<{
   burstKey: 0,
   label: '关系图',
   pannable: false,
+  compact: false,
 })
 const emit = defineEmits<{
   (e: 'select', node: GraphNode): void
@@ -446,7 +452,7 @@ const nodeClass = (n: GraphNode) => [
 <template>
   <div
     ref="root"
-    :class="['rg', { 'is-pannable': pannable, 'is-stage': isStage, 'is-paused': paused }]"
+    :class="['rg', { 'is-pannable': pannable, 'is-stage': isStage, 'is-paused': paused, 'is-compact': compact }]"
     role="group"
     :aria-label="label"
     tabindex="-1"
@@ -501,9 +507,9 @@ const nodeClass = (n: GraphNode) => [
     <div class="rg-corner is-tl"><slot name="tl" /></div>
     <div class="rg-corner is-tr">
       <slot name="tr" />
-      <div v-if="isStage" class="rg-tools" role="toolbar" aria-label="动效控制">
-        <button type="button" title="重播开场" @click="replay"><AppIcon name="refresh" :size="13" />重播</button>
-        <button type="button" :aria-pressed="paused" :title="paused ? '继续动效' : '暂停动效'" @click="paused = !paused"><AppIcon :name="paused ? 'play' : 'pause'" :size="13" />{{ paused ? '继续' : '暂停' }}</button>
+      <div v-if="isStage" class="rg-tools" role="toolbar" :aria-label="__i18nT(__i18nT('动效控制'))">
+        <button type="button" :title="__i18nT(__i18nT('重播开场'))" @click="replay"><AppIcon name="refresh" :size="13" />{{ __i18nT(__i18nT('重播')) }}</button>
+        <button type="button" :aria-pressed="paused" :title="paused ? __i18nT('继续动效') : __i18nT('暂停动效')" @click="paused = !paused"><AppIcon :name="paused ? 'play' : 'pause'" :size="13" />{{ paused ? __i18nT('继续') : __i18nT('暂停') }}</button>
       </div>
     </div>
     <div class="rg-corner is-bl"><slot name="bl" /></div>

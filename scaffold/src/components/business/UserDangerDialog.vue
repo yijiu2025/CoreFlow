@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
+
 /**
  * 账号高危操作弹窗（删除 / 注销应用账号 / 临时密码）
  *
@@ -185,7 +188,7 @@ async function reload(): Promise<void> {
     appRows.value = apps.rows;
     tempRows.value = temps.rows;
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -266,7 +269,7 @@ async function submitDelete(): Promise<void> {
     await reload();
     emit('changed');
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '删除失败';
+    errorMessage.value = err instanceof Error ? err.message : t('删除失败');
   } finally {
     busy.value = false;
   }
@@ -283,7 +286,7 @@ async function undoDelete(): Promise<void> {
     await reload();
     emit('changed');
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '撤销失败';
+    errorMessage.value = err instanceof Error ? err.message : t('撤销失败');
   } finally {
     busy.value = false;
   }
@@ -307,7 +310,7 @@ async function submitAppDeactivate(): Promise<void> {
     await reload();
     emit('changed');
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '注销失败';
+    errorMessage.value = err instanceof Error ? err.message : t('注销失败');
   } finally {
     busy.value = false;
   }
@@ -323,7 +326,7 @@ async function undoAppDeactivate(row: UserAppRow): Promise<void> {
     await reload();
     emit('changed');
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '撤销失败';
+    errorMessage.value = err instanceof Error ? err.message : t('撤销失败');
   } finally {
     busy.value = false;
   }
@@ -351,7 +354,7 @@ async function submitTempPassword(): Promise<void> {
     await reload();
     emit('changed');
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '生成失败';
+    errorMessage.value = err instanceof Error ? err.message : t('生成失败');
   } finally {
     busy.value = false;
   }

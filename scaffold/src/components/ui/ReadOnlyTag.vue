@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 只读标记
  *
@@ -32,8 +35,8 @@ const readOnly = computed(() => !auth.hasPermission(props.code));
   <span
     v-if="readOnly"
     class="tag tag--info"
-    :title="scope ? `当前账号只能查看${scope}，不能修改` : '当前账号只有查看权限，不能修改'"
+    :title="scope ? `当前账号只能查看${scope}，不能修改` : t('当前账号只有查看权限，不能修改')"
   >
-    <LockKeyhole :size="12" /> 只读
+    <LockKeyhole :size="12" /> {{ t('只读') }}
   </span>
 </template>

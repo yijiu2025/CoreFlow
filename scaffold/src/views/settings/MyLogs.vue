@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 我的操作日志
  *
@@ -20,10 +23,10 @@ import PersonalPage from '@/components/business/PersonalPage.vue';
 
 /** 时间档：value 是"往前多少小时"，null = 不限 */
 const RANGES = [
-  { id: '24h', label: '近 24 小时', hours: 24 },
-  { id: '7d', label: '近 7 天', hours: 24 * 7 },
-  { id: '30d', label: '近 30 天', hours: 24 * 30 },
-  { id: 'all', label: '全部', hours: null }
+  { id: '24h', label: t('近 24 小时'), hours: 24 },
+  { id: '7d', label: t('近 7 天'), hours: 24 * 7 },
+  { id: '30d', label: t('近 30 天'), hours: 24 * 30 },
+  { id: 'all', label: t('全部'), hours: null }
 ] as const;
 
 const rows = ref<MyLogRow[]>([]);
@@ -70,7 +73,7 @@ async function load(): Promise<void> {
     rows.value = data.rows;
     total.value = data.total;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('加载失败');
     rows.value = [];
     total.value = 0;
   } finally {
@@ -145,15 +148,15 @@ onMounted(() => {
 </script>
 
 <template>
-  <PersonalPage title="我的操作日志" sub="只显示你自己产生的记录，可随时核对最近做过什么">
+  <PersonalPage :title="t('我的操作日志')" :sub="t('只显示你自己产生的记录，可随时核对最近做过什么')">
     <section class="panel">
       <header class="panel__head">
-        <span class="panel__title">操作记录</span>
-        <span class="panel__note">共 {{ total }} 条</span>
+        <span class="panel__title">{{ t('操作记录') }}</span>
+        <span class="panel__note">{{ t('共') }}{{ total }}{{ t('条') }}</span>
         <div class="panel__actions">
           <button class="btn btn--sm" type="button" :disabled="loading" @click="load">
             <RefreshCw :size="13" aria-hidden="true" />
-            刷新
+            {{ t('刷新') }}
           </button>
         </div>
       </header>
@@ -165,7 +168,7 @@ onMounted(() => {
             <input
               v-model="keyword"
               class="input"
-              placeholder="搜索动作 / IP / 模块 / 设备码"
+              :placeholder="t('搜索动作 / IP / 模块 / 设备码')"
               maxlength="64"
               @keyup.enter="reload"
             />
@@ -175,7 +178,7 @@ onMounted(() => {
             <option v-for="item in RANGES" :key="item.id" :value="item.id">{{ item.label }}</option>
           </select>
 
-          <button class="btn btn--primary btn--sm" type="button" :disabled="loading" @click="reload">查询</button>
+          <button class="btn btn--primary btn--sm" type="button" :disabled="loading" @click="reload">{{ t('查询') }}</button>
         </div>
 
         <p v-if="error" class="field__error">{{ error }}</p>
@@ -200,13 +203,13 @@ onMounted(() => {
             </colgroup>
             <thead>
               <tr>
-                <th>时间</th>
-                <th>模块</th>
-                <th>动作</th>
-                <th>说明</th>
-                <th>请求</th>
-                <th>耗时</th>
-                <th>结果</th>
+                <th>{{ t('时间') }}</th>
+                <th>{{ t('模块') }}</th>
+                <th>{{ t('动作') }}</th>
+                <th>{{ t('说明') }}</th>
+                <th>{{ t('请求') }}</th>
+                <th>{{ t('耗时') }}</th>
+                <th>{{ t('结果') }}</th>
                 <th>IP</th>
               </tr>
             </thead>
@@ -223,23 +226,23 @@ onMounted(() => {
                 </td>
                 <td class="mono">{{ row.cost_ms }} ms</td>
                 <td>
-                  <span v-if="row.status === 1" class="tag tag--ok">成功</span>
-                  <span v-else class="tag tag--off">失败</span>
+                  <span v-if="row.status === 1" class="tag tag--ok">{{ t('成功') }}</span>
+                  <span v-else class="tag tag--off">{{ t('失败') }}</span>
                 </td>
                 <td class="mono">{{ row.ip || '—' }}</td>
               </tr>
 
               <tr v-if="loading">
                 <td colspan="8">
-                  <div class="empty">加载中…</div>
+                  <div class="empty">{{ t('加载中…') }}</div>
                 </td>
               </tr>
               <tr v-else-if="!rows.length && !error">
                 <td colspan="8" class="table-empty-cell">
                   <div class="table-empty">
                     <History :size="24" aria-hidden="true" />
-                    <p class="table-empty__title">这段时间没有操作记录</p>
-                    <span class="table-empty__sub">换一个时间档或清空关键词再试</span>
+                    <p class="table-empty__title">{{ t('这段时间没有操作记录') }}</p>
+                    <span class="table-empty__sub">{{ t('换一个时间档或清空关键词再试') }}</span>
                   </div>
                 </td>
               </tr>
@@ -248,12 +251,12 @@ onMounted(() => {
         </div>
 
         <footer class="pager">
-          <span class="pager__info">第 {{ pageNum }} / {{ pageCount }} 页</span>
+          <span class="pager__info">{{ t('第') }}{{ pageNum }} / {{ pageCount }}{{ t('页') }}</span>
           <button class="btn btn--sm" type="button" :disabled="loading || pageNum <= 1" @click="turn(-1)">
-            上一页
+            {{ t('上一页') }}
           </button>
           <button class="btn btn--sm" type="button" :disabled="loading || pageNum >= pageCount" @click="turn(1)">
-            下一页
+            {{ t('下一页') }}
           </button>
         </footer>
       </div>
@@ -275,9 +278,10 @@ onMounted(() => {
   color: var(--mauth-text-faint);
 }
 
-/* 筛选条：搜索框吃掉剩余宽度，两个控件保持自然宽度 */
+/* 筛选条：搜索框吃掉剩余宽度，两个控件保持自然宽度，窄屏自动折行 */
 .filters {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
@@ -301,8 +305,8 @@ onMounted(() => {
 
 .filters__search {
   position: relative;
-  flex: 1;
-  min-width: 180px;
+  flex: 1 1 180px;
+  min-width: 160px;
 }
 
 .filters__ico {

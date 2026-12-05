@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 用户详情（整页）
  *
@@ -81,11 +84,11 @@ type Tab = 'overview' | 'apps' | 'perms' | 'devices' | 'records';
 
 /** 页签顺序与文案（桌面上划线导航与手机胶囊共用一份，避免两处文案漂移） */
 const TABS: Array<{ key: Tab; label: string; icon: typeof UserRound }> = [
-  { key: 'overview', label: '概览', icon: UserRound },
-  { key: 'apps', label: '应用', icon: Smartphone },
-  { key: 'perms', label: '权限', icon: ShieldCheck },
-  { key: 'devices', label: '设备', icon: MonitorSmartphone },
-  { key: 'records', label: '记录', icon: History }
+  { key: 'overview', label: t('概览'), icon: UserRound },
+  { key: 'apps', label: t('应用'), icon: Smartphone },
+  { key: 'perms', label: t('权限'), icon: ShieldCheck },
+  { key: 'devices', label: t('设备'), icon: MonitorSmartphone },
+  { key: 'records', label: t('记录'), icon: History }
 ];
 
 /** 页签白名单（URL 上的 `?tab=` 只认这五个） */
@@ -183,7 +186,7 @@ async function fetchProfile(id: number, reset: boolean): Promise<void> {
   } catch (err) {
     // 403 / 404 是"看不了 / 没有这个人"，与"网络抖了"不是一回事，文案与出口都不同
     errorStatus.value = err instanceof ApiError ? err.status : 0;
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+    errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
@@ -197,7 +200,7 @@ async function loadSessions(): Promise<void> {
   try {
     sessions.value = await listUserSessions({ userId: props.userId });
   } catch (err) {
-    sessionsError.value = err instanceof Error ? err.message : '设备列表加载失败';
+    sessionsError.value = err instanceof Error ? err.message : t('设备列表加载失败');
   } finally {
     sessionsLoading.value = false;
   }
@@ -247,9 +250,9 @@ async function kickSession(row: UserSessionRow): Promise<void> {
     ? '这是你当前正在使用的设备，下线后本次登录会立即退出。\n\n确定继续？'
     : `确认让设备「${row.device_id}」下线？\n\n只会踢掉这一台，该账号的其他设备不受影响。`;
   const ok = await confirmStore.ask({
-    title: row.is_current ? '下线当前设备' : '下线设备',
+    title: row.is_current ? t('下线当前设备') : t('下线设备'),
     message: tip.replace(/\n\n确定继续？$/, ''),
-    confirmText: '下线',
+    confirmText: t('下线'),
     danger: true
   });
   if (!ok) {
@@ -284,7 +287,7 @@ async function kickSession(row: UserSessionRow): Promise<void> {
     }
     await loadSessions();
   } catch (err) {
-    sessionsError.value = err instanceof Error ? err.message : '踢下线失败';
+    sessionsError.value = err instanceof Error ? err.message : t('踢下线失败');
   } finally {
     kicking.value = '';
   }
@@ -319,7 +322,7 @@ function deviceKind(row: UserSessionRow): string {
   const ua = String(row.user_agent || '').toLowerCase();
   if (/iphone|android|mobile/.test(ua)) return '手机';
   if (/ipad|tablet/.test(ua)) return '平板';
-  return row.device_id ? '浏览器' : '未知';
+  return row.device_id ? t('浏览器') : t('未知');
 }
 
 /**
@@ -409,7 +412,7 @@ const permissionRows = computed<Array<{ code: string; effect: Effect }>>(() => {
  * 不会出现"页头写 12、点进权限页写 14"这种自相矛盾。
  */
 const permCount = computed(() =>
-  data.value?.access.wildcard ? '全部' : String(data.value?.access.permissionCodes.length ?? 0)
+  data.value?.access.wildcard ? t('全部') : String(data.value?.access.permissionCodes.length ?? 0)
 );
 
 /**
@@ -445,7 +448,7 @@ const permGroups = computed<Array<{ appId: string; label: string; rows: Array<{ 
     return [...buckets.entries()]
       .map(([appId, rows]) => ({
         appId,
-        label: labels.get(appId) || (appId === 'GLOBAL' ? '公共' : appId),
+        label: labels.get(appId) || (appId === 'GLOBAL' ? t('公共') : appId),
         rows
       }))
       .sort((a, b) => {
@@ -535,12 +538,12 @@ const facts = computed(() => {
   const u = data.value?.user;
   if (!u) return [];
   return [
-    { label: '账号', value: u.username || '', mono: true },
-    { label: '邮箱', value: u.email || '', mono: true },
-    { label: '部门', value: u.deptName || '', mono: false },
-    { label: '岗位', value: u.postNames.join('、'), mono: false },
-    { label: '职级', value: u.rankLevel === null || u.rankLevel === undefined ? '' : String(u.rankLevel), mono: true },
-    { label: '注册时间', value: u.createdAt ? when(u.createdAt) : '', mono: true }
+    { label: t('账号'), value: u.username || '', mono: true },
+    { label: t('邮箱'), value: u.email || '', mono: true },
+    { label: t('部门'), value: u.deptName || '', mono: false },
+    { label: t('岗位'), value: u.postNames.join('、'), mono: false },
+    { label: t('职级'), value: u.rankLevel === null || u.rankLevel === undefined ? '' : String(u.rankLevel), mono: true },
+    { label: t('注册时间'), value: u.createdAt ? when(u.createdAt) : '', mono: true }
   ];
 });
 
@@ -594,7 +597,7 @@ const recentFeed = computed<FeedItem[]>(() => {
   if (!d) return [];
   const logins: FeedItem[] = (d.recentLogins ?? []).map(row => ({
     key: `login-${row.createdAt}-${row.appId}-${row.ip}`,
-    title: row.failed ? '登录失败' : '登录成功',
+    title: row.failed ? t('登录失败') : t('登录成功'),
     meta: [appText(row.appId), row.location, row.ip, when(row.createdAt)].filter(Boolean).join(' · '),
     tone: row.failed ? 'danger' : 'ok',
     at: row.createdAt ?? '',
@@ -654,7 +657,7 @@ function deviceLabel(ua: string): string {
  */
 function friendlyTitle(action: string, detail: string): string {
   const text = summarizeOperEvent({ action, detail });
-  return text.startsWith(action) ? '系统操作' : text;
+  return text.startsWith(action) ? t('系统操作') : text;
 }
 
 /* ── 操作区 ───────────────────────────────────────────────── */
@@ -690,7 +693,7 @@ const manageVerdict = computed(() => {
    * 下面那套 `canManageUser` 是拿详情里的角色信息粗算的，只用来补 reason 文案。
    */
   if (d.manageable === false) {
-    return { ok: false, reason: '你的职级不高于该账号，无法操作' };
+    return { ok: false, reason: t('你的职级不高于该账号，无法操作') };
   }
   const row: UserRow = {
     id: d.user.id,
@@ -750,7 +753,7 @@ const hasMoreActions = computed(
 const editDenyReason = computed(() => {
   if (canEditUser.value) return '';
   if (!auth.hasPermission('admin:user:update')) return '没有「编辑用户」权限，只能查看';
-  return manageVerdict.value.reason || '不能编辑这个账号';
+  return manageVerdict.value.reason || t('不能编辑这个账号');
 });
 
 /** 编辑弹窗开关 */
@@ -828,11 +831,11 @@ async function toggleStatus(): Promise<void> {
   const next = user.status === 1 ? 0 : 1;
   try {
     await updateUserStatus(user.id, next);
-    notify(next === 1 ? '已启用' : '已冻结');
+    notify(next === 1 ? t('已启用') : t('已冻结'));
     await reload();
     emit('changed');
   } catch (err) {
-    notify(err instanceof Error ? err.message : '操作失败');
+    notify(err instanceof Error ? err.message : t('操作失败'));
   }
 }
 
@@ -880,10 +883,10 @@ watch(
     <div class="drawer drawer--page">
       <!-- ── 页头：面包屑 + 身份 + 读数 + 操作 ───────────────── -->
       <header class="profile-head">
-        <nav class="profile-crumb" aria-label="面包屑">
-          <button class="profile-crumb__link" type="button" @click="backToList">用户管理</button>
+        <nav class="profile-crumb" :aria-label="t('面包屑')">
+          <button class="profile-crumb__link" type="button" @click="backToList">{{ t('用户管理') }}</button>
           <ChevronRight class="profile-crumb__sep" :size="12" aria-hidden="true" />
-          <span class="profile-crumb__here" aria-current="page">{{ data?.user.username || '用户详情' }}</span>
+          <span class="profile-crumb__here" aria-current="page">{{ data?.user.username || t('用户详情') }}</span>
         </nav>
 
         <!-- 加载中：页头骨架。操作区此刻不渲染（按钮出现在数据之后） -->
@@ -915,18 +918,18 @@ watch(
             它和邮箱、部门同级，读者扫不到。0 也照常显示（弱化数字），
             因为"0 个角色"本身就是这条记录最重要的信息。
           -->
-          <div class="profile-stats" role="group" aria-label="账号规模">
+          <div class="profile-stats" role="group" :aria-label="t('账号规模')">
             <div class="profile-stat">
               <span :class="['profile-stat__n', { 'is-zero': statRoles === 0 }]">{{ statRoles }}</span>
-              <span class="profile-stat__k">角色</span>
+              <span class="profile-stat__k">{{ t('角色') }}</span>
             </div>
             <div class="profile-stat">
               <span :class="['profile-stat__n', { 'is-zero': permCount === '0' }]">{{ permCount }}</span>
-              <span class="profile-stat__k">权限</span>
+              <span class="profile-stat__k">{{ t('权限') }}</span>
             </div>
             <div class="profile-stat">
               <span :class="['profile-stat__n', { 'is-zero': statApps === 0 }]">{{ statApps }}</span>
-              <span class="profile-stat__k">应用</span>
+              <span class="profile-stat__k">{{ t('应用') }}</span>
             </div>
           </div>
 
@@ -936,16 +939,16 @@ watch(
               class="btn btn--primary"
               type="button"
               :disabled="!canEditUser"
-              :title="canEditUser ? '编辑这个账号的资料与角色' : editDenyReason"
+              :title="canEditUser ? t('编辑这个账号的资料与角色') : editDenyReason"
               @click="openEdit"
             >
-              <Pencil :size="15" aria-hidden="true" /> 编辑资料
+              <Pencil :size="15" aria-hidden="true" /> {{ t('编辑资料') }}
             </button>
             <button
               v-if="hasMoreActions"
               class="btn btn--ghost btn--icon"
               type="button"
-              aria-label="更多操作"
+              :aria-label="t('更多操作')"
               @click="sheetOpen = true"
             >
               <MoreHorizontal :size="18" aria-hidden="true" />
@@ -953,12 +956,12 @@ watch(
           </div>
         </div>
 
-        <p v-else class="page__title profile-head__void">用户详情</p>
+        <p v-else class="page__title profile-head__void">{{ t('用户详情') }}</p>
       </header>
 
       <!-- ── 页签（≥821）：页面级二级导航 ─────────────────────
            仅用于页面级二级导航，筛选控件仍用 .tabbar -->
-      <nav v-if="data" class="profile-nav" aria-label="用户详情页签">
+      <nav v-if="data" class="profile-nav" :aria-label="t('用户详情页签')">
         <button
           v-for="item in TABS"
           :key="item.key"
@@ -972,7 +975,7 @@ watch(
       </nav>
 
       <!-- ── 页签（≤820）：通栏横滑胶囊（形态不变） ──────────── -->
-      <div v-if="data" class="tabbar" role="tablist" aria-label="用户详情页签">
+      <div v-if="data" class="tabbar" role="tablist" :aria-label="t('用户详情页签')">
         <button
           v-for="item in TABS"
           :key="item.key"
@@ -1003,8 +1006,8 @@ watch(
           </p>
           <p class="profile-error__reason">{{ errorMessage }}</p>
           <div class="profile-error__actions">
-            <button v-if="canRetry" class="btn btn--primary" type="button" @click="retry">重试</button>
-            <button class="btn" type="button" @click="backToList">返回用户列表</button>
+            <button v-if="canRetry" class="btn btn--primary" type="button" @click="retry">{{ t('重试') }}</button>
+            <button class="btn" type="button" @click="backToList">{{ t('返回用户列表') }}</button>
           </div>
         </div>
 
@@ -1014,7 +1017,7 @@ watch(
             <div class="overview-grid">
               <section class="panel">
                 <header class="panel__head">
-                  <span class="panel__title">账号信息</span>
+                  <span class="panel__title">{{ t('账号信息') }}</span>
                 </header>
                 <div class="panel__body">
                   <dl class="fact-grid">
@@ -1022,9 +1025,9 @@ watch(
                       <dt class="fact__label">{{ fact.label }}</dt>
                       <dd
                         :class="['fact__value', { mono: fact.mono, 'is-empty': !fact.value }]"
-                        :title="fact.value ? undefined : '未设置'"
+                        :title="fact.value ? undefined : t('未设置')"
                       >
-                        {{ fact.value || '未设置' }}
+                        {{ fact.value || t('未设置') }}
                       </dd>
                     </div>
                   </dl>
@@ -1039,8 +1042,8 @@ watch(
 
               <section class="panel">
                 <header class="panel__head">
-                  <span class="panel__title">最近动态</span>
-                  <span v-if="recentFeed.length" class="panel__note">最近 {{ recentFeed.length }} 条</span>
+                  <span class="panel__title">{{ t('最近动态') }}</span>
+                  <span v-if="recentFeed.length" class="panel__note">{{ t('最近') }}{{ recentFeed.length }}{{ t('条') }}</span>
                 </header>
                 <div class="panel__body">
                   <ul v-if="recentFeed.length" class="feed">
@@ -1063,8 +1066,8 @@ watch(
                   </ul>
                   <div v-else class="profile-empty profile-empty--sm">
                     <History :size="22" aria-hidden="true" />
-                    <p class="profile-empty__title">还没有活动记录</p>
-                    <span class="profile-empty__sub">登录与操作会在产生后出现在这里</span>
+                    <p class="profile-empty__title">{{ t('还没有活动记录') }}</p>
+                    <span class="profile-empty__sub">{{ t('登录与操作会在产生后出现在这里') }}</span>
                   </div>
                 </div>
               </section>
@@ -2605,7 +2608,7 @@ li:last-child .feed__item {
   z-index: 70;
   display: flex;
   align-items: flex-end;
-  background: color-mix(in srgb, var(--mauth-text) 32%, transparent);
+  background: var(--mauth-overlay);
   animation: sheet-fade 0.18s var(--ease) both;
 }
 
@@ -2615,9 +2618,10 @@ li:last-child .feed__item {
   gap: 2px;
   width: 100%;
   padding: 6px 12px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--mauth-border);
   border-radius: 18px 18px 0 0;
   background: var(--mauth-surface);
-  box-shadow: 0 -14px 36px color-mix(in srgb, var(--mauth-text) 16%, transparent);
+  box-shadow: var(--e3);
   animation: sheet-up 0.24s var(--ease-out) both;
 }
 

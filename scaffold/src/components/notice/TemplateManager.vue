@@ -1,4 +1,7 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { FileText, Pencil, Plus, Search, Send, Trash2, X } from 'lucide-vue-next';
 import type { NoticeTemplate, NoticeTemplateFormat } from '@/api/notice-center';
@@ -103,15 +106,15 @@ async function onTemplateSaved(payload: any): Promise<void> {
     templateDialog.value = false;
     refreshList();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败');
+    toast.push(err instanceof Error ? err.message : t('保存失败'));
   }
 }
 
 async function removeTemplate(tpl: NoticeTemplate): Promise<void> {
   const ok = await confirm.ask({
-    title: '删除模板',
+    title: t('删除模板'),
     message: `确认删除模板「${tpl.name}」？删除后该事件会回落到兜底正文。`,
-    confirmText: '删除',
+    confirmText: t('删除'),
     danger: true
   });
   if (!ok) return;
@@ -120,15 +123,15 @@ async function removeTemplate(tpl: NoticeTemplate): Promise<void> {
     toast.push('已删除');
     refreshList();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '删除失败');
+    toast.push(err instanceof Error ? err.message : t('删除失败'));
   }
 }
 
 async function submitTemplate(tpl: NoticeTemplate): Promise<void> {
   const ok = await confirm.ask({
-    title: '申请共享发布',
+    title: t('申请共享发布'),
     message: `模板「${tpl.name}」发布后可供普通发送者选择，并可配置到自动路由。当前草稿仍可由模板管理员手动发送。`,
-    confirmText: '申请发布'
+    confirmText: t('申请发布')
   });
   if (!ok) return;
   try {
@@ -136,7 +139,7 @@ async function submitTemplate(tpl: NoticeTemplate): Promise<void> {
     toast.push('已申请共享发布，等待审批人审核');
     refreshList();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '提交审批失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('提交审批失败'), 'danger');
   }
 }
 
@@ -153,7 +156,7 @@ defineExpose({ refresh: refreshList });
 <template>
   <section class="panel">
     <header class="panel__head">
-      <span class="panel__title">模板</span>
+      <span class="panel__title">{{ t('模板') }}</span>
       <div class="filterbar__actions">
         <div class="tmpl-search">
           <Search :size="14" class="tmpl-search__icon" aria-hidden="true" />
@@ -161,31 +164,31 @@ defineExpose({ refresh: refreshList });
             v-model="templateKeyword"
             class="input tmpl-search__input"
             type="text"
-            placeholder="搜索名称 / 主题 / 正文"
-            aria-label="搜索模板"
+            :placeholder="t('搜索名称 / 主题 / 正文')"
+            :aria-label="t('搜索模板')"
             @input="onKeywordInput"
           />
           <button
             v-if="templateKeyword"
             class="tmpl-search__clear"
             type="button"
-            aria-label="清空搜索"
+            :aria-label="t('清空搜索')"
             @click="clearKeyword"
           ><X :size="13" /></button>
         </div>
-        <select v-if="canTemplateRead || canTemplateWrite" v-model="templateStatusFilter" class="select notice-filter" aria-label="按审批状态筛选" @change="refreshList">
-          <option value="">全部状态</option>
-          <option value="draft">草稿</option>
-          <option value="pending">待审批</option>
-          <option value="published">已发布</option>
-          <option value="rejected">已驳回</option>
+        <select v-if="canTemplateRead || canTemplateWrite" v-model="templateStatusFilter" class="select notice-filter" :aria-label="t('按审批状态筛选')" @change="refreshList">
+          <option value="">{{ t('全部状态') }}</option>
+          <option value="draft">{{ t('草稿') }}</option>
+          <option value="pending">{{ t('待审批') }}</option>
+          <option value="published">{{ t('已发布') }}</option>
+          <option value="rejected">{{ t('已驳回') }}</option>
         </select>
-        <select v-model="templateLanguageFilter" class="select notice-filter" aria-label="按语言筛选" @change="refreshList">
-          <option value="">全部语言</option>
+        <select v-model="templateLanguageFilter" class="select notice-filter" :aria-label="t('按语言筛选')" @change="refreshList">
+          <option value="">{{ t('全部语言') }}</option>
           <option v-for="lang in templateLanguageOptions" :key="lang" :value="lang">{{ lang }}</option>
         </select>
         <button v-if="canTemplateWrite" class="btn btn--primary btn--sm" type="button" @click="openCreateTemplate">
-          <Plus :size="15" /> 新建模板
+          <Plus :size="15" /> {{ t('新建模板') }}
         </button>
       </div>
     </header>
@@ -203,7 +206,7 @@ defineExpose({ refresh: refreshList });
           <span class="tmpl-card__top">
             <strong class="tmpl-card__name">{{ tpl.name }}</strong>
             <span :class="['tag', templateFormat(tpl) === 'markdown' ? 'tag--info' : 'tag--off', 'tmpl-card__format']">
-              {{ templateFormat(tpl) === 'markdown' ? 'Markdown' : '纯文本' }}
+              {{ templateFormat(tpl) === 'markdown' ? 'Markdown' : t('纯文本') }}
             </span>
           </span>
           <span class="tmpl-card__meta">
@@ -211,10 +214,10 @@ defineExpose({ refresh: refreshList });
             <span :class="['tag', TEMPLATE_STATUS_META[tpl.status || 'draft'].tag]">
               {{ TEMPLATE_STATUS_META[tpl.status || 'draft'].label }}
             </span>
-            <span class="tmpl-card__editor" :title="tpl.editorEmail || tpl.editorUid || ''">{{ tpl.editorEmail || tpl.editorName || '未编辑' }}</span>
+            <span class="tmpl-card__editor" :title="tpl.editorEmail || tpl.editorUid || ''">{{ tpl.editorEmail || tpl.editorName || t('未编辑') }}</span>
             <span class="tmpl-card__version">v{{ tpl.version || 1 }}</span>
           </span>
-          <span class="tmpl-card__vars">{{ (tpl.variables || []).length ? `${(tpl.variables || []).length} 个变量` : '无变量' }}</span>
+          <span class="tmpl-card__vars">{{ (tpl.variables || []).length ? `${(tpl.variables || []).length} 个变量` : t('无变量') }}</span>
         </button>
         <p v-if="templates.length === 0" class="tmpl-list__empty">
           <template v-if="templateKeyword">没有匹配「{{ templateKeyword }}」的模板，换个关键词或清空搜索。</template>
@@ -308,7 +311,7 @@ defineExpose({ refresh: refreshList });
   display: grid; gap: 7px; width: 100%; padding: 12px 13px;
   border: 1px solid var(--mauth-border); border-radius: 13px;
   background: color-mix(in srgb, var(--mauth-surface) 82%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 40%, transparent), var(--e1);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent), var(--e1);
   text-align: left; cursor: pointer; font: inherit; color: var(--mauth-text);
   transition: border-color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease);
 }
@@ -317,7 +320,7 @@ defineExpose({ refresh: refreshList });
 .tmpl-card.is-active {
   border-color: var(--mauth-primary);
   background: linear-gradient(135deg, color-mix(in srgb, var(--mauth-primary) 8%, transparent), color-mix(in srgb, var(--mauth-surface) 90%, transparent));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent), var(--e2);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 18%, transparent), var(--e2);
 }
 .tmpl-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .tmpl-card__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
@@ -336,11 +339,11 @@ defineExpose({ refresh: refreshList });
 
 .tmpl-detail {
   display: flex; flex-direction: column; min-height: 420px;
-  border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 12%, var(--mauth-border)); border-radius: 16px;
   background:
     radial-gradient(120% 55% at 100% 0%, color-mix(in srgb, var(--mauth-primary) 7%, transparent), transparent 62%),
     color-mix(in srgb, var(--mauth-surface) 88%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 48%, transparent), var(--e2);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent), var(--e2);
   overflow: hidden;
 }
 .tmpl-detail__head {

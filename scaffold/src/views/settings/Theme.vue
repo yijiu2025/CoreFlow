@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 外观与主题 —— 三档配置：**背景 / 颜色 / 主题**
  *
@@ -119,9 +122,9 @@ function toggle(key: LookSection): void {
 
 /** 明暗三档（顺序 = 面板顺序） */
 const MODES = [
-  { id: 'system', name: '跟随系统', icon: MonitorSmartphone },
-  { id: 'light', name: '浅色', icon: Sun },
-  { id: 'dark', name: '深色', icon: Moon }
+  { id: 'system', name: t('跟随系统'), icon: MonitorSmartphone },
+  { id: 'light', name: t('浅色'), icon: Sun },
+  { id: 'dark', name: t('深色'), icon: Moon }
 ] as const;
 
 /**
@@ -217,21 +220,21 @@ const availPackages = computed(() =>
 
 <template>
   <!-- 通栏：与另外三个设置页保持同一条左边缘与同一宽度；内部图块自己限宽 -->
-  <PersonalPage title="外观与主题" sub="背景、颜色、主题、自定义分四档配，互不干扰；选完即记住，刷新与换页都不会丢">
+  <PersonalPage :title="t('外观与主题')" :sub="t('背景、颜色、主题、自定义分四档配，互不干扰；选完即记住，刷新与换页都不会丢')">
     <div class="look">
       <!-- ① 背景 -->
       <section class="panel">
         <button class="lrow" type="button" :aria-expanded="open === 'bg'" @click="toggle('bg')">
           <span class="lrow__ico"><Image :size="17" /></span>
           <span class="lrow__text">
-            <b>背景</b>
-            <small>背景图像、颜色</small>
+            <b>{{ t('背景') }}</b>
+            <small>{{ t('背景图像、颜色') }}</small>
           </span>
           <ChevronRight :size="16" class="lrow__chev" :class="{ 'is-open': open === 'bg' }" />
         </button>
 
         <div v-if="open === 'bg'" class="lrow__body">
-          <div class="tiles" role="radiogroup" aria-label="背景">
+          <div class="tiles" role="radiogroup" :aria-label="t('背景')">
             <button
               v-for="item in bg.presets"
               :key="item.id"
@@ -255,25 +258,25 @@ const availPackages = computed(() =>
         -->
           <div v-if="bg.currentId === 'none'" class="bgrow">
             <span class="bgrow__text">
-              <b>背景色</b>
-              <small>点色块自选底色，选完即时生效</small>
+              <b>{{ t('背景色') }}</b>
+              <small>{{ t('点色块自选底色，选完即时生效') }}</small>
             </span>
-            <span class="bgrow__val mono">{{ isCustomBg ? bgHex.toUpperCase() : '跟随配色' }}</span>
+            <span class="bgrow__val mono">{{ isCustomBg ? bgHex.toUpperCase() : t('跟随配色') }}</span>
             <label
               :class="['bgrow__chip', { 'bgrow__chip--auto': !isCustomBg }]"
-              :title="isCustomBg ? `当前 ${bgHex}` : '点这里挑一个底色'"
+              :title="isCustomBg ? `当前 ${bgHex}` : t('点这里挑一个底色')"
             >
-              <input type="color" class="bgrow__color" :value="bgHex" aria-label="背景色" @input="onBgPick" />
+              <input type="color" class="bgrow__color" :value="bgHex" :aria-label="t('背景色')" @input="onBgPick" />
               <span class="bgrow__fill" :style="{ background: bgHex }"></span>
             </label>
             <button
               v-if="isCustomBg"
               type="button"
               class="bgrow__reset"
-              title="回到当前配色自带的底色"
+              :title="t('回到当前配色自带的底色')"
               @click="resetBgColor"
             >
-              还原
+              {{ t('还原') }}
             </button>
           </div>
         </div>
@@ -284,15 +287,15 @@ const availPackages = computed(() =>
         <button class="lrow" type="button" :aria-expanded="open === 'color'" @click="toggle('color')">
           <span class="lrow__ico"><Palette :size="17" /></span>
           <span class="lrow__text">
-            <b>颜色</b>
-            <small>主题色、透明效果、颜色主题</small>
+            <b>{{ t('颜色') }}</b>
+            <small>{{ t('主题色、透明效果、颜色主题') }}</small>
           </span>
           <ChevronRight :size="16" class="lrow__chev" :class="{ 'is-open': open === 'color' }" />
         </button>
 
         <div v-if="open === 'color'" class="lrow__body">
-          <p class="field-label">明暗</p>
-          <div class="segs" role="radiogroup" aria-label="明暗">
+          <p class="field-label">{{ t('明暗') }}</p>
+          <div class="segs" role="radiogroup" :aria-label="t('明暗')">
             <button
               v-for="item in MODES"
               :key="item.id"
@@ -307,8 +310,8 @@ const availPackages = computed(() =>
             </button>
           </div>
 
-          <p class="field-label">主题色</p>
-          <div class="swatches" role="radiogroup" aria-label="主题色">
+          <p class="field-label">{{ t('主题色') }}</p>
+          <div class="swatches" role="radiogroup" :aria-label="t('主题色')">
             <button
               v-for="item in accent.presets"
               :key="item.id"
@@ -334,24 +337,24 @@ const availPackages = computed(() =>
           -->
             <label
               :class="['swatch', 'swatch--custom', { 'is-on': accent.isCustom }]"
-              :title="accent.isCustom ? `自定义 ${customHex}` : '选任意颜色'"
+              :title="accent.isCustom ? `自定义 ${customHex}` : t('选任意颜色')"
             >
               <input
                 type="color"
                 class="swatch__color"
                 :value="customHex"
-                aria-label="自定义主题色"
+                :aria-label="t('自定义主题色')"
                 @input="onCustomPick"
               />
               <span class="swatch__dot" :style="chipStyle">
                 <Check v-if="accent.isCustom" :size="12" />
               </span>
-              <span class="swatch__name">自定义</span>
+              <span class="swatch__name">{{ t('自定义') }}</span>
             </label>
           </div>
           <p class="hint">
             <template v-if="customInfo && customInfo.adjusted">
-              所选色直接当文字色对比度不够，已自动调整到 <b>{{ customInfo.primary }}</b> （对当前底色
+              {{ t('所选色直接当文字色对比度不够，已自动调整到') }} <b>{{ customInfo.primary }}</b> （对当前底色
               {{ customInfo.contrast.toFixed(1) }}:1，正文需 ≥ 4.5）； 原色仍用于卡面等大面积浅底。
             </template>
             <template v-else-if="customInfo">

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 消息中心（站内信）
  *
@@ -138,7 +141,7 @@ async function load(): Promise<void> {
     const visible = new Set(rows.value.map(row => row.id));
     selectedIds.value = new Set([...selectedIds.value].filter(id => visible.has(id)));
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('加载失败');
     rows.value = [];
     total.value = 0;
   } finally {
@@ -223,7 +226,7 @@ async function toggleSaveConversation(row: NoticeConversationRow): Promise<void>
     const next = !row.savedAt;
     await saveMyMessages(row.ids, next);
     row.savedAt = next ? new Date().toISOString() : null;
-    toast.push(next ? '已加入稍后处理' : '已取消收藏');
+    toast.push(next ? t('已加入稍后处理') : t('已取消收藏'));
   } catch (err) {
     toast.pushError(err, '操作失败');
   }
@@ -247,7 +250,7 @@ async function toggleSave(row: NoticeMessageRow): Promise<void> {
     const next = !row.savedAt;
     await saveMyMessages([row.id], next);
     row.savedAt = next ? new Date().toISOString() : null;
-    toast.push(next ? '已加入稍后处理' : '已取消收藏');
+    toast.push(next ? t('已加入稍后处理') : t('已取消收藏'));
   } catch (err) {
     toast.pushError(err, '操作失败');
   }
@@ -362,7 +365,7 @@ async function markAll(): Promise<void> {
   marking.value = true;
   try {
     const res = await markMyMessagesRead({ all: true });
-    toast.push(res.updated > 0 ? `已标记 ${res.updated} 条` : '没有未读消息');
+    toast.push(res.updated > 0 ? `已标记 ${res.updated} 条` : t('没有未读消息'));
     await load();
   } catch (err) {
     toast.pushError(err, '操作失败');
@@ -391,9 +394,9 @@ async function removeIds(ids: number[]): Promise<void> {
 /** 单条删除（需确认） */
 async function removeOne(row: NoticeMessageRow): Promise<void> {
   const ok = await confirm.ask({
-    title: '删除消息',
+    title: t('删除消息'),
     message: `确定删除「${row.title}」吗？删除后该消息将不再出现在你的列表中。`,
-    confirmText: '删除',
+    confirmText: t('删除'),
     danger: true
   });
   if (ok) await removeIds([row.id]);
@@ -404,9 +407,9 @@ async function removeSelected(): Promise<void> {
   const ids = [...selectedIds.value];
   if (!ids.length) return;
   const ok = await confirm.ask({
-    title: '批量删除消息',
+    title: t('批量删除消息'),
     message: `确定删除选中的 ${ids.length} 条消息吗？删除后这些消息将不再出现在你的列表中。`,
-    confirmText: '删除',
+    confirmText: t('删除'),
     danger: true
   });
   if (ok) await removeIds(ids);
@@ -460,10 +463,10 @@ watch(unread, value => messagesStore.setUnread(value));
 </script>
 
 <template>
-  <PersonalPage title="消息中心" sub="系统发给你的站内消息，包含未接入邮件的通知">
+  <PersonalPage :title="t('消息中心')" :sub="t('系统发给你的站内消息，包含未接入邮件的通知')">
     <section class="panel">
       <header class="panel__head">
-        <span class="panel__title">我的消息</span>
+        <span class="panel__title">{{ t('我的消息') }}</span>
         <span class="panel__note">
           {{ viewMode === 'conversation'
              ? `共 ${total} 个会话`
@@ -472,23 +475,23 @@ watch(unread, value => messagesStore.setUnread(value));
         <div class="panel__actions">
           <button class="btn btn--sm" type="button" :disabled="loading" @click="load">
             <RefreshCw :size="13" aria-hidden="true" />
-            刷新
+            {{ t('刷新') }}
           </button>
           <button class="btn btn--sm" type="button" :disabled="marking || unread === 0" @click="markAll">
             <CheckCheck :size="13" aria-hidden="true" />
-            全部已读
+            {{ t('全部已读') }}
           </button>
         </div>
       </header>
 
       <div class="panel__body">
-        <div class="msg-view-switch" role="group" aria-label="消息视图">
+        <div class="msg-view-switch" role="group" :aria-label="t('消息视图')">
           <button
             type="button"
             :class="['btn', 'btn--sm', { 'btn--primary': viewMode === 'list' }]"
             @click="setViewMode('list')"
           >
-            全部消息
+            {{ t('全部消息') }}
           </button>
           <button
             type="button"
@@ -496,11 +499,11 @@ watch(unread, value => messagesStore.setUnread(value));
             @click="setViewMode('conversation')"
           >
             <MessagesSquare :size="13" aria-hidden="true" />
-            会话
+            {{ t('会话') }}
           </button>
         </div>
 
-        <div v-if="catalog.categories.length && viewMode === 'list'" class="msg-tabs" role="tablist" aria-label="消息分类">
+        <div v-if="catalog.categories.length && viewMode === 'list'" class="msg-tabs" role="tablist" :aria-label="t('消息分类')">
           <button
             v-for="item in categoryTabs"
             :key="item || 'all'"
@@ -510,47 +513,47 @@ watch(unread, value => messagesStore.setUnread(value));
             :class="['tab', { 'is-on': activeCategory === item }]"
             @click="setCategory(item)"
           >
-            {{ item || '全部' }}
+            {{ item || t('全部') }}
           </button>
         </div>
 
         <div class="msg-filters">
           <label v-if="viewMode === 'list'" class="field msg-filters__field">
-            <span class="field__label">事件</span>
-            <select v-model="eventCode" class="select" aria-label="按事件筛选" @change="reload">
-              <option value="">全部事件</option>
+            <span class="field__label">{{ t('事件') }}</span>
+            <select v-model="eventCode" class="select" :aria-label="t('按事件筛选')" @change="reload">
+              <option value="">{{ t('全部事件') }}</option>
               <option v-for="event in filteredEvents" :key="event.code" :value="event.code">
                 {{ event.label }}
               </option>
             </select>
           </label>
           <label class="field msg-filters__field">
-            <span class="field__label">关键词</span>
-            <input v-model="keyword" class="input" type="search" placeholder="标题 / 正文" aria-label="搜索标题或正文" />
+            <span class="field__label">{{ t('关键词') }}</span>
+            <input v-model="keyword" class="input" type="search" :placeholder="t('标题 / 正文')" :aria-label="t('搜索标题或正文')" />
           </label>
           <label class="only-unread">
             <input v-model="unreadOnly" type="checkbox" @change="reload" />
-            只看未读
+            {{ t('只看未读') }}
           </label>
           <label class="only-unread">
             <input v-model="savedOnly" type="checkbox" @change="reload" />
-            只看收藏
+            {{ t('只看收藏') }}
           </label>
           <label v-if="viewMode === 'list'" class="field msg-filters__field">
-            <span class="field__label">起始日期</span>
-            <input v-model="dateFrom" class="input" type="date" aria-label="起始日期" @change="reload" />
+            <span class="field__label">{{ t('起始日期') }}</span>
+            <input v-model="dateFrom" class="input" type="date" :aria-label="t('起始日期')" @change="reload" />
           </label>
           <label v-if="viewMode === 'list'" class="field msg-filters__field">
-            <span class="field__label">结束日期</span>
-            <input v-model="dateTo" class="input" type="date" aria-label="结束日期" @change="reload" />
+            <span class="field__label">{{ t('结束日期') }}</span>
+            <input v-model="dateTo" class="input" type="date" :aria-label="t('结束日期')" @change="reload" />
           </label>
         </div>
 
         <div v-if="activeConversation" class="msg-conversation-crumb">
-          <span>正在查看会话：{{ activeConversationTitle }}</span>
+          <span>{{ t('正在查看会话：') }}{{ activeConversationTitle }}</span>
           <button class="btn btn--sm" type="button" @click="leaveConversation">
             <ArrowLeft :size="13" aria-hidden="true" />
-            返回会话列表
+            {{ t('返回会话列表') }}
           </button>
         </div>
 
@@ -561,14 +564,14 @@ watch(unread, value => messagesStore.setUnread(value));
               :checked="allSelected"
               :indeterminate="someSelected"
               :disabled="!rows.length"
-              aria-label="选择当前页全部消息"
+              :aria-label="t('选择当前页全部消息')"
               @change="toggleSelectAll"
             />
-            本页全选
+            {{ t('本页全选') }}
           </label>
-          <span v-if="selectedIds.size" class="msg-bulk__count">已选 {{ selectedIds.size }} 条</span>
+          <span v-if="selectedIds.size" class="msg-bulk__count">{{ t('已选') }}{{ selectedIds.size }}{{ t('条') }}</span>
           <button class="btn btn--sm" type="button" :disabled="!selectedIds.size || marking" @click="markSelected">
-            批量标已读
+            {{ t('批量标已读') }}
           </button>
           <button
             class="btn btn--sm btn--danger"
@@ -576,7 +579,7 @@ watch(unread, value => messagesStore.setUnread(value));
             :disabled="!selectedIds.size || deleting"
             @click="removeSelected"
           >
-            批量删除
+            {{ t('批量删除') }}
           </button>
         </div>
 
@@ -593,17 +596,17 @@ watch(unread, value => messagesStore.setUnread(value));
               </button>
             </div>
             <div class="msg__foot">
-              <span>{{ row.total }} 条消息</span>
-              <span v-if="row.unread">{{ row.unread }} 条未读</span>
+              <span>{{ row.total }}{{ t('条消息') }}</span>
+              <span v-if="row.unread">{{ row.unread }}{{ t('条未读') }}</span>
               <button
                 class="btn btn--sm"
                 type="button"
-                :aria-label="row.savedAt ? '取消收藏这段会话' : '收藏这段会话'"
+                :aria-label="row.savedAt ? t('取消收藏这段会话') : t('收藏这段会话')"
                 @click="toggleSaveConversation(row)"
               >
-                {{ row.savedAt ? '取消收藏' : '稍后处理' }}
+                {{ row.savedAt ? t('取消收藏') : t('稍后处理') }}
               </button>
-              <button class="btn btn--sm" type="button" @click="openConversation(row)">查看会话</button>
+              <button class="btn btn--sm" type="button" @click="openConversation(row)">{{ t('查看会话') }}</button>
             </div>
           </li>
         </ul>

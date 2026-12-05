@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 个人通知偏好（消息中心形态）
  *
@@ -39,9 +42,9 @@ const toast = useToastStore();
 
 /** 事件矩阵里出现的三列；Webhook 只在「高级」区做个人绑定，不占列 */
 const MATRIX_COLUMNS = [
-  { id: 'email', label: '邮件' },
-  { id: 'inapp', label: '站内' },
-  { id: 'feishu', label: '个人飞书' }
+  { id: 'email', label: t('邮件') },
+  { id: 'inapp', label: t('站内') },
+  { id: 'feishu', label: t('个人飞书') }
 ] as const;
 
 type MatrixChannel = (typeof MATRIX_COLUMNS)[number]['id'];
@@ -60,7 +63,7 @@ const CATEGORY_ORDER = ['用户个人类', '系统类', '管理员公告'];
 const groupedEvents = computed(() => {
   const groups = new Map<string, NoticePreferenceEvent[]>();
   for (const event of events.value) {
-    const key = event.category || '其他';
+    const key = event.category || t('其他');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(event);
   }
@@ -164,7 +167,7 @@ async function load(): Promise<void> {
     quietFrom.value = withQuiet?.quietFrom || '';
     quietTo.value = withQuiet?.quietTo || '';
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '偏好加载失败');
+    toast.push(err instanceof Error ? err.message : t('偏好加载失败'));
   } finally {
     // 以这次实际读回的内容作为基线，避免把默认值误判成"未保存"
     savedSnapshot.value = currentSnapshot();
@@ -205,7 +208,7 @@ async function save(): Promise<void> {
     savedSnapshot.value = currentSnapshot();
     toast.push('偏好已保存');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败');
+    toast.push(err instanceof Error ? err.message : t('保存失败'));
   } finally {
     saving.value = false;
   }
@@ -246,7 +249,7 @@ async function resetPreferences(): Promise<void> {
     toast.push('已恢复为系统默认设置');
     await load();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '恢复默认失败');
+    toast.push(err instanceof Error ? err.message : t('恢复默认失败'));
   } finally {
     resetting.value = false;
   }
@@ -270,14 +273,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <PersonalPage title="通知偏好" sub="选择接收方式、要收到的通知，并设置免打扰时段">
+  <PersonalPage :title="t('通知偏好')" :sub="t('选择接收方式、要收到的通知，并设置免打扰时段')">
     <template #actions>
       <button class="btn btn--sm" type="button" :disabled="loading" @click="load">
-        <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> 刷新
+        <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> {{ t('刷新') }}
       </button>
     </template>
-
-    <p class="prefs-scope">在这里设置个人通知渠道、可配置事件和免打扰时段；系统级投递规则由管理员维护。</p>
 
     <!-- ① 免打扰时段（逻辑保持原样） -->
     <section class="panel prefs-quiet">
@@ -285,6 +286,7 @@ onUnmounted(() => {
         <span class="panel__title">免打扰时段</span>
 
       </header>
+      <p class="ios-note">在这里设置个人通知渠道、可配置事件和免打扰时段；系统级投递规则由管理员维护。</p>
       <div class="panel__body prefs-quiet__body">
         <div class="field">
           <span class="field__label">开始</span>

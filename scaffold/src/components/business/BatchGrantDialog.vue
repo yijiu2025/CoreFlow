@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 批量授权（弹窗）
  *
@@ -18,6 +21,7 @@
  */
 import { computed, ref } from 'vue';
 import { batchGrantRoles } from '@/api/system';
+import { invalidatePermissionGraph } from '@/composables/permissionGraph';
 import RolePicker from '@/components/ui/RolePicker.vue';
 import type { RoleOption } from '@/api/types';
 
@@ -52,9 +56,11 @@ async function submit(): Promise<void> {
       roleIds: picked.value,
       mode: mode.value
     });
+    // 授权关系变了：丢弃权限整图缓存，下次进溯源/星图重新拉，避免显示旧图
+    invalidatePermissionGraph();
     emit('done');
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '批量授权失败';
+    errorMessage.value = err instanceof Error ? err.message : t('批量授权失败');
   } finally {
     submitting.value = false;
   }
@@ -65,12 +71,12 @@ async function submit(): Promise<void> {
   <div class="modal-mask" v-mask-close="() => emit('close')">
     <div class="modal modal--md batch-modal">
       <header class="modal__head">
-        <span class="modal__title">批量授权 · 已选 {{ users.length }} 人</span>
+        <span class="modal__title">{{ t('批量授权 · 已选') }}{{ users.length }}{{ t('人') }}</span>
       </header>
 
       <div class="modal__body">
         <p class="batch-note">
-          <template v-if="mode === 'add'">给这些用户<strong>追加</strong>下列角色，原有角色保持不变。</template>
+          <template v-if="mode === 'add'">{{ t('给这些用户') }}<strong>{{ t('追加') }}</strong>下列角色，原有角色保持不变。</template>
           <template v-else>从这些用户身上<strong>移除</strong>下列角色，其他角色不受影响。</template>
         </p>
 

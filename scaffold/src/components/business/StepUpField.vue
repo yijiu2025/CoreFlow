@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 二次验证输入区（后台高危操作共用）
  *
@@ -112,12 +115,12 @@ async function issueChallenge(forMethod: 'email' | 'password'): Promise<boolean>
     challenge.value = res;
     method.value = res.method;
     if (res.method === 'email') {
-      notice.value = res.maskedTarget ? `验证码已发送至 ${res.maskedTarget}` : '验证码已发送';
+      notice.value = res.maskedTarget ? `验证码已发送至 ${res.maskedTarget}` : t('验证码已发送');
       startCountdown(RESEND_SECONDS);
     }
     return true;
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '获取验证码失败';
+    errorMessage.value = err instanceof Error ? err.message : t('获取验证码失败');
     return false;
   } finally {
     sending.value = false;
@@ -175,7 +178,7 @@ function buildPayload(): StepUpPayload | null {
  */
 function hint(): string {
   if (!factors.value?.recommended) return '你的账号未绑定邮箱也未设置密码，无法完成二次验证';
-  if (!challenge.value) return method.value === 'email' ? '请先点击「发送验证码」' : '请输入你的登录密码';
+  if (!challenge.value) return method.value === 'email' ? t('请先点击「发送验证码」') : t('请输入你的登录密码');
   if (method.value === 'password') return '请输入你的登录密码';
   return '请输入邮箱收到的验证码';
 }
@@ -205,7 +208,7 @@ async function loadFactors(): Promise<void> {
       await issueChallenge('password');
     }
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '无法确认验证方式';
+    errorMessage.value = err instanceof Error ? err.message : t('无法确认验证方式');
   } finally {
     factorsLoading.value = false;
   }
@@ -232,7 +235,7 @@ defineExpose({ buildPayload, hint, reset, ready, reloadFactors: loadFactors });
 <template>
   <div class="stepup">
     <div class="stepup__head">
-      <span class="field__label">二次验证</span>
+      <span class="field__label">{{ t('二次验证') }}</span>
       <button
         v-if="method === 'password' && factors?.email"
         class="stepup__switch"
@@ -240,7 +243,7 @@ defineExpose({ buildPayload, hint, reset, ready, reloadFactors: loadFactors });
         :disabled="disabled || sending"
         @click="useEmail"
       >
-        <MailCheck :size="12" /> 改用邮箱验证码
+        <MailCheck :size="12" /> {{ t('改用邮箱验证码') }}
       </button>
       <button
         v-else-if="method === 'email' && factors?.hasPassword"
@@ -249,14 +252,14 @@ defineExpose({ buildPayload, hint, reset, ready, reloadFactors: loadFactors });
         :disabled="disabled || sending"
         @click="usePassword"
       >
-        改用登录密码
+        {{ t('改用登录密码') }}
       </button>
     </div>
 
-    <p v-if="factorsLoading" class="stepup__hint">正在确认可用的验证方式…</p>
+    <p v-if="factorsLoading" class="stepup__hint">{{ t('正在确认可用的验证方式…') }}</p>
 
     <p v-else-if="!factors?.recommended" class="stepup__warn">
-      你的账号既未绑定邮箱也未设置密码，无法完成二次验证。请联系超级管理员处理。
+      {{ t('你的账号既未绑定邮箱也未设置密码，无法完成二次验证。请联系超级管理员处理。') }}
     </p>
 
     <template v-else-if="method === 'email'">
@@ -269,7 +272,7 @@ defineExpose({ buildPayload, hint, reset, ready, reloadFactors: loadFactors });
           inputmode="numeric"
           autocomplete="one-time-code"
           maxlength="6"
-          placeholder="邮箱收到的 6 位验证码"
+          :placeholder="t('邮箱收到的 6 位验证码')"
           :disabled="disabled || !challenge"
         />
         <button
@@ -279,7 +282,7 @@ defineExpose({ buildPayload, hint, reset, ready, reloadFactors: loadFactors });
           @click="sendCode"
         >
           <Loader2 v-if="sending" class="spin" :size="13" />
-          {{ countdown > 0 ? `${countdown}s 后可重发` : challenge ? '重新发送' : '发送验证码' }}
+          {{ countdown > 0 ? `${countdown}s 后可重发` : challenge ? t('重新发送') : t('发送验证码') }}
         </button>
       </div>
       <p class="stepup__hint">

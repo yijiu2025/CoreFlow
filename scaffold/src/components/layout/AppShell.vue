@@ -24,6 +24,7 @@ import { useResponsiveTables } from '@/composables/useResponsiveTables';
 import { useThemeStore } from '@/stores/theme';
 import { useMessagesStore } from '@/stores/messages';
 import NoticePopupModal from '@/components/notice/NoticePopupModal.vue';
+import { useLocale } from '@/composables/useLocale';
 import type { MenuNode } from '@/api/types';
 import type { AdminNavGroup, AdminViewContext } from '@/theme/views/admin';
 
@@ -42,8 +43,9 @@ const themeStore = useThemeStore();
  */
 const device = useRenderDevice();
 
-/** 顶栏标题取当前路由 meta（菜单名可能因权限裁剪而缺失） */
-const pageTitle = computed(() => (route.meta?.title as string) || '管理后台');
+/** 顶栏标题取当前路由 meta（菜单名可能因权限裁剪而缺失）；缺省落 i18n 的应用名 */
+const { t } = useLocale();
+const pageTitle = computed(() => (route.meta?.title as string) || t('shell.title'));
 
 /**
  * 是否是"进新页面看详情"的栈页（`meta.stack`）
@@ -65,14 +67,20 @@ function goBack(): void {
     return;
   }
   const path = route.path;
-  // 回落按"这条详情属于哪个栏目"：口袋版壳里 /system/* 的父级是「通讯录」，
-  // /monitor/* 的父级是「发现」；其余回工作台。
-  const fallback = path.startsWith('/system/user')
-    ? 'system-user'
+  /*
+   * 🔴 判据必须是「详情 → 列表 → 栏目根」三级，不能让任何一层的回落落到自己身上。
+   *   早先写 `path.startsWith('/system/user') ? 'system-user' : ...`，在
+   *   `/system/user`（列表页自身）上算出来还是 `'system-user'` —— 深链进来时
+   *   `history.state.back` 为空，点返回就 `router.push` 到当前路由，Vue Router
+   *   判定重复导航直接吞掉，表现就是「返回键完全没反应」（实测用户反馈）。
+   *   详情（`/system/user/1`）才回落列表；列表回落所属 tab 根页。
+   */
+  const fallback = path.startsWith('/system/user/')
+    ? 'system-user' // 用户详情 → 用户列表
     : path.startsWith('/system/')
-      ? 'org'
+      ? 'org' // system 列表 → 通讯录
       : path.startsWith('/monitor/')
-        ? 'discover'
+        ? 'discover' // monitor → 发现
         : 'dashboard';
   router.push({ name: fallback });
 }
@@ -199,4 +207,9 @@ onBeforeUnmount(() => {
     队列空时它什么也不渲染，无任何开销。
   -->
   <NoticePopupModal />
+
+  <!--
+    语言切换已移入手机端「我」页的设置分组（安卓 App 标准：语言属于设置，
+    不做全局悬浮按钮）。桌面端如需切换，走个人设置页；不再有全局浮层。
+  -->
 </template>

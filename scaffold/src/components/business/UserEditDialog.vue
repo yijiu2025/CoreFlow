@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 用户编辑 / 新建弹窗
  *
@@ -40,6 +43,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue';
 import { ChevronDown, ChevronUp, Plus, X } from 'lucide-vue-next';
 import { createUser, permissionCatalog, setUserPermission, updateUser, userOptions, userProfile } from '@/api/system';
+import { invalidatePermissionGraph } from '@/composables/permissionGraph';
 import type { UserEditTarget, UserOptions } from '@/api/types';
 import RolePicker from '@/components/ui/RolePicker.vue';
 import PostPicker from '@/components/ui/PostPicker.vue';
@@ -324,7 +328,7 @@ async function loadExceptions(id: number): Promise<void> {
     exceptionsBaseline.value = snapshotExceptions(list);
   } catch (err) {
     // 读不到策略不该挡住改资料：例外区降级成"不可读"，其他字段照常保存
-    exceptionsError.value = err instanceof Error ? err.message : '权限例外读取失败';
+    exceptionsError.value = err instanceof Error ? err.message : t('权限例外读取失败');
     formExceptions.value = [];
     exceptionsBaseline.value = '[]';
   } finally {
@@ -353,7 +357,7 @@ const matchCount = computed(() => {
 });
 
 /** 匹配结果的文案（0 条时换成明确的"没匹配上"） */
-const matchText = computed(() => (matchCount.value > 0 ? `匹配 ${matchCount.value} 个` : '没有匹配的权限码'));
+const matchText = computed(() => (matchCount.value > 0 ? `匹配 ${matchCount.value} 个` : t('没有匹配的权限码')));
 
 /**
  * 编辑距离（Levenshtein）
@@ -505,7 +509,7 @@ const submittableRoleIds = computed(() => {
  * @returns 是否通过
  */
 function validateAccount(): boolean {
-  accountError.value = form.username.trim() ? '' : '请填写账号';
+  accountError.value = form.username.trim() ? '' : t('请填写账号');
   return !accountError.value;
 }
 
@@ -518,7 +522,7 @@ function validateAccount(): boolean {
  */
 function validateEmail(): boolean {
   const email = form.email.trim();
-  emailError.value = !email || EMAIL_RE.test(email) ? '' : '邮箱格式看起来不对，例如 name@company.com';
+  emailError.value = !email || EMAIL_RE.test(email) ? '' : t('邮箱格式看起来不对，例如 name@company.com');
   return !emailError.value;
 }
 
@@ -529,7 +533,7 @@ function validateEmail(): boolean {
  */
 function validatePassword(): boolean {
   if (isEdit.value) return true;
-  passwordError.value = form.password.length >= 8 ? '' : '初始密码至少 8 位';
+  passwordError.value = form.password.length >= 8 ? '' : t('初始密码至少 8 位');
   return !passwordError.value;
 }
 
@@ -633,8 +637,8 @@ function statusLabel(status: number): string {
  */
 const statusOptions = computed<StatusChoice[]>(() => {
   const base: StatusChoice[] = [
-    { value: 1, label: '正常', tone: 'ok' },
-    { value: 0, label: '冻结', tone: 'danger' }
+    { value: 1, label: t('正常'), tone: 'ok' },
+    { value: 0, label: t('冻结'), tone: 'danger' }
   ];
   if (form.status !== 1 && form.status !== 0) {
     base.push({ value: form.status, label: statusLabel(form.status), tone: 'muted', locked: true });
@@ -646,7 +650,7 @@ const statusOptions = computed<StatusChoice[]>(() => {
 const showFreezeHint = computed(() => form.status === 0 && (props.target?.status ?? 1) !== 0);
 
 /** 身份带 / 只说一句给读屏听的状态描述 */
-const statusText = computed(() => (form.status === 1 ? '正常' : form.status === 0 ? '冻结' : statusLabel(form.status)));
+const statusText = computed(() => (form.status === 1 ? t('正常') : form.status === 0 ? t('冻结') : statusLabel(form.status)));
 
 /** 头像首字母（没有任何字符时给 ?，别渲染成空白圆圈） */
 const initial = computed(() => {
@@ -848,9 +852,9 @@ async function requestClose(): Promise<void> {
   }
   if (dirtyCount.value > 0) {
     const ok = await confirm.ask({
-      title: '放弃未保存的修改？',
+      title: t('放弃未保存的修改？'),
       message: discardMessage.value,
-      confirmText: '放弃修改',
+      confirmText: t('放弃修改'),
       danger: true
     });
     if (!ok) return;
@@ -933,12 +937,14 @@ async function submit(): Promise<void> {
         // 先落"已保存"再 emit：这条分支也意味着本次保存结束，别再弹"放弃修改"
         phase.value = 'saved';
         emit('close');
-        emit('saved', `资料已保存，但权限例外未全部生效：${err instanceof Error ? err.message : '未知错误'}`);
+        emit('saved', `资料已保存，但权限例外未全部生效：${err instanceof Error ? err.message : t('未知错误')}`);
         return;
       }
       phase.value = 'saved';
+      // 角色/权限例外可能已变更：丢弃权限整图缓存，下次进溯源/星图重新拉
+      invalidatePermissionGraph();
       emit('close');
-      emit('saved', changed ? `已保存（含 ${changed} 项权限例外）` : '已保存');
+      emit('saved', changed ? `已保存（含 ${changed} 项权限例外）` : t('已保存'));
     } else {
       await createUser({
         username: form.username,
@@ -951,6 +957,8 @@ async function submit(): Promise<void> {
         postIds: form.postIds
       });
       phase.value = 'saved';
+      // 新建用户带角色：同样丢弃权限整图缓存
+      invalidatePermissionGraph();
       emit('close');
       emit('saved', '已创建');
     }
@@ -958,7 +966,7 @@ async function submit(): Promise<void> {
     // 失败必须退回 idle：否则按钮会永远停在"已保存"，再点也发不出请求
     phase.value = 'idle';
     // 就地显示：账号重复这类错误必须贴着输入框，弹到页面角落会被忽略
-    errorMessage.value = err instanceof Error ? err.message : '保存失败';
+    errorMessage.value = err instanceof Error ? err.message : t('保存失败');
   }
 }
 </script>
@@ -976,14 +984,14 @@ async function submit(): Promise<void> {
     >
       <header class="modal__head">
         <div class="modal__heading">
-          <h3 id="uec-title" class="modal__title">{{ isEdit ? '编辑用户' : '新建用户' }}</h3>
+          <h3 id="uec-title" class="modal__title">{{ isEdit ? t('编辑用户') : t('新建用户') }}</h3>
           <!-- 副标题跟输入实时联动：编辑时多半正是在改账号，改完要能立刻核对 -->
           <span v-if="isEdit" class="modal__sub mono">{{ form.username }}</span>
         </div>
         <button
           class="btn btn--ghost btn--sm btn--icon uec-close"
           type="button"
-          aria-label="关闭"
+          :aria-label="t('关闭')"
           :disabled="submitting"
           @click="requestClose"
         >
@@ -996,28 +1004,25 @@ async function submit(): Promise<void> {
         <span class="uec-ident__avatar" aria-hidden="true">{{ initial }}</span>
         <div class="uec-ident__text">
           <span class="uec-ident__name mono">{{ form.username || '—' }}</span>
-          <span class="uec-ident__meta">
-            部门 {{ deptName }} · 职级 {{ form.rankLevel }} · 角色 {{ form.roleIds.length }} · 岗位
-            {{ form.postIds.length }}
+          <span class="uec-ident__meta">{{ t('部门') }}{{ deptName }}{{ t('· 职级') }}{{ form.rankLevel }}{{ t('· 角色') }}{{ form.roleIds.length }}{{ t('· 岗位') }}{{ form.postIds.length }}
           </span>
         </div>
       </div>
       <!-- 状态**不**放进身份带：真值只在下面的分段控件里，否则"改成冻结未保存、带里还写正常" -->
-      <p v-if="isEdit" id="uec-desc" class="sr-only">
-        正在编辑 {{ form.username || '未命名账号' }}，部门 {{ deptName }}，
-        {{ form.roleIds.length }} 个角色，状态{{ statusText }}
+      <p v-if="isEdit" id="uec-desc" class="sr-only">{{ t('正在编辑') }}{{ form.username || t('未命名账号') }}{{ t('，部门') }}{{ deptName }}，
+        {{ form.roleIds.length }}{{ t('个角色，状态') }}{{ statusText }}
       </p>
 
       <div class="modal__body">
         <section class="form-section">
           <header class="form-section__head">
-            <h3 class="form-section__title">基本信息</h3>
+            <h3 class="form-section__title">{{ t('基本信息') }}</h3>
           </header>
           <!-- 超管自改：状态 / 职级 / 角色只读，账号与联系信息可改 -->
 
           <div class="form-grid">
             <label class="field">
-              <span class="field__label">账号</span>
+              <span class="field__label">{{ t('账号') }}</span>
               <input
                 ref="usernameInput"
                 v-model="form.username"
@@ -1033,7 +1038,7 @@ async function submit(): Promise<void> {
               <span v-if="accountError" id="uec-account-error" class="field__error">{{ accountError }}</span>
             </label>
             <label class="field">
-              <span class="field__label">邮箱</span>
+              <span class="field__label">{{ t('邮箱') }}</span>
               <input
                 ref="emailInput"
                 v-model="form.email"
@@ -1052,8 +1057,8 @@ async function submit(): Promise<void> {
             </label>
             <div v-if="!isEdit" class="field is-wide">
               <div class="uec-labelrow">
-                <label for="uec-password">初始密码</label>
-                <span class="uec-range">至少 8 位</span>
+                <label for="uec-password">{{ t('初始密码') }}</label>
+                <span class="uec-range">{{ t('至少 8 位') }}</span>
               </div>
               <div class="uec-pw">
                 <input
@@ -1075,15 +1080,15 @@ async function submit(): Promise<void> {
                   :aria-pressed="showPassword"
                   @click="showPassword = !showPassword"
                 >
-                  {{ showPassword ? '隐藏' : '显示' }}
+                  {{ showPassword ? t('隐藏') : t('显示') }}
                 </button>
               </div>
               <span v-if="passwordError" id="uec-password-error" class="field__error">{{ passwordError }}</span>
             </div>
             <label class="field">
-              <span class="field__label">部门</span>
+              <span class="field__label">{{ t('部门') }}</span>
               <select v-model.number="form.deptId" class="select">
-                <option :value="null">未分配</option>
+                <option :value="null">{{ t('未分配') }}</option>
                 <option v-for="dept in options.depts" :key="dept.id" :value="dept.id">{{ dept.name }}</option>
               </select>
             </label>
@@ -1094,7 +1099,7 @@ async function submit(): Promise<void> {
             -->
             <div class="field">
               <div class="uec-labelrow">
-                <label for="uec-rank">职级</label>
+                <label for="uec-rank">{{ t('职级') }}</label>
                 <span class="uec-range">0–99</span>
               </div>
               <div class="uec-stepper">
@@ -1115,7 +1120,7 @@ async function submit(): Promise<void> {
                   <button
                     class="uec-step"
                     type="button"
-                    aria-label="职级加一"
+                    :aria-label="t('职级加一')"
                     :disabled="selfSuperLimited || Number(form.rankLevel) >= 99"
                     @click="bumpRank(1)"
                   >
@@ -1124,7 +1129,7 @@ async function submit(): Promise<void> {
                   <button
                     class="uec-step"
                     type="button"
-                    aria-label="职级减一"
+                    :aria-label="t('职级减一')"
                     :disabled="selfSuperLimited || Number(form.rankLevel) <= 0"
                     @click="bumpRank(-1)"
                   >
@@ -1135,12 +1140,12 @@ async function submit(): Promise<void> {
             </div>
             <div class="field">
               <div class="uec-labelrow">
-                <span>状态</span>
+                <span>{{ t('状态') }}</span>
               </div>
               <div
                 :class="['uec-seg', { 'is-locked': selfSuperLimited }]"
                 role="radiogroup"
-                aria-label="账号状态"
+                :aria-label="t('账号状态')"
               >
                 <button
                   v-for="opt in statusOptions"
@@ -1157,22 +1162,22 @@ async function submit(): Promise<void> {
                   {{ opt.label }}
                 </button>
               </div>
-              <p v-if="showFreezeHint" class="uec-freeze">冻结后该账号的现有会话会立即失效</p>
+              <p v-if="showFreezeHint" class="uec-freeze">{{ t('冻结后该账号的现有会话会立即失效') }}</p>
             </div>
           </div>
         </section>
 
         <section class="form-section">
           <header class="form-section__head">
-            <h3 class="form-section__title">角色与岗位</h3>
+            <h3 class="form-section__title">{{ t('角色与岗位') }}</h3>
             <!-- 已选数量只在选择器内部的摘要条上说一次：同一个数字摆两处，
                  两处迟早会因为延迟一拍而互相矛盾 -->
-            <span v-if="selfRoleLocked" class="tag tag--off">只读</span>
+            <span v-if="selfRoleLocked" class="tag tag--off">{{ t('只读') }}</span>
           </header>
           <!-- 只读原因只写一处：原先两段二选一分别贴在角色与岗位下面，等于说两遍 -->
 
           <div class="field">
-            <span class="field__label">角色</span>
+            <span class="field__label">{{ t('角色') }}</span>
             <!-- 自己的角色只读：超管默认全权限，普通用户需由更高职级的人调整 -->
             <RolePicker
               v-model="form.roleIds"
@@ -1184,7 +1189,7 @@ async function submit(): Promise<void> {
             />
           </div>
           <div class="field">
-            <span class="field__label">岗位</span>
+            <span class="field__label">{{ t('岗位') }}</span>
             <PostPicker
               v-model="form.postIds"
               class="uec-picker"
@@ -1200,9 +1205,9 @@ async function submit(): Promise<void> {
              没有保存步骤的写控件等于点错就落库。 -->
         <section v-if="isEdit" class="form-section">
           <header class="form-section__head">
-            <h3 class="form-section__title">权限例外</h3>
-            <span class="form-section__note">{{ formExceptions.length }} 条 · 角色之外</span>
-            <span v-if="exceptionsDirty" class="uec-dirty-note">· 已改</span>
+            <h3 class="form-section__title">{{ t('权限例外') }}</h3>
+            <span class="form-section__note">{{ formExceptions.length }}{{ t('条 · 角色之外') }}</span>
+            <span v-if="exceptionsDirty" class="uec-dirty-note">{{ t('· 已改') }}</span>
           </header>
 
           <!-- 骨架条而不是 40px 高的 .empty：这行高度最终会被真实行占掉，跳版越小越好 -->

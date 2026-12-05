@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 通知中心（管理页）
  *
@@ -153,28 +156,28 @@ type ManagementView = 'tasks' | 'schedules' | 'logs';
 const managementView = ref<ManagementView>('tasks');
 const selectedBatch = ref<NoticeBatchRow | null>(null);
 const BATCH_SOURCE_LABELS: Record<string, string> = {
-  direct: '直接发送',
-  draft: '草稿发送',
-  schedule: '定时发送'
+  direct: t('直接发送'),
+  draft: t('草稿发送'),
+  schedule: t('定时发送')
 };
 
 /** 主导航按用户任务组织；审批仍在独立审批页面。 */
 const tabs = computed(() => [
-  ...(canSend.value || canConfigRead.value || canApprove.value ? [{ key: 'overview' as const, label: '工作台' }] : []),
-  ...(canSend.value ? [{ key: 'create' as const, label: '新建通知' }] : []),
-  ...(canSend.value || canConfigRead.value ? [{ key: 'management' as const, label: '发送管理' }] : []),
-  ...(canTemplateRead.value || canTemplateWrite.value || canSend.value ? [{ key: 'templates' as const, label: '模板管理' }] : []),
-  ...(canManageConfig.value ? [{ key: 'settings' as const, label: '设置' }] : [])
+  ...(canSend.value || canConfigRead.value || canApprove.value ? [{ key: 'overview' as const, label: t('工作台') }] : []),
+  ...(canSend.value ? [{ key: 'create' as const, label: t('新建通知') }] : []),
+  ...(canSend.value || canConfigRead.value ? [{ key: 'management' as const, label: t('发送管理') }] : []),
+  ...(canTemplateRead.value || canTemplateWrite.value || canSend.value ? [{ key: 'templates' as const, label: t('模板管理') }] : []),
+  ...(canManageConfig.value ? [{ key: 'settings' as const, label: t('设置') }] : [])
 ]);
 const tab = ref<TabKey>('overview');
 const channelConfigRef = ref<InstanceType<typeof ChannelConfig> | null>(null);
 const templateManagerRef = ref<InstanceType<typeof TemplateManager> | null>(null);
 const pageMeta = computed(() => ({
-  overview: ['通知工作台', '先看待处理事项，再进入发送、模板或设置任务。'],
-  create: ['新建通知', '按步骤确定内容、受众和发送方式；高影响通知会进入审批队列。'],
-  management: ['发送管理', '统一处理草稿、待审批、定时任务、发送结果和失败重试。'],
-  templates: ['模板管理', '维护版本与审批状态；模板提交和审批发布分别处理。'],
-  settings: ['通知设置', '渠道、事件路由、人群包和频率规则等低频配置。']
+  overview: [t('通知工作台'), t('先看待处理事项，再进入发送、模板或设置任务。')],
+  create: [t('新建通知'), t('按步骤确定内容、受众和发送方式；高影响通知会进入审批队列。')],
+  management: [t('发送管理'), t('统一处理草稿、待审批、定时任务、发送结果和失败重试。')],
+  templates: [t('模板管理'), t('维护版本与审批状态；模板提交和审批发布分别处理。')],
+  settings: [t('通知设置'), t('渠道、事件路由、人群包和频率规则等低频配置。')]
 }[tab.value]));
 /** 低频设置分组：渠道、事件路由、人群与频率规则。 */
 const settingsSubTab = ref<'channels' | 'routes' | 'governance'>('channels');
@@ -264,11 +267,11 @@ function eventTooltip(event: NoticeEvent): string {
   const variables = event.variables || [];
   return [
     `${event.label}（${event.code}）`,
-    `分类：${event.category || '其他'} · 等级：${NOTICE_TIER_LABELS[event.tier || 'normal'] || '普通'} · 触发：${
-      event.trigger === 'auto' ? '业务自动触发' : '管理员手动发送'
+    `分类：${event.category || t('其他')} · 等级：${NOTICE_TIER_LABELS[event.tier || 'normal'] || t('普通')} · 触发：${
+      event.trigger === 'auto' ? t('业务自动触发') : t('管理员手动发送')
     }`,
-    `事件说明：${event.description || '无'}`,
-    `默认渠道（无路由时兜底）：${(event.defaultChannels || []).map(channelLabel).join('、') || '无'}`,
+    `事件说明：${event.description || t('无')}`,
+    `默认渠道（无路由时兜底）：${(event.defaultChannels || []).map(channelLabel).join('、') || t('无')}`,
     `已配路由：${(event.routes || []).length} 条`,
     ...(variables.length ? [`变量契约：${variables.map(v => `{{${v.key}}}${v.label ? ` · ${v.label}` : ''}`).join('、')}`] : [])
   ].join('\n');
@@ -362,14 +365,14 @@ const routeDialogContract = computed(() => {
     return {
       source: `模板《${template.name}》`,
       fromTemplate: true,
-      hint: '这些是所选通知内容实际声明的变量；发送时按 key 替换，事件变量在下方另行维护',
+      hint: t('这些是所选通知内容实际声明的变量；发送时按 key 替换，事件变量在下方另行维护'),
       variables: Array.isArray(template.variables) ? template.variables : []
     };
   }
   return {
-    source: '事件定义',
+    source: t('事件定义'),
     fromTemplate: false,
-    hint: routeForm.trigger === 'auto' ? '由业务钩子按实际事件注入' : '手动发送时填写一次，本次接收人共用',
+    hint: routeForm.trigger === 'auto' ? t('由业务钩子按实际事件注入') : t('手动发送时填写一次，本次接收人共用'),
     variables: routeForm.variables || []
   };
 });
@@ -377,14 +380,14 @@ const routeDialogContract = computed(() => {
 const ROUTE_LANGUAGES = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR'];
 /** 语言代码 → 短码 chip + 中文名：表格里像渠道列一样用图形化 chip，悬浮显示全称 */
 const LANGUAGE_CHIPS: Record<string, { short: string; label: string }> = {
-  'zh-CN': { short: 'CN', label: '简体中文' },
-  'zh-TW': { short: 'TW', label: '繁体中文' },
+  'zh-CN': { short: 'CN', label: t('简体中文') },
+  'zh-TW': { short: 'TW', label: t('繁体中文') },
   'en-US': { short: 'EN', label: 'English' },
-  'ja-JP': { short: 'JP', label: '日本語' },
+  'ja-JP': { short: 'JP', label: t('日本語') },
   'ko-KR': { short: 'KR', label: '한국어' }
 };
 function languageChip(code: string): { short: string; label: string } {
-  return LANGUAGE_CHIPS[code] || { short: (code || '?').slice(0, 2).toUpperCase(), label: code || '未知语言' };
+  return LANGUAGE_CHIPS[code] || { short: (code || '?').slice(0, 2).toUpperCase(), label: code || t('未知语言') };
 }
 /** 常见语种打底，路由行里已有的自定义语言自动并入，避免编辑时选项消失 */
 const routeLanguageChoices = computed(() => {
@@ -405,7 +408,7 @@ const CATEGORY_ORDER = ['用户个人类', '系统类', '管理员公告'];
 const groupedEvents = computed(() => {
   const groups = new Map<string, NoticeEvent[]>();
   for (const event of events.value) {
-    const key = event.category || '其他';
+    const key = event.category || t('其他');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(event);
   }
@@ -542,7 +545,7 @@ async function previewAudience(): Promise<void> {
         });
     audiencePreviewTotal.value = Number(res.total || 0);
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '人数预览失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('人数预览失败'), 'danger');
   } finally {
     audiencePreviewLoading.value = false;
   }
@@ -554,10 +557,10 @@ function describeAudienceFilter(audience: NoticeAudience): string {
   if (filter.allUsers) return '全员';
   if (filter.userIds?.length) return `指定 ${filter.userIds.length} 人`;
   const parts: string[] = [];
-  if (filter.deptId) parts.push(`部门：${audienceDeptName(filter.deptId) || '部门筛选'}`);
-  if (filter.roleId) parts.push(`角色：${audienceRoleName(filter.roleId) || '角色筛选'}`);
+  if (filter.deptId) parts.push(`部门：${audienceDeptName(filter.deptId) || t('部门筛选')}`);
+  if (filter.roleId) parts.push(`角色：${audienceRoleName(filter.roleId) || t('角色筛选')}`);
   if (filter.keyword) parts.push(`关键词「${filter.keyword}」`);
-  return parts.join(' / ') || '未设置';
+  return parts.join(' / ') || t('未设置');
 }
 
 /** 治理页数据 */
@@ -573,7 +576,7 @@ async function loadGovernance(): Promise<void> {
     rateRules.value = ruleRes.rows;
     for (const rule of ruleRes.rows) rateRuleDraft[rule.eventCode] = rule.maxPerDay;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '治理配置加载失败');
+    toast.push(err instanceof Error ? err.message : t('治理配置加载失败'));
   } finally {
     governanceLoading.value = false;
   }
@@ -609,19 +612,19 @@ async function saveAudience(): Promise<void> {
     toast.push('人群包已保存');
     await loadGovernance();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('保存失败'), 'danger');
   }
 }
 
 async function deleteAudience(row: NoticeAudience): Promise<void> {
-  const ok = await confirm.ask({ title: '删除人群包', message: `确定删除「${row.name}」？` });
+  const ok = await confirm.ask({ title: t('删除人群包'), message: `确定删除「${row.name}」？` });
   if (!ok) return;
   try {
     await removeNoticeAudience(row.id);
     toast.push('已删除');
     await loadGovernance();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '删除失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('删除失败'), 'danger');
   }
 }
 
@@ -632,7 +635,7 @@ async function resolveAudienceIntoSend(row: NoticeAudience): Promise<number | nu
     audienceUserIds.value = res.userIds;
     return res.total;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '解析失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('解析失败'), 'danger');
     return null;
   }
 }
@@ -668,7 +671,7 @@ function openAudiencePicker(): void {
     .then(res => {
       audiences.value = res.rows;
     })
-    .catch(err => toast.push(err instanceof Error ? err.message : '人群包加载失败', 'danger'))
+    .catch(err => toast.push(err instanceof Error ? err.message : t('人群包加载失败'), 'danger'))
     .finally(() => {
       audiencePickerLoading.value = false;
     });
@@ -680,7 +683,7 @@ async function saveRateRule(eventCode: string): Promise<void> {
     toast.push('频率规则已保存');
     await loadGovernance();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('保存失败'), 'danger');
   }
 }
 
@@ -691,7 +694,7 @@ async function deleteRateRule(eventCode: string): Promise<void> {
     toast.push('已删除规则（恢复不限）');
     await loadGovernance();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '删除失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('删除失败'), 'danger');
   }
 }
 
@@ -705,10 +708,10 @@ async function toggleRateRule(eventCode: string): Promise<void> {
       maxPerDay: Number(rateRuleDraft[eventCode]) || rule?.maxPerDay || 0,
       enabled: !isEnabled
     });
-    toast.push(isEnabled ? '已停用' : '已启用');
+    toast.push(isEnabled ? t('已停用') : t('已启用'));
     await loadGovernance();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '操作失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('操作失败'), 'danger');
   }
 }
 
@@ -811,7 +814,7 @@ async function loadRecipients(): Promise<void> {
     recipientRows.value = res.rows;
     recipientTotal.value = res.total;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '用户列表加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('用户列表加载失败'), 'danger');
   } finally {
     recipientLoading.value = false;
   }
@@ -832,7 +835,7 @@ async function loadRecipientFilters(): Promise<void> {
     deptOptions.value = flat;
     roleOptions.value = roles.rows.map((role: RoleRow) => ({ id: role.id, name: role.name }));
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '部门与角色列表加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('部门与角色列表加载失败'), 'danger');
   }
 }
 
@@ -842,7 +845,7 @@ async function loadNormalUserTotal(): Promise<void> {
     const res = await listNoticeSendRecipients({ pageNum: 1, pageSize: 1 });
     normalUserTotal.value = res.total;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '用户总数加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('用户总数加载失败'), 'danger');
   }
 }
 
@@ -948,7 +951,7 @@ const sendTemplateChosen = computed(() =>
 
 /** 已选渠道的中文摘要（确认弹窗与投递摘要共用） */
 const sendChannelText = computed(() =>
-  sendChannels.value.length ? sendChannels.value.map(channelLabel).join('、') : '自动（按事件路由 / 偏好）'
+  sendChannels.value.length ? sendChannels.value.map(channelLabel).join('、') : t('自动（按事件路由 / 偏好）')
 );
 
 /**
@@ -1121,13 +1124,13 @@ const parsedPayload = computed<Record<string, unknown>>(() => {
 });
 
 const previewSubject = computed(() =>
-  renderTemplateText(previewTemplate.value?.subject || sendEvent.value?.label || '通知', parsedPayload.value) || '通知'
+  renderTemplateText(previewTemplate.value?.subject || sendEvent.value?.label || t('通知'), parsedPayload.value) || t('通知')
 );
 const previewBody = computed(() => {
   if (!previewTemplate.value) {
     return '当前事件还没有匹配的模板，会只用标题发出。在「模板」页签新建对应模板后，这里会实时展示效果。';
   }
-  return toPreviewText(renderTemplateText(previewTemplate.value.body, parsedPayload.value)) || '（正文为空）';
+  return toPreviewText(renderTemplateText(previewTemplate.value.body, parsedPayload.value)) || t('（正文为空）');
 });
 const previewChannel = computed(
   () => sendChannels.value[0] || effectiveRouteChannels.value[0] || 'inapp'
@@ -1153,19 +1156,19 @@ const imageHint = computed(() => {
   const inapp = ids.includes('inapp');
   const email = ids.includes('email');
   const where = inapp && email
-    ? '站内消息和邮件都会带上图片'
+    ? t('站内消息和邮件都会带上图片')
     : inapp
-      ? '站内消息会带上图片'
+      ? t('站内消息会带上图片')
       : email
-        ? '邮件会带上图片'
-        : '当前所选渠道暂不展示图片';
+        ? t('邮件会带上图片')
+        : t('当前所选渠道暂不展示图片');
   return `${where}；单张不超过 5MB，最多 6 张`;
 });
 const recipientSummary = computed(() =>
   sendScope.value === 'all'
     ? normalUserTotal.value > 0
       ? `全员 · ${normalUserTotal.value} 位正常用户`
-      : '全员 · 所有正常用户'
+      : t('全员 · 所有正常用户')
     : `指定用户 · 手选 ${selectedUsers.value.length} 人${audienceUserIds.value.length ? ` + 人群包 ${audienceUserIds.value.length} 人` : ''}`
 );
 const isHighImpactNotice = computed(() => sendScope.value === 'all' || sendForcePopup.value);
@@ -1266,7 +1269,7 @@ async function onPickImages(event: Event): Promise<void> {
       if (!sendImages.value.includes(result.url)) sendImages.value.push(result.url);
     }
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '图片上传失败');
+    toast.push(err instanceof Error ? err.message : t('图片上传失败'));
   } finally {
     uploadingImage.value = false;
   }
@@ -1330,7 +1333,7 @@ const MG_TASK_COLUMNS = 7;
 /** 删除事件（内置事件只从清单移除，业务触发仍保留；入口在合并弹窗底部） */
 async function deleteEventDef(code: string, label: string, builtin: boolean): Promise<void> {
   const ok = await confirm.ask({
-    title: '删除事件',
+    title: t('删除事件'),
     message: builtin
       ? `「${label}」是内置事件：将从清单移除，但业务代码仍会按原规则触发。确定吗？`
       : `确定删除「${label}」？历史消息仍可查看，之后不再出现在发送与订阅清单里。`
@@ -1342,7 +1345,7 @@ async function deleteEventDef(code: string, label: string, builtin: boolean): Pr
     routeDialogOpen.value = false;
     await loadEvents();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '删除失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('删除失败'), 'danger');
   }
 }
 
@@ -1384,19 +1387,19 @@ const logColumns = 8;
 const logPages = computed(() => Math.max(1, Math.ceil(logTotal.value / LOG_PAGE_SIZE)));
 
 const LOG_SOURCE_LABELS: Record<string, string> = {
-  manual: '手动发送',
-  auto: '自动发送',
-  module: '业务模块发送（暂未接入）'
+  manual: t('手动发送'),
+  auto: t('自动发送'),
+  module: t('业务模块发送（暂未接入）')
 };
 
 /** 当前筛选条件摘要：让用户和导出范围看到同一份口径 */
 const logFilterSummary = computed(() => {
   const parts = [
-    LOG_SOURCE_LABELS[logSource.value] || '全部来源',
-    logStatus.value === 'sent' ? '仅成功' : logStatus.value === 'failed' ? '仅失败' : '全部状态',
-    logChannel.value ? channelLabel(logChannel.value) : '全部渠道',
-    logEventCode.value ? eventLabel(logEventCode.value) : '全部事件',
-    logBatchId.value ? `批次 #${logBatchId.value}` : '全部批次',
+    LOG_SOURCE_LABELS[logSource.value] || t('全部来源'),
+    logStatus.value === 'sent' ? t('仅成功') : logStatus.value === 'failed' ? t('仅失败') : t('全部状态'),
+    logChannel.value ? channelLabel(logChannel.value) : t('全部渠道'),
+    logEventCode.value ? eventLabel(logEventCode.value) : t('全部事件'),
+    logBatchId.value ? `批次 #${logBatchId.value}` : t('全部批次'),
     `近 ${statsDays.value} 天`
   ];
   return parts.join(' · ');
@@ -1433,7 +1436,7 @@ async function loadSchedules(): Promise<void> {
     schedules.value = res.rows;
     scheduleTotal.value = res.total;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '定时任务加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('定时任务加载失败'), 'danger');
   } finally {
     schedulesLoading.value = false;
   }
@@ -1459,7 +1462,7 @@ async function openScheduleDetail(id: number): Promise<void> {
     selectedSchedule.value = res.schedule;
     scheduleDetailBatches.value = res.batches.rows;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '计划详情加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('计划详情加载失败'), 'danger');
   } finally {
     scheduleDetailLoading.value = false;
   }
@@ -1477,17 +1480,17 @@ async function doScheduleAction(
 ): Promise<void> {
   if (action === 'approve') {
     const ok = await confirm.ask({
-      title: '审批定时任务',
+      title: t('审批定时任务'),
       message: `确认放行定时任务「${schedule.name}」？通过后后续周期自动执行，不再逐次审批。`,
-      confirmText: '通过'
+      confirmText: t('通过')
     });
     if (!ok) return;
   }
   if (action === 'end') {
     const ok = await confirm.ask({
-      title: '结束定时任务',
+      title: t('结束定时任务'),
       message: `确认结束「${schedule.name}」？已产生的发送记录会保留，但不会再触发新周期。`,
-      confirmText: '结束',
+      confirmText: t('结束'),
       danger: true
     });
     if (!ok) return;
@@ -1497,20 +1500,20 @@ async function doScheduleAction(
     if (action === 'pause') await pauseNoticeSchedule(schedule.id);
     if (action === 'resume') await resumeNoticeSchedule(schedule.id);
     if (action === 'end') await endNoticeSchedule(schedule.id);
-    toast.push({ approve: '已审批通过', pause: '已暂停', resume: '已恢复', end: '已结束' }[action]);
+    toast.push({ approve: t('已审批通过'), pause: t('已暂停'), resume: t('已恢复'), end: t('已结束') }[action]);
     await loadSchedules();
     if (selectedSchedule.value?.id === schedule.id) await openScheduleDetail(schedule.id);
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '操作失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('操作失败'), 'danger');
   }
 }
 
 /** 驳回单独确认：明确告知该计划不会执行任何周期 */
 async function rejectSchedule(schedule: NoticeSchedule): Promise<void> {
   const ok = await confirm.ask({
-    title: '驳回定时任务',
+    title: t('驳回定时任务'),
     message: `确认驳回「${schedule.name}」？该计划不会执行任何周期。`,
-    confirmText: '驳回',
+    confirmText: t('驳回'),
     danger: true
   });
   if (!ok) return;
@@ -1520,7 +1523,7 @@ async function rejectSchedule(schedule: NoticeSchedule): Promise<void> {
     await loadSchedules();
     if (selectedSchedule.value?.id === schedule.id) await openScheduleDetail(schedule.id);
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '驳回失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('驳回失败'), 'danger');
   }
 }
 
@@ -1596,7 +1599,7 @@ async function submitScheduleEdit(): Promise<void> {
     await loadSchedules();
     if (selectedSchedule.value?.id === scheduleEditingId.value) await openScheduleDetail(scheduleEditingId.value);
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('保存失败'), 'danger');
   } finally {
     scheduleSaving.value = false;
   }
@@ -1604,9 +1607,9 @@ async function submitScheduleEdit(): Promise<void> {
 
 async function doRestartSchedule(schedule: NoticeSchedule): Promise<void> {
   const ok = await confirm.ask({
-    title: '再次开启定时任务',
+    title: t('再次开启定时任务'),
     message: `确认再次开启「${schedule.name}」？执行次数会清零，并按当前规则重新排期。`,
-    confirmText: '再次开启'
+    confirmText: t('再次开启')
   });
   if (!ok) return;
   try {
@@ -1615,7 +1618,7 @@ async function doRestartSchedule(schedule: NoticeSchedule): Promise<void> {
     await loadSchedules();
     if (selectedSchedule.value?.id === schedule.id) await openScheduleDetail(schedule.id);
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '开启失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('开启失败'), 'danger');
   }
 }
 
@@ -1636,7 +1639,7 @@ function switchManagementView(view: ManagementView): void {
 }
 
 function batchSourceLabel(source: string): string {
-  return BATCH_SOURCE_LABELS[source] || source || '未知来源';
+  return BATCH_SOURCE_LABELS[source] || source || t('未知来源');
 }
 
 /** 投递成功率：只用于列表里的迷你进度条，不改变任何筛选口径 */
@@ -1688,7 +1691,7 @@ async function loadBatchLogs(): Promise<void> {
     batchLogs.rows = res.rows;
     batchLogs.total = res.total;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '投递明细加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('投递明细加载失败'), 'danger');
   } finally {
     batchLogs.loading = false;
   }
@@ -1738,20 +1741,20 @@ const clickRateText = computed(() =>
 );
 
 const BATCH_STATUS_META: Record<NoticeBatchStatus, { label: string; tag: string }> = {
-  draft: { label: '草稿', tag: '' },
-  pending_approval: { label: '待审批', tag: 'tag--info' },
-  scheduled: { label: '待发送', tag: 'tag--info' },
-  processing: { label: '发送中', tag: 'tag--info' },
-  sent: { label: '已发送', tag: 'tag--ok' },
-  failed: { label: '失败', tag: 'tag--off' },
-  cancelled: { label: '已取消', tag: '' },
-  recalled: { label: '已撤回', tag: '' },
-  rejected: { label: '已驳回', tag: 'tag--off' }
+  draft: { label: t('草稿'), tag: '' },
+  pending_approval: { label: t('待审批'), tag: 'tag--info' },
+  scheduled: { label: t('待发送'), tag: 'tag--info' },
+  processing: { label: t('发送中'), tag: 'tag--info' },
+  sent: { label: t('已发送'), tag: 'tag--ok' },
+  failed: { label: t('失败'), tag: 'tag--off' },
+  cancelled: { label: t('已取消'), tag: '' },
+  recalled: { label: t('已撤回'), tag: '' },
+  rejected: { label: t('已驳回'), tag: 'tag--off' }
 };
 
 /** 后端新增状态但前端还没同步时按原值显示，不让整张表因为一个未知枚举崩掉 */
 function batchStatusMeta(status: string): { label: string; tag: string } {
-  return BATCH_STATUS_META[status as NoticeBatchStatus] || { label: status || '未知状态', tag: '' };
+  return BATCH_STATUS_META[status as NoticeBatchStatus] || { label: status || t('未知状态'), tag: '' };
 }
 
 /** 回执弹窗状态（单份，按批次重填） */
@@ -1802,7 +1805,7 @@ async function loadConfig(type: string): Promise<void> {
     for (const key of Object.keys(configForm)) delete configForm[key];
     Object.assign(configForm, config);
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '配置加载失败');
+    toast.push(err instanceof Error ? err.message : t('配置加载失败'));
   } finally {
     configLoading.value = false;
   }
@@ -1818,7 +1821,7 @@ async function loadTemplates(): Promise<void> {
     const res = await listNoticeTemplates(query);
     templates.value = res.rows;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '模板加载失败');
+    toast.push(err instanceof Error ? err.message : t('模板加载失败'));
   }
 }
 
@@ -1837,7 +1840,7 @@ async function onInlineTemplateSaved(payload: NoticeTemplateInput): Promise<void
     inlineTemplateEditorOpen.value = false;
     toast.push('草稿模板已保存，可在本次手动发送中使用；如需共享或自动匹配，请提交发布审批');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '模板创建失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('模板创建失败'), 'danger');
   }
 }
 
@@ -1860,7 +1863,7 @@ async function loadEvents(): Promise<void> {
     routeTemplates.value = res.templates || [];
     dirtyEvents.value = new Set();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '事件加载失败');
+    toast.push(err instanceof Error ? err.message : t('事件加载失败'));
   }
 }
 
@@ -1887,7 +1890,7 @@ async function loadLogs(): Promise<void> {
     logs.value = res.rows;
     logTotal.value = res.total;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '记录加载失败');
+    toast.push(err instanceof Error ? err.message : t('记录加载失败'));
   } finally {
     logsLoading.value = false;
   }
@@ -1907,7 +1910,7 @@ async function loadBatches(): Promise<void> {
     batches.value = res.rows;
     batchTotal.value = res.total;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '批次列表加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('批次列表加载失败'), 'danger');
   } finally {
     batchesLoading.value = false;
   }
@@ -1932,7 +1935,7 @@ async function loadStats(): Promise<void> {
     const from = new Date(now.getTime() - statsDays.value * 24 * 60 * 60 * 1000);
     stats.value = await getNoticeStats(from.toISOString(), now.toISOString());
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '统计加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('统计加载失败'), 'danger');
   } finally {
     statsLoading.value = false;
   }
@@ -1970,7 +1973,7 @@ async function openReceipt(batchId: number): Promise<void> {
     receipt.total = res.total;
     receipt.readCount = res.readCount;
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '回执加载失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('回执加载失败'), 'danger');
   } finally {
     receipt.loading = false;
   }
@@ -1987,9 +1990,9 @@ async function reloadRecordViews(): Promise<void> {
 
 async function doSendDraftBatch(batch: NoticeBatchRow): Promise<void> {
   const ok = await confirm.ask({
-    title: '立即发送草稿',
+    title: t('立即发送草稿'),
     message: `确认现在发出批次 ${batch.id}（${eventLabel(batch.eventCode)}）？发出后会立即开始投递。`,
-    confirmText: '立即发送',
+    confirmText: t('立即发送'),
     danger: true
   });
   if (!ok) return;
@@ -1998,7 +2001,7 @@ async function doSendDraftBatch(batch: NoticeBatchRow): Promise<void> {
     toast.push(`批次 ${batch.id} 已开始发送`);
     await reloadRecordViews();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '发送失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('发送失败'), 'danger');
   }
 }
 
@@ -2036,9 +2039,9 @@ async function continueDraft(batch: NoticeBatchRow): Promise<void> {
 async function startNewNotice(): Promise<void> {
   if (draftBatchId.value) {
     const ok = await confirm.ask({
-      title: '离开草稿编辑',
+      title: t('离开草稿编辑'),
       message: `批次 #${draftBatchId.value} 尚未保存的修改会丢失，已保存的原草稿不受影响。`,
-      confirmText: '离开编辑'
+      confirmText: t('离开编辑')
     });
     if (!ok) return;
   }
@@ -2085,28 +2088,28 @@ function setSendStep(step: number): void {
 
 async function doRetryBatch(batch: NoticeBatchRow): Promise<void> {
   const ok = await confirm.ask({
-    title: '重发失败投递',
+    title: t('重发失败投递'),
     message: `确认只重发批次 ${batch.id} 中失败的接收人？已经成功的不会重复收到。`,
-    confirmText: '重发',
+    confirmText: t('重发'),
     danger: true
   });
   if (!ok) return;
   try {
     const { batch: updated } = await retryNoticeBatch(batch.id);
-    toast.push(updated?.retried ? `已重发 ${updated.retried} 条` : '该批次没有可重发的失败投递');
+    toast.push(updated?.retried ? `已重发 ${updated.retried} 条` : t('该批次没有可重发的失败投递'));
     await reloadRecordViews();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '重发失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('重发失败'), 'danger');
   }
 }
 
 async function doRecallBatch(batch: NoticeBatchRow): Promise<void> {
   const ok = await confirm.ask({
-    title: '撤回批次',
+    title: t('撤回批次'),
     message:
       `确认撤回批次 ${batch.id}？尚未查看的站内消息会被收起；草稿 / 定时 / 待审批的批次会被直接取消。\n` +
       '注意：邮件、飞书、Webhook 一旦发出无法撤回，收件人仍能在邮箱或第三方系统里看到。',
-    confirmText: '撤回',
+    confirmText: t('撤回'),
     danger: true
   });
   if (!ok) return;
@@ -2115,7 +2118,7 @@ async function doRecallBatch(batch: NoticeBatchRow): Promise<void> {
     toast.push(`批次 ${batch.id} 已撤回`);
     await reloadRecordViews();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '撤回失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('撤回失败'), 'danger');
   }
 }
 
@@ -2181,13 +2184,13 @@ function buildSendConfig(): { config: NoticeSendConfig; event: NoticeEvent; useA
 function describeSend(event: NoticeEvent): string {
   const templateText = sendTemplateChosen.value
     ? `指定模板「${sendTemplateChosen.value.name}」（#${sendTemplateChosen.value.id} · ${sendTemplateChosen.value.language || 'zh-CN'}）`
-    : '按事件路由自动匹配模板';
+    : t('按事件路由自动匹配模板');
   return (
     `事件：${event.label}（${event.code}）；接收人：${recipientSummary.value}；` +
     `渠道：${sendChannelText.value}；内容：${templateText}；图片：${sendImages.value.length} 张；` +
     `卡片按钮：${validCardActions().length} 个；` +
     `送达策略：${NOTICE_TIER_LABELS[event.tier || 'normal']}` +
-    (sendForceAllowed.value && sendForcePopup.value && event.tier !== 'popup' ? ' + 强制弹窗' : '')
+    (sendForceAllowed.value && sendForcePopup.value && event.tier !== 'popup' ? t(' + 强制弹窗') : '')
   );
 }
 
@@ -2199,9 +2202,9 @@ async function submitSend(): Promise<void> {
    */
   if (isHighImpactNotice.value) {
     const ok = await confirm.ask({
-      title: '不能直接发送',
-      message: '全员发送与强制弹窗必须先保存为草稿并通过审批，不能直接发送。是否提交审批？',
-      confirmText: '提交审批'
+      title: t('不能直接发送'),
+      message: t('全员发送与强制弹窗必须先保存为草稿并通过审批，不能直接发送。是否提交审批？'),
+      confirmText: t('提交审批')
     });
     if (!ok) return;
     return submitDraft(true);
@@ -2210,9 +2213,9 @@ async function submitSend(): Promise<void> {
   if (!prepared) return;
   const { config, event, useAllUsers } = prepared;
   const ok = await confirm.ask({
-    title: '确认发送通知',
+    title: t('确认发送通知'),
     message: `${describeSend(event)}。发送后不可撤回，请核对后再继续。`,
-    confirmText: '确认发送',
+    confirmText: t('确认发送'),
     danger: useAllUsers || (sendForceAllowed.value && sendForcePopup.value)
   });
   if (!ok) return;
@@ -2228,7 +2231,7 @@ async function submitSend(): Promise<void> {
     toast.push(text, summary.error ? 'danger' : 'ok');
     await reloadRecordViews();
   } catch (err) {
-    const text = err instanceof Error ? err.message : '发送失败';
+    const text = err instanceof Error ? err.message : t('发送失败');
     lastSendResult.value = { tone: 'danger', text };
     toast.push(text, 'danger');
   } finally {
@@ -2243,11 +2246,11 @@ async function submitDraft(forceApproval = false): Promise<void> {
   const { config, event } = prepared;
   const editingId = draftBatchId.value;
   const ok = await confirm.ask({
-    title: editingId ? '保存草稿修改' : forceApproval ? '提交审批' : '确认保存草稿',
+    title: editingId ? t('保存草稿修改') : forceApproval ? t('提交审批') : t('确认保存草稿'),
     message: forceApproval
       ? `${describeSend(event)}。此类通知不能直接发送；保存后不会立即发送，会进入审批待办。`
       : `${describeSend(event)}。保存后不会发送，可回到草稿箱继续处理。`,
-    confirmText: forceApproval ? '提交审批' : editingId ? '保存修改' : '确认保存'
+    confirmText: forceApproval ? t('提交审批') : editingId ? t('保存修改') : t('确认保存')
   });
   if (!ok) return;
 
@@ -2266,7 +2269,7 @@ async function submitDraft(forceApproval = false): Promise<void> {
     if (batch.status === 'pending_approval' && canApprove.value) void router.push({ name: 'system-notice-approvals' });
     else tab.value = 'management';
   } catch (err) {
-    const text = err instanceof Error ? err.message : '保存草稿失败';
+    const text = err instanceof Error ? err.message : t('保存草稿失败');
     lastSendResult.value = { tone: 'danger', text };
     toast.push(text, 'danger');
   } finally {
@@ -2275,20 +2278,20 @@ async function submitDraft(forceApproval = false): Promise<void> {
 }
 
 const REPEAT_LABELS: Record<NoticeRepeatType, string> = {
-  once: '一次性',
-  daily: '每天',
-  weekly: '每周',
-  interval: '每隔'
+  once: t('一次性'),
+  daily: t('每天'),
+  weekly: t('每周'),
+  interval: t('每隔')
 };
 
 /** 定时任务表格列数（与模板 colgroup 一致；空态跨列用动态绑定，沿用发送任务表的写法） */
 const SCHEDULE_COLUMNS = 7;
 
 const SCHEDULE_STATUS_META: Record<NoticeScheduleStatus, { label: string; tag: string }> = {
-  active: { label: '进行中', tag: 'tag--ok' },
-  pending_approval: { label: '待审批', tag: 'tag--info' },
-  paused: { label: '已暂停', tag: 'tag--warn' },
-  ended: { label: '已结束', tag: 'tag--off' }
+  active: { label: t('进行中'), tag: 'tag--ok' },
+  pending_approval: { label: t('待审批'), tag: 'tag--info' },
+  paused: { label: t('已暂停'), tag: 'tag--warn' },
+  ended: { label: t('已结束'), tag: 'tag--off' }
 };
 
 function scheduleStatusMeta(status: NoticeScheduleStatus): { label: string; tag: string } {
@@ -2299,7 +2302,7 @@ function scheduleStatusMeta(status: NoticeScheduleStatus): { label: string; tag:
 function scheduleRuleText(schedule: NoticeSchedule): string {
   const rule = schedule.repeatRule || {};
   if (schedule.repeatType === 'once') {
-    return schedule.nextRunAt ? formatTime(schedule.nextRunAt) : '指定时间';
+    return schedule.nextRunAt ? formatTime(schedule.nextRunAt) : t('指定时间');
   }
   if (schedule.repeatType === 'daily') {
     return `每天 ${(rule.times || []).join('、') || '09:00'}`;
@@ -2361,7 +2364,7 @@ async function submitSchedule(): Promise<void> {
   const name = scheduleName.value.trim() || `${REPEAT_LABELS[repeatType]} · ${event?.label || config.eventCode}`;
   const ruleText =
     repeatType === 'once'
-      ? scheduledAt ? formatTime(scheduledAt) : '指定时间'
+      ? scheduledAt ? formatTime(scheduledAt) : t('指定时间')
       : repeatType === 'daily'
         ? `每天 ${scheduleTime.value || '09:00'}`
         : repeatType === 'weekly'
@@ -2369,9 +2372,9 @@ async function submitSchedule(): Promise<void> {
           : `每 ${scheduleEveryMinutes.value || 60} 分钟`;
 
   const ok = await confirm.ask({
-    title: '确认创建定时任务',
-    message: `${describeSend(event)}。${ruleText}${scheduleMaxRuns.value ? `，最多执行 ${scheduleMaxRuns.value} 次` : ''}${scheduleEndAt.value ? `，${formatTime(new Date(scheduleEndAt.value).toISOString())} 后结束` : ''}。${requiresApproval.value ? '该计划会先进入审批待办，通过后后续周期自动执行。' : '创建后按规则自动执行。'}`,
-    confirmText: '创建任务',
+    title: t('确认创建定时任务'),
+    message: `${describeSend(event)}。${ruleText}${scheduleMaxRuns.value ? `，最多执行 ${scheduleMaxRuns.value} 次` : ''}${scheduleEndAt.value ? `，${formatTime(new Date(scheduleEndAt.value).toISOString())} 后结束` : ''}。${requiresApproval.value ? t('该计划会先进入审批待办，通过后后续周期自动执行。') : t('创建后按规则自动执行。')}`,
+    confirmText: t('创建任务'),
     danger: useAllUsers || (sendForceAllowed.value && sendForcePopup.value)
   });
   if (!ok) return;
@@ -2394,7 +2397,7 @@ async function submitSchedule(): Promise<void> {
     managementView.value = 'schedules';
     await Promise.all([loadSchedules(), loadBatches()]);
   } catch (err) {
-    const text = err instanceof Error ? err.message : '创建定时任务失败';
+    const text = err instanceof Error ? err.message : t('创建定时任务失败');
     lastSendResult.value = { tone: 'danger', text };
     toast.push(text, 'danger');
   } finally {
@@ -2464,7 +2467,7 @@ async function saveConfig(): Promise<void> {
     await saveNoticeChannelConfig(activeChannel.value, { ...configForm });
     toast.push('配置已保存');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败');
+    toast.push(err instanceof Error ? err.message : t('保存失败'));
   } finally {
     savingConfig.value = false;
   }
@@ -2482,7 +2485,7 @@ async function sendTest(): Promise<void> {
     await testNoticeEmail(email);
     toast.push('测试邮件已发出，请查收');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '发送失败');
+    toast.push(err instanceof Error ? err.message : t('发送失败'));
   } finally {
     testing.value = false;
   }
@@ -2515,7 +2518,7 @@ function fillRouteEventFields(event?: NoticeEvent | null, category?: string): vo
   Object.assign(routeForm, {
     code: event?.code || '',
     label: event?.label || '',
-    category: event?.category || category || eventCategories.value[0] || '其他',
+    category: event?.category || category || eventCategories.value[0] || t('其他'),
     trigger: event?.trigger || 'manual',
     tier: event?.tier || 'normal',
     sortOrder: Number(event?.sortOrder || 0),
@@ -2629,9 +2632,9 @@ async function saveRouteDialog(): Promise<void> {
   }
   if (routeBuiltinCodeChanged.value) {
     const ok = await confirm.ask({
-      title: '确认修改内置事件码',
+      title: t('确认修改内置事件码'),
       message:
-        '内置事件码绑定在业务代码里，改码后业务触发将不再命中此事件（路由与个人偏好会跟着迁移，历史投递日志保持原码）。确定继续吗？'
+        t('内置事件码绑定在业务代码里，改码后业务触发将不再命中此事件（路由与个人偏好会跟着迁移，历史投递日志保持原码）。确定继续吗？')
     });
     if (!ok) return;
   }
@@ -2686,7 +2689,7 @@ async function saveRouteDialog(): Promise<void> {
     label: routeForm.label.trim(),
     description: routeForm.eventDescription || '',
     trigger: routeForm.trigger,
-    category: (routeForm.category || '其他').trim(),
+    category: (routeForm.category || t('其他')).trim(),
     tier: routeForm.tier,
     // 默认渠道设置项已从 UI 移除（路由优先，管理员不必再配兜底）；
     // 但仍随原值提交：后端靠它兜底「锁定事件无路由时的投递渠道」并生成个人偏好只读说明，
@@ -2706,7 +2709,7 @@ async function saveRouteDialog(): Promise<void> {
       code: saved.code,
       label: saved.label,
       description: saved.description || '',
-      category: saved.category || '其他',
+      category: saved.category || t('其他'),
       trigger: saved.trigger,
       tier: saved.tier,
       defaultChannels: saved.defaultChannels || [],
@@ -2731,9 +2734,9 @@ async function saveRouteDialog(): Promise<void> {
     }
     markEventDirty(code);
     routeDialogOpen.value = false;
-    toast.push(previousCode ? '事件已更新，路由请点「保存更改」写入' : '事件已创建，路由请点「保存更改」写入');
+    toast.push(previousCode ? t('事件已更新，路由请点「保存更改」写入') : t('事件已创建，路由请点「保存更改」写入'));
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败', 'danger');
+    toast.push(err instanceof Error ? err.message : t('保存失败'), 'danger');
   } finally {
     savingRouteDialog.value = false;
   }
@@ -2771,7 +2774,7 @@ async function saveEvents(): Promise<void> {
     dirtyEvents.value = new Set(dirtyEvents.value);
     toast.push('订阅已保存');
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败');
+    toast.push(err instanceof Error ? err.message : t('保存失败'));
   } finally {
     savingEvents.value = false;
   }
@@ -2847,7 +2850,7 @@ function exportLogsCsv(): void {
         log.channelLabel,
         log.target || '',
         log.batchId ? String(log.batchId) : '',
-        log.status === 'sent' ? '成功' : '失败',
+        log.status === 'sent' ? t('成功') : t('失败'),
         log.error || ''
       ]
         .map(quote)
@@ -2941,7 +2944,7 @@ onMounted(async () => {
     }
     if (canApprove.value) void loadApprovalCount();
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '通知配置加载失败');
+    toast.push(err instanceof Error ? err.message : t('通知配置加载失败'));
   }
 });
 </script>
@@ -2955,15 +2958,15 @@ onMounted(async () => {
       </div>
       <div class="notice-head-actions">
         <button v-if="canApprove" class="btn" type="button" @click="openApprovals">
-          <ClipboardCheck :size="15" /> 审批待办 <span v-if="approvalCount" class="notice-nav-count">{{ approvalCount }}</span>
+          <ClipboardCheck :size="15" /> {{ t('审批待办') }} <span v-if="approvalCount" class="notice-nav-count">{{ approvalCount }}</span>
         </button>
         <button v-if="canSend && tab === 'management'" class="btn btn--primary" type="button" @click="startNewNotice">
-          <Plus :size="15" /> 新建通知
+          <Plus :size="15" /> {{ t('新建通知') }}
         </button>
       </div>
     </div>
 
-    <div class="notice-task-nav" role="tablist" aria-label="通知中心任务">
+    <div class="notice-task-nav" role="tablist" :aria-label="t('通知中心任务')">
         <button
           v-for="item in tabs"
           :key="item.key"
@@ -2976,7 +2979,7 @@ onMounted(async () => {
         </button>
         <span class="notice-task-nav__spacer"></span>
         <button class="btn btn--sm" type="button" :disabled="refreshing" @click="refreshCurrent">
-          <RefreshCw :size="15" :class="{ 'is-spinning': refreshing }" /> 刷新
+          <RefreshCw :size="15" :class="{ 'is-spinning': refreshing }" /> {{ t('刷新') }}
         </button>
     </div>
 
@@ -2984,54 +2987,54 @@ onMounted(async () => {
     <section v-if="tab === 'overview'" class="notice-overview">
       <div class="notice-overview__welcome">
         <div>
-          <span class="notice-overview__eyebrow"><Activity :size="14" /> 通知运营概览</span>
-          <h3>把通知送到正确的人手中</h3>
+          <span class="notice-overview__eyebrow"><Activity :size="14" /> {{ t('通知运营概览') }}</span>
+          <h3>{{ t('把通知送到正确的人手中') }}</h3>
         </div>
-        <button v-if="canSend" class="btn btn--primary" type="button" @click="startNewNotice"><Plus :size="16" /> 发通知</button>
+        <button v-if="canSend" class="btn btn--primary" type="button" @click="startNewNotice"><Plus :size="16" /> {{ t('发通知') }}</button>
       </div>
 
       <div class="notice-overview__metrics">
         <button v-if="canApprove" class="notice-metric notice-metric--approval" type="button" @click="openApprovals">
-          <span class="notice-metric__label">待审批</span><strong>{{ approvalCount }}</strong><span>进入审批工作台 <ArrowRight :size="14" /></span>
+          <span class="notice-metric__label">{{ t('待审批') }}</span><strong>{{ approvalCount }}</strong><span>{{ t('进入审批工作台') }} <ArrowRight :size="14" /></span>
         </button>
         <button v-if="canConfigRead" class="notice-metric notice-metric--failed" type="button" @click="tab = 'management'; logStatus = 'failed'; resetLogPage()">
-          <span class="notice-metric__label">近期发送失败</span><strong>{{ stats?.failed ?? '—' }}</strong><span>查看投递明细 <ArrowRight :size="14" /></span>
+          <span class="notice-metric__label">{{ t('近期发送失败') }}</span><strong>{{ stats?.failed ?? '—' }}</strong><span>{{ t('查看投递明细') }} <ArrowRight :size="14" /></span>
         </button>
         <button v-if="canSend || canConfigRead" class="notice-metric" type="button" @click="tab = 'management'">
-          <span class="notice-metric__label">发送批次</span><strong>{{ batchTotal }}</strong><span>管理全部状态 <ArrowRight :size="14" /></span>
+          <span class="notice-metric__label">{{ t('发送批次') }}</span><strong>{{ batchTotal }}</strong><span>{{ t('管理全部状态') }} <ArrowRight :size="14" /></span>
         </button>
         <button v-if="canConfigRead || canConfigUpdate || canSend" class="notice-metric" type="button" :disabled="!canManageConfig" @click="tab = 'settings'; settingsSubTab = 'channels'">
-          <span class="notice-metric__label">渠道接入</span><strong>{{ channels.filter(channel => channel.implemented).length }} / {{ channels.length }}</strong><span>查看渠道配置 <ArrowRight :size="14" /></span>
+          <span class="notice-metric__label">{{ t('渠道接入') }}</span><strong>{{ channels.filter(channel => channel.implemented).length }} / {{ channels.length }}</strong><span>{{ t('查看渠道配置') }} <ArrowRight :size="14" /></span>
         </button>
       </div>
 
       <div class="notice-overview__grid">
         <section class="notice-overview__panel">
-          <header><div><h3>近期批次</h3><p>查看最近的发送任务及当前状态</p></div><button class="linkbtn" @click="tab = 'management'">全部发送管理 <ArrowRight :size="14" /></button></header>
-          <div v-if="batchesLoading && !batches.length" class="notice-overview__empty">正在加载近期批次…</div>
-          <div v-else-if="!batches.length" class="notice-overview__empty"><FileText :size="20" /><span>还没有发送任务</span><button v-if="canSend" class="linkbtn" @click="startNewNotice">创建第一条通知</button></div>
+          <header><div><h3>{{ t('近期批次') }}</h3><p>{{ t('查看最近的发送任务及当前状态') }}</p></div><button class="linkbtn" @click="tab = 'management'">{{ t('全部发送管理') }} <ArrowRight :size="14" /></button></header>
+          <div v-if="batchesLoading && !batches.length" class="notice-overview__empty">{{ t('正在加载近期批次…') }}</div>
+          <div v-else-if="!batches.length" class="notice-overview__empty"><FileText :size="20" /><span>{{ t('还没有发送任务') }}</span><button v-if="canSend" class="linkbtn" @click="startNewNotice">{{ t('创建第一条通知') }}</button></div>
           <div v-else class="notice-overview__batch-list">
             <button v-for="batch in batches.slice(0, 5)" :key="batch.id" class="notice-overview__batch" @click="tab = 'management'">
-              <span class="notice-overview__batch-icon"><Bell :size="16" /></span><span class="notice-overview__batch-title"><strong>{{ eventLabel(batch.eventCode) }}</strong><small>批次 #{{ batch.id }} · {{ formatTime(batch.createdAt || '') }}</small></span>
+              <span class="notice-overview__batch-icon"><Bell :size="16" /></span><span class="notice-overview__batch-title"><strong>{{ eventLabel(batch.eventCode) }}</strong><small>{{ t('批次 #') }}{{ batch.id }} · {{ formatTime(batch.createdAt || '') }}</small></span>
               <span :class="['tag', batchStatusMeta(batch.status).tag]">{{ batchStatusMeta(batch.status).label }}</span><ArrowRight :size="15" />
             </button>
           </div>
         </section>
         <section class="notice-overview__panel notice-overview__quick">
-          <header><div><h3>常用入口</h3><p>按你的日常工作快速开始</p></div></header>
-          <button v-if="canSend" @click="startNewNotice"><span><Plus :size="16" /></span><strong>新建通知</strong><small>创建、预览并安排发送</small><ArrowRight :size="15" /></button>
-          <button v-if="canSend || canConfigRead" @click="tab = 'management'"><span><Send :size="16" /></span><strong>草稿与发送管理</strong><small>继续草稿、查看定时和发送结果</small><ArrowRight :size="15" /></button>
-          <button v-if="canApprove" @click="openApprovals"><span><ClipboardCheck :size="16" /></span><strong>审批待办</strong><small>{{ approvalCount }} 条通知等待处理</small><ArrowRight :size="15" /></button>
-          <button v-if="canTemplateRead || canTemplateWrite || canSend" @click="tab = 'templates'"><span><FileText :size="16" /></span><strong>管理模板</strong><small>维护正文、版本和审批状态</small><ArrowRight :size="15" /></button>
-          <button v-if="canManageConfig" @click="tab = 'settings'"><span><Settings :size="16" /></span><strong>通知设置</strong><small>渠道、路由和频率规则</small><ArrowRight :size="15" /></button>
+          <header><div><h3>{{ t('常用入口') }}</h3><p>{{ t('按你的日常工作快速开始') }}</p></div></header>
+          <button v-if="canSend" @click="startNewNotice"><span><Plus :size="16" /></span><strong>{{ t('新建通知') }}</strong><small>{{ t('创建、预览并安排发送') }}</small><ArrowRight :size="15" /></button>
+          <button v-if="canSend || canConfigRead" @click="tab = 'management'"><span><Send :size="16" /></span><strong>{{ t('草稿与发送管理') }}</strong><small>{{ t('继续草稿、查看定时和发送结果') }}</small><ArrowRight :size="15" /></button>
+          <button v-if="canApprove" @click="openApprovals"><span><ClipboardCheck :size="16" /></span><strong>{{ t('审批待办') }}</strong><small>{{ approvalCount }}{{ t('条通知等待处理') }}</small><ArrowRight :size="15" /></button>
+          <button v-if="canTemplateRead || canTemplateWrite || canSend" @click="tab = 'templates'"><span><FileText :size="16" /></span><strong>{{ t('管理模板') }}</strong><small>{{ t('维护正文、版本和审批状态') }}</small><ArrowRight :size="15" /></button>
+          <button v-if="canManageConfig" @click="tab = 'settings'"><span><Settings :size="16" /></span><strong>{{ t('通知设置') }}</strong><small>{{ t('渠道、路由和频率规则') }}</small><ArrowRight :size="15" /></button>
         </section>
       </div>
     </section>
 
-    <nav v-if="tab === 'settings'" class="subtabbar notice-settings-nav" aria-label="通知设置分类">
-      <button :class="{ 'is-on': settingsSubTab === 'channels' }" @click="settingsSubTab = 'channels'">渠道配置</button>
-      <button :class="{ 'is-on': settingsSubTab === 'routes' }" @click="settingsSubTab = 'routes'">事件路由</button>
-      <button :class="{ 'is-on': settingsSubTab === 'governance' }" @click="settingsSubTab = 'governance'">人群与频率</button>
+    <nav v-if="tab === 'settings'" class="subtabbar notice-settings-nav" :aria-label="t('通知设置分类')">
+      <button :class="{ 'is-on': settingsSubTab === 'channels' }" @click="settingsSubTab = 'channels'">{{ t('渠道配置') }}</button>
+      <button :class="{ 'is-on': settingsSubTab === 'routes' }" @click="settingsSubTab = 'routes'">{{ t('事件路由') }}</button>
+      <button :class="{ 'is-on': settingsSubTab === 'governance' }" @click="settingsSubTab = 'governance'">{{ t('人群与频率') }}</button>
     </nav>
 
     <!-- 设置：渠道 -->
@@ -3042,11 +3045,11 @@ onMounted(async () => {
     <!-- 事件订阅 -->
     <section v-if="tab === 'settings' && settingsSubTab === 'routes' && canManageConfig" class="panel">
       <header class="panel__head">
-        <span class="panel__title">事件默认订阅</span>
+        <span class="panel__title">{{ t('事件默认订阅') }}</span>
 
         <div class="filterbar__actions">
           <button v-if="canConfigUpdate" class="btn btn--primary btn--sm" type="button" @click="addEvent()">
-            <Plus :size="14" aria-hidden="true" /> 增加事件
+            <Plus :size="14" aria-hidden="true" /> {{ t('增加事件') }}
           </button>
           <button
             v-if="canConfigUpdate"
@@ -3055,7 +3058,7 @@ onMounted(async () => {
             :disabled="!hasDirtyEvents || savingEvents"
             @click="saveEvents"
           >
-            保存更改
+            {{ t('保存更改') }}
           </button>
         </div>
       </header>
@@ -3077,17 +3080,17 @@ onMounted(async () => {
           </colgroup>
           <thead>
             <tr>
-              <th>事件</th>
-              <th>编码</th>
-              <th>等级</th>
-              <th>说明</th>
-              <th>渠道</th>
-              <th>语言</th>
-              <th>模板</th>
-              <th>状态</th>
-              <th>执行方式</th>
-              <th>优先级</th>
-              <th class="col-actions">操作</th>
+              <th>{{ t('事件') }}</th>
+              <th>{{ t('编码') }}</th>
+              <th>{{ t('等级') }}</th>
+              <th>{{ t('说明') }}</th>
+              <th>{{ t('渠道') }}</th>
+              <th>{{ t('语言') }}</th>
+              <th>{{ t('模板') }}</th>
+              <th>{{ t('状态') }}</th>
+              <th>{{ t('执行方式') }}</th>
+              <th>{{ t('优先级') }}</th>
+              <th class="col-actions">{{ t('操作') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -3099,7 +3102,7 @@ onMounted(async () => {
                   <ChevronRight v-else :size="14" aria-hidden="true" />
                   {{ group.category }}
                   <span class="notice-category__count">{{ group.events.length }}</span>
-                  <span class="notice-category__hint">{{ group.collapsed ? '展开' : '收起' }}</span>
+                  <span class="notice-category__hint">{{ group.collapsed ? t('展开') : t('收起') }}</span>
                 </td>
               </tr>
               <template v-if="!group.collapsed">
@@ -3120,9 +3123,9 @@ onMounted(async () => {
                     </td>
                     <td
                       class="notice-route-desc"
-                      :title="route.description ? `路由备注：${route.description}` : `事件说明：${event.description || '无'}`"
+                      :title="route.description ? `路由备注：${route.description}` : `事件说明：${event.description || t('无')}`"
                     >
-                      <span v-if="route.description" class="notice-route-remark">备注：</span>{{ route.description || event.description || '—' }}
+                      <span v-if="route.description" class="notice-route-remark">{{ t('备注：') }}</span>{{ route.description || event.description || '—' }}
                     </td>
                     <td>
                       <span class="notice-route-channels">
@@ -3148,26 +3151,26 @@ onMounted(async () => {
                     </td>
                     <td>
                       <span v-if="route.templateId && routeTemplates.find(item => item.id === route.templateId)" class="notice-route-template">{{ routeTemplates.find(item => item.id === route.templateId)?.name }}</span>
-                      <span v-else class="notice-route-fallback">按内容兜底</span>
+                      <span v-else class="notice-route-fallback">{{ t('按内容兜底') }}</span>
                     </td>
                     <td>
-                      <span :class="['tag', route.enabled !== false ? 'tag--ok' : 'tag--off']">{{ route.enabled !== false ? '启用' : '停用' }}</span>
+                      <span :class="['tag', route.enabled !== false ? 'tag--ok' : 'tag--off']">{{ route.enabled !== false ? t('启用') : t('停用') }}</span>
                     </td>
                     <td>
-                      <span :class="['tag', route.autoExecute !== false ? 'tag--info' : 'tag--off']">{{ route.autoExecute !== false ? '自动' : '手动' }}</span>
+                      <span :class="['tag', route.autoExecute !== false ? 'tag--info' : 'tag--off']">{{ route.autoExecute !== false ? t('自动') : t('手动') }}</span>
                     </td>
                     <td class="notice-route-priority">{{ route.priority || 0 }}</td>
                     <td class="col-actions notice-route-ops">
-                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm btn--icon" type="button" title="添加路由" aria-label="添加路由" @click="addRoute(event)">
+                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm btn--icon" type="button" :title="t('添加路由')" :aria-label="t('添加路由')" @click="addRoute(event)">
                         <Plus :size="14" />
                       </button>
-                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm" type="button" @click="editRoute(event, route, index)"><Pencil :size="13" /> 编辑</button>
+                      <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm" type="button" @click="editRoute(event, route, index)"><Pencil :size="13" /> {{ t('编辑') }}</button>
                       <button
                         v-if="canConfigUpdate"
                         class="btn btn--ghost btn--sm btn--icon"
                         type="button"
-                        title="删除路由"
-                        aria-label="删除路由"
+                        :title="t('删除路由')"
+                        :aria-label="t('删除路由')"
                         @click="removeRoute(event, index)"
                       >
                         <Trash2 :size="14" />
@@ -3187,13 +3190,13 @@ onMounted(async () => {
                     <td class="notice-route-desc" :title="event.description">{{ event.description || '—' }}</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-empty-cell">—</td>
-                    <td class="notice-route-fallback">按内容兜底</td>
+                    <td class="notice-route-fallback">{{ t('按内容兜底') }}</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-empty-cell">—</td>
                     <td class="notice-route-priority">—</td>
                     <td class="col-actions notice-route-ops">
                       <button v-if="canConfigUpdate" class="btn btn--ghost btn--sm" type="button" @click="addRoute(event)">
-                        <Plus :size="13" aria-hidden="true" /> 添加路由
+                        <Plus :size="13" aria-hidden="true" /> {{ t('添加路由') }}
                       </button>
                     </td>
                   </tr>
@@ -6530,7 +6533,7 @@ onMounted(async () => {
 .notice-send-stepper button:not(:disabled) { cursor: pointer; }
 .notice-send-stepper button.is-active, .notice-send-stepper button.is-done { color: var(--mauth-primary); font-weight: 650; }
 .notice-send-stepper button > span { position: relative; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; flex: 0 0 auto; border: 1px solid var(--mauth-border); border-radius: 50%; background: var(--mauth-surface); color: var(--mauth-text-soft); font-size: 10px; }
-.notice-send-stepper button.is-active > span { border-color: var(--mauth-primary); background: var(--mauth-primary); color: white; }
+.notice-send-stepper button.is-active > span { border-color: var(--mauth-primary); background: var(--mauth-primary); color: var(--mauth-on-primary, var(--mauth-surface)); }
 .notice-send-stepper button.is-done > span { border-color: color-mix(in srgb, var(--mauth-primary) 25%, var(--mauth-border)); background: var(--mauth-primary-soft); color: var(--mauth-primary); }
 .send-template-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 7px; }
 .send-template-heading .field__label { margin: 0; }
@@ -6541,7 +6544,7 @@ onMounted(async () => {
 .send-template-search { position: relative; display: flex; align-items: center; }
 .send-template-search > svg { position: absolute; left: 10px; color: var(--mauth-text-soft); pointer-events: none; }
 .send-template-search .input { width: 100%; height: 34px; padding-left: 32px; font-size: 12px; }
-.notice-approval-hint { display: flex; align-items: center; gap: 9px; min-height: 40px; margin: 0 18px 6px; padding: 7px 11px; border: 1px solid color-mix(in srgb, #d6a13a 45%, var(--mauth-border)); border-radius: var(--mauth-radius-sm); background: color-mix(in srgb, #fff4d6 45%, var(--mauth-surface)); color: #86600d; }
+.notice-approval-hint { display: flex; align-items: center; gap: 9px; min-height: 40px; margin: 0 18px 6px; padding: 7px 11px; border: 1px solid color-mix(in srgb, var(--mauth-warning) 38%, var(--mauth-border)); border-radius: var(--mauth-radius-sm); background: color-mix(in srgb, var(--mauth-warning) 10%, var(--mauth-surface)); color: var(--mauth-warning); }
 .notice-approval-hint > svg { flex: 0 0 auto; }
 .notice-approval-hint > div { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; }
 .notice-approval-hint strong { font-size: 11px; white-space: nowrap; }
@@ -6705,17 +6708,18 @@ onMounted(async () => {
 
 .mg-switcher {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   padding: 7px 9px;
-  border: 1px solid color-mix(in srgb, #fff 58%, var(--mauth-border));
+  border: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 14%, var(--mauth-border));
   border-radius: 16px;
   background:
-    radial-gradient(130% 180% at 2% 0%, color-mix(in srgb, #fff 62%, transparent), transparent 58%),
+    radial-gradient(130% 180% at 2% 0%, color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent), transparent 58%),
     linear-gradient(115deg, color-mix(in srgb, var(--mauth-primary) 8%, transparent), transparent 46%),
     color-mix(in srgb, var(--mauth-surface) 78%, transparent);
-  box-shadow: var(--e2), inset 0 1px 0 color-mix(in srgb, #fff 52%, transparent);
+  box-shadow: var(--e2), inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 16%, transparent);
   backdrop-filter: blur(18px) saturate(1.15);
   -webkit-backdrop-filter: blur(18px) saturate(1.15);
 }
@@ -6732,18 +6736,18 @@ onMounted(async () => {
   color: var(--mauth-primary); font-weight: 650;
   border-color: color-mix(in srgb, var(--mauth-primary) 22%, transparent);
   background: color-mix(in srgb, var(--mauth-primary) 10%, var(--mauth-surface));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 45%, transparent), var(--e1);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent), var(--e1);
 }
 .mg-switcher__tabs b { min-width: 18px; padding: 1px 5px; border-radius: 8px; background: color-mix(in srgb, var(--mauth-primary) 12%, transparent); font-size: 11px; }
 .mg-switcher__hint { padding-right: 8px; color: var(--mauth-text-faint); font-size: 11.5px; }
 
 .mg-panel {
-  border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border));
+  border: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 12%, var(--mauth-border));
   border-radius: 18px;
   background:
     radial-gradient(95% 75% at 100% 0%, color-mix(in srgb, var(--mauth-primary) 6%, transparent), transparent 68%),
     color-mix(in srgb, var(--mauth-surface) 84%, transparent);
-  box-shadow: var(--e2), inset 0 1px 0 color-mix(in srgb, #fff 48%, transparent);
+  box-shadow: var(--e2), inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent);
   backdrop-filter: blur(16px) saturate(1.12);
   -webkit-backdrop-filter: blur(16px) saturate(1.12);
   overflow: hidden;
@@ -6770,7 +6774,7 @@ onMounted(async () => {
 }
 .mg-progress { display: grid; gap: 5px; min-width: 90px; }
 .mg-progress__bar { display: block; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--mauth-border) 70%, transparent); overflow: hidden; }
-.mg-progress__bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--mauth-primary), color-mix(in srgb, var(--mauth-primary) 55%, #fff)); }
+.mg-progress__bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--mauth-primary), color-mix(in srgb, var(--mauth-primary) 65%, var(--mauth-plate-ink))); }
 .mg-progress__text { color: var(--mauth-text-soft); font-size: 10.5px; white-space: nowrap; }
 .mg-row-action {
   display: inline-flex; align-items: center; gap: 2px;
@@ -6794,9 +6798,9 @@ onMounted(async () => {
 .notice-log-warning svg { flex: none; margin-top: 2px; color: var(--mauth-warning, #996600); }
 .notice-log-warning strong { color: var(--mauth-text); font-weight: 600; }
 .mg-stats .notice-stat {
-  border: 1px solid color-mix(in srgb, #fff 52%, var(--mauth-border));
+  border: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 12%, var(--mauth-border));
   background: color-mix(in srgb, var(--mauth-surface) 76%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 42%, transparent), var(--e1);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent), var(--e1);
   backdrop-filter: blur(10px);
 }
 .mg-batch-chip, .notice-batch-chip { color: var(--mauth-primary); }
@@ -6810,23 +6814,23 @@ onMounted(async () => {
   background:
     radial-gradient(120% 55% at 100% 0%, color-mix(in srgb, var(--mauth-primary) 9%, transparent), transparent 62%),
     var(--mauth-modal-bg, var(--mauth-surface));
-  box-shadow: var(--e3), inset 0 1px 0 color-mix(in srgb, #fff 48%, transparent);
+  box-shadow: var(--e3), inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 16%, transparent);
 }
 .mg-batch-modal__sub { margin: 3px 0 0; color: var(--mauth-text-soft); font-size: 11.5px; }
 /* 定时任务详情：复用批次事实网格视觉 */
-.mg-batch-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }
+.mg-batch-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 12%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }
 .mg-batch-facts > div { display: grid; gap: 5px; min-width: 0; padding: 11px 13px; background: color-mix(in srgb, var(--mauth-surface) 88%, transparent); }
 .mg-batch-facts span { color: var(--mauth-text-faint); font-size: 10.5px; }
 .mg-batch-facts strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
 .mg-batch-section-title { margin: 14px 0 8px; color: var(--mauth-text-soft); font-size: 12px; font-weight: 600; }
 .mg-batch-modal__body { padding: 18px; }
 .mg-batch-modal__status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.mg-batch-modal__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, #fff 55%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }
+.mg-batch-modal__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 12%, var(--mauth-border)); border-radius: 13px; background: color-mix(in srgb, var(--mauth-border) 55%, transparent); }
 .mg-batch-modal__facts > div { display: grid; gap: 5px; min-width: 0; padding: 11px 13px; background: color-mix(in srgb, var(--mauth-surface) 88%, transparent); }
 .mg-batch-modal__facts span { color: var(--mauth-text-faint); font-size: 10.5px; }
 .mg-batch-modal__facts strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
-.mg-batch-modal__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.mg-batch-modal__summary > div { display: grid; gap: 4px; padding: 11px 10px; border: 1px solid color-mix(in srgb, #fff 50%, var(--mauth-border)); border-radius: 11px; background: color-mix(in srgb, var(--mauth-surface-2) 45%, transparent); text-align: center; }
+.mg-batch-modal__summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; }
+.mg-batch-modal__summary > div { display: grid; gap: 4px; padding: 11px 10px; border: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 10%, var(--mauth-border)); border-radius: 11px; background: color-mix(in srgb, var(--mauth-surface-2) 45%, transparent); text-align: center; }
 .mg-batch-modal__summary span { color: var(--mauth-text-soft); font-size: 10.5px; }
 .mg-batch-modal__summary strong { font-size: 18px; font-weight: 650; }
 .mg-batch-modal__summary .is-ok { color: #1f9254; }

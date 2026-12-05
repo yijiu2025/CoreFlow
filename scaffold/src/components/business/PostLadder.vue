@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 岗位阶梯（图谱舞台）
  *
@@ -34,7 +37,10 @@ export interface LadderPost {
   userCount: number;
 }
 
-const props = withDefaults(defineProps<{ posts: LadderPost[]; loading?: boolean }>(), { loading: false });
+const props = withDefaults(
+  defineProps<{ posts: LadderPost[]; loading?: boolean; compact?: boolean }>(),
+  { loading: false, compact: false }
+);
 const emit = defineEmits<{ (e: 'edit', post: LadderPost): void }>();
 
 const auth = useAuthStore();
@@ -220,12 +226,12 @@ const scene = computed<{ nodes: GraphNode[]; links: GraphLink[] }>(() => {
     sub: [u.email].filter(Boolean).join(' · '),
     interactive: true
   }));
-  if (more > 0) items.push({ id: 'more', label: `还有 ${more} 人`, sub: '在用户页查看全部', interactive: false });
+  if (more > 0) items.push({ id: 'more', label: `还有 ${more} 人`, sub: t('在用户页查看全部'), interactive: false });
   if (!items.length && !membersLoading.value) {
     items.push({
       id: 'empty',
-      label: canListUsers.value ? '暂无在岗人员' : `共 ${post.userCount} 人在岗`,
-      sub: canListUsers.value ? '可在用户管理中为用户指定岗位' : '无用户查询权限，仅显示人数',
+      label: canListUsers.value ? t('暂无在岗人员') : `共 ${post.userCount} 人在岗`,
+      sub: canListUsers.value ? t('可在用户管理中为用户指定岗位') : t('无用户查询权限，仅显示人数'),
       interactive: false
     });
   }
@@ -282,13 +288,14 @@ function onSelect(node: GraphNode): void {
 </script>
 
 <template>
-  <div class="ladder">
+  <div class="ladder" :class="{ 'is-compact': props.compact }">
     <RelationGraph
       v-model:size="size"
       class="ladder-stage"
-      :style="{ minWidth: `${levels.length * 112 + maxParallelOf * 100 + 72}px` }"
+      :compact="props.compact"
+      :style="props.compact ? undefined : { minWidth: `${levels.length * 112 + maxParallelOf * 100 + 72}px` }"
       variant="stage"
-      label="岗位能量阶梯"
+      :label="t('岗位能量阶梯')"
       :nodes="scene.nodes"
       :links="scene.links"
       :active-id="active ? `post:${active.id}` : null"
@@ -297,22 +304,26 @@ function onSelect(node: GraphNode): void {
       @back="activeId = null"
     >
       <template v-if="active" #tl>
-        <section class="ladder-card m-float" :class="`cat-${(steps.indexOf(active) % 5) + 1}`" aria-live="polite">
+        <section
+          class="ladder-card m-float"
+          :class="[`cat-${(steps.indexOf(active) % 5) + 1}`, { 'is-compact': props.compact }]"
+          aria-live="polite"
+        >
           <div class="ladder-card-head">
-            <span class="ladder-card-rank">第 {{ levelIndexOf(active) + 1 }} 级 · 共 {{ levels.length }} 级</span>
+            <span class="ladder-card-rank">{{ t('第') }}{{ levelIndexOf(active) + 1 }}{{ t('级 · 共') }}{{ levels.length }}{{ t('级') }}</span>
             <span :class="['tag', active.status === 1 ? 'tag--ok' : 'tag--off']">{{
-              active.status === 1 ? '启用' : '停用'
+              active.status === 1 ? t('启用') : t('停用')
             }}</span>
           </div>
           <h3>{{ active.postName }}</h3>
           <span class="ladder-card-rank">{{ active.postCode }}</span>
           <dl>
             <div>
-              <dt>在岗</dt>
-              <dd class="tnum">{{ active.userCount }}<small>人</small></dd>
+              <dt>{{ t('在岗') }}</dt>
+              <dd class="tnum">{{ active.userCount }}<small>{{ t('人') }}</small></dd>
             </div>
             <div>
-              <dt>排序</dt>
+              <dt>{{ t('排序') }}</dt>
               <dd class="tnum">{{ active.sort }}</dd>
             </div>
           </dl>
@@ -323,7 +334,7 @@ function onSelect(node: GraphNode): void {
               type="button"
               @click="emit('edit', active)"
             >
-              编辑岗位
+              {{ t('编辑岗位') }}
             </button>
           </div>
         </section>
