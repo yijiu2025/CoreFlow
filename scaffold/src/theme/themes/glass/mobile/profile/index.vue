@@ -17,12 +17,13 @@
  * @author yijiu2025
  * @since 2026-12-05
  */
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { Camera, Check, ChevronLeft, ChevronRight, MonitorSmartphone } from 'lucide-vue-next';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '@/stores/auth';
 import AvatarEditor from '@/components/business/AvatarEditor.vue';
+import AccountHelpSheet from '@/components/business/AccountHelpSheet.vue';
 import type { ProfileViewContext } from '@/theme/views/profile';
 
 const { t } = useI18n();
@@ -153,6 +154,17 @@ function goBack(): void {
 const avatarEditorOpen = ref(false);
 /** 「我的账号」里的设备管理入口：点开在本页展开设备列表（照参考图3） */
 const devicesOpen = ref(false);
+/** 账号帮助中心：半屏 sheet（照参考图） */
+const helpOpen = ref(false);
+function toggleDevices(): void {
+  devicesOpen.value = !devicesOpen.value;
+  // 展开区在页面下方，不滚过去用户会以为"点不动"
+  if (devicesOpen.value) {
+    void nextTick(() => {
+      document.querySelector('.pf-devices')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+}
 function onAvatarChanged(url: string): void {
   avatar.value = url;
   avatarBroken.value = false;
@@ -288,12 +300,12 @@ function onAvatarChanged(url: string): void {
           <b>{{ t('登录与安全') }}</b>
           <ChevronRight :size="16" />
         </router-link>
-        <router-link class="pf-account__row" to="/settings/help">
+        <button class="pf-account__row" type="button" @click="helpOpen = true">
           <b>{{ t('账号帮助中心') }}</b>
           <small>{{ t('找回账号密码') }}</small>
           <ChevronRight :size="16" />
-        </router-link>
-        <button class="pf-account__row" type="button" @click="devicesOpen = !devicesOpen">
+        </button>
+        <button class="pf-account__row" type="button" @click="toggleDevices">
           <b>{{ t('登录设备管理') }}</b>
           <small>{{ activeDevices.length }}</small>
           <ChevronRight :size="16" />
@@ -370,6 +382,7 @@ function onAvatarChanged(url: string): void {
       :nickname="nickname || ''"
       @changed="onAvatarChanged"
     />
+    <AccountHelpSheet v-model:open="helpOpen" />
   </div>
 </template>
 
