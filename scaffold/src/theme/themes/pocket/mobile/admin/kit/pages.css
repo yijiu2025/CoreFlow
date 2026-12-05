@@ -231,7 +231,7 @@
  *
  * 这一页的页签由 `UserProfileDrawer` 自带 scoped 样式覆盖。要压过它必须把特异性
  * 做到 0,5,0 以上 —— 所以这里带 `.drawer--page`，而不是只写 `.wx .wxbody .tab`。
- * 🔴 只修几何：图标与文字放进同一 grid，16px 行高锁死中心差；下划线形态保留。
+ * 🔴 只修几何：图标与文字放进同一 grid，14px 图标 + 文字上提 0.75px 对齐墨迹；下划线形态保留。
  */
 .wx[data-page='system-user-detail'] .drawer--page .tabbar {
   position: sticky;
@@ -273,9 +273,15 @@
 
 .wx[data-page='system-user-detail'] .drawer--page .tabbar .tab svg {
   display: block;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   flex: none;
+}
+
+/* 微信形态保留自身 grid，但中文墨迹同样偏下，按全局 tab__label 口径上提 */
+.wx[data-page='system-user-detail'] .drawer--page .tabbar .tab__label {
+  line-height: 1;
+  transform: translateY(-0.75px);
 }
 
 .wx[data-page='system-user-detail'] .drawer--page .tabbar .tab.is-on,

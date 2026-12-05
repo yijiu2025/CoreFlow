@@ -1099,7 +1099,7 @@ watch(
           @keydown="onTabKeydown($event, i)"
         >
           <component :is="item.icon" :size="14" aria-hidden="true" />
-          {{ item.label }}
+          <span class="tab__label">{{ item.label }}</span>
         </button>
       </div>
 
@@ -2377,28 +2377,35 @@ watch(
      pocket 主题用更高特异性的 .wx[data-page='system-user-detail'] .drawer--page .tabbar
      覆盖，保留微信下划线页签 */
 
-  /* 页签：5 个等宽分段，不再横滑（原来「记录」被裁在屏幕外，用户不知道还有第五页） */
+  /* 页签：内容宽度聚拢居中；每片胶囊贴合图标+文字，不拉伸铺满 */
   .tabbar {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 2px;
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 12px;
+    gap: 4px;
     padding: 3px;
     border: 1px solid var(--mauth-border);
     border-radius: var(--mauth-radius-md);
     background: var(--mauth-surface-2);
-    overflow: visible;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tabbar::-webkit-scrollbar {
+    display: none;
   }
 
   .tabbar .tab {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: max-content;
-    place-items: center;
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
     min-width: 0;
     height: 30px;
-    padding: 0 2px;
+    padding: 0 10px;
     gap: 4px;
-    line-height: 16px;
+    line-height: 1;
     border-color: transparent;
     border-radius: var(--mauth-radius-sm);
     background: transparent;
@@ -2408,12 +2415,17 @@ watch(
     box-shadow: none;
   }
 
-  /* SVG 与匿名文本格必须同高：grid 的两列各自居中，中心差由 16px 行高锁死 */
   .tabbar .tab :deep(svg) {
     display: block;
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
     flex: none;
+  }
+
+  /* 中文墨迹在 16px 行盒里天然偏下，rect 测不出；放大截图实测后上提 0.75px 与图标墨迹齐平 */
+  .tabbar .tab .tab__label {
+    line-height: 1;
+    transform: translateY(-0.75px);
   }
 
   /* 选中态：白底凸起 + 正文色字；选中由底色 + aria-selected 表达，不靠主色或加粗 */
