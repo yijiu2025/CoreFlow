@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 const { t: t } = useI18n();
 
@@ -56,6 +56,27 @@ const activeFilterCount = computed(() => {
   if (filterMode.value === 'dept' && query.deptId !== null) n++;
   return n;
 });
+
+/** 桌面筛选浮层：与手机抽屉共用 activeFilterCount，但用「点外部关闭」的下拉面板 */
+const filterPopoverOpen = ref(false);
+const filterPopoverRef = ref<HTMLElement | null>(null);
+
+/** 触发按钮与面板同在容器内，点按钮 / 面板不会误关，点页面别处才关 */
+function onDocClick(e: MouseEvent): void {
+  if (!filterPopoverOpen.value) return;
+  const el = filterPopoverRef.value;
+  if (el && e.target instanceof Node && !el.contains(e.target)) {
+    filterPopoverOpen.value = false;
+  }
+}
+onMounted(() => document.addEventListener('click', onDocClick));
+onBeforeUnmount(() => document.removeEventListener('click', onDocClick));
+
+/** 面板「完成」：下拉框的改动在关闭时统一查询，避开 v-model 与查询的时序竞争 */
+function finishFilter(): void {
+  search();
+  filterPopoverOpen.value = false;
+}
 
 /**
  * 在线状态列的相对时间：无有效会话时回落到最近登录时间。
@@ -240,27 +261,7 @@ function onlineText(row: UserRow): string {
 
     <!-- 桌面端原工具栏 -->
     <div v-if="device !== 'mobile'" class="toolbar">
-      <!-- 分段控件与角色页同一套样式（.tabbar/.tab）：外圈带边框 + 内层选中胶囊 -->
-      <div class="tabbar" role="tablist" :aria-label="t('筛选方式')">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="filterMode === 'all'"
-          :class="['tab', { 'is-on': filterMode === 'all' }]"
-          @click="switchFilterMode('all')"
-        >
-          {{ t('全部用户') }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="filterMode === 'dept'"
-          :class="['tab', { 'is-on': filterMode === 'dept' }]"
-          @click="switchFilterMode('dept')"
-        >
-          {{ t('按部门') }}
-        </button>
-      </div>
+      <!-- 筛选方式（全部用户 / 按部门）已收进「筛选」浮层 -->
       <!--
         一个框搜三样：账号 / 邮箱 / 设备码（后端 `keyword` 三选一命中）。
         设备码原本是第二个输入框 —— 但用户并不知道自己想找的是"人"还是"机器"，
@@ -273,56 +274,95 @@ function onlineText(row: UserRow): string {
         :title="t('账号、邮箱、设备码（含片段）任一项匹配；设备码会连同历史会话一起找')"
         @keyup.enter="search"
       />
-      <!--
-        子应用筛选：候选来自 userOptions().apps（后端按角色上的 app_id 去重并翻译成
-        中文名）。没有候选时整块不渲染 —— 一个只有"全部应用"的下拉没有信息量。
-      -->
-      <select v-if="options.apps?.length" v-model="query.appId" class="select" style="width: 150px">
-        <option :value="null">{{ t('全部应用') }}</option>
-        <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
-      </select>
-      <select v-model.number="query.status" class="select" style="width: 130px">
-        <option :value="null">{{ t('全部状态') }}</option>
-        <option :value="1">{{ t('正常') }}</option>
-        <option :value="0">{{ t('冻结') }}</option>
-        <option :value="-2">{{ t('待注销') }}</option>
-        <option :value="-1">{{ t('注销') }}</option>
-      </select>
-      <!-- 无角色：维修入口（见容器 toggleNoRole），不在"日常筛选"的心智里 -->
-      <button
-        class="btn btn--sm"
-        :class="{ 'btn--primary': query.noRole }"
-        type="button"
-        :aria-pressed="query.noRole"
-        :title="t('只看一个有效角色都没有的账号。这类账号对非超管不可见，是补授权的入口')"
-        @click="toggleNoRole"
-      >
-        <ShieldAlert :size="15" /> {{ t('无角色') }}
-      </button>
-      <button
-        class="btn btn--sm"
-        :class="{ 'btn--primary': query.online }"
-        type="button"
-        :aria-pressed="query.online"
-        :title="t('只看当前有有效会话的在线用户')"
-        @click="toggleOnline"
-      >
-        <Radio :size="15" /> {{ t('在线') }}
-      </button>
-      <!-- 在线应用：按「当前会话来自哪个 app」筛，与上面的「所属应用」不是一回事 -->
-      <select
-        v-if="options.apps?.length"
-        v-model="query.onlineApp"
-        class="select"
-        style="width: 130px"
-        :title="t('只看该应用有有效会话的在线用户')"
-      >
-        <option :value="null">{{ t('在线应用') }}</option>
-        <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
-      </select>
-      <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> {{ t('查询') }}</button>
-      <!-- 清空筛选：与其它页同一形态（ghost 无边框 + 纯文字），不挂图标 -->
-      <button class="btn btn--ghost btn--sm" type="button" @click="resetQuery">{{ t('清空') }}</button>
+      <!-- 次级筛选全部收进这个下拉：基础 / 应用 / 账号状态三组，不再一排挤 8 个控件 -->
+      <div ref="filterPopoverRef" class="filter-popover">
+        <button
+          class="btn btn--sm filter-trigger"
+          type="button"
+          :aria-expanded="filterPopoverOpen"
+          @click="filterPopoverOpen = !filterPopoverOpen"
+        >
+          <SlidersHorizontal :size="15" />
+          <span>{{ t('筛选') }}</span>
+          <span v-if="activeFilterCount" class="filter-badge">{{ activeFilterCount }}</span>
+        </button>
+
+        <div v-if="filterPopoverOpen" class="filter-popover__panel" role="dialog" :aria-label="t('筛选条件')">
+          <header class="filter-popover__head">
+            <span>{{ t('筛选条件') }}</span>
+            <button
+              class="filter-popover__close"
+              type="button"
+              :aria-label="t('关闭')"
+              @click="filterPopoverOpen = false"
+            >
+              <X :size="16" />
+            </button>
+          </header>
+
+          <div class="filter-popover__body">
+            <div class="filter-popover__field">
+              <label>{{ t('筛选方式') }}</label>
+              <div class="tabbar">
+                <button type="button" class="tab" :class="{ 'is-on': filterMode === 'all' }" @click="switchFilterMode('all')">
+                  {{ t('全部用户') }}
+                </button>
+                <button type="button" class="tab" :class="{ 'is-on': filterMode === 'dept' }" @click="switchFilterMode('dept')">
+                  {{ t('按部门') }}
+                </button>
+              </div>
+            </div>
+
+            <div v-if="options.apps?.length" class="filter-popover__field">
+              <label>{{ t('所属应用') }} <small>{{ t('账号归属') }}</small></label>
+              <select v-model="query.appId" class="select">
+                <option :value="null">{{ t('全部应用') }}</option>
+                <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
+              </select>
+            </div>
+
+            <div v-if="options.apps?.length" class="filter-popover__field">
+              <label>{{ t('在线应用') }} <small>{{ t('在线会话来源') }}</small></label>
+              <select v-model="query.onlineApp" class="select">
+                <option :value="null">{{ t('全部') }}</option>
+                <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
+              </select>
+            </div>
+
+            <div class="filter-popover__field">
+              <label>{{ t('状态') }}</label>
+              <select v-model.number="query.status" class="select">
+                <option :value="null">{{ t('全部状态') }}</option>
+                <option :value="1">{{ t('正常') }}</option>
+                <option :value="0">{{ t('冻结') }}</option>
+                <option :value="-2">{{ t('待注销') }}</option>
+                <option :value="-1">{{ t('注销') }}</option>
+              </select>
+            </div>
+
+            <button class="filter-popover__toggle" type="button" :aria-pressed="query.noRole" @click="toggleNoRole">
+              <ShieldAlert :size="16" />
+              <span>{{ t('只看无角色账号') }}</span>
+              <span class="filter-sheet__check" :class="{ 'is-on': query.noRole }">
+                <Check v-if="query.noRole" :size="13" />
+              </span>
+            </button>
+
+            <button class="filter-popover__toggle" type="button" :aria-pressed="query.online" @click="toggleOnline">
+              <Radio :size="16" />
+              <span>{{ t('只看在线用户') }}</span>
+              <span class="filter-sheet__check" :class="{ 'is-on': query.online }">
+                <Check v-if="query.online" :size="13" />
+              </span>
+            </button>
+          </div>
+
+          <footer class="filter-popover__foot">
+            <button class="btn btn--ghost" type="button" @click="resetQuery">{{ t('清空') }}</button>
+            <button class="btn btn--primary" type="button" @click="finishFilter">{{ t('完成') }}</button>
+          </footer>
+        </div>
+      </div>
 
       <!--
         操作组整块靠右。不用 `toolbar__spacer` 撑开：换行时撑开的空白会把
@@ -570,12 +610,12 @@ function onlineText(row: UserRow): string {
                   </td>
                 </tr>
                 <tr v-if="!loading && rows.length === 0">
-                  <td colspan="9">
+                  <td colspan="10">
                     <div class="empty">没有符合条件的用户</div>
                   </td>
                 </tr>
                 <tr v-if="loading">
-                  <td colspan="9"><div class="empty">加载中…</div></td>
+                  <td colspan="10"><div class="empty">加载中…</div></td>
                 </tr>
               </tbody>
             </table>
@@ -1063,6 +1103,118 @@ function onlineText(row: UserRow): string {
   flex: none;
   color: var(--mauth-text-faint);
   opacity: 0.7;
+}
+
+/* ── 桌面端筛选浮层：工具栏只留搜索 + 筛选 + 操作，次级条件收进下拉 ───────── */
+.filter-popover {
+  position: relative;
+  flex: none;
+}
+
+.filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.filter-popover__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: var(--z-picker-anchor, 1200);
+  width: 316px;
+  max-height: min(72vh, 560px);
+  overflow-y: auto;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface);
+  box-shadow: var(--e2);
+}
+
+.filter-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--mauth-border);
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--mauth-text);
+}
+
+.filter-popover__close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--mauth-radius-sm);
+  background: transparent;
+  color: var(--mauth-text-soft);
+  cursor: pointer;
+}
+
+.filter-popover__close:hover {
+  background: var(--mauth-hover);
+  color: var(--mauth-text);
+}
+
+.filter-popover__body {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+}
+
+.filter-popover__field {
+  display: grid;
+  gap: 7px;
+}
+
+.filter-popover__field label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mauth-text-soft);
+}
+
+/* 两个「应用」字段用副标签点破差异：一个是账号归属，一个是在线会话来源 */
+.filter-popover__field label small {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--mauth-text-faint);
+}
+
+.filter-popover__field .select,
+.filter-popover__field .tabbar {
+  width: 100%;
+}
+
+.filter-popover__toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--mauth-text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.filter-popover__foot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.filter-popover__foot .btn {
+  flex: 1;
 }
 
 /* ── 手机端工具栏 / 筛选抽屉 ─────────────────────────────────────────── */
