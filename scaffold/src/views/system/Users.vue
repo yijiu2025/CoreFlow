@@ -55,7 +55,8 @@ const list = useListPage<UserRow, UsersQuery>(
     deptId: null,
     appId: null,
     status: null,
-    noRole: false
+    noRole: false,
+    online: false
   },
   {
     beforeLoad: () => {
@@ -69,7 +70,8 @@ const list = useListPage<UserRow, UsersQuery>(
       deptId: q.deptId ?? undefined,
       appId: q.appId ?? undefined,
       status: q.status ?? undefined,
-      noRole: q.noRole || undefined
+      noRole: q.noRole || undefined,
+      online: q.online || undefined
     })
   }
 );
@@ -329,6 +331,7 @@ function syncQuery(): void {
   if (query.appId) next.appId = query.appId;
   if (query.status !== null) next.status = String(query.status);
   if (query.noRole) next.noRole = '1';
+  if (query.online) next.online = '1';
   if (query.pageNum > 1) next.page = String(query.pageNum);
   // 与当前地址完全一致就别折腾：每次挂载都 replace 一遍会白跑一次导航守卫
   const same =
@@ -351,6 +354,12 @@ function syncQuery(): void {
  */
 function toggleNoRole(): void {
   query.noRole = !query.noRole;
+  search();
+}
+
+/** 切换「只看在线」并立即查询（在线 = Redis 有有效会话） */
+function toggleOnline(): void {
+  query.online = !query.online;
   search();
 }
 
@@ -593,6 +602,7 @@ function restoreQuery(): void {
 
   if (q.status === '0' || q.status === '1') query.status = Number(q.status);
   if (q.noRole === '1') query.noRole = true;
+  if (q.online === '1') query.online = true;
 
   const page = Number(q.page);
   if (Number.isInteger(page) && page > 0) query.pageNum = page;
@@ -634,7 +644,7 @@ const ctx: UsersViewContext = {
   canRead: auth.hasPermission('admin:user:read'),
   canDeleteUser, canTempPassword, canDeactivateApp, canOpenDanger,
   verdictOf, hintOf, deletionHint, initialOf, toggleDept, switchFilterMode, pickDept, openProfile,
-  load, search, resetQuery, toggleNoRole, turnPage, toggleSelect, toggleSelectAll, openGrants, openDanger,
+  load, search, resetQuery, toggleNoRole, toggleOnline, turnPage, toggleSelect, toggleSelectAll, openGrants, openDanger,
   refreshAfterDanger, onImported, adjustFromGrants, onBatchDone, openCreate, openEdit,
   onUserSaved, toggleStatus, exportCsv
 };

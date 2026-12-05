@@ -26,6 +26,8 @@ export interface UsersQuery {
   status: number | null;
   /** 只看无角色账号（超管补授权入口） */
   noRole: boolean;
+  /** 只看当前在线（有有效会话）的用户 */
+  online: boolean;
 }
 
 /** 左侧部门树展平后的一行 */
@@ -103,6 +105,8 @@ export interface UsersViewContext {
   resetQuery: () => void;
   /** 切换「只看无角色」并立即查询（超管补授权入口） */
   toggleNoRole: () => void;
+  /** 切换「只看在线」并立即查询 */
+  toggleOnline: () => void;
   turnPage: (delta: number) => void;
   toggleSelect: (id: number) => void;
   toggleSelectAll: () => void;

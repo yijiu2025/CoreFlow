@@ -45,6 +45,8 @@ export interface UserQuery {
   status?: number | null;
   /** 只看「一个有效角色都没有」的账号（供超管补授权；非超管被应用域先过滤成空） */
   noRole?: boolean;
+  /** 只看当前在线（Redis 有有效会话）的用户 */
+  online?: boolean;
   /**
    * 按相关性排序（完全相等 > 账号前缀 > 邮箱前缀 > 其它模糊）
    *

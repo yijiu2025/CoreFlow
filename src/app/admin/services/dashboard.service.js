@@ -14,21 +14,22 @@ import { getStore } from '../../../framework/persistence/redis/index.js';
 import { isRedisReady } from '../../../framework/persistence/redis/index.js';
 
 /**
- * 当前在线账号数（有有效会话的账号）
+ * 当前在线账号的 uid（有有效会话的账号）
  *
  * 「近 24 小时登录过」与「现在在线」是两件事：一直挂着不重登的账号，
- * 前者是 0、后者是 1。看板问的是"现在有几个人在用"，所以按 Redis 里的
- * 有效会话数算 —— 这也是唯一能反映"会话还活着"的地方（`session_tokens`
- * 的 `revoked` 只有被踢/登出才置位，过期行会残留）。
+ * 前者是 0、后者是 1。这里按 Redis 里的有效会话算 —— 唯一能反映「会话还活着」
+ * 的地方（`session_tokens` 的 `revoked` 只有被踢/登出才置位，过期行会残留）。
  *
  * 实现要点：
- * - `user_sessions` 是 `uid → sessionId` 的 zset（每账号一个键），scan 出 uid 即可；
+ * - `user_sessions` 是 uid → sessionId 的 zset（每账号一个键），scan 出 uid 即可；
  * - 索引里可能残留已过期的 sid，所以还要至少一个 `session:<sid>` 键仍在，才算在线；
  * - Redis 不可用时返回 null，调用方回落到日志口径，绝不让看板变成 0 或报错。
  *
- * @returns {Promise<number|null>} 在线账号数；Redis 不可用为 null
+ * 🔴 看板计数与「只看在线」筛选共用这一个口径，避免「卡片写 3 人、点进去 5 人」。
+ *
+ * @returns {Promise<string[]|null>} 在线 uid 列表；Redis 不可用为 null
  */
-async function countOnlineUsers() {
+async function listOnlineUserIds() {
   if (!isRedisReady()) return null;
   try {
     const index = getStore('user_sessions');
@@ -51,11 +52,17 @@ async function countOnlineUsers() {
         }
       }
     } while (cursor !== '0');
-    return uids.size;
+    return [...uids];
   } catch {
-    // 看板是只读聚合，Redis 抖动不该让整页 500
+    // 只读聚合，Redis 抖动不该让整页 500
     return null;
   }
+}
+
+/** 当前在线账号数：与「只看在线」筛选共用 uid 口径 */
+async function countOnlineUsers() {
+  const ids = await listOnlineUserIds();
+  return ids === null ? null : ids.length;
 }
 
 class DashboardService {
@@ -153,4 +160,5 @@ class DashboardService {
 
 const dashboardService = new DashboardService();
 
+export { listOnlineUserIds };
 export default dashboardService;

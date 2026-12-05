@@ -59,6 +59,7 @@ class ConsoleUserDao {
    * @param {number|null} [params.deptId=null] 部门过滤
    * @param {number|null} [params.status=null] 状态过滤
    * @param {string|null} [params.appId=null] 子应用过滤（该应用里有角色的人 + 超管）
+   * @param {number[]|null} [params.onlineIds=null] 在线筛选（Redis 有效会话 uid），null = 不过滤
    * @returns {Promise<{rows: Array<object>, total: number}>} 分页结果
    */
   async page({
@@ -69,6 +70,8 @@ class ConsoleUserDao {
     status = null,
     appId = null,
     deviceId = '',
+    /** 在线 uid：与其它 id 条件取交集，必须在分页之前落到 where */
+    onlineIds = null,
     scopeAppIds = null,
     /**
      * 操作者职级：**不用于过滤行，只用于算每行的 `manageable`**
@@ -153,6 +156,12 @@ class ConsoleUserDao {
       else if (typeof existing === 'number') merged = next.filter(id => id === existing);
       where.id = { [Op.in]: merged.length > 0 ? merged : [-1] };
     };
+
+    /*
+     * 在线筛选：复用同一个交集函数，和状态 / 应用域 / 设备码天然取交集。
+     * 空数组会写成 IN (-1)（恒不命中）—— Redis 不可用时就是「没有在线用户」。
+     */
+    if (onlineIds) restrictToUserIds(onlineIds);
 
     /*
      * 状态过滤

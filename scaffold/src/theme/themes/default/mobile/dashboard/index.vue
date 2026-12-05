@@ -19,6 +19,7 @@
  */
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 import { Activity, ArrowRight, ChevronRight, RefreshCw, ShieldCheck, Users } from 'lucide-vue-next';
 import { loginLogStats } from '@/api/monitor';
 import type { LogStats } from '@/api/types';
@@ -28,7 +29,16 @@ import type { DashboardViewContext } from '@/theme/views/dashboard';
 import LoginPulseSheet from './LoginPulseSheet.vue';
 
 const { t } = useI18n();
+const router = useRouter();
 const props = defineProps<{ ctx: DashboardViewContext }>();
+
+/** 卡片导航：在线用户带筛选进用户列表；今日操作进操作日志 */
+function openOnlineUsers(): void {
+  void router.push({ path: '/system/user', query: { online: '1' } });
+}
+function openTodayOps(): void {
+  void router.push('/monitor/oper-log');
+}
 
 const {
   data,
@@ -315,9 +325,9 @@ loadPulse();
 
       <!-- ── 双指标：在线用户 / 今日操作 ──────────────────────────── -->
       <div class="gd-pair">
-        <section class="ag-card gd-metric">
+        <section class="ag-card gd-metric gd-metric--link" role="button" tabindex="0" @click="openOnlineUsers" @keydown.enter="openOnlineUsers">
           <div class="gd-metric__top">
-            <span>{{ t('在线用户') }}</span>
+            <span>{{ t('在线用户') }} <ChevronRight :size="12" class="gd-metric__go" /></span>
             <span class="gd-metric__ico"><Users :size="15" /></span>
           </div>
           <p class="gd-metric__val ag-figure">
@@ -332,9 +342,9 @@ loadPulse();
           </div>
         </section>
 
-        <section class="ag-card gd-metric">
+        <section class="ag-card gd-metric gd-metric--link" role="button" tabindex="0" @click="openTodayOps" @keydown.enter="openTodayOps">
           <div class="gd-metric__top">
-            <span>{{ t('今日操作') }}</span>
+            <span>{{ t('今日操作') }} <ChevronRight :size="12" class="gd-metric__go" /></span>
             <span class="gd-metric__ico"><Activity :size="15" /></span>
           </div>
           <p v-if="data.logDataLocked" class="gd-metric__val ag-figure">
@@ -473,6 +483,22 @@ loadPulse();
 </template>
 
 <style scoped>
+/* 双指标卡片：可点击进详情 */
+.gd-metric--link {
+  cursor: pointer;
+  transition: transform 0.15s var(--ease);
+}
+
+.gd-metric--link:active {
+  transform: scale(0.985);
+}
+
+.gd-metric__go {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-left: 2px;
+  color: var(--mauth-primary);
+}
 /* 本文件所有规则都落在 `.gd-*` 上；`.ag-*` 由 apple-glass.css 全局提供。
    🔴 不要写 #hex / rgb() / hsl()：样式守卫对颜色字面量判新增违规，一律
       `var(--mauth-*)` 或 `color-mix(in srgb, var(--mauth-*) …, transparent)`。 */

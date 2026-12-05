@@ -13,7 +13,7 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-15
  */
-import { Check, Download, Pencil, Plus, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Upload, UserCheck, UserX, X } from 'lucide-vue-next';
+import { Check, Download, Pencil, Plus, Radio, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Upload, UserCheck, UserX, X } from 'lucide-vue-next';
 import AppIcon from '@/components/ui/AppIcon.vue';
 import GrantHistoryDialog from '@/components/business/GrantHistoryDialog.vue';
 import BatchGrantDialog from '@/components/business/BatchGrantDialog.vue';
@@ -35,7 +35,7 @@ const {
   grantAdjustable, canCreate, canUpdate, canExport, canImport, canGrants, canRead,
   canDeleteUser, canTempPassword, canDeactivateApp, canOpenDanger,
   verdictOf, hintOf, deletionHint, initialOf, toggleDept, switchFilterMode, pickDept, openProfile,
-  load, search, resetQuery, toggleNoRole, turnPage, toggleSelect, toggleSelectAll, openGrants, openDanger,
+  load, search, resetQuery, toggleNoRole, toggleOnline, turnPage, toggleSelect, toggleSelectAll, openGrants, openDanger,
   refreshAfterDanger, onImported, adjustFromGrants, onBatchDone, openCreate, openEdit,
   onUserSaved, toggleStatus, exportCsv
 } = props.ctx;
@@ -50,6 +50,7 @@ const activeFilterCount = computed(() => {
   if (query.appId) n++;
   if (query.status !== null) n++;
   if (query.noRole) n++;
+  if (query.online) n++;
   if (filterMode.value === 'dept' && query.deptId !== null) n++;
   return n;
 });
@@ -159,6 +160,19 @@ const activeFilterCount = computed(() => {
                 </span>
               </button>
 
+              <button
+                class="filter-sheet__toggle"
+                type="button"
+                :aria-pressed="query.online"
+                @click="toggleOnline"
+              >
+                <Radio :size="17" />
+                <span>{{ t('只看在线用户') }}</span>
+                <span class="filter-sheet__check" :class="{ 'is-on': query.online }">
+                  <Check v-if="query.online" :size="14" />
+                </span>
+              </button>
+
               <div class="filter-sheet__secondary">
                 <button v-if="canImport" class="btn btn--sm" type="button" @click="importOpen = true; filterOpen = false">
                   <Upload :size="15" /> {{ t('导入') }}
@@ -240,6 +254,16 @@ const activeFilterCount = computed(() => {
         @click="toggleNoRole"
       >
         <ShieldAlert :size="15" /> {{ t('无角色') }}
+      </button>
+      <button
+        class="btn btn--sm"
+        :class="{ 'btn--primary': query.online }"
+        type="button"
+        :aria-pressed="query.online"
+        :title="t('只看当前有有效会话的在线用户')"
+        @click="toggleOnline"
+      >
+        <Radio :size="15" /> {{ t('在线') }}
       </button>
       <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> {{ t('查询') }}</button>
       <!-- 清空筛选：与其它页同一形态（ghost 无边框 + 纯文字），不挂图标 -->

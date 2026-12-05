@@ -72,6 +72,7 @@ import userDangerService from '../../../app/admin/services/user-danger.service.j
 import stepUpService from '../../../app/admin/services/stepup.service.js';
 import { withFail } from '../../../app/admin/utils/respond.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
+import { listOnlineUserIds } from '../../../app/admin/services/dashboard.service.js';
 import { listAppIds } from '../../../framework/config/app-registry.js';
 import {
   USER_EVENTS,
@@ -186,6 +187,8 @@ const listQuerySchema = {
      * 这条筛选就是给超管"主动捞出来补授权"用的。
      */
     noRole: { type: 'boolean', default: false },
+    /** 只看当前在线（Redis 有效会话有 uid）的用户 */
+    online: { type: 'boolean', default: false },
     /**
      * 按相关性排序（完全相等 > 账号前缀 > 邮箱前缀 > 其它）
      *
@@ -250,7 +253,8 @@ async function registerUserRoutes(fastify) {
         status = null,
         noRole = false,
         rankByKeyword = false,
-        deviceId = ''
+        deviceId = '',
+        online = false
       } = request.query;
       const actorId = request.state.user?.userId;
       /*
@@ -260,6 +264,11 @@ async function registerUserRoutes(fastify) {
        *   · scopeAppIds —— 角色应用域
        *   · actorRank   —— 操作者职级：**只决定哪些行可操作**（不再过滤可见性）
        */
+      /*
+       * 在线筛选：从 Redis 有效会话取 uid，分页前落到 where.id 与其它条件取交集。
+       * Redis 不可用时返回空列表，比静默返回全量更诚实（卡片会回落日志口径）。
+       */
+      const onlineIds = online ? ((await listOnlineUserIds()) ?? []) : null;
       const actor = await getActorScope(actorId);
       const dataScope = { ...(await resolveDataScope(actorId)), actorId };
       const actorRank = actor.isSuper ? null : actor.maxRank;
@@ -277,7 +286,8 @@ async function registerUserRoutes(fastify) {
         // 自己那行恒可操作（改自己的资料不该被职级挡住）
         operatorId: Number(actorId),
         noRole,
-        rankByKeyword
+        rankByKeyword,
+        onlineIds
       });
       /*
        * 附上「待执行的注销申请」：删除是缓冲期语义，列表里必须能看出
@@ -646,8 +656,17 @@ async function registerUserRoutes(fastify) {
     requirePermission: ADMIN_PERMISSIONS.USER.EXPORT,
     schema: { querystring: listQuerySchema },
     handler: withFail(async (request, reply) => {
-      const { keyword = '', deptId = null, appId = null, status = null, deviceId = '', noRole = false } = request.query;
+      const {
+        keyword = '',
+        deptId = null,
+        appId = null,
+        status = null,
+        deviceId = '',
+        noRole = false,
+        online = false
+      } = request.query;
       const actor = await getActorScope(request.state.user?.userId);
+      const onlineIds = online ? ((await listOnlineUserIds()) ?? []) : null;
       // 导出与列表同一口径：给应用管理员导全表等于把别家应用的用户名单往外带
       const { rows } = await userDao.page({
         pageNum: 1,
@@ -663,7 +682,8 @@ async function registerUserRoutes(fastify) {
         scopeAppIds: scopeAppIdsFrom(actor),
         actorRank: actor.isSuper ? null : actor.maxRank,
         // 「无角色」也要带：否则筛完只剩一条，导出却是整份名单
-        noRole
+        noRole,
+        onlineIds
       });
       const header = ['ID', '账号', '邮箱', '部门', '角色', '岗位', '状态', '创建时间'];
       const lines = rows.map(r =>
@@ -693,7 +713,7 @@ async function registerUserRoutes(fastify) {
         targetUsername: '',
         details: {
           count: rows.length,
-          filters: { keyword, deptId, appId, status, deviceId }
+          filters: { keyword, deptId, appId, status, deviceId, online }
         }
       });
       return reply
