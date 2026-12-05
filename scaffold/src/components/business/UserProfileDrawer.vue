@@ -2579,7 +2579,7 @@ watch(
   padding: 8px 6px;
   border: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 78%, transparent);
-  border-radius: var(--mauth-radius-sm);
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
