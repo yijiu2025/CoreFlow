@@ -477,9 +477,10 @@ body[data-glass='1'] {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* glass 的形状差异只有一个：上圆角走它自己的档位令牌 */
+/* glass 的形状差异只有一个：上圆角走它自己的 22px 档位令牌 */
 body[data-glass='1'] .modal-mask .modal,
-body[data-glass='1'] .confirm-mask .modal {
+body[data-glass='1'] .confirm-mask .modal,
+body[data-glass='1'] .sheet {
   border-radius: var(--gl-r-lg, 22px) var(--gl-r-lg, 22px) 0 0;
 }
 
