@@ -32,7 +32,6 @@ import {
   AppWindow,
   ChevronRight,
   History,
-  KeyRound,
   MoreHorizontal,
   Pencil,
   ShieldAlert,
@@ -376,24 +375,10 @@ const inlineState = computed(() => {
 type Effect = 'allow' | 'deny' | 'inherit';
 
 /**
- * 权限码的所属应用（域）
- *
- * 权限码按 `域:模块:动作` 命名，**域**才是后端写个人策略时用的 appId（`inline[].appId`），
- * 也是权限目录里的 `domain`。用域分组才能和"个人策略写在哪"对齐；拿角色的
- * `app_id`（应用 ID，如 `console`）分，会让同一批码裂成两组（域 `admin` 与应用 `console`）。
- *
- * @param code 权限码
- * @returns 域（通配与空值归到 GLOBAL）
- */
-function domainOf(code: string): string {
-  if (!code || code === '*') return 'GLOBAL';
-  return code.split(':')[0] || 'GLOBAL';
-}
-
-/**
  * 权限行：角色带来的码 + 个人单独授予/拒绝的码（去重）
  *
- * 只显示角色带来的码会看不到"单独允许"；只显示后者又会漏掉大半。
+ * 角色继承的码用于页头计数与「个人权限」区排除；本页不按域分组平铺 ——
+ * 角色带来的码归到各自角色的抽屉里看，只有个人例外才在「个人权限」区单列。
  */
 const permissionRows = computed<Array<{ code: string; effect: Effect }>>(() => {
   const codes = new Set(data.value?.access.permissionCodes ?? []);
@@ -416,50 +401,6 @@ const permCount = computed(() =>
 );
 
 /**
- * 权限码按应用分组
- *
- * 组头标的是"这批码属于哪个应用"，所以一个应用一组 —— 权限码平铺成一张长表时，
- * 想确认"他在这个应用能干什么"只能逐条读前缀。
- *
- * 应用名从三处取（先到先得）：个人策略的 `appLabel`（最直接）、角色所属应用的
- * `app_label`、都没有就退化到域本身的字符串 —— 不编一个好看但不真的名字。
- */
-const permGroups = computed<Array<{ appId: string; label: string; rows: Array<{ code: string; effect: Effect }> }>>(
-  () => {
-    const labels = new Map<string, string>();
-    for (const item of data.value?.inline ?? []) {
-      if (!labels.has(item.appId)) labels.set(item.appId, item.appLabel || item.appId);
-    }
-    for (const role of data.value?.access.roles ?? []) {
-      const label = role.app_label || role.app_id;
-      for (const code of role.permissions) {
-        const key = domainOf(code);
-        if (!labels.has(key)) labels.set(key, label);
-      }
-    }
-
-    const buckets = new Map<string, Array<{ code: string; effect: Effect }>>();
-    for (const row of permissionRows.value) {
-      const key = domainOf(row.code);
-      const list = buckets.get(key);
-      if (list) list.push({ code: row.code, effect: row.effect });
-      else buckets.set(key, [{ code: row.code, effect: row.effect }]);
-    }
-    return [...buckets.entries()]
-      .map(([appId, rows]) => ({
-        appId,
-        label: labels.get(appId) || (appId === 'GLOBAL' ? t('公共') : appId),
-        rows
-      }))
-      .sort((a, b) => {
-        if (a.appId === 'GLOBAL') return b.appId === 'GLOBAL' ? 0 : -1;
-        if (b.appId === 'GLOBAL') return 1;
-        return a.label.localeCompare(b.label, 'zh-CN');
-      });
-  }
-);
-
-/**
  * 来源文案
  *
  * @param effect 来源
@@ -470,6 +411,20 @@ function effectLabel(effect: Effect): string {
   if (effect === 'allow') return '个人允许';
   return '角色继承';
 }
+
+/**
+ * 个人策略权限码（单独允许 / 单独拒绝）
+ *
+ * 🔴 角色继承的码**不在这里平铺** —— 它们属于角色，点角色看抽屉即可。
+ * 这里只留「个人额外给」或「个人单独禁」的码：这类才是"脱离角色也成立"的例外，
+ * 也是唯一需要单独提醒操作者的部分。若账号只有角色、没有个人策略，本区显示精简空态。
+ */
+const personalRows = computed<Array<{ code: string; effect: Effect }>>(() =>
+  permissionRows.value.filter(row => row.effect !== 'inherit')
+);
+
+/** 当前展开的权限角色（点角色行 → 底部抽屉看该角色带的权限码） */
+const activeRole = ref<UserProfile['access']['roles'][number] | null>(null);
 
 /** 时间显示（本地时区） */
 /**
@@ -1125,90 +1080,72 @@ watch(
               <section class="panel">
                 <header class="panel__head">
                   <span class="panel__title">角色（{{ data.access.roles.length }}）</span>
+                  <span class="panel__note">点角色看它带的权限</span>
                 </header>
-                <div class="table-wrap">
-                  <table class="table">
-                    <colgroup>
-                      <col />
-                      <col style="width: 150px" />
-                      <col style="width: 104px" />
-                    </colgroup>
-                    <!--
-                      不设表头：上面的面板标题已经是「角色（N）」，再来一行「角色 / 应用 / 职级」
-                      就是同一个头说两遍。三列各自自解释 —— 角色名 + 编码、应用标签芯片、
-                      「门槛 80」自带量词，去掉表头不影响读。
-                    -->
-                    <tbody>
-                      <tr v-for="role in data.access.roles" :key="role.role_id">
-                        <td>
-                          <span class="role-cell__name">{{ role.role_name }}</span>
-                          <span class="mono role-cell__code">{{ role.role_code }}</span>
-                        </td>
-                        <td>
-                          <span class="tag tag--info" title="角色所属应用">{{ role.app_label }}</span>
-                        </td>
-                        <!-- 与角色管理页同一说法：「门槛」= 要多大职级才能把这个角色授出去，
-                             不是持有者的职级（写 Lv 80 会被读成"这人 80 级"） -->
-                        <td
-                          class="mono"
-                          :title="`授予门槛 ${role.rank_level}：要 ${role.rank_level} 级以上才能授予此角色`"
-                        >
-                          门槛 {{ role.rank_level }}
-                        </td>
-                      </tr>
-                      <tr v-if="!data.access.roles.length">
-                        <td colspan="3" class="table-empty-cell">
-                          <div class="table-empty">
-                            <ShieldCheck :size="24" aria-hidden="true" />
-                            <p class="table-empty__title">这个账号还没有任何角色</p>
-                            <span class="table-empty__sub"
-                              >没有角色就没有任何权限，只能看到登录页；请到「角色管理」授予</span
-                            >
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                <!--
+                  角色用行式列表而不是表格：手机端全局表格样式会把每个 td 拆成
+                  占满整行的 flex 块，三列被拉成三行右对齐（实测角色名/标签/门槛
+                  全挤到右侧）。改成一行一个按钮，左名称+编码、右应用+门槛+箭头，
+                  桌面与手机同一套读法，也更契合「这里主要显示角色」。
+                -->
+                <div class="grant-role-list">
+                  <button
+                    v-for="role in data.access.roles"
+                    :key="role.role_id"
+                    class="grant-role"
+                    type="button"
+                    :aria-label="`查看角色「${role.role_name}」的权限`"
+                    @click="activeRole = role"
+                  >
+                    <span class="grant-role__main">
+                      <span class="role-cell__name">{{ role.role_name }}</span>
+                      <span class="mono role-cell__code">{{ role.role_code }}</span>
+                    </span>
+                    <span class="grant-role__meta">
+                      <span class="tag tag--info" title="角色所属应用">{{ role.app_label }}</span>
+                      <!-- 与角色管理页同一说法：「门槛」= 要多大职级才能把这个角色授出去 -->
+                      <span
+                        class="grant-role__rank mono"
+                        :title="`授予门槛 ${role.rank_level}：要 ${role.rank_level} 级以上才能授予此角色`"
+                      >
+                        门槛 {{ role.rank_level }}
+                      </span>
+                    </span>
+                    <ChevronRight class="grant-role__go" :size="15" aria-hidden="true" />
+                  </button>
+                  <div v-if="!data.access.roles.length" class="table-empty">
+                    <ShieldCheck :size="24" aria-hidden="true" />
+                    <p class="table-empty__title">这个账号还没有任何角色</p>
+                    <span class="table-empty__sub"
+                      >没有角色就没有任何权限，只能看到登录页；请到「角色管理」授予</span
+                    >
+                  </div>
                 </div>
               </section>
 
+              <!--
+                个人策略：只列「单独允许 / 单独拒绝」的例外码。
+                角色继承的码属于角色本身 —— 点上面的角色行看抽屉即可，不再在这里平铺
+                （原来 16 条继承码铺满一屏，真正需要关注的个人例外被淹没）。
+              -->
               <section class="panel">
                 <header class="panel__head">
-                  <span class="panel__title">权限码（{{ permCount }}）</span>
-
+                  <span class="panel__title">个人权限（{{ personalRows.length }}）</span>
+                  <span class="panel__note">单独允许 / 单独拒绝，不含角色继承</span>
                 </header>
                 <div class="panel__body">
-                  <!--
-                    🔴 **只读**。这里以前是「继承 / 允许 / 拒绝」三态开关，点一下就直接
-                       写个人策略 —— 而这是一个"看一眼这个人是谁"的页面，不是编辑面。
-                       详情页里放可写控件有两个具体问题：
-                       ① 误触无声生效（没有保存步骤，点错即落库）；
-                       ② 权限的来源被藏起来了 —— 三态只表达"当前处置"，看不出这条码是
-                          角色给的、还是个人额外授予、还是被单独拒绝。
-                       现在只读：把**来源**直接写在行上，要改去角色侧。
-                  -->
-                  <div v-if="permGroups.length" class="perm-groups">
-                    <section v-for="group in permGroups" :key="group.appId" class="perm-group">
-                      <h4 class="perm-group__head">
-                        <span class="perm-group__label">{{ group.label }}</span>
-                        <span class="perm-group__count mono">{{ group.rows.length }}</span>
-                      </h4>
-                      <div class="perm-grid">
-                        <div v-for="row in group.rows" :key="row.code" class="perm">
-                          <span class="mono perm__code" :title="row.code">{{ row.code }}</span>
-                          <span class="perm__effect" :data-effect="row.effect">{{ effectLabel(row.effect) }}</span>
-                        </div>
+                  <div v-if="personalRows.length" class="perm-groups">
+                    <div class="perm-grid">
+                      <div v-for="row in personalRows" :key="row.code" class="perm">
+                        <span class="mono perm__code" :title="row.code">{{ row.code }}</span>
+                        <span class="perm__effect" :data-effect="row.effect">{{ effectLabel(row.effect) }}</span>
                       </div>
-                    </section>
+                    </div>
                   </div>
-                  <div v-else class="table-empty">
-                    <KeyRound :size="24" aria-hidden="true" />
-                    <p class="table-empty__title">这个账号没有任何权限码</p>
-                    <span class="table-empty__sub">权限码来自角色授予；给他一个角色后，这里会列出实际生效的码</span>
-                  </div>
-                  <!-- 文案只说**现在真能去的地方**。写"到编辑页处理"会指向一个
-                       目前并不存在的入口（用户编辑弹窗里没有个人策略）。 -->
-
+                  <!-- 没有个人例外是常态：此时不必铺一句大空状态，一行说明即可 -->
+                  <p v-else class="perm__empty-note">
+                    没有单独授予或禁止的权限，全部权限来自上面的角色。
+                  </p>
                 </div>
               </section>
             </div>
@@ -1470,6 +1407,41 @@ watch(
         </button>
 
         <button class="sheet__cancel" type="button" @click="sheetOpen = false">取消</button>
+      </div>
+    </div>
+
+    <!--
+      角色权限抽屉：点权限页的角色行打开，列出该角色带的权限码。
+      角色继承的码不在这里之外的任何地方平铺 —— 这里就是它们的唯一去处。
+    -->
+    <div v-if="activeRole" class="sheet-mask" @click="activeRole = null">
+      <div
+        class="sheet sheet--roleperm"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`${activeRole.role_name}的权限`"
+        @click.stop
+      >
+        <span class="sheet__grip" aria-hidden="true"></span>
+        <div class="roleperm__head">
+          <span class="roleperm__icon" aria-hidden="true"><ShieldCheck :size="20" /></span>
+          <div class="roleperm__id">
+            <p class="roleperm__name">{{ activeRole.role_name }}</p>
+            <p class="roleperm__meta">
+              <span class="mono">{{ activeRole.role_code }}</span>
+              <span class="tag tag--info">{{ activeRole.app_label }}</span>
+              <span class="roleperm__count">{{ activeRole.permissions.length }} 项权限</span>
+            </p>
+          </div>
+        </div>
+        <div class="roleperm__list">
+          <div v-for="code in activeRole.permissions" :key="code" class="roleperm__item">
+            <span class="mono">{{ code }}</span>
+            <span class="tag tag--ok">角色授予</span>
+          </div>
+          <p v-if="!activeRole.permissions.length" class="roleperm__empty">这个角色没有配置任何权限码</p>
+        </div>
+        <button class="sheet__cancel" type="button" @click="activeRole = null">关闭</button>
       </div>
     </div>
 
@@ -2060,8 +2032,13 @@ watch(
   .tabbar .tab {
     min-width: 0;
     padding: 0 2px;
-    gap: 3px;
+    gap: 4px;
     justify-content: center;
+    align-items: center;
+    /* 🔴 图标与文字垂直没居中：svg 13px、文字默认 line-height 17.8px，
+       flex 按各自行盒居中 ⇒ 图标中心 255.5、文字中心 254.5，差 1px 且随
+       图标字形重心漂移。统一 line-height:1，让两者按 content box 对齐。 */
+    line-height: 1;
     border-color: transparent;
     border-radius: var(--mauth-radius-sm);
     background: transparent;
@@ -2073,6 +2050,7 @@ watch(
     width: 13px;
     height: 13px;
     flex: none;
+    align-self: center;
   }
 
   /* 选中态：iOS 分段控件的「凸起白片」——不靠高饱和主色抢注意力 */
@@ -2090,9 +2068,16 @@ watch(
     background: var(--mauth-surface);
   }
 
-  /* 记录卡：表格单元格的右对齐还原成时间线——时间做眉题、事件做正文、来源做脚注 */
+  /* 记录卡：表格单元格的右对齐还原成时间线——时间做眉题、事件做正文、来源做脚注。
+     🔴 手机端不再把每条记录做成独立玻璃卡（会与外层 .panel 形成双背景），
+     改为面板内的行式时间线：行间一条淡分隔线区分事件。 */
   .flat-list .table tbody tr {
     padding: 12px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 78%, transparent);
+  }
+
+  .flat-list .table tbody tr:last-child {
+    border-bottom: 0;
   }
 
   .flat-list .table tbody td:not([colspan]) {
@@ -2418,7 +2403,7 @@ li:last-child .feed__item {
   line-height: 1.5;
 }
 
-/* 表格里的角色单元格：名称一行、编码一行，长列表也扫得动 */
+/* 角色名称/编码：一行一名、一行编码，长列表也扫得动 */
 .role-cell__name {
   display: block;
   color: var(--mauth-text);
@@ -2430,6 +2415,15 @@ li:last-child .feed__item {
   margin-top: 1px;
   color: var(--mauth-text-soft);
   font-size: 10.5px;
+}
+
+/* 没有个人例外时的一行说明：不是空状态卡，别占半屏 */
+.perm__empty-note {
+  margin: 0;
+  padding: 2px 0;
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .text-danger {
@@ -2457,41 +2451,16 @@ li:last-child .feed__item {
   gap: 16px;
 }
 
-/* ── 权限：按应用分组 ─────────────────────────────────────── */
+/* ── 权限：个人策略例外码 ─────────────────────────────────── */
 .perm-groups {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-/* 组头 28 高：比正文行矮，读起来是"分区标题"而不是内容 */
-.perm-group__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  margin: 0;
-  padding: 0 10px;
-  border-radius: var(--mauth-radius-xs);
-  background: var(--mauth-surface-2);
-}
-
-.perm-group__label {
-  font-size: 11.5px;
-  font-weight: 620;
-  color: var(--mauth-text-mid);
-}
-
-.perm-group__count {
-  font-size: 10.5px;
-  color: var(--mauth-text-faint);
 }
 
 .perm-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 2px 12px;
-  padding: 4px 0 0;
 }
 
 .perm {
@@ -2538,38 +2507,62 @@ li:last-child .feed__item {
   color: color-mix(in srgb, var(--mauth-danger) 78%, var(--mauth-text));
 }
 
-/* ── 角色表 ───────────────────────────────────────────────── */
-.role-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* ── 角色行式列表：一行一个可点角色 ───────────────────────── */
+.grant-role-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
 }
 
-.role-list li {
+.grant-role {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 16px;
-  border-bottom: 1px dashed var(--mauth-border);
-  font-size: 13px;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 78%, transparent);
+  background: transparent;
+  color: var(--mauth-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s var(--ease);
 }
 
-.role-list li:last-child {
+.grant-role:last-child {
   border-bottom: 0;
 }
 
-.role-list__name {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.grant-role:hover,
+.grant-role:focus-visible {
+  background: var(--mauth-hover);
 }
 
-.role-list__meta {
-  margin-left: auto;
+.grant-role:focus-visible {
+  outline: 2px solid var(--mauth-primary);
+  outline-offset: -2px;
+}
+
+.grant-role__main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.grant-role__meta {
+  display: flex;
   flex: none;
-  font-size: 11.5px;
+  align-items: center;
+  gap: 8px;
+}
+
+.grant-role__rank {
+  color: var(--mauth-text-soft);
+  font-size: 11px;
+}
+
+.grant-role__go {
+  flex: none;
   color: var(--mauth-text-faint);
 }
 
@@ -2784,6 +2777,94 @@ li:last-child .feed__item {
   color: var(--mauth-text-faint);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── 角色权限抽屉 ─────────────────────────────────────────── */
+.sheet--roleperm {
+  max-height: 78dvh;
+}
+
+.roleperm__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px 14px;
+  border-bottom: 1px solid var(--mauth-border);
+}
+
+.roleperm__icon {
+  display: grid;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: var(--mauth-radius-md);
+  background: color-mix(in srgb, var(--mauth-primary) 12%, var(--mauth-surface));
+  color: var(--mauth-primary);
+}
+
+.roleperm__id {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.roleperm__name {
+  margin: 0 0 4px;
+  color: var(--mauth-text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.roleperm__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
+  color: var(--mauth-text-soft);
+  font-size: 11.5px;
+}
+
+.roleperm__count {
+  color: var(--mauth-text-mid);
+}
+
+.roleperm__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 52dvh;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+.roleperm__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 78%, transparent);
+}
+
+.roleperm__item:last-child {
+  border-bottom: 0;
+}
+
+.roleperm__item > .mono {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--mauth-text);
+  font-size: 12px;
+}
+
+.roleperm__empty {
+  margin: 0;
+  padding: 24px 8px;
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+  text-align: center;
 }
 
 .sheet__item {

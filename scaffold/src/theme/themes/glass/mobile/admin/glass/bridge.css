@@ -433,6 +433,24 @@ body[data-glass='1'] {
   .gl-stage .gl-body .table tbody tr:hover {
     background: color-mix(in srgb, var(--mauth-surface) 74%, transparent);
   }
+
+  /* 🔴 记录页 `.flat-list` 是「面板里的时间线」，不是「一条记录一张卡」。
+     上面给 tbody tr 套的玻璃卡材质在这里会叠进外层 `.panel` 玻璃卡，形成
+     卡片套卡片（用户反馈「记录页好多双背景」）。这里把材质退回透明，
+     只留组件内定义的时间线排版与分隔线 —— 一条记录就是面板里的一行。 */
+  .gl-stage .gl-body .flat-list .table tbody tr,
+  .gl-stage .gl-body .flat-list .table tbody tr:hover {
+    border-color: transparent;
+    border-radius: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .gl-stage .gl-body .flat-list .table-empty-cell {
+    background: transparent;
+  }
 }
 
 /* ── Teleport 弹层：iOS Bottom Sheet / 玻璃菜单 / 避让 TabBar 的 Toast ──
