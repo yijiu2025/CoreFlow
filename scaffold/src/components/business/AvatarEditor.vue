@@ -215,7 +215,7 @@ onUnmounted(() => {
   gap: 8px;
   min-height: 56px;
   padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 8px;
-  color: var(--mauth-surface);
+  color: var(--mauth-plate-ink);
 }
 .avatar-editor__bar b {
   font-size: 15px;
@@ -232,8 +232,8 @@ onUnmounted(() => {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--mauth-surface) 14%, transparent);
-  color: var(--mauth-surface);
+  background: color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent);
+  color: var(--mauth-plate-ink);
   cursor: pointer;
 }
 .avatar-editor__stage {
@@ -253,8 +253,8 @@ onUnmounted(() => {
   padding: 0;
   border: 0;
   border-radius: var(--gl-r-lg, 22px);
-  background: color-mix(in srgb, var(--mauth-surface) 8%, transparent);
-  color: var(--mauth-surface);
+  background: color-mix(in srgb, var(--mauth-plate-ink) 8%, transparent);
+  color: var(--mauth-plate-ink);
   cursor: pointer;
 }
 .avatar-editor__photo img {
@@ -275,15 +275,15 @@ onUnmounted(() => {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--mauth-surface) 86%, transparent);
-  color: var(--mauth-text);
+  background: color-mix(in srgb, var(--mauth-plate-ink) 86%, transparent);
+  color: var(--mauth-plate-bg);
 }
 .avatar-editor__busy {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--mauth-plate-ink) 55%, transparent);
+  background: color-mix(in srgb, var(--mauth-plate-bg) 75%, transparent);
   font-size: 13px;
 }
 .avatar-editor__dock {
@@ -318,10 +318,10 @@ onUnmounted(() => {
   gap: 6px;
   flex: 1;
   min-height: 44px;
-  border: 1px solid color-mix(in srgb, var(--mauth-surface) 24%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mauth-plate-ink) 24%, transparent);
   border-radius: var(--gl-pill, 999px);
-  background: color-mix(in srgb, var(--mauth-surface) 12%, transparent);
-  color: var(--mauth-surface);
+  background: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  color: var(--mauth-plate-ink);
   font: inherit;
   font-size: 13px;
   font-weight: 550;
@@ -330,7 +330,7 @@ onUnmounted(() => {
 .avatar-editor__pill--primary {
   background: var(--mauth-primary);
   border-color: var(--mauth-primary);
-  color: var(--mauth-surface);
+  color: var(--mauth-plate-ink);
 }
 .avatar-editor__pill:disabled {
   opacity: .5;
@@ -339,15 +339,15 @@ onUnmounted(() => {
   min-height: 46px;
   border: 0;
   border-radius: var(--gl-pill, 999px);
-  background: color-mix(in srgb, var(--mauth-surface) 92%, transparent);
-  color: var(--mauth-text);
+  background: color-mix(in srgb, var(--mauth-plate-ink) 92%, transparent);
+  color: var(--mauth-plate-bg);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
 .avatar-editor__hint {
-  color: color-mix(in srgb, var(--mauth-surface) 60%, transparent);
+  color: color-mix(in srgb, var(--mauth-plate-ink) 60%, transparent);
   font-size: 11px;
   text-align: center;
 }
