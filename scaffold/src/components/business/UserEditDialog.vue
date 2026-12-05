@@ -1025,7 +1025,7 @@ async function submit(): Promise<void> {
               <input
                 ref="usernameInput"
                 v-model="form.username"
-                class="input"
+                class="input uec-visible"
                 maxlength="50"
                 autocomplete="off"
                 spellcheck="false"
@@ -1041,7 +1041,7 @@ async function submit(): Promise<void> {
               <input
                 ref="emailInput"
                 v-model="form.email"
-                class="input"
+                class="input uec-visible"
                 type="email"
                 inputmode="email"
                 maxlength="100"
@@ -1086,7 +1086,7 @@ async function submit(): Promise<void> {
             </div>
             <label class="field">
               <span class="field__label">{{ t('部门') }}</span>
-              <select v-model.number="form.deptId" class="select">
+              <select v-model.number="form.deptId" class="select uec-visible">
                 <option :value="null">{{ t('未分配') }}</option>
                 <option v-for="dept in options.depts" :key="dept.id" :value="dept.id">{{ dept.name }}</option>
               </select>
@@ -1102,7 +1102,7 @@ async function submit(): Promise<void> {
                 <div class="uec-stepper">
                   <input
                     id="uec-rank"
-                    class="input uec-num"
+                    class="input uec-num uec-visible"
                     type="number"
                     min="0"
                     max="99"
@@ -1513,6 +1513,20 @@ async function submit(): Promise<void> {
 .user-modal .modal__body .input,
 .user-modal .modal__body .select {
   height: 40px;
+}
+
+/*
+ * 基本信息四个控件（账号/邮箱/部门/职级）边框看不清的根因：
+ * 白主题 --mauth-border-strong = rgba(46,58,62,0.13)，13% 不透明度几乎等于没有。
+ * 只在本弹窗作用域加深到 --mauth-text-mid（白底约 4.5:1），不动全局 .input；
+ * :not(:disabled) 保留超管自改时只读项的灰化样式。
+ */
+.user-modal .modal__body .form-grid .uec-visible:not(:disabled),
+.user-modal .modal__body .form-grid .uec-visible:not(:disabled):hover {
+  border-color: var(--mauth-text-mid);
+}
+.user-modal .modal__body .form-grid .uec-visible:not(:disabled):focus {
+  border-color: var(--mauth-primary);
 }
 
 /* 手机密度（单列 + 14px 段内距）并入文件末尾唯一的 ≤820 媒体块 */

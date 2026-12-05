@@ -344,7 +344,8 @@
  * 原 `.block + .block` 那条随 `.block` 一起删除（类已不存在）。
  */
 .wx[data-page='system-user-detail'] .drawer--page .panel-stack,
-.wx[data-page='system-user-detail'] .drawer--page .record-grid {
+.wx[data-page='system-user-detail'] .drawer--page .record-grid,
+.wx[data-page='system-user-detail'] .drawer--page .record-col {
   gap: 0;
 }
 

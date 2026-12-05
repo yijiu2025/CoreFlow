@@ -1385,6 +1385,7 @@ watch(
                系统写入（user_id 为空）只会出现在「被操作记录」里，不会再被误算成本人操作。 -->
           <template v-else>
             <div class="record-grid">
+              <div class="record-col">
               <!-- 本人操作：audit_logs.user_id = 该用户，回答"他做了什么" -->
               <section class="panel">
                 <header class="panel__head">
@@ -1427,50 +1428,6 @@ watch(
                     <History :size="22" aria-hidden="true" />
                     <p class="record-empty__title">没有操作记录</p>
                     <span class="record-empty__sub">这个账号还没有产生被审计的后台操作</span>
-                  </div>
-                </div>
-              </section>
-
-              <!-- 被操作：details.targetId = 该用户，含系统写入（user_id 为空） -->
-              <section class="panel">
-                <header class="panel__head">
-                  <span class="panel__title">被操作记录（{{ data.recentTargeted.length }}）</span>
-                </header>
-                <div class="record-list">
-                  <button
-                    v-for="(row, i) in data.recentTargeted"
-                    :key="`target-${i}`"
-                    class="record-item"
-                    type="button"
-                    :aria-label="`查看被操作详情：${summarizeOperEvent({ action: row.event, detail: row.detail ?? '' })}`"
-                    @click="feedDetail = toOperRow(row, 'target')"
-                  >
-                    <span class="record-item__rail" :class="`is-${eventTone(row.event)}`">
-                      <component :is="eventIcon(row.event)" :size="14" aria-hidden="true" />
-                    </span>
-                    <span class="record-item__main">
-                      <span class="record-item__top">
-                        <span class="record-item__title">
-                          {{ summarizeOperEvent({ action: row.event, detail: row.detail ?? '' }) }}
-                        </span>
-                        <time class="record-item__time mono">{{ when(row.createdAt) }}</time>
-                      </span>
-                      <span class="record-item__tags">
-                        <span class="record-item__app">{{ appText(row.appId) }}</span>
-                        <span class="record-item__who">{{ actorOf(row) }}</span>
-                        <span class="record-item__target">→ {{ data.user.username }}</span>
-                      </span>
-                      <span class="record-item__source">
-                        <span class="mono">{{ row.ip }}</span>
-                        <span>{{ deviceLabel(row.userAgent || '') }}</span>
-                      </span>
-                    </span>
-                    <ChevronRight class="record-item__go" :size="14" aria-hidden="true" />
-                  </button>
-                  <div v-if="!data.recentTargeted.length" class="record-empty">
-                    <ShieldCheck :size="22" aria-hidden="true" />
-                    <p class="record-empty__title">没有被操作记录</p>
-                    <span class="record-empty__sub">还没有人或系统改过这个账号</span>
                   </div>
                 </div>
               </section>
@@ -1521,6 +1478,52 @@ watch(
                   </div>
                 </div>
               </section>
+              </div>
+              <div class="record-col">
+              <!-- 被操作：details.targetId = 该用户，含系统写入（user_id 为空） -->
+              <section class="panel">
+                <header class="panel__head">
+                  <span class="panel__title">被操作记录（{{ data.recentTargeted.length }}）</span>
+                </header>
+                <div class="record-list">
+                  <button
+                    v-for="(row, i) in data.recentTargeted"
+                    :key="`target-${i}`"
+                    class="record-item"
+                    type="button"
+                    :aria-label="`查看被操作详情：${summarizeOperEvent({ action: row.event, detail: row.detail ?? '' })}`"
+                    @click="feedDetail = toOperRow(row, 'target')"
+                  >
+                    <span class="record-item__rail" :class="`is-${eventTone(row.event)}`">
+                      <component :is="eventIcon(row.event)" :size="14" aria-hidden="true" />
+                    </span>
+                    <span class="record-item__main">
+                      <span class="record-item__top">
+                        <span class="record-item__title">
+                          {{ summarizeOperEvent({ action: row.event, detail: row.detail ?? '' }) }}
+                        </span>
+                        <time class="record-item__time mono">{{ when(row.createdAt) }}</time>
+                      </span>
+                      <span class="record-item__tags">
+                        <span class="record-item__app">{{ appText(row.appId) }}</span>
+                        <span class="record-item__who">{{ actorOf(row) }}</span>
+                        <span class="record-item__target">→ {{ data.user.username }}</span>
+                      </span>
+                      <span class="record-item__source">
+                        <span class="mono">{{ row.ip }}</span>
+                        <span>{{ deviceLabel(row.userAgent || '') }}</span>
+                      </span>
+                    </span>
+                    <ChevronRight class="record-item__go" :size="14" aria-hidden="true" />
+                  </button>
+                  <div v-if="!data.recentTargeted.length" class="record-empty">
+                    <ShieldCheck :size="22" aria-hidden="true" />
+                    <p class="record-empty__title">没有被操作记录</p>
+                    <span class="record-empty__sub">还没有人或系统改过这个账号</span>
+                  </div>
+                </div>
+              </section>
+              </div>
             </div>
           </template>
         </template>
@@ -2419,13 +2422,16 @@ watch(
   .tabbar .tab :deep(svg) { display: block; width: 14px; height: 14px; flex: none; }
   .tabbar .tab .tab__label { line-height: 1; transform: translateY(-0.75px); } /* 保持不动，与本问题无关 */
 
+  /* 选中态必须一眼可辨：primary 淡底 + primary 边框/文字 + 轻投影，
+     替换原先的 --mauth-surface 白底（白主题下与胶囊底同色=看不出选中）。
+     不改通栏 width:100%、height、align-items:center —— 上下居中已验收。 */
   .tabbar .tab.is-on,
   .tabbar .tab.is-on:hover {
-    border-color: var(--mauth-border);
-    background: var(--mauth-surface);
-    color: var(--mauth-text);
-    font-weight: 600;
-    box-shadow: none;
+    border-color: var(--mauth-primary);
+    background: var(--mauth-primary-soft);
+    color: var(--mauth-primary);
+    font-weight: 700;
+    box-shadow: var(--e1);
   }
 
   /* 身份区：去掉装饰性渐变，回到分组卡片的克制表达；数字仍是主角 */
@@ -2814,6 +2820,15 @@ li:last-child .feed__item {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+}
+
+/* 记录卡分两列独立纵向堆叠：宽屏并排时每列自己决定高度，
+   不会再出现三张 panel 直接铺进 2 列 grid 导致 row2 右格空一大片。 */
+.record-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 /* ── 权限：个人策略例外码 ─────────────────────────────────── */
