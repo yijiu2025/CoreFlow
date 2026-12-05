@@ -18,7 +18,8 @@
  * @since 2026-12-05
  */
 import { computed, ref } from 'vue';
-import { Camera, Check, ChevronRight, Layers, LogOut, MonitorSmartphone, PowerOff } from 'lucide-vue-next';
+import { useRouter } from 'vue-router';
+import { Camera, Check, ChevronLeft, ChevronRight, Layers, LogOut, MonitorSmartphone, PowerOff } from 'lucide-vue-next';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '@/stores/auth';
 import AvatarEditor from '@/components/business/AvatarEditor.vue';
@@ -26,6 +27,7 @@ import type { ProfileViewContext } from '@/theme/views/profile';
 
 const { t } = useI18n();
 const auth = useAuthStore();
+const router = useRouter();
 const props = defineProps<{ ctx: ProfileViewContext }>();
 
 /* 解构出的都是同一个 Ref（非快照），模板里自动解包，响应性不变 */
@@ -80,6 +82,12 @@ const completion = computed(() => {
   return Math.round((checks.filter(Boolean).length / checks.length) * 100);
 });
 
+/** 通顶返回：有历史退一步，没有则回「我」页 */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.push('/me');
+}
+
 /** 点头像打开全屏编辑页（与「我」页共用同一组件） */
 const avatarEditorOpen = ref(false);
 function onAvatarChanged(url: string): void {
@@ -90,10 +98,14 @@ function onAvatarChanged(url: string): void {
 
 <template>
   <div class="pf">
-    <!-- ══ 封面（通栏，高度对齐参考图） ═══════════════════════════════ -->
+    <!-- ══ 封面（通顶：直接顶到状态栏，返回键悬浮其上） ═════════════════ -->
     <header class="pf-cover">
       <span class="pf-cover__glow" aria-hidden="true"></span>
       <span class="pf-cover__grid" aria-hidden="true"></span>
+      <!-- 悬浮返回键：替代被隐藏的全局顶栏（照参考图圆形半透明按钮） -->
+      <button class="pf-cover__back" type="button" :aria-label="t('返回上一页')" @click="goBack">
+        <ChevronLeft :size="22" :stroke-width="2" />
+      </button>
       <small v-if="avatarError" class="pf-cover__err">{{ avatarError }}</small>
     </header>
 
@@ -278,19 +290,44 @@ function onAvatarChanged(url: string): void {
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  /* 通顶页：.gl-body padding 归零，由本页自己控制两侧留白（封面自己通栏） */
+  padding: 0 14px calc(24px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ══ 封面 ═════════════════════════════════════════════════════════ */
 .pf-cover {
   position: relative;
-  height: 230px;
-  margin: -18px -14px 0; /* 抵消 .gl-body 的 padding，封面通栏 */
+  /* 通顶：顶栏已隐藏、.gl-body padding 归零，封面直接顶到状态栏；
+     padding-top 吃安全区，让刘海机的内容不被状态栏压住。 */
+  height: calc(230px + env(safe-area-inset-top, 0px));
+  /* 抵消 .pf 的左右 14px padding，让封面通栏（top 不抵消：本来就顶到状态栏）。 */
+  margin: 0 -14px;
+  padding-top: env(safe-area-inset-top, 0px);
   overflow: hidden;
   background: linear-gradient(
     158deg,
     color-mix(in srgb, var(--mauth-primary) 26%, var(--mauth-bg)),
     var(--mauth-bg) 76%
   );
+}
+/* 悬浮返回键：圆形半透明，叠在封面上（替代被隐藏的全局顶栏返回） */
+.pf-cover__back {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: 14px;
+  z-index: calc(var(--gl-z-nav, 40) - 3);
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--mauth-plate-bg) 42%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--mauth-plate-ink);
+  cursor: pointer;
 }
 .pf-cover__glow {
   position: absolute;

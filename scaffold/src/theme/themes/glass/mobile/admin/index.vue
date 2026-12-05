@@ -48,6 +48,9 @@ const pageKey = computed(() => {
   return route.path.replace(/^\/+/, '').replace(/\//g, '-') || 'root';
 });
 
+/** 通顶沉浸页：个人资料页照抖音参考图，封面直接顶到状态栏，不渲染全局顶栏 */
+const immersive = computed(() => route.path === '/settings/profile');
+
 /** 给 body 打本包标记（Teleport 到 body 的浮层需要） */
 onMounted(() => document.body.setAttribute('data-glass', '1'));
 onBeforeUnmount(() => document.body.removeAttribute('data-glass'));
@@ -131,6 +134,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="gl-stage"
+    :class="{ 'gl-stage--immersive': immersive }"
     :data-page="pageKey"
     @touchstart.passive="onTouchStart"
     @touchmove.passive="onTouchMove"

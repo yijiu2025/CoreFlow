@@ -246,6 +246,16 @@
   border: 1.5px solid var(--mauth-surface);
 }
 
+/* ── 通顶沉浸页（个人资料）：隐藏全局顶栏，封面直接顶到状态栏 ────────── */
+/* 参考图是「封面通栏 + 悬浮返回键」，没有白底标题栏。隐藏 .gl-nav 后，
+   把 .gl-body 的左右内边距也让给页面自己控制（封面要通栏），顶部内边距归零。 */
+.gl-stage--immersive .gl-nav {
+  display: none;
+}
+.gl-stage--immersive .gl-body {
+  padding: 0;
+}
+
 /* ── ③ 内容区（给悬浮 TabBar 留位） ─────────────────────────────── */
 .gl-body {
   /* 顶部留距：这是「顶栏底边到内容」的呼吸间距，固定 18px，不引用 --gl-nav-h ——
