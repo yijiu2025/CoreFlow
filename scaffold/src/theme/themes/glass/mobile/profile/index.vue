@@ -1,33 +1,31 @@
 <script setup lang="ts">
 /**
- * 个人资料 · 苹果玻璃版（抖音式封面 + 悬浮头像 + iOS 行式分组）
+ * 个人资料 · 苹果玻璃版（1:1 复刻抖音「个人资料编辑页」）
  *
- * 版式选型（三张参考图对比）：
- *   · 抖音式：顶部封面 + 悬浮大头像 + 行式分组 —— 有身份感，头像编辑入口
- *     与头像物理合一（点头像即换图），信息密度与 iOS 设置一致。选它。
- *   · 微信式：纯行式、密度最高但太工具化，没有个人表达空间。
- *   · 居中式：头像编辑清晰，但头像上方大片留白浪费。
+ * 版式（照用户参考图）：主题渐变封面 → **居中**大头像（半透明遮罩 + 相机 +
+ * 「更换头像」）+ 右侧「资料完成度」→ 白底行式字段卡（左标签 + 右值 + 箭头）。
+ * 🔴 没有「移除」按钮、没有头像旁的小相机角标、没有夹在中间的「站长 @管理员」
+ * 身份摘要 —— 这三点正是上一版被用户圈出来否掉的。
  *
- * 封面不引入用户图片（没有封面数据也不新增接口）：用主题 primary + 光斑
- * 做一层装饰性封面，换配色 / 深色自动跟随，与整站玻璃语言一致。
+ * 参考图的「简介 / 性别 / 生日 / 所在地 / 抖音号」在本后台无对应字段，
+ * 用真实字段对齐（名字 / 邮箱 / 角色 / 部门 / 账号名），不虚构数据。
  *
- * 🔴 头像编辑的唯一入口就是「点头像」：头像本身是 button，带相机角标；
- *   移除头像作为角标旁的小按钮（有头像时才出现）。不再有单独的「更换头像」
- *   大按钮在旁边 —— 那是上一版被用户否掉的布局。
- *
- * 所有数据 / 回调来自 ctx（契约见 theme/views/profile.ts），本版式不落库、不判权限。
+ * 头像点头像 → 打开全屏 AvatarEditor（与「我」页同一组件），本页只接收 changed。
+ * 所有数据 / 回调来自 ctx（契约见 theme/views/profile.ts）；readonly 身份字段只展示。
  * 🔴 圆角 / 阴影 / 层级只走令牌：--gl-r-* / --e1|e2 / --gl-z-*；不写裸值。
  *
  * @author yijiu2025
  * @since 2026-12-05
  */
-import { ref } from 'vue';
-import { Camera, Check, ChevronRight, Layers, LogOut, MonitorSmartphone, PowerOff, Trash2 } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
+import { Camera, Check, ChevronRight, Layers, LogOut, MonitorSmartphone, PowerOff } from 'lucide-vue-next';
 import { useI18n } from 'vue-i18n';
+import { useAuthStore } from '@/stores/auth';
 import AvatarEditor from '@/components/business/AvatarEditor.vue';
 import type { ProfileViewContext } from '@/theme/views/profile';
 
 const { t } = useI18n();
+const auth = useAuthStore();
 const props = defineProps<{ ctx: ProfileViewContext }>();
 
 /* 解构出的都是同一个 Ref（非快照），模板里自动解包，响应性不变 */
@@ -59,7 +57,6 @@ const {
   revokedDevices,
   visibleDevices,
   onPickAvatar,
-  clearAvatar,
   isRevoked,
   deviceKind,
   uaSummary,
@@ -72,7 +69,18 @@ const {
 /** 头像首字母兜底（裂图 / 未设置时用） */
 const initial = () => (nickname.value || userName || 'U').slice(0, 1).toUpperCase();
 
-/** 点头像打开全屏编辑页（与「我」页共用同一组件，避免两处行为不一致） */
+/** 只读身份字段（来自 auth.me，不落库、不判权限） */
+const email = computed(() => auth.me?.email || '');
+const primaryRole = computed(() => auth.me?.roles?.[0] || '');
+const deptName = computed(() => auth.me?.deptName || '');
+
+/** 资料完成度：有头像 / 昵称 / 账号名 / 邮箱即 100% */
+const completion = computed(() => {
+  const checks = [!!avatar.value, !!nickname.value, !!userName, !!email.value];
+  return Math.round((checks.filter(Boolean).length / checks.length) * 100);
+});
+
+/** 点头像打开全屏编辑页（与「我」页共用同一组件） */
 const avatarEditorOpen = ref(false);
 function onAvatarChanged(url: string): void {
   avatar.value = url;
@@ -82,16 +90,15 @@ function onAvatarChanged(url: string): void {
 
 <template>
   <div class="pf">
-    <!-- ══ 头部：封面 + 悬浮头像 ═══════════════════════════════════ -->
+    <!-- ══ 封面（通栏，高度对齐参考图） ═══════════════════════════════ -->
     <header class="pf-cover">
       <span class="pf-cover__glow" aria-hidden="true"></span>
       <span class="pf-cover__grid" aria-hidden="true"></span>
       <small v-if="avatarError" class="pf-cover__err">{{ avatarError }}</small>
     </header>
 
-    <!-- 头像放在封面**外面**，用负 margin 悬浮 —— 放进封面里会被 overflow:hidden
-         裁掉下半截（相机角标和「更换头像」遮罩都看不见）。 -->
-    <div class="pf-avatar-wrap">
+    <!-- ══ 居中大头像 + 资料完成度 ═════════════════════════════════════ -->
+    <div class="pf-profile">
       <button
         class="pf-avatar"
         type="button"
@@ -101,12 +108,16 @@ function onAvatarChanged(url: string): void {
       >
         <img v-if="avatar && !avatarBroken" :src="avatar" alt="" @error="avatarBroken = true" />
         <span v-else>{{ initial() }}</span>
-        <span class="pf-avatar__cam"><Camera :size="14" :stroke-width="2.2" /></span>
-        <span class="pf-avatar__mask">{{ uploading ? t('上传中…') : t('更换头像') }}</span>
+        <!-- 半透明遮罩 + 相机 + 更换头像（照参考图，不是小角标） -->
+        <span class="pf-avatar__cam">
+          <Camera :size="18" :stroke-width="1.9" />
+          <small>{{ uploading ? t('上传中…') : t('更换头像') }}</small>
+        </span>
       </button>
-      <button v-if="avatar" class="pf-avatar__remove" type="button" @click="clearAvatar">{{ t('移除') }}</button>
+      <span class="pf-completion"><Check :size="13" :stroke-width="2.4" />{{ t('资料完成度') }} {{ completion }}%</span>
     </div>
 
+    <!-- 隐藏 fileInput：保留 ctx 契约（版式本身不再直接触发选图） -->
     <input
       ref="fileInput"
       class="pf-file"
@@ -115,35 +126,44 @@ function onAvatarChanged(url: string): void {
       @change="onPickAvatar"
     />
 
-    <!-- 身份摘要：名字 + 账号名，居中，抖音式 -->
-    <div class="pf-identity">
-      <b>{{ nickname || userName }}</b>
-      <span>@{{ userName }}</span>
-    </div>
-
-    <!-- ══ 卡片一：资料行式列表（抖音 / 微信共有的语言） ════════════ -->
-    <section class="gl-card pf-group">
-      <!-- 昵称：自动保存 -->
+    <!-- ══ 字段卡：左标签 + 右值 + 箭头（1:1 抖音行式） ═════════════════ -->
+    <section class="pf-card">
       <label class="pf-row">
-        <span class="pf-row__label">{{ t('昵称') }}</span>
+        <span class="pf-row__label">{{ t('名字') }}</span>
         <input
           v-model="nickname"
-          class="pf-row__input"
+          class="pf-row__value"
           maxlength="64"
           :placeholder="t('输入显示名')"
         />
-        <Check v-if="profileState === 'saved'" class="pf-row__ok" :size="15" />
+        <Check v-if="profileState === 'saved'" class="pf-row__chev pf-row__chev--ok" :size="16" />
         <span v-else-if="profileState === 'saving'" class="pf-row__hint">{{ t('保存中…') }}</span>
-        <ChevronRight v-else class="pf-row__chev" :size="15" />
+        <ChevronRight v-else class="pf-row__chev" :size="16" />
       </label>
       <span v-if="profileState === 'error'" class="pf-row__err">{{ t('保存失败') }}：{{ profileError }}</span>
 
-      <!-- 账号名：显式保存，改了才亮保存按钮 -->
+      <div class="pf-row">
+        <span class="pf-row__label">{{ t('邮箱') }}</span>
+        <span class="pf-row__text mono">{{ email || '—' }}</span>
+        <ChevronRight class="pf-row__chev" :size="16" />
+      </div>
+      <div class="pf-row">
+        <span class="pf-row__label">{{ t('角色') }}</span>
+        <span class="pf-row__text">{{ primaryRole || '—' }}</span>
+        <ChevronRight class="pf-row__chev" :size="16" />
+      </div>
+      <div class="pf-row">
+        <span class="pf-row__label">{{ t('部门') }}</span>
+        <span class="pf-row__text">{{ deptName || '—' }}</span>
+        <ChevronRight class="pf-row__chev" :size="16" />
+      </div>
+
+      <!-- 账号名：显式保存 -->
       <div class="pf-row">
         <span class="pf-row__label">{{ t('账号名') }}</span>
         <input
           v-model="usernameDraft"
-          class="pf-row__input"
+          class="pf-row__value"
           maxlength="50"
           autocomplete="username"
           :placeholder="t('登录用账号名')"
@@ -163,8 +183,8 @@ function onAvatarChanged(url: string): void {
       <span v-else-if="usernameError" class="pf-row__err">{{ usernameError }}</span>
     </section>
 
-    <!-- ══ 卡片二：外观入口 ════════════════════════════════════════ -->
-    <router-link class="gl-card pf-link" to="/settings/theme">
+    <!-- ══ 外观入口 ═══════════════════════════════════════════════════ -->
+    <router-link class="pf-card pf-link" to="/settings/theme">
       <span class="pf-link__ico"><Layers :size="18" :stroke-width="1.9" /></span>
       <span class="pf-link__text">
         <b>{{ t('外观与主题') }}</b>
@@ -173,8 +193,8 @@ function onAvatarChanged(url: string): void {
       <ChevronRight class="pf-link__chev" :size="16" />
     </router-link>
 
-    <!-- ══ 卡片三：登录设备 ════════════════════════════════════════ -->
-    <section class="gl-card pf-group">
+    <!-- ══ 登录设备 ═══════════════════════════════════════════════════ -->
+    <section class="pf-card">
       <header class="pf-group__head pf-group__head--row">
         <span>{{ t('登录设备') }}</span>
         <small class="pf-group__count">{{ t('在线') }} {{ activeDevices.length }} {{ t('台') }}</small>
@@ -234,14 +254,14 @@ function onAvatarChanged(url: string): void {
           {{ showRevoked ? t('只看在线设备') : t('显示已下线记录') }}（{{ revokedDevices.length }}）
         </button>
         <button class="pf-history__link pf-history__link--danger" type="button" :disabled="pruning" @click="pruneRevoked">
-          <Trash2 :size="13" /> {{ pruning ? t('清理中…') : t('清理记录') }}
+          {{ pruning ? t('清理中…') : t('清理记录') }}
         </button>
       </div>
 
       <p v-if="deviceNotice" class="pf-notice">{{ deviceNotice }}</p>
     </section>
 
-    <!-- 全屏头像编辑页：点头像打开，与「我」页共用同一组件 -->
+    <!-- 全屏头像编辑页：点头像打开，改完同步 auth.me.profile，本页头像即时更新 -->
     <AvatarEditor
       v-model:open="avatarEditorOpen"
       :avatar="avatar || ''"
@@ -263,23 +283,23 @@ function onAvatarChanged(url: string): void {
 /* ══ 封面 ═════════════════════════════════════════════════════════ */
 .pf-cover {
   position: relative;
-  height: 168px;
-  margin: -18px -14px 0; /* 抵消 .gl-body 的 padding-top 18px / 左右 14px，封面通栏 */
+  height: 230px;
+  margin: -18px -14px 0; /* 抵消 .gl-body 的 padding，封面通栏 */
   overflow: hidden;
   background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--mauth-primary) 22%, var(--mauth-bg)),
-    var(--mauth-bg) 70%
+    158deg,
+    color-mix(in srgb, var(--mauth-primary) 26%, var(--mauth-bg)),
+    var(--mauth-bg) 76%
   );
 }
 .pf-cover__glow {
   position: absolute;
-  top: -80px;
+  top: -90px;
   right: -60px;
-  width: 280px;
-  height: 280px;
+  width: 320px;
+  height: 320px;
   border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--mauth-primary) 26%, transparent), transparent 68%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--mauth-primary) 28%, transparent), transparent 68%);
   pointer-events: none;
 }
 .pf-cover__grid {
@@ -289,82 +309,8 @@ function onAvatarChanged(url: string): void {
     linear-gradient(color-mix(in srgb, var(--mauth-primary) 9%, transparent) 1px, transparent 1px),
     linear-gradient(90deg, color-mix(in srgb, var(--mauth-primary) 9%, transparent) 1px, transparent 1px);
   background-size: 22px 22px;
-  mask-image: linear-gradient(to bottom, transparent 10%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 8%, #000 100%);
   pointer-events: none;
-}
-/* 头像悬浮在封面下沿（封面外，不被 overflow:hidden 裁切）：圆形 + 相机角标
-   + 悬停「更换头像」遮罩，点击即换图。 */
-.pf-avatar-wrap {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  margin: -42px 0 0 20px; /* 上移到封面下沿，悬浮效果 */
-  position: relative;
-  z-index: calc(var(--gl-z-nav, 40) - 5);
-  width: fit-content;
-}
-.pf-avatar {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 88px;
-  height: 88px;
-  overflow: hidden;
-  padding: 0;
-  border: 3px solid var(--mauth-surface);
-  border-radius: 50%;
-  background: var(--mauth-primary-soft);
-  box-shadow: var(--e2);
-  color: var(--mauth-primary);
-  font: inherit;
-  font-size: 30px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.pf-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.pf-avatar__cam {
-  position: absolute;
-  right: 0;
-  bottom: 1px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--mauth-surface);
-  border-radius: 50%;
-  background: var(--mauth-primary);
-  color: var(--mauth-surface);
-}
-.pf-avatar__mask {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--mauth-text) 46%, transparent);
-  color: var(--mauth-surface);
-  font-size: 11px;
-  font-weight: 550;
-  opacity: 0;
-  transition: opacity .16s var(--ease);
-}
-.pf-avatar:active .pf-avatar__mask,
-.pf-avatar:hover .pf-avatar__mask {
-  opacity: 1;
-}
-.pf-avatar__remove {
-  margin-bottom: 6px;
-  padding: 4px 8px;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--gl-pill, 999px);
-  background: var(--mauth-surface);
-  color: var(--mauth-text-soft);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
 }
 .pf-cover__err {
   position: absolute;
@@ -375,31 +321,77 @@ function onAvatarChanged(url: string): void {
   font-size: 11px;
 }
 
-/* 身份摘要：名字 + @账号，居中；给悬浮头像让出下方空间 */
-.pf-identity {
+/* ══ 居中大头像 + 完成度（头像在封面外，负 margin 悬浮，不被裁切） ══ */
+.pf-profile {
+  position: relative;
+  z-index: calc(var(--gl-z-nav, 40) - 5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: -56px;
+  padding: 0 16px;
+}
+.pf-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 112px;
+  height: 112px;
+  overflow: hidden;
+  padding: 0;
+  border: 3px solid var(--mauth-surface);
+  border-radius: 50%;
+  background: var(--mauth-primary-soft);
+  box-shadow: var(--e2);
+  color: var(--mauth-primary);
+  font: inherit;
+  font-size: 36px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.pf-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pf-avatar__cam {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 4px 16px 2px;
+  justify-content: center;
+  gap: 3px;
+  background: color-mix(in srgb, var(--mauth-plate-bg) 48%, transparent);
+  color: var(--mauth-plate-ink);
 }
-.pf-identity b {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 18px;
-  font-weight: 650;
-  text-overflow: ellipsis;
+.pf-avatar__cam small {
+  font-size: 11px;
+  font-weight: 550;
+}
+.pf-completion {
+  position: absolute;
+  right: 16px;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--mauth-text-faint);
+  font-size: 11.5px;
   white-space: nowrap;
 }
-.pf-identity span {
-  color: var(--mauth-text-faint);
-  font-size: 12px;
+.pf-completion svg {
+  color: var(--mauth-success);
 }
 
-/* ── 分组卡片 ─────────────────────────────────────────────────── */
-.pf-group {
-  padding: 0;
+/* ══ 卡片 ═════════════════════════════════════════════════════════ */
+.pf-card {
   overflow: hidden;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--gl-r-lg, 22px);
+  background: var(--mauth-surface);
 }
 .pf-group__head {
   display: flex;
@@ -420,13 +412,13 @@ function onAvatarChanged(url: string): void {
   font-weight: 400;
 }
 
-/* ── 行式字段（抖音/微信的共有语言：左标签 + 右值/输入 + 箭头） ──── */
+/* ── 行式字段 ───────────────────────────────────────────────────── */
 .pf-row {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 54px;
-  padding: 8px 16px;
+  padding: 10px 16px;
 }
 .pf-row + .pf-row,
 .pf-row + .pf-row__err,
@@ -436,37 +428,43 @@ function onAvatarChanged(url: string): void {
 }
 .pf-row__label {
   flex: none;
-  width: 62px;
+  width: 72px;
   color: var(--mauth-text-soft);
   font-size: 13.5px;
 }
-.pf-row__input {
+.pf-row__value {
   flex: 1;
   min-width: 0;
-  min-height: 38px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--gl-r-sm, 10px);
-  background: color-mix(in srgb, var(--mauth-surface) 70%, transparent);
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--mauth-text);
   font: inherit;
   font-size: 14px;
   text-align: right;
 }
-.pf-row__input::placeholder {
+.pf-row__value::placeholder {
   color: var(--mauth-text-faint);
 }
-.pf-row__input:focus {
-  border-color: var(--mauth-primary);
+.pf-row__value:focus {
   outline: none;
-  text-align: left;
+}
+.pf-row__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mauth-text);
+  font-size: 14px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pf-row__chev {
   flex: none;
   color: var(--mauth-text-faint);
 }
-.pf-row__ok {
-  flex: none;
+.pf-row__chev--ok {
   color: var(--mauth-success);
 }
 .pf-row__hint {
@@ -497,7 +495,7 @@ function onAvatarChanged(url: string): void {
   display: flex;
   align-items: center;
   gap: 3px;
-  padding: 6px 16px 12px 90px;
+  padding: 6px 16px 12px 100px;
   font-size: 11.5px;
 }
 .pf-row__err {
@@ -507,7 +505,7 @@ function onAvatarChanged(url: string): void {
   color: var(--mauth-success);
 }
 
-/* ── 外观入口 ─────────────────────────────────────────────────── */
+/* ── 外观入口 ───────────────────────────────────────────────────── */
 .pf-link {
   display: flex;
   align-items: center;
@@ -546,7 +544,7 @@ function onAvatarChanged(url: string): void {
   color: var(--mauth-text-faint);
 }
 
-/* ── 登录设备 ─────────────────────────────────────────────────── */
+/* ── 登录设备 ───────────────────────────────────────────────────── */
 .pf-device-tools {
   padding: 0 16px 12px;
 }
