@@ -1,67 +1,61 @@
 <script setup lang="ts">
 /**
- * 通讯录 —— 微信「通讯录」栏目根页
+ * 通讯录 —— 安卓 App 标准 · 组织与权限入口
  *
- * 为什么住在主题包里而不是 `views/`：这一屏是**版式骨架的一部分**，不是业务页面。
- * 它只回答"后台那几个页面在手机上怎么排"，用的是微信的 cell 语言（彩色方块图标 +
- * 发丝线切行 + 分组标题）；珍珠玻璃主题下根本没有这一屏 —— 路由上的
- * `meta.themePkg = 'pocket'` 会让它跳回工作台。业务页面正好相反：它们一行都不知道
- * 自己长什么样，全靠 `kit/` 按 `data-page` 适配。
- *
- * 分组照微信通讯录：先"组织架构"（人 / 部门 / 岗位），再"权限与导航"
- * （角色 / 菜单）。微信通讯录的组标题里不会写"这一组能干什么"，所以说明文字一律
- * 是短词，只用来区分同组的两个陌生名词，不解释机制。
- *
- * 入口按**权限码**过滤（判据取路由 `meta.permission`，与守卫同一份）：进不去的
- * 直接不出现，不留"点一下换个 /no-access"的死入口。
+ * 与旧微信版的区别：
+ *   · 图标不再靠彩色方块（每个入口一个 hex），统一走玻璃质感单色图标；
+ *   · 补齐「应用管理 / 通知中心 / 通知审批」三个原本只在桌面侧栏出现的入口；
+ *   · 全部文案走 i18n；入口按路由 meta.permission 过滤，与守卫同一判据。
  *
  * @author yijiu2025
- * @since 2026-11-14
+ * @since 2026-12-03
  */
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
 import { useRouter } from 'vue-router';
-import { Briefcase, ChevronRight, ListTree, Network, ShieldCheck, Users } from 'lucide-vue-next';
+import { BellRing, Briefcase, ChevronRight, ListTree, Network, Package, ShieldCheck, Stamp, Users } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { filterByRoutePermission } from '@/utils/permission';
 
 const auth = useAuthStore();
 const router = useRouter();
 
-/** 一条入口 */
 interface Entry {
   path: string;
   title: string;
-  /** 右侧短说明（≤7 字，只为区分名词，不解释机制） */
-  note: string;
+  /** 右侧短说明（省略则不渲染，避免凑字） */
+  note?: string;
   icon: typeof Users;
-  /** 图标底色（微信靠彩色方块做识别，不靠线条图标区分） */
-  color: string;
 }
 
-/** 分组：组标题 → 入口（顺序 = 组织结构的自然顺序） */
 const GROUPS: Array<{ title: string; items: Entry[] }> = [
   {
-    title: '组织架构',
+    title: t('组织架构'),
     items: [
-      { path: '/system/user', title: '用户', note: '账号与状态', icon: Users, color: '#07c160' },
-      { path: '/system/dept', title: '部门', note: '层级与负责人', icon: Network, color: '#2f7cf6' },
-      { path: '/system/post', title: '岗位', note: '职务名称', icon: Briefcase, color: '#fa9d3b' }
+      { path: '/system/user', title: t('用户'), note: t('账号与状态'), icon: Users },
+      { path: '/system/dept', title: t('部门'), note: t('层级与负责人'), icon: Network },
+      { path: '/system/post', title: t('岗位'), note: t('职务名称'), icon: Briefcase }
     ]
   },
   {
-    title: '权限与导航',
+    title: t('权限与导航'),
     items: [
-      { path: '/system/role', title: '角色', note: '谁能看什么', icon: ShieldCheck, color: '#7d5cf6' },
-      { path: '/system/menu', title: '菜单', note: '导航与页面', icon: ListTree, color: '#10b981' }
+      { path: '/system/role', title: t('角色'), note: t('谁能看什么'), icon: ShieldCheck },
+      { path: '/system/menu', title: t('菜单'), note: t('导航与页面'), icon: ListTree },
+      { path: '/system/app', title: t('应用管理'), icon: Package }
+    ]
+  },
+  {
+    title: t('通知中心'),
+    items: [
+      { path: '/system/notice', title: t('通知中心'), icon: BellRing },
+      { path: '/system/notice-approvals', title: t('通知审批'), icon: Stamp }
     ]
   }
 ];
 
-/**
- * 当前账号进得去的分组（空组整组消失 —— 只剩标题比没有更让人困惑）
- *
- * 判据与 `AppShell.can` 一致：路由未注册 → 藏；路由声明了权限码而账号没有 → 藏。
- */
+/** 过滤后的分组（空组整组消失 —— 只剩标题比没有更让人困惑） */
 const groups = computed(() =>
   GROUPS.map(group => ({
     title: group.title,
@@ -82,18 +76,16 @@ const groups = computed(() =>
           type="button"
           @click="router.push(item.path)"
         >
-          <span class="wxcell__ico" :style="{ background: item.color }">
-            <component :is="item.icon" :size="17" :stroke-width="1.9" />
-          </span>
+          <span class="wxcell__ico"><component :is="item.icon" :size="19" :stroke-width="1.9" /></span>
           <span class="wxcell__title">{{ item.title }}</span>
-          <span class="wxcell__note">{{ item.note }}</span>
+          <span v-if="item.note" class="wxcell__note">{{ item.note }}</span>
           <ChevronRight class="wxcell__chev" :size="16" />
         </button>
       </div>
     </template>
 
     <div v-if="groups.length === 0" class="wxcells">
-      <div class="wxcells__empty">当前账号没有可查看的内容</div>
+      <div class="wxcells__empty">{{ t('当前账号没有可查看的内容') }}</div>
     </div>
   </div>
 </template>

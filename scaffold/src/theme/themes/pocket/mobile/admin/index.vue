@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 微信 · 手机端 · 后台壳版式
  *
@@ -93,10 +96,10 @@ interface WxTab {
  * 「工作台」对应微信的"微信"那一格：进来第一眼看到的东西。
  */
 const TABS: WxTab[] = [
-  { key: 'home', label: '工作台', path: '/dashboard', icon: LayoutGrid },
-  { key: 'org', label: '通讯录', path: '/org', icon: Users },
-  { key: 'discover', label: '发现', path: '/discover', icon: Compass },
-  { key: 'me', label: '我', path: '/me', icon: UserRound }
+  { key: 'home', label: t('工作台'), path: '/dashboard', icon: LayoutGrid },
+  { key: 'org', label: t('通讯录'), path: '/org', icon: Users },
+  { key: 'discover', label: t('发现'), path: '/discover', icon: Compass },
+  { key: 'me', label: t('我'), path: '/me', icon: UserRound }
 ];
 
 /**
@@ -214,9 +217,9 @@ onBeforeUnmount(() => {
     -->
     <header class="wxnav">
       <div class="wxnav__side">
-        <button v-if="!isTabRoot" class="wxnav__back" type="button" aria-label="返回上一页" @click="ctx.back()">
+        <button v-if="!isTabRoot" class="wxnav__back" type="button" :aria-label="t('返回上一页')" @click="ctx.back()">
           <ChevronLeft :size="24" />
-          <span>返回</span>
+          <span>{{ t('返回') }}</span>
         </button>
       </div>
 
@@ -244,7 +247,7 @@ onBeforeUnmount(() => {
           管理后台没有对应动作）。而且根页已经有「我」这一档承接设置与退出，
           再放一个同功能的面板只是把同一批动作摆两遍。
         -->
-        <button v-if="!isTabRoot" class="wxnav__more" type="button" aria-label="更多" @click="sheetOpen = true">
+        <button v-if="!isTabRoot" class="wxnav__more" type="button" :aria-label="t('更多')" @click="sheetOpen = true">
           <MoreHorizontal :size="22" />
         </button>
       </div>
@@ -255,7 +258,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 底部四档：只在栏目根页出现（二级页靠左上角返回，和微信一致） -->
-    <nav v-if="isTabRoot" class="wxtab" aria-label="主导航">
+    <nav v-if="isTabRoot" class="wxtab" :aria-label="t('主导航')">
       <button
         v-for="tab in tabs"
         :key="tab.key"
@@ -273,26 +276,26 @@ onBeforeUnmount(() => {
     <!-- 「⋯」面板：外观 / 设置 / 退出，与微信右上角菜单同一位置同一手感 -->
     <Transition name="wx-sheet">
       <div v-if="sheetOpen" class="wxmask" @click="closeSheet">
-        <div class="wxsheet" role="dialog" aria-label="更多操作" @click.stop>
+        <div class="wxsheet" role="dialog" :aria-label="t('更多操作')" @click.stop>
           <div class="wxsheet__grip"></div>
           <button class="wxsheet__item" type="button" @click="runFromSheet('theme')">
             <Sun v-if="ctx.isDark" :size="18" />
             <Moon v-else :size="18" />
-            <span>外观</span>
-            <span class="wxsheet__note">{{ ctx.isDark ? '当前：深色' : '当前：浅色' }}</span>
+            <span>{{ t('外观') }}</span>
+            <span class="wxsheet__note">{{ ctx.isDark ? t('当前：深色') : t('当前：浅色') }}</span>
           </button>
           <button class="wxsheet__item" type="button" @click="runFromSheet('profile')">
             <Settings :size="18" />
-            <span>个人设置</span>
+            <span>{{ t('个人设置') }}</span>
             <ChevronRight :size="16" class="wxsheet__chev" />
           </button>
           <button class="wxsheet__item wxsheet__item--danger" type="button" @click="runFromSheet('signout')">
             <LogOut :size="18" />
-            <span>退出登录</span>
+            <span>{{ t('退出登录') }}</span>
           </button>
           <button class="wxsheet__cancel" type="button" @click="closeSheet">
             <X :size="15" />
-            取消
+            {{ t('取消') }}
           </button>
         </div>
       </div>

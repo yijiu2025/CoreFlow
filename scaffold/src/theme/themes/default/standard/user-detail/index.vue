@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 用户详情版式
  *
@@ -24,6 +27,6 @@ const {
 
 <template>
   <UserProfileDrawer v-if="userId !== null" :user-id="userId" mode="page" />
-  <p v-else class="tag tag--off">用户编号无效，请从列表重新进入</p>
+  <p v-else class="tag tag--off">{{ t('用户编号无效，请从列表重新进入') }}</p>
 </template>
 

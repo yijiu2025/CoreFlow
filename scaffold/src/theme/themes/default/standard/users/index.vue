@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 用户管理版式
  *
@@ -9,7 +13,7 @@
  * @author yijiu2025
  * @since 2026-11-15
  */
-import { Download, Pencil, Plus, Search, ShieldAlert, ShieldCheck, Upload, UserCheck, UserX } from 'lucide-vue-next';
+import { Check, Download, Pencil, Plus, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Upload, UserCheck, UserX, X } from 'lucide-vue-next';
 import AppIcon from '@/components/ui/AppIcon.vue';
 import GrantHistoryDialog from '@/components/business/GrantHistoryDialog.vue';
 import BatchGrantDialog from '@/components/business/BatchGrantDialog.vue';
@@ -35,13 +39,27 @@ const {
   refreshAfterDanger, onImported, adjustFromGrants, onBatchDone, openCreate, openEdit,
   onUserSaved, toggleStatus, exportCsv
 } = props.ctx;
+
+/**
+ * 手机端筛选抽屉：把次级筛选（应用 / 状态 / 无角色 / 部门模式）收进一个按钮，
+ * 工具栏只留搜索框 + 筛选入口 + 主操作。判据用 device，桌面端完全走原工具栏。
+ */
+const filterOpen = ref(false);
+const activeFilterCount = computed(() => {
+  let n = 0;
+  if (query.appId) n++;
+  if (query.status !== null) n++;
+  if (query.noRole) n++;
+  if (filterMode.value === 'dept' && query.deptId !== null) n++;
+  return n;
+});
 </script>
 
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">用户管理</h2>
-      <span class="page__sub">共 {{ total }} 人</span>
+      <h2 class="page__title">{{ t('用户管理') }}</h2>
+      <span class="page__sub">{{ t('共') }}{{ total }}{{ t('人') }}</span>
     </div>
 
     <!--
@@ -49,9 +67,123 @@ const {
       若工具栏与它同列，切模式时整行会横向平移；放在这里则宽度恒定、位置恒定，
       部门树出现时只在下方让出左侧一列。
     -->
-    <div class="toolbar">
+    <!--
+      手机端工具栏：搜索框 + 筛选入口 + 主操作（其余筛选收进抽屉）。
+      桌面端完全走下面那条原工具栏 —— 判据用 device，不用 CSS 隐藏，
+      避免桌面端 DOM 里还留着两套控件导致守卫 / 事件重复。
+    -->
+    <div v-if="device === 'mobile'" class="toolbar toolbar--mobile">
+      <input
+        v-model="query.keyword"
+        class="input user-search"
+        :placeholder="t('账号 / 邮箱 / 设备码')"
+        :title="t('账号、邮箱、设备码（含片段）任一项匹配')"
+        @keyup.enter="search"
+      />
+      <button
+        class="btn btn--sm toolbar-filter-btn"
+        type="button"
+        :aria-expanded="filterOpen"
+        :aria-label="t('筛选')"
+        @click="filterOpen = true"
+      >
+        <SlidersHorizontal :size="15" />
+        <span>{{ t('筛选') }}</span>
+        <span v-if="activeFilterCount" class="filter-badge">{{ activeFilterCount }}</span>
+      </button>
+      <button
+        v-if="canCreate"
+        class="btn btn--primary btn--sm toolbar-create-btn"
+        type="button"
+        @click="openCreate"
+      >
+        <Plus :size="15" /> {{ t('新建') }}
+      </button>
+    </div>
+
+    <!-- 筛选抽屉（手机端）：遮罩 + 底部面板，点遮罩 / 关闭按钮收起 -->
+    <Teleport to="body">
+      <Transition name="filter-sheet">
+        <div v-if="device === 'mobile' && filterOpen" class="filter-sheet-mask" @click="filterOpen = false">
+          <div class="filter-sheet" role="dialog" :aria-label="t('筛选条件')" @click.stop>
+            <header class="filter-sheet__head">
+              <span class="filter-sheet__grip"></span>
+              <h3>{{ t('筛选条件') }}</h3>
+              <button class="filter-sheet__close" type="button" :aria-label="t('关闭')" @click="filterOpen = false">
+                <X :size="18" />
+              </button>
+            </header>
+
+            <div class="filter-sheet__body">
+              <div class="filter-sheet__field">
+                <label>{{ t('筛选方式') }}</label>
+                <div class="tabbar">
+                  <button type="button" class="tab" :class="{ 'is-on': filterMode === 'all' }" @click="switchFilterMode('all')">
+                    {{ t('全部用户') }}
+                  </button>
+                  <button type="button" class="tab" :class="{ 'is-on': filterMode === 'dept' }" @click="switchFilterMode('dept')">
+                    {{ t('按部门') }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="options.apps?.length" class="filter-sheet__field">
+                <label>{{ t('应用') }}</label>
+                <select v-model="query.appId" class="select">
+                  <option :value="null">{{ t('全部应用') }}</option>
+                  <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
+                </select>
+              </div>
+
+              <div class="filter-sheet__field">
+                <label>{{ t('状态') }}</label>
+                <select v-model.number="query.status" class="select">
+                  <option :value="null">{{ t('全部状态') }}</option>
+                  <option :value="1">{{ t('正常') }}</option>
+                  <option :value="0">{{ t('冻结') }}</option>
+                  <option :value="-2">{{ t('待注销') }}</option>
+                  <option :value="-1">{{ t('注销') }}</option>
+                </select>
+              </div>
+
+              <button
+                class="filter-sheet__toggle"
+                type="button"
+                :aria-pressed="query.noRole"
+                @click="toggleNoRole"
+              >
+                <ShieldAlert :size="17" />
+                <span>{{ t('只看无角色账号') }}</span>
+                <span class="filter-sheet__check" :class="{ 'is-on': query.noRole }">
+                  <Check v-if="query.noRole" :size="14" />
+                </span>
+              </button>
+
+              <div class="filter-sheet__secondary">
+                <button v-if="canImport" class="btn btn--sm" type="button" @click="importOpen = true; filterOpen = false">
+                  <Upload :size="15" /> {{ t('导入') }}
+                </button>
+                <button v-if="canExport" class="btn btn--sm" type="button" @click="exportCsv; filterOpen = false">
+                  <Download :size="15" /> {{ t('导出') }}
+                </button>
+              </div>
+            </div>
+
+            <footer class="filter-sheet__foot">
+              <button class="btn btn--ghost" type="button" @click="resetQuery">{{ t('清空') }}</button>
+              <button class="btn btn--primary" type="button" @click="search(); filterOpen = false">
+                <Search :size="16" /> {{ t('查询') }}
+              </button>
+            </footer>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- 桌面端原工具栏 -->
+    <div v-if="device !== 'mobile'" class="toolbar">
       <!-- 分段控件与角色页同一套样式（.tabbar/.tab）：外圈带边框 + 内层选中胶囊 -->
-      <div class="tabbar" role="tablist" aria-label="筛选方式">
+      <div class="tabbar" role="tablist" :aria-label="t('筛选方式')">
         <button
           type="button"
           role="tab"
@@ -59,7 +191,7 @@ const {
           :class="['tab', { 'is-on': filterMode === 'all' }]"
           @click="switchFilterMode('all')"
         >
-          全部用户
+          {{ t('全部用户') }}
         </button>
         <button
           type="button"
@@ -68,7 +200,7 @@ const {
           :class="['tab', { 'is-on': filterMode === 'dept' }]"
           @click="switchFilterMode('dept')"
         >
-          按部门
+          {{ t('按部门') }}
         </button>
       </div>
       <!--
@@ -79,8 +211,8 @@ const {
       <input
         v-model="query.keyword"
         class="input user-search"
-        placeholder="账号 / 邮箱 / 设备码"
-        title="账号、邮箱、设备码（含片段）任一项匹配；设备码会连同历史会话一起找"
+        :placeholder="t('账号 / 邮箱 / 设备码')"
+        :title="t('账号、邮箱、设备码（含片段）任一项匹配；设备码会连同历史会话一起找')"
         @keyup.enter="search"
       />
       <!--
@@ -88,15 +220,15 @@ const {
         中文名）。没有候选时整块不渲染 —— 一个只有"全部应用"的下拉没有信息量。
       -->
       <select v-if="options.apps?.length" v-model="query.appId" class="select" style="width: 150px">
-        <option :value="null">全部应用</option>
+        <option :value="null">{{ t('全部应用') }}</option>
         <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
       </select>
       <select v-model.number="query.status" class="select" style="width: 130px">
-        <option :value="null">全部状态</option>
-        <option :value="1">正常</option>
-        <option :value="0">冻结</option>
-        <option :value="-2">待注销</option>
-        <option :value="-1">注销</option>
+        <option :value="null">{{ t('全部状态') }}</option>
+        <option :value="1">{{ t('正常') }}</option>
+        <option :value="0">{{ t('冻结') }}</option>
+        <option :value="-2">{{ t('待注销') }}</option>
+        <option :value="-1">{{ t('注销') }}</option>
       </select>
       <!-- 无角色：维修入口（见容器 toggleNoRole），不在"日常筛选"的心智里 -->
       <button
@@ -104,14 +236,14 @@ const {
         :class="{ 'btn--primary': query.noRole }"
         type="button"
         :aria-pressed="query.noRole"
-        title="只看一个有效角色都没有的账号。这类账号对非超管不可见，是补授权的入口"
+        :title="t('只看一个有效角色都没有的账号。这类账号对非超管不可见，是补授权的入口')"
         @click="toggleNoRole"
       >
-        <ShieldAlert :size="15" /> 无角色
+        <ShieldAlert :size="15" /> {{ t('无角色') }}
       </button>
-      <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> 查询</button>
+      <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> {{ t('查询') }}</button>
       <!-- 清空筛选：与其它页同一形态（ghost 无边框 + 纯文字），不挂图标 -->
-      <button class="btn btn--ghost btn--sm" type="button" @click="resetQuery">清空</button>
+      <button class="btn btn--ghost btn--sm" type="button" @click="resetQuery">{{ t('清空') }}</button>
 
       <!--
         操作组整块靠右。不用 `toolbar__spacer` 撑开：换行时撑开的空白会把
@@ -125,25 +257,25 @@ const {
           type="button"
           @click="batchOpen = true"
         >
-          <ShieldCheck :size="15" /> 批量授权（{{ selected.size }}）
+          <ShieldCheck :size="15" />{{ t('批量授权（') }}{{ selected.size }}）
         </button>
         <button
           v-if="canImport"
           class="btn btn--sm"
           type="button"
-          title="按 CSV 批量创建账号"
+          :title="t('按 CSV 批量创建账号')"
           @click="importOpen = true"
         >
-          <Upload :size="15" /> 导入
+          <Upload :size="15" /> {{ t('导入') }}
         </button>
         <button
           v-if="canExport"
           class="btn btn--sm"
           type="button"
-          title="按当前筛选条件导出 CSV"
+          :title="t('按当前筛选条件导出 CSV')"
           @click="exportCsv"
         >
-          <Download :size="15" /> 导出
+          <Download :size="15" /> {{ t('导出') }}
         </button>
         <button
           v-if="canCreate"
@@ -151,16 +283,16 @@ const {
           type="button"
           @click="openCreate"
         >
-          <Plus :size="15" /> 新建用户
+          <Plus :size="15" /> {{ t('新建用户') }}
         </button>
       </div>
     </div>
 
     <div class="users-body">
       <!-- 部门树：只有「按部门」模式才出现（不占工具栏的位置，工具栏在它上方通栏） -->
-      <aside v-if="filterMode === 'dept'" class="dept" aria-label="部门筛选">
+      <aside v-if="filterMode === 'dept'" class="dept" :aria-label="t('部门筛选')">
         <header class="dept__head">
-          <span class="dept__title">部门</span>
+          <span class="dept__title">{{ t('部门') }}</span>
           <span v-if="query.deptId !== null" class="dept__current">{{ currentDeptName }}</span>
         </header>
         <div class="dept__list" role="tree">
@@ -171,14 +303,14 @@ const {
             :class="['dept__item', { 'is-on': query.deptId === null }]"
             @click="pickDept(null)"
           >
-            <span class="dept__name">全部用户</span>
+            <span class="dept__name">{{ t('全部用户') }}</span>
           </button>
           <div v-for="item in deptFlat" :key="item.node.id" class="dept__row">
             <button
               v-if="item.hasChildren"
               type="button"
               class="dept__twist"
-              :aria-label="collapsedDept.has(item.node.id) ? '展开' : '收起'"
+              :aria-label="collapsedDept.has(item.node.id) ? t('展开') : t('收起')"
               :aria-expanded="!collapsedDept.has(item.node.id)"
               :style="{ marginLeft: `${2 + item.depth * 14}px` }"
               @click.stop="toggleDept(item.node.id)"
@@ -196,7 +328,7 @@ const {
               <span class="dept__name">{{ item.node.name }}</span>
             </button>
           </div>
-          <p v-if="deptFlat.length === 0" class="dept__empty">暂无部门</p>
+          <p v-if="deptFlat.length === 0" class="dept__empty">{{ t('暂无部门') }}</p>
         </div>
       </aside>
 
@@ -224,19 +356,19 @@ const {
                       type="checkbox"
                       :checked="allSelected"
                       :indeterminate.prop="someSelected"
-                      aria-label="全选本页"
+                      :aria-label="t('全选本页')"
                       @change="toggleSelectAll"
                     />
                   </th>
-                  <th>账号</th>
-                  <th>邮箱</th>
-                  <th>部门</th>
+                  <th>{{ t('账号') }}</th>
+                  <th>{{ t('邮箱') }}</th>
+                  <th>{{ t('部门') }}</th>
                   <!-- 职级决定"能不能动这一行"（见 manageable），也是灰行的解释 -->
-                  <th>职级</th>
-                  <th>角色</th>
-                  <th>岗位</th>
-                  <th>状态</th>
-                  <th class="col-actions">操作</th>
+                  <th>{{ t('职级') }}</th>
+                  <th>{{ t('角色') }}</th>
+                  <th>{{ t('岗位') }}</th>
+                  <th>{{ t('状态') }}</th>
+                  <th class="col-actions">{{ t('操作') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -265,8 +397,8 @@ const {
                     <span
                       v-if="!row.role_names"
                       class="tag tag--warn"
-                      title="没有任何有效角色：非超管看不到该账号，需要补授权"
-                      >无角色</span
+                      :title="t('没有任何有效角色：非超管看不到该账号，需要补授权')"
+                      >{{ t('无角色') }}</span
                     >
                     <template v-else>{{ row.role_names }}</template>
                   </td>
@@ -782,6 +914,199 @@ const {
   flex: none;
   color: var(--mauth-text-faint);
   opacity: 0.7;
+}
+
+/* ── 手机端工具栏 / 筛选抽屉 ─────────────────────────────────────────── */
+.toolbar--mobile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar--mobile .user-search {
+  width: 100%;
+  min-width: 0;
+}
+
+.toolbar-filter-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--gl-pill, 999px);
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary, #fff);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.toolbar-create-btn {
+  white-space: nowrap;
+}
+
+/* Teleport 到 body，scoped 属性仍生效（Vue 会给 Teleport 内容带上同一 scope id） */
+.filter-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-end;
+  background: var(--mauth-overlay, rgba(0, 0, 0, 0.34));
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.filter-sheet {
+  width: 100%;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 20px 20px 0 0;
+  background: var(--mauth-surface);
+  box-shadow: var(--e3);
+}
+
+.filter-sheet__head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 16px 10px;
+}
+
+.filter-sheet__grip {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  border-radius: var(--gl-pill, 999px);
+  background: var(--mauth-border-strong);
+  transform: translateX(-50%);
+}
+
+.filter-sheet__head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--mauth-text);
+}
+
+.filter-sheet__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mauth-hover);
+  color: var(--mauth-text-soft);
+  cursor: pointer;
+}
+
+.filter-sheet__body {
+  display: grid;
+  gap: 14px;
+  padding: 6px 16px 14px;
+}
+
+.filter-sheet__field {
+  display: grid;
+  gap: 7px;
+}
+
+.filter-sheet__field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mauth-text-soft);
+}
+
+.filter-sheet__field .select,
+.filter-sheet__field .tabbar {
+  width: 100%;
+}
+
+.filter-sheet__toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--mauth-text);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.filter-sheet__check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  border: 1.5px solid var(--mauth-border-strong);
+  border-radius: 6px;
+  color: var(--mauth-on-primary, #fff);
+}
+
+.filter-sheet__check.is-on {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary);
+}
+
+.filter-sheet__secondary {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.filter-sheet__foot {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.filter-sheet__foot .btn {
+  flex: 1;
+  min-height: 40px;
+}
+
+.filter-sheet-enter-active,
+.filter-sheet-leave-active {
+  transition: opacity 0.18s var(--ease);
+}
+
+.filter-sheet-enter-active .filter-sheet,
+.filter-sheet-leave-active .filter-sheet {
+  transition: transform 0.22s var(--ease);
+}
+
+.filter-sheet-enter-from,
+.filter-sheet-leave-to {
+  opacity: 0;
+}
+
+.filter-sheet-enter-from .filter-sheet,
+.filter-sheet-leave-to .filter-sheet {
+  transform: translateY(100%);
 }
 
 /* 窄屏：部门树从"左侧一列"变成"列表上方一块"，否则 188px 会把列表压成一条 */

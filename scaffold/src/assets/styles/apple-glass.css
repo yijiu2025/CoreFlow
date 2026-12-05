@@ -1,0 +1,178 @@
+/**
+ * 苹果毛玻璃（Liquid Glass）样式层
+ *
+ * 为什么单独一层：毛玻璃不是「给卡片加个 blur」就完事 —— 没有底层色彩，
+ * backdrop-filter 模糊出来只是灰蒙蒙一片，反而比原来的实心卡更脏。所以本层
+ * 一次交付三件东西：
+ *   ① 一层固定光斑（.ag-stage::before），给玻璃提供可模糊的彩色底；
+ *   ② 玻璃材质（.ag-card / .ag-seg）：半透明底 + 高光描边 + 多层阴影；
+ *   ③ 深色分支：暗色下高光要弱、底色要透，否则玻璃变成一块白板。
+ *
+ * 🔴 色值全部走 `color-mix(in srgb, var(--mauth-*) …, transparent)`：
+ *    样式守卫对颜色属性里的 #hex / rgb() / hsl() 判 hardcoded-color 新增违规。
+ *    令牌缺失时用 `var(--tint, var(--primary))` 这种**令牌对令牌**的回退，
+ *    不写颜色字面量回退。
+ *
+ * @author yijiu2025
+ * @since 2026-12-03
+ */
+
+:root {
+  --ag-blur: 26px;
+  --ag-blur-sm: 20px;
+  --ag-saturate: 175%;
+  --ag-radius: 24px;
+  --ag-radius-sm: 16px;
+
+  /* 顶部内高光：`.ag-seg` 这类小控件没有环境阴影可借，单独收敛成一条令牌，
+     免得每个小控件各写一遍 inset（守卫判「私写阴影」）。 */
+  --ag-inner-hl: inset 0 1px 0 color-mix(in srgb, var(--mauth-surface) 88%, transparent);
+
+  /* 🔴 三层径向光斑的**唯一真相**。
+     为什么提成令牌：apple-glass.css 与 glass 包的 glass.css 都要用它（前者给 `.ag-stage`，
+     后者给 `.gl-stage`）。过去 glass.css 用 `background` 简写整块覆盖，把这三层径向渐变
+     全抹掉，Liquid Glass「背景有彩色光晕可折射」的质感就没了。提成令牌后两边引用同一个
+     值，既不复制渐变、也不会互相覆盖。 */
+  --ag-glow:
+    radial-gradient(
+      58% 42% at 8% 2%,
+      color-mix(in srgb, var(--mauth-primary) 26%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      52% 38% at 94% 16%,
+      color-mix(in srgb, var(--mauth-tint, var(--mauth-primary)) 24%, transparent),
+      transparent 74%
+    ),
+    radial-gradient(
+      60% 44% at 82% 94%,
+      color-mix(in srgb, var(--mauth-success, var(--mauth-primary)) 16%, transparent),
+      transparent 72%
+    );
+}
+
+/* ── 舞台：固定光斑，出生在版式层，被上层所有玻璃共享 ─────────────── */
+.ag-stage {
+  position: relative;
+  isolation: isolate;
+  /* 🔴 这里**不能**再写 `min-height: 100dvh`：`.ag-stage` 会被嵌进外层舞台
+     （glass 包里是 `.gl-stage`，它自己已经 100dvh），两层叠加就是「双重 100dvh」——
+     页面凭空多出一整屏空白滚动。高度交给外层舞台决定。 */
+}
+
+.ag-stage::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ag-glow);
+}
+
+/* ── 玻璃卡：高光描边 + 内高光 + 环境阴影，四层叠出「厚度」 ────────── */
+.ag-card {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 76%, transparent);
+  border-radius: var(--ag-radius);
+  /* 🔴 顶部高光走渐变而不是 inset 硬线：96% 的 surface 比 68% 卡底、76% 边框
+     都更实，高 DPI 下会变成「卡片里面一条线」。渐变只在圆角附近提亮，
+     保留玻璃厚度又不出现生硬的边。 */
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mauth-surface) 24%, transparent), transparent 22px),
+    color-mix(in srgb, var(--mauth-surface) 68%, transparent);
+  -webkit-backdrop-filter: blur(var(--ag-blur)) saturate(var(--ag-saturate));
+  backdrop-filter: blur(var(--ag-blur)) saturate(var(--ag-saturate));
+  box-shadow: var(--e2);
+}
+
+.dark .ag-card {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mauth-plate-ink) 10%, transparent), transparent 22px),
+    color-mix(in srgb, var(--mauth-surface) 62%, transparent);
+  box-shadow: var(--e2);
+}
+
+/* ── 玻璃分段控件（24h / 7d / 30d）───────────────────────────────── */
+.ag-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 72%, transparent);
+  border-radius: var(--gl-pill, 999px);
+  background: color-mix(in srgb, var(--mauth-surface) 56%, transparent);
+  -webkit-backdrop-filter: blur(var(--ag-blur-sm)) saturate(var(--ag-saturate));
+  backdrop-filter: blur(var(--ag-blur-sm)) saturate(var(--ag-saturate));
+  box-shadow: var(--ag-inner-hl);
+}
+
+.ag-seg button {
+  min-width: 44px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--gl-pill, 999px);
+  background: transparent;
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 0.2s var(--ease),
+    color 0.2s var(--ease);
+}
+
+.ag-seg button.is-on {
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary, var(--mauth-surface));
+  box-shadow: var(--e1);
+}
+
+/* ── 玻璃小票：状态条 / 提示条 ────────────────────────────────────── */
+.ag-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 70%, transparent);
+  border-radius: var(--ag-radius-sm);
+  background: color-mix(in srgb, var(--mauth-surface) 54%, transparent);
+  -webkit-backdrop-filter: blur(var(--ag-blur-sm)) saturate(var(--ag-saturate));
+  backdrop-filter: blur(var(--ag-blur-sm)) saturate(var(--ag-saturate));
+  box-shadow: var(--e1);
+  color: var(--mauth-text-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.dark .ag-note {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 10%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 58%, transparent);
+}
+
+/* ── 读数：大数字 + 单位，字距收紧是「仪表感」的关键 ───────────────── */
+.ag-figure {
+  font-family: var(--font-mono);
+  font-size: 46px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--mauth-text);
+}
+
+.ag-figure small {
+  margin-left: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--mauth-text-faint);
+}
+
+/* ── 降低动效偏好：玻璃不动，但去掉昂贵的高光过渡 ──────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .ag-seg button {
+    transition: none;
+  }
+}

@@ -1,0 +1,528 @@
+/**
+ * 苹果玻璃 · 业务页桥接层（全应用全覆盖）
+ *
+ * 业务页（users / roles / menus / depts / posts / firewall / notice / logs / settings …）
+ * 与传送到 body 的弹层（弹窗 / 底部抽屉 / 下拉选择器 / Toast / 命令面板）都在 `body[data-glass="1"]`
+ * 或 `.gl-stage .gl-body` 下工作。本层将全站通用控件与页面模块统一映射为 Apple Liquid Glass 语言：
+ *
+ *   · 位置：隐藏与顶栏重复的 .page__title、压缩页头留白、Toast 自动避让底部悬浮 TabBar
+ *   · 材质：半透明玻璃面 + backdrop-filter 折射 + 顶部高光内描边 + 主题安全阴影（--e1 / --e2 / --e3）
+ *   · 深色：使用 --mauth-plate-ink 微高光边，杜绝暗部糊黑与 --mauth-text 反向发白光晕
+ *
+ * 🔴 样式守卫约束：
+ *    1) 颜色一律 --mauth-* 令牌 / color-mix(in srgb, <令牌> …, transparent)
+ *    2) border-radius 全部走 CSS 变量（--gl-r-lg / --gl-r-md / --gl-r-sm / --gl-r-xs / --gl-pill / 50%）
+ *    3) box-shadow 一律引用主题阴影令牌（--e1 / --e2 / --e3）
+ *
+ * @author yijiu2025
+ * @since 2026-12-04
+ */
+
+.gl-stage,
+body[data-glass='1'] {
+  --gl-r-lg: 22px;
+  --gl-r-md: 16px;
+  --gl-r-sm: 14px;
+  --gl-r-xs: 12px;
+  --gl-pill: 999px;
+}
+
+/* ── 页头：顶栏已展示页面名，隐藏重复主标题，保留副标与操作按钮 ─── */
+.gl-stage .gl-body .page__head {
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+}
+
+.gl-stage .gl-body .page__title {
+  display: none;
+}
+
+.gl-stage .gl-body .page__sub {
+  color: var(--mauth-text-soft);
+  font-size: 12.5px;
+}
+
+.gl-stage .gl-body .page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ── 工具栏与筛选条：粘性玻璃条 ───────────────────────────────────────
+   🔴 手机端粘性导航是**两层**，不是只有顶栏：
+      ① `.gl-nav`（glass.css）sticky top:0 —— 页面标题；
+      ② 这里让 `.toolbar` / `.filterbar` sticky top:nav 下方 —— 视图切换、筛选条件、
+         查询按钮。长列表（角色 14 条、菜单 200+ 条、日志 4000+ 条）滚到中段时，
+         用户随时能切视图 / 改筛选，而不用滚回顶部。
+   背景必须从 60% 提到 90%：滚动后条子背后是**内容文字**，60% 半透会让文字叠上来
+   （实测 filterbar 滚到列表中段时，背后的角色名和按钮混在一起读不清）。
+   90% + 重模糊既保留玻璃质感，又把背后文字糊到不可辨。 */
+.gl-stage .gl-body .toolbar,
+.gl-stage .gl-body .filterbar {
+  position: sticky;
+  top: calc(var(--gl-nav-h, 58px) + 6px);
+  z-index: calc(var(--gl-z-nav, 40) - 1); /* 低于顶栏 40，高于内容；两者不会互相盖 */
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 70%, transparent);
+  border-radius: var(--gl-r-md);
+  background: color-mix(in srgb, var(--mauth-surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-surface) 92%, transparent),
+    var(--e1);
+}
+
+/* 两者同时存在时（少数页面）只粘工具栏：CSS 读不到前一元素的实际高度，
+   硬编码 filterbar 的 top 会在工具栏换行后错位；让 filterbar 回到静态流最安全。 */
+.gl-stage .gl-body:has(.toolbar) .filterbar {
+  top: auto;
+}
+
+.dark .gl-stage .gl-body .toolbar,
+.dark .gl-stage .gl-body .filterbar {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 92%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent),
+    var(--e1);
+}
+
+.gl-stage .gl-body .filterbar__views,
+.gl-stage .gl-body .view-switch {
+  width: 100%;
+  border-radius: var(--gl-pill);
+}
+
+/* ── 面板：半透明 Liquid Glass 卡片 ────────────────────────────── */
+.gl-stage .gl-body .panel,
+.gl-stage .gl-body .hero-card {
+  margin-bottom: 12px;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 74%, transparent);
+  border-radius: var(--gl-r-lg);
+  /* 🔴 高光走渐变而不是 inset 硬线：底部那条 inset 0 -1px 0 在低 DPI 下
+     会变成卡片里一条明显的横线。顶部渐变只在圆角附近提亮，保留玻璃厚度。 */
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mauth-surface) 24%, transparent), transparent 22px),
+    color-mix(in srgb, var(--mauth-surface) 66%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  box-shadow: var(--e2);
+  overflow: hidden;
+}
+
+.dark .gl-stage .gl-body .panel,
+.dark .gl-stage .gl-body .hero-card {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mauth-plate-ink) 10%, transparent), transparent 22px),
+    color-mix(in srgb, var(--mauth-surface) 62%, transparent);
+  box-shadow: var(--e2);
+}
+
+.gl-stage .gl-body .panel__head {
+  padding: 14px 16px 8px;
+  border-bottom: 0;
+  /* 🔴 手机端必须允许换行：面板头同时塞标题、长副标（「近 7 天 · 11/29 – 12/5」）
+     和三组切换按钮（热力/趋势/泳道 + 隐藏）。390px 下不换行时 flex 会挤压最后的
+     「隐藏」按钮，实测把它压成 34×26 并折成「隐/藏」两行 —— 不是设计，是溢出。 */
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+/* 切换按钮自身不许折行：宁可整组换到第二行，也不能把两个汉字劈成上下两行 */
+.gl-stage .gl-body .panel__head .btn,
+.gl-stage .gl-body .panel__head .view-switch {
+  white-space: nowrap;
+}
+
+.gl-stage .gl-body .panel__head .view-switch {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+
+/* ── 通知中心任务栏：也是一层视图导航，同样粘在工具栏下方 ────────────
+   窄屏原样式是 `overflow-x: auto` + spacer 撑开，刷新按钮被推到容器右边界之外
+   （实测 right=437，视口 390 —— 按钮一半在屏外点不到）。改成换行 + 按钮靠右。 */
+.gl-stage .gl-body .notice-task-nav {
+  position: sticky;
+  top: calc(var(--gl-nav-h, 58px) + 6px);
+  z-index: calc(var(--gl-z-nav, 40) - 2);
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 70%, transparent);
+  border-radius: var(--gl-r-md);
+  background: color-mix(in srgb, var(--mauth-surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+}
+
+.gl-stage .gl-body .notice-task-nav__spacer {
+  display: none;
+}
+
+.gl-stage .gl-body .notice-task-nav > .btn {
+  margin-left: auto;
+}
+
+/* 工具栏里的文字链接（「全部发送管理」等）实测只有 19px 高，触控目标太小 */
+/* 树形折叠箭头实测 20×20（桌面密度够，手机端指头点不准），扩到 32×32 触控区
+   但保留 20px 视觉尺寸（和顶栏按钮同一手法：伪元素撑区不改视觉） */
+.gl-stage .gl-body .mgroup__twist {
+  position: relative;
+}
+
+.gl-stage .gl-body .mgroup__twist::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.gl-stage .gl-body .linkbtn {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 分段控件：compact 档 `--control-h` 只有 32px，内边距 3px 后 tab 净高 22px ——
+   实测所有视图切换（列表/矩阵/权限矩阵）都是 22px，远低于触控目标。
+   手机端把整条撑到 36px，tab 净高随之到 28px。 */
+.gl-stage .gl-body .tabbar {
+  height: 36px;
+}
+
+/* ── 小按钮触控目标：26px → 32px ─────────────────────────────────────
+   `.btn--sm` 默认高 `control-h - 6`，compact 档算出来只有 26px —— 远低于 Apple
+   44px / 材料 32px 的最小触控目标。手机端统一提到 32px（与 `--control-h` 齐平），
+   同时给水平方向留 10px 内边距，避免「编辑」「菜单」这类两字按钮挤在 65px 里。
+   图标按钮（表格行内）不在此列，保持紧凑，否则一行放不下三个操作。 */
+.gl-stage .gl-body .btn--sm {
+  min-height: 32px;
+  padding-inline: 10px;
+}
+
+/* 主题色板：圆点 30px + 中文名（「微信绿」三字）在 30px 宽里放不下会竖排，
+   给足最小宽度让名字横向排开 */
+.gl-stage .gl-body .swatch {
+  min-width: 44px;
+}
+
+.gl-stage .gl-body .panel__title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--mauth-text);
+}
+
+.gl-stage .gl-body .panel__body {
+  padding: 6px 16px 16px;
+}
+
+/* ── 移动数据卡（mlist / mcard）────────────────────────────────── */
+.gl-stage .gl-body .mlist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gl-stage .gl-body .mcard {
+  margin: 0;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 74%, transparent);
+  border-radius: var(--gl-r-sm);
+  background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-surface) 90%, transparent),
+    var(--e1);
+}
+
+.dark .gl-stage .gl-body .mcard {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 62%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent),
+    var(--e1);
+}
+
+.gl-stage .gl-body .mcard__title-text {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--mauth-text);
+}
+
+.gl-stage .gl-body .mcard__sub,
+.gl-stage .gl-body .mcard__meta {
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+}
+
+/* ── 分段导航 / 胶囊切换 / 统计块 / 图表容器 ─────────────────────── */
+.gl-stage .gl-body .tabbar {
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 72%, transparent);
+  border-radius: var(--gl-pill);
+  background: color-mix(in srgb, var(--mauth-surface) 58%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur-sm, 20px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur-sm, 20px)) saturate(var(--gl-saturate, 175%));
+}
+
+.dark .gl-stage .gl-body .tabbar {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 62%, transparent);
+}
+
+.gl-stage .gl-body .tab {
+  border-radius: var(--gl-pill);
+}
+
+.gl-stage .gl-body .stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gl-stage .gl-body .stat {
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 74%, transparent);
+  border-radius: var(--gl-r-sm);
+  background: color-mix(in srgb, var(--mauth-surface) 64%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-surface) 90%, transparent),
+    var(--e1);
+}
+
+.dark .gl-stage .gl-body .stat {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 60%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent),
+    var(--e1);
+}
+
+.gl-stage .gl-body .stat__value {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: var(--mauth-text);
+}
+
+.gl-stage .gl-body .stat__label {
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+}
+
+.gl-stage .gl-body .chart,
+.gl-stage .gl-body .cal,
+.gl-stage .gl-body .heat {
+  border-radius: var(--gl-r-sm);
+}
+
+/* ── 输入框 / 下拉 / 按钮：玻璃化 ───────────────────────────────── */
+.gl-stage .gl-body .input,
+.gl-stage .gl-body .select,
+.gl-stage .gl-body .textarea {
+  min-height: 38px;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 72%, transparent);
+  border-radius: var(--gl-r-xs);
+  background: color-mix(in srgb, var(--mauth-surface) 62%, transparent);
+  color: var(--mauth-text);
+}
+
+.dark .gl-stage .gl-body .input,
+.dark .gl-stage .gl-body .select,
+.dark .gl-stage .gl-body .textarea {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
+}
+
+.gl-stage .gl-body .field__label {
+  color: var(--mauth-text-mid);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.gl-stage .gl-body .btn {
+  border-radius: var(--gl-r-xs);
+}
+
+.gl-stage .gl-body .btn:not(.btn--primary):not(.btn--danger) {
+  border-color: color-mix(in srgb, var(--mauth-surface) 76%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
+  color: var(--mauth-text);
+  -webkit-backdrop-filter: blur(var(--gl-blur-sm, 20px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur-sm, 20px)) saturate(var(--gl-saturate, 175%));
+}
+
+.dark .gl-stage .gl-body .btn:not(.btn--primary):not(.btn--danger) {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
+}
+
+.gl-stage .gl-body .tag,
+.gl-stage .gl-body .readonly-tag {
+  border-radius: var(--gl-pill);
+}
+
+/* ── 用户详情页 / 角色权限矩阵 / 防火墙快捷区适配 ─────────────────── */
+.gl-stage .gl-body .drawer--page {
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 74%, transparent);
+  border-radius: var(--gl-r-lg);
+  background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  box-shadow: var(--e2);
+}
+
+.dark .gl-stage .gl-body .drawer--page {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 62%, transparent);
+}
+
+.gl-stage .gl-body .fact-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.gl-stage .gl-body .perm-items {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.gl-stage .gl-body .quick {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* ── 空态与分页 ──────────────────────────────────────────────────── */
+.gl-stage .gl-body .empty,
+.gl-stage .gl-body .mlist__hint {
+  padding: 28px 12px;
+  color: var(--mauth-text-soft);
+  font-size: 13px;
+  text-align: center;
+}
+
+.gl-stage .gl-body .pager {
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ── 表格卡片行：玻璃材质（覆盖全局 .table tbody tr 实心卡） ──────── */
+@media (max-width: 820px) {
+  .gl-stage .gl-body .table tbody tr {
+    border-color: color-mix(in srgb, var(--mauth-surface) 74%, transparent);
+    border-radius: var(--gl-r-sm);
+    background: color-mix(in srgb, var(--mauth-surface) 64%, transparent);
+    -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+    backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--mauth-surface) 90%, transparent),
+      var(--e1);
+  }
+
+  .dark .gl-stage .gl-body .table tbody tr {
+    border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+    background: color-mix(in srgb, var(--mauth-surface) 62%, transparent);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent),
+      var(--e1);
+  }
+
+  .gl-stage .gl-body .table tbody tr:hover {
+    background: color-mix(in srgb, var(--mauth-surface) 74%, transparent);
+  }
+}
+
+/* ── Teleport 弹层：iOS Bottom Sheet / 玻璃菜单 / 避让 TabBar 的 Toast ──
+   🔴 只有**遮罩本身贴底**的弹层才套 bottom-sheet 造型。
+   `.modal-mask` / `.confirm-mask` 在 components.css 的窄屏分支里是 `place-items: end center`
+   （实测 390×844 下 modal 底边距视口 0px），所以它们是真正的底部抽屉。
+   `.editor`（AppApiPanel.vue）与 `.fw-mask`（FirewallTelemetry.vue）写的是
+   `align-items: center` —— 遮罩居中，套上「只有上圆角 + 贴底」的造型就成了
+   「悬在屏幕中间却长着抽屉的形状」，造型与位置互相矛盾。这两个移出本组，改走下面的居中卡片玻璃化。 */
+body[data-glass='1'] .modal-mask,
+body[data-glass='1'] .confirm-mask {
+  align-items: flex-end;
+  padding: 0;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+body[data-glass='1'] .modal-mask .modal,
+body[data-glass='1'] .confirm-mask .modal {
+  max-width: 100%;
+  max-height: 90dvh;
+  border: 0;
+  /* 顶部圆角恒比卡片大一档 —— 必须引用**与卡片同一个令牌**。
+     卡片用固定 `--gl-r-lg: 22px`，而 `--mauth-radius-lg` 随配色变（white/black/star 18px、
+     island 24px）。早先写成 `calc(var(--mauth-radius-lg) + 4px)` 是错的：white 下算出来
+     22px == 卡片 22px，「恒大一档」并不成立。改用 `--gl-r-lg` 后 sheet 恒为 26px，
+     四套配色下都比卡片大 4px，层级永不反转。 */
+  border-top: 1px solid var(--mauth-border);
+  border-radius: calc(var(--gl-r-lg, 22px) + 4px) calc(var(--gl-r-lg, 22px) + 4px) 0 0;
+  background: color-mix(in srgb, var(--mauth-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  box-shadow: var(--e3);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ── 居中对话框：保持居中卡片形态，只做玻璃化 ───────────────────────
+   `.editor__panel` / `.fw-dialog` 的遮罩是 `align-items: center`，因此圆角必须四角齐全、
+   不能贴底。材质（半透明 + backdrop-filter + 主题阴影）与 bottom-sheet 保持同一套语言。 */
+body[data-glass='1'] .editor__panel,
+body[data-glass='1'] .fw-dialog {
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--gl-r-md, 16px);
+  background: color-mix(in srgb, var(--mauth-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  box-shadow: var(--e3);
+}
+
+/* ── 悬浮玻璃菜单（选择器下拉 / 命令面板）：浮在内容之上，需要一条能读出来的边 ── */
+body[data-glass='1'] .upick__list,
+body[data-glass='1'] .rpick__drop,
+body[data-glass='1'] .ppick__drop,
+body[data-glass='1'] .recipient-picker,
+body[data-glass='1'] .palette {
+  border-color: color-mix(in srgb, var(--mauth-text) 16%, transparent);
+  border-radius: var(--gl-r-md);
+  background: color-mix(in srgb, var(--mauth-surface) 86%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur, 26px)) saturate(var(--gl-saturate, 175%));
+  box-shadow: var(--e3);
+}
+
+/* 悬浮 TabBar 高度 62px + 底部 10px，Toast 从上方 82px 处弹出不遮挡导航 */
+body[data-glass='1'] .toast-stack {
+  left: 12px;
+  right: 12px;
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  /* 🔴 宿主 ToastHost.vue 写死了 `left: 50%; transform: translateX(-50%)`。本层覆盖了
+     left/right 却没重置 transform，元素仍被左移自身宽度的一半 —— 390px 屏上容器宽 366px，
+     左缘落在 12 - 183 = -171px，Toast 大半截在屏幕外。必须显式归零。 */
+  transform: none;
+}
+
+body[data-glass='1'] .toast-item {
+  /* 🔴 描边不能用 --mauth-plate-ink：它的语义是「深色铭牌上的字色」，四套配色里恒为浅色
+     （white #f2f5f4 / island #fbf3df）。这里底色是 86% surface（浅色主题下近白），拿浅色去描
+     浅色就是一道突兀的亮边。改用正文色混合：浅色下是淡灰描边、深色下是淡亮描边，两边都对。 */
+  border-color: color-mix(in srgb, var(--mauth-text) 12%, transparent);
+  border-radius: var(--gl-r-sm);
+  background: color-mix(in srgb, var(--mauth-surface) 86%, transparent);
+  /* 🔴 必须显式给 color：宿主默认 `color: var(--mauth-plate-ink, #f2f5f4)` 恒为浅色，
+     而这里的底色已被本层改成近白 —— 不覆盖就是白字白底（实测对比度 1.09:1，完全不可读）。 */
+  color: var(--mauth-text);
+  -webkit-backdrop-filter: blur(var(--gl-blur-sm, 20px)) saturate(var(--gl-saturate, 175%));
+  backdrop-filter: blur(var(--gl-blur-sm, 20px)) saturate(var(--gl-saturate, 175%));
+  box-shadow: var(--e2);
+}

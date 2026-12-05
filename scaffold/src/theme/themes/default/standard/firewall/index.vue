@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 防火墙监控版式
  *
@@ -65,40 +68,40 @@ function barStyle(count: number, max: number): Record<string, string> {
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">防火墙监控</h2>
-      <span class="page__sub">共 {{ total }} 次拦截 · 仅查看</span>
+      <h2 class="page__title">{{ t('防火墙监控') }}</h2>
+      <span class="page__sub">{{ t('共') }}{{ total }}{{ t('次拦截 · 仅查看') }}</span>
     </div>
 
     <div class="toolbar">
       <span class="toolbar__spacer"></span>
-      <button class="btn btn--sm" type="button" :disabled="loading" @click="load"><RefreshCw :size="15" /> 刷新</button>
+      <button class="btn btn--sm" type="button" :disabled="loading" @click="load"><RefreshCw :size="15" /> {{ t('刷新') }}</button>
     </div>
 
     <p v-if="errorMessage" class="tag tag--off">{{ errorMessage }}</p>
 
     <div class="stats">
       <div class="stat">
-        <div class="stat__label">总请求</div>
+        <div class="stat__label">{{ t('总请求') }}</div>
         <div class="stat__value">{{ num(summary.totalRequests) }}</div>
       </div>
       <div class="stat">
-        <div class="stat__label">已拦截</div>
+        <div class="stat__label">{{ t('已拦截') }}</div>
         <div class="stat__value">{{ num(summary.totalBlocked) }}</div>
       </div>
       <div class="stat stat--accent">
-        <div class="stat__label">拦截率</div>
+        <div class="stat__label">{{ t('拦截率') }}</div>
         <div class="stat__value">{{ blockRate() }}<small>%</small></div>
       </div>
       <div class="stat">
-        <div class="stat__label">缓冲区记录</div>
+        <div class="stat__label">{{ t('缓冲区记录') }}</div>
         <div class="stat__value">{{ num(summary.bufferedCount) }}</div>
       </div>
       <div class="stat">
-        <div class="stat__label">生效封禁</div>
+        <div class="stat__label">{{ t('生效封禁') }}</div>
         <div class="stat__value">{{ total }}</div>
       </div>
       <div class="stat stat--accent">
-        <div class="stat__label">挑战通过率</div>
+        <div class="stat__label">{{ t('挑战通过率') }}</div>
         <div class="stat__value">{{ challengeRate() }}</div>
       </div>
     </div>
@@ -107,20 +110,20 @@ function barStyle(count: number, max: number): Record<string, string> {
     <div class="fw-observe">
       <section class="panel">
         <header class="panel__head">
-          <span class="panel__title">人机挑战链路</span>
-          <span class="panel__meta">{{ challenge?.source === 'redis' ? '全实例' : '本实例' }}</span>
+          <span class="panel__title">{{ t('人机挑战链路') }}</span>
+          <span class="panel__meta">{{ challenge?.source === 'redis' ? t('全实例') : t('本实例') }}</span>
         </header>
         <div class="fw-challenge">
           <div class="fw-challenge__item">
-            <span>签发</span>
+            <span>{{ t('签发') }}</span>
             <strong>{{ num(challenge?.issued) }}</strong>
           </div>
           <div class="fw-challenge__item">
-            <span>通过</span>
+            <span>{{ t('通过') }}</span>
             <strong class="is-ok">{{ num(challenge?.verified) }}</strong>
           </div>
           <div class="fw-challenge__item">
-            <span>失败</span>
+            <span>{{ t('失败') }}</span>
             <strong class="is-bad">{{ num(challenge?.failed) }}</strong>
           </div>
         </div>
@@ -128,22 +131,22 @@ function barStyle(count: number, max: number): Record<string, string> {
 
       <section class="panel">
         <header class="panel__head">
-          <span class="panel__title">攻击来源地域 TOP</span>
+          <span class="panel__title">{{ t('攻击来源地域 TOP') }}</span>
         </header>
         <div class="fw-rank">
           <div v-for="(row, i) in topRegions" :key="String(row.region ?? i)" class="fw-rank__row">
             <span class="fw-rank__no">{{ i + 1 }}</span>
-            <span class="fw-rank__name">{{ row.region || '未知' }}</span>
+            <span class="fw-rank__name">{{ row.region || t('未知') }}</span>
             <span class="fw-rank__bar"><i :style="barStyle(row.count, regionMax)"></i></span>
             <span class="fw-rank__count mono">{{ num(row.count) }}</span>
           </div>
-          <div v-if="!topRegions.length" class="fw-rank__empty">暂无数据</div>
+          <div v-if="!topRegions.length" class="fw-rank__empty">{{ t('暂无数据') }}</div>
         </div>
       </section>
 
       <section class="panel">
         <header class="panel__head">
-          <span class="panel__title">高频路径 TOP</span>
+          <span class="panel__title">{{ t('高频路径 TOP') }}</span>
         </header>
         <div class="fw-rank">
           <div v-for="(row, i) in topPaths" :key="String(row.path ?? i)" class="fw-rank__row">
@@ -152,13 +155,13 @@ function barStyle(count: number, max: number): Record<string, string> {
             <span class="fw-rank__bar"><i :style="barStyle(row.count, pathMax)"></i></span>
             <span class="fw-rank__count mono">{{ num(row.count) }}</span>
           </div>
-          <div v-if="!topPaths.length" class="fw-rank__empty">暂无数据</div>
+          <div v-if="!topPaths.length" class="fw-rank__empty">{{ t('暂无数据') }}</div>
         </div>
       </section>
 
       <section class="panel">
         <header class="panel__head">
-          <span class="panel__title">访问 IP TOP</span>
+          <span class="panel__title">{{ t('访问 IP TOP') }}</span>
         </header>
         <div class="fw-rank">
           <div v-for="(row, i) in topIps" :key="String(row.ip ?? i)" class="fw-rank__row">
@@ -167,7 +170,7 @@ function barStyle(count: number, max: number): Record<string, string> {
             <span class="fw-rank__bar"><i :style="barStyle(row.count, ipMax)"></i></span>
             <span class="fw-rank__count mono">{{ num(row.count) }}</span>
           </div>
-          <div v-if="!topIps.length" class="fw-rank__empty">暂无数据</div>
+          <div v-if="!topIps.length" class="fw-rank__empty">{{ t('暂无数据') }}</div>
         </div>
       </section>
     </div>
@@ -175,9 +178,9 @@ function barStyle(count: number, max: number): Record<string, string> {
     <!-- 最近封禁：紧凑列表 + 自定义空状态；完整名单与解封在安全策略黑名单区 -->
     <section class="panel" style="margin-top: 14px">
       <header class="panel__head">
-        <span class="panel__title">最近封禁</span>
-        <span class="panel__meta">{{ total }} 条生效中 · 显示前 8 条</span>
-        <button type="button" class="fw-recent__link" @click="goBlacklist">查看全部与解封 ›</button>
+        <span class="panel__title">{{ t('最近封禁') }}</span>
+        <span class="panel__meta">{{ total }}{{ t('条生效中 · 显示前 8 条') }}</span>
+        <button type="button" class="fw-recent__link" @click="goBlacklist">{{ t('查看全部与解封 ›') }}</button>
       </header>
       <div class="fw-recent">
         <template v-if="blocks.length">

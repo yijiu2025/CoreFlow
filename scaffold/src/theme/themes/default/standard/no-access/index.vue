@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 无访问权限版式
  *
@@ -26,9 +29,9 @@ const {
 <template>
   <div class="empty" style="padding: 80px 16px">
     <ShieldAlert :size="28" />
-    <strong>{{ pageLabel ? `没有访问「${pageLabel}」的权限` : '没有访问该页面的权限' }}</strong>
-    <span>当前账号缺少所需权限码，请联系管理员在「角色管理」里授权。</span>
-    <button class="btn btn--sm" type="button" style="margin-top: 8px" @click="goDashboard">返回工作台</button>
+    <strong>{{ pageLabel ? `没有访问「${pageLabel}」的权限` : t('没有访问该页面的权限') }}</strong>
+    <span>{{ t('当前账号缺少所需权限码，请联系管理员在「角色管理」里授权。') }}</span>
+    <button class="btn btn--sm" type="button" style="margin-top: 8px" @click="goDashboard">{{ t('返回工作台') }}</button>
   </div>
 </template>
 

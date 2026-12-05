@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 登录页版式 · wechat / **mobile**
  *
@@ -25,9 +28,9 @@ defineProps<LoginViewProps>();
   <div class="wxlogin">
     <header class="wxlogin__brand">
       <span class="wxlogin__mark" aria-hidden="true">C</span>
-      <h1 class="wxlogin__name">管理后台</h1>
+      <h1 class="wxlogin__name">{{ t('管理后台') }}</h1>
       <span class="wxlogin__env" :class="{ 'is-dev': ctx.isDev }">
-        {{ ctx.isDev ? '开发环境' : '生产环境' }}
+        {{ ctx.isDev ? t('开发环境') : t('生产环境') }}
       </span>
     </header>
 
@@ -36,7 +39,7 @@ defineProps<LoginViewProps>();
         :ref="ctx.bindIframe"
         :src="ctx.loginUrl"
         class="wxlogin__iframe"
-        title="统一身份认证"
+        :title="t('统一身份认证')"
         allow="payment"
         @load="ctx.onIframeLoad"
       ></iframe>
@@ -52,7 +55,7 @@ defineProps<LoginViewProps>();
         </div>
         <p class="wxlogin__mask-text">
           <Loader2 class="wxlogin__spin" :size="15" />
-          {{ ctx.busy ? '正在建立会话…' : '正在加载安全登录…' }}
+          {{ ctx.busy ? t('正在建立会话…') : t('正在加载安全登录…') }}
         </p>
       </div>
     </div>
@@ -62,20 +65,20 @@ defineProps<LoginViewProps>();
       <ShieldOff v-if="ctx.denied" :size="17" class="wxlogin__alert-icon" />
       <AlertCircle v-else :size="17" class="wxlogin__alert-icon" />
       <div class="wxlogin__alert-body">
-        <p class="wxlogin__alert-title">{{ ctx.denied ? '没有访问权限' : '登录未完成' }}</p>
+        <p class="wxlogin__alert-title">{{ ctx.denied ? t('没有访问权限') : t('登录未完成') }}</p>
         <p class="wxlogin__alert-text">{{ ctx.errorMessage }}</p>
       </div>
       <button class="wxlogin__retry" type="button" @click="ctx.reload">
         <RotateCw :size="14" />
-        {{ ctx.denied ? '换账号' : '重试' }}
+        {{ ctx.denied ? t('换账号') : t('重试') }}
       </button>
     </div>
 
-    <p class="wxlogin__hint">没有账号？请联系管理员开通并分配角色</p>
+    <p class="wxlogin__hint">{{ t('没有账号？请联系管理员开通并分配角色') }}</p>
 
     <footer class="wxlogin__meta">
-      <span>CoreFlow · 管理后台</span>
-      <span>认证服务 oauth21</span>
+      <span>{{ t('CoreFlow · 管理后台') }}</span>
+      <span>{{ t('认证服务 oauth21') }}</span>
     </footer>
   </div>
 </template>

@@ -16,8 +16,12 @@ defineProps<{ ctx: PostsViewContext }>();
 </script>
 
 <template>
-  <!-- display:contents：本层只为携带版式身份（data-mauth-view = 包名），不生成盒子 -->
-  <div class="device-view-alias" data-mauth-view="pocket">
+  <!--
+    display:contents：本层只为携带版式身份（data-mauth-view = 包名），不生成盒子。
+    图谱视图（岗位阶梯）由 standard 版式按 device === 'mobile' 传 compact 给
+    PostLadder：去掉桌面 minWidth 撑宽、阶梯卡改为底部读数卡，窄屏可用。
+  -->
+  <div class="device-view-alias" data-mauth-view="pocket" data-graph-view="pocket-mobile">
     <Base :ctx="ctx" />
   </div>
 </template>

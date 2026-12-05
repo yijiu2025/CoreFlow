@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 个人设置版式
  *
@@ -10,9 +13,12 @@
  * @since 2026-11-15
  */
 import { Check, ChevronRight, Layers, LogOut, MonitorSmartphone, PowerOff, Trash2 } from 'lucide-vue-next';
+import { useRenderDevice } from '@/views/device/useRenderDevice';
 import type { ProfileViewContext } from '@/theme/views/profile';
 
 const props = defineProps<{ ctx: ProfileViewContext }>();
+
+const device = useRenderDevice();
 
 /*
  * 把 ctx 平铺回模板原来的名字 —— 搬迁前模板用的是这些名字，逐字保留就不用逐行改。
@@ -59,21 +65,10 @@ const {
 </script>
 
 <template>
-  <div class="profile">
-    <!--
-      页头四个类与 `components/business/PersonalPage.vue` 完全一致：
-      版式归主题，但标题层级与间距必须与另外三个个人页对齐，否则切换页面会"跳一下"。
-    -->
-    <header class="page__head">
-      <div class="profile__heading">
-        <h1 class="page__title">个人资料</h1>
-        <p class="page__sub">头像与昵称；昵称会显示在顶栏、操作记录与通知收件人里</p>
-      </div>
-    </header>
-
-    <section class="panel">
+  <div class="profile" :class="{ 'profile--mobile': device === 'mobile' }">
+    <section class="panel profile__identity-card">
       <header class="panel__head">
-        <span class="panel__title">头像与昵称</span>
+        <span class="panel__title">{{ t('头像与昵称') }}</span>
       </header>
 
       <div class="panel__body">
@@ -94,9 +89,9 @@ const {
             </span>
             <div class="identity__avatar-actions">
               <button class="btn btn--sm" type="button" :disabled="uploading" @click="fileInput?.click()">
-                {{ uploading ? '上传中…' : avatar ? '更换' : '上传' }}
+                {{ uploading ? t('上传中…') : avatar ? t('更换') : t('上传') }}
               </button>
-              <button v-if="avatar" class="btn btn--ghost btn--sm" type="button" @click="clearAvatar">移除</button>
+              <button v-if="avatar" class="btn btn--ghost btn--sm" type="button" @click="clearAvatar">{{ t('移除') }}</button>
             </div>
             <span class="identity__hint">JPG / PNG / WebP，≤ 2MB</span>
             <input
@@ -115,13 +110,13 @@ const {
               账号名 = 登录凭据（用户名登录、找回密码按它找人），改完下次要用新名字。
             -->
             <label class="field identity__field">
-              <span class="field__label">昵称（显示名）</span>
+              <span class="field__label">{{ t('昵称（显示名）') }}</span>
               <input v-model="nickname" class="input" maxlength="64" :placeholder="userName || ''" />
 
             </label>
 
             <div class="field identity__field">
-              <span class="field__label">账号名（登录用）</span>
+              <span class="field__label">{{ t('账号名（登录用）') }}</span>
               <div class="identity__username">
                 <input v-model="usernameDraft" class="input" maxlength="50" autocomplete="username" />
                 <button
@@ -130,11 +125,10 @@ const {
                   :disabled="!usernameDirty || savingUsername"
                   @click="submitUsername"
                 >
-                  {{ savingUsername ? '保存中…' : '保存' }}
+                  {{ savingUsername ? t('保存中…') : t('保存') }}
                 </button>
               </div>
-              <span v-if="usernameSaved" class="identity__hint identity__hint--ok">
-                已保存：下次登录请使用新账号名「{{ username }}」
+              <span v-if="usernameSaved" class="identity__hint identity__hint--ok">{{ t('已保存：下次登录请使用新账号名「') }}{{ username }}」
               </span>
               <span v-else-if="usernameError" class="identity__hint identity__hint--error">{{ usernameError }}</span>
 
@@ -269,17 +263,6 @@ const {
    * 贴在一起，看着像"一张卡片中间有条裂缝"。
    */
   gap: 16px;
-  min-width: 0;
-}
-
-.profile > .page__head {
-  margin-bottom: 0;
-}
-
-.profile__heading {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   min-width: 0;
 }
 
@@ -475,7 +458,7 @@ const {
   background: var(--mauth-danger-soft);
 }
 
-/* 窄屏：面板头允许换行，"退出其他所有设备" 落回标题下方，不把标题挤成两段 */
+/* 窄屏：面板头允许换行，"退出其他所有设备" 落回标题下方，不把标题挤成两段；身份区改为纵向堆叠 */
 @media (max-width: 640px) {
   .panel__head {
     flex-wrap: wrap;
@@ -483,6 +466,18 @@ const {
 
   .panel__action {
     margin-left: 0;
+  }
+
+  .identity {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .identity__avatar-col {
+    flex-direction: row;
+    align-items: center;
+    width: auto;
   }
 }
 
@@ -602,5 +597,14 @@ const {
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ── 手机端：头像保留主色描边，页头科技条已移除 ─────────────────────── */
+.profile--mobile .identity__avatar {
+  width: 84px;
+  height: 84px;
+  border: 2px solid color-mix(in srgb, var(--mauth-primary) 42%, var(--mauth-surface));
+  border-radius: var(--gl-r-lg, 22px);
+  box-shadow: var(--e1);
 }
 </style>

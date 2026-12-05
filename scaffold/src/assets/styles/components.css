@@ -653,6 +653,7 @@
   display: flex;
   flex-direction: column;
   background: var(--mauth-modal-bg, var(--mauth-surface));
+  border: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius-lg);
   box-shadow: var(--e3);
   overflow: hidden;
@@ -811,8 +812,8 @@
   color: var(--mauth-primary);
   font-weight: 600;
   box-shadow:
-    0 1px 2px color-mix(in srgb, var(--mauth-text) 12%, transparent),
-    inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink, var(--mauth-surface)) 16%, transparent),
+    var(--e1);
 }
 
 /* ── 手机端紧凑卡片（列表页统一形态） ────────────────────────────────

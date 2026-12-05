@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 角色管理版式
  *
@@ -93,9 +96,8 @@ const {
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">角色管理</h2>
-      <span class="page__sub">
-        共 {{ total }} 个角色<template v-if="appFilteredCount !== null"> · 当前应用 {{ appFilteredCount }} 个</template>
+      <h2 class="page__title">{{ t('角色管理') }}</h2>
+      <span class="page__sub">{{ t('共') }}{{ total }}{{ t('个角色') }}<template v-if="appFilteredCount !== null"> · 当前应用 {{ appFilteredCount }} 个</template>
       </span>
       <!-- 只读标记与按钮同一个判据（`admin:role:update`），见 ui/ReadOnlyTag.vue -->
       <ReadOnlyTag code="admin:role:update" scope="角色" />
@@ -449,7 +451,7 @@ const {
 
     <!-- 授权溯源：用户 → 角色 → 菜单 三层下钻（图谱舞台） -->
     <section v-if="altView === 'trace'">
-      <component :is="trace" v-model:focus="traceFocus" />
+      <component :is="trace" v-model:focus="traceFocus" :compact="device === 'mobile'" />
     </section>
 
     <!-- 角色表单（新建 / 编辑，含权限码） -->

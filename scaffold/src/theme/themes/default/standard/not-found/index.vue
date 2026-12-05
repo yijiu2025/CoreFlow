@@ -15,16 +15,19 @@ const props = defineProps<{ ctx: NotFoundViewContext }>();
  * 解构出来的是**同一个 Ref**（不是快照），响应性与 `.value` 写法都不变。
  */
 const {
-  goDashboard
+  goDashboard,
+  title,
+  desc,
+  backLabel
 } = props.ctx;
 </script>
 
 <template>
   <div class="empty" style="padding: 100px 16px; min-height: 100vh">
     <Compass :size="28" />
-    <strong>页面不存在</strong>
-    <span>地址可能已变更，或该页面尚未交付。</span>
-    <button class="btn btn--sm" type="button" style="margin-top: 8px" @click="goDashboard">返回工作台</button>
+    <strong>{{ title }}</strong>
+    <span>{{ desc }}</span>
+    <button class="btn btn--sm" type="button" style="margin-top: 8px" @click="goDashboard">{{ backLabel }}</button>
   </div>
 </template>
 

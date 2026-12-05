@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 登录页版式 · default（珍珠玻璃 / 居中承台）
  *
@@ -25,20 +28,20 @@ defineProps<LoginViewProps>();
       <header class="login__top">
         <span class="login__brand">
           <span class="login__mark" aria-hidden="true">C</span>
-          <span class="login__wordmark">管理后台</span>
+          <span class="login__wordmark">{{ t('管理后台') }}</span>
         </span>
         <span class="login__env" :class="{ 'is-dev': ctx.isDev }">
           <span class="login__env-dot" aria-hidden="true"></span>
-          {{ ctx.isDev ? '开发环境' : '生产环境' }}
+          {{ ctx.isDev ? t('开发环境') : t('生产环境') }}
         </span>
       </header>
 
       <main class="login__main">
         <div class="login__intro">
           <p class="login__eyebrow">SSO · UNIFIED SIGN-IN</p>
-          <h1 class="login__title">登录你的控制台</h1>
+          <h1 class="login__title">{{ t('登录你的控制台') }}</h1>
           <p class="login__sub">
-            一个账号进入全部业务系统。身份、权限与审计由后台统一管理，本应用只保存会话 Cookie，不接触任何密码。
+            {{ t('一个账号进入全部业务系统。身份、权限与审计由后台统一管理，本应用只保存会话 Cookie，不接触任何密码。') }}
           </p>
         </div>
 
@@ -47,7 +50,7 @@ defineProps<LoginViewProps>();
             :ref="ctx.bindIframe"
             :src="ctx.loginUrl"
             class="login__iframe"
-            title="统一身份认证"
+            :title="t('统一身份认证')"
             allow="payment"
             @load="ctx.onIframeLoad"
           ></iframe>
@@ -64,7 +67,7 @@ defineProps<LoginViewProps>();
             </div>
             <p class="login__mask-text">
               <Loader2 class="spin" :size="15" />
-              {{ ctx.busy ? '正在建立会话…' : '正在加载安全登录…' }}
+              {{ ctx.busy ? t('正在建立会话…') : t('正在加载安全登录…') }}
             </p>
           </div>
         </div>
@@ -74,28 +77,28 @@ defineProps<LoginViewProps>();
           <ShieldOff v-if="ctx.denied" :size="18" class="login__alert-icon" />
           <AlertCircle v-else :size="18" class="login__alert-icon" />
           <div class="login__alert-body">
-            <p class="login__alert-title">{{ ctx.denied ? '没有访问权限' : '登录未完成' }}</p>
+            <p class="login__alert-title">{{ ctx.denied ? t('没有访问权限') : t('登录未完成') }}</p>
             <p class="login__alert-text">{{ ctx.errorMessage }}</p>
           </div>
           <button class="btn btn--ghost btn--sm login__alert-action" type="button" @click="ctx.reload">
             <RotateCw :size="14" />
-            {{ ctx.denied ? '换账号' : '重试' }}
+            {{ ctx.denied ? t('换账号') : t('重试') }}
           </button>
         </div>
 
         <div class="login__hint">
-          <span>没有账号？请联系管理员开通并分配角色</span>
+          <span>{{ t('没有账号？请联系管理员开通并分配角色') }}</span>
           <button class="login__link" type="button" @click="ctx.reload">
-            重新加载
+            {{ t('重新加载') }}
             <ArrowRight :size="13" />
           </button>
         </div>
       </main>
 
       <footer class="login__meta">
-        <span>CoreFlow · 管理后台</span>
+        <span>{{ t('CoreFlow · 管理后台') }}</span>
         <span class="login__meta-sep" aria-hidden="true">·</span>
-        <span>认证服务 oauth21</span>
+        <span>{{ t('认证服务 oauth21') }}</span>
         <span class="login__meta-sep" aria-hidden="true">·</span>
         <span>© {{ new Date().getFullYear() }}</span>
       </footer>

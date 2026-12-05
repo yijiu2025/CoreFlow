@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 操作日志版式
  *
@@ -13,6 +16,7 @@ import LogPurgeDialog from '@/components/business/LogPurgeDialog.vue';
 import HeatGrid from '@/components/charts/HeatGrid.vue';
 import CalendarHeat from '@/components/charts/CalendarHeat.vue';
 import TrendChart from '@/components/charts/TrendChart.vue';
+import OperTimeline from '@/components/charts/OperTimeline.vue';
 import OperLogDetailDialog from '@/components/business/OperLogDetailDialog.vue';
 import { hasLogFilter } from '@/utils/logFilters';
 import { summarizeOperEvent } from '@/utils/operLogSummary';
@@ -40,6 +44,9 @@ const {
   yearLoading,
   view,
   heatHidden,
+  timeline,
+  timelineDate,
+  timelineLoading,
   query,
   timeWindow,
   advancedOpen,
@@ -58,6 +65,8 @@ const {
   timeParts,
   load,
   switchView,
+  loadTimeline,
+  removeOne,
   switchWindow,
   shiftHeat,
   toggleHeat,
@@ -74,25 +83,25 @@ const {
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">操作日志</h2>
-      <span class="page__sub">共 {{ total }} 条</span>
+      <h2 class="page__title">{{ t('操作日志') }}</h2>
+      <span class="page__sub">{{ t('共') }}{{ total }}{{ t('条') }}</span>
     </div>
 
     <div class="stats">
       <div class="stat">
-        <div class="stat__label">总次数</div>
+        <div class="stat__label">{{ t('总次数') }}</div>
         <div class="stat__value">{{ stats?.total ?? 0 }}</div>
       </div>
       <div class="stat">
-        <div class="stat__label">成功率</div>
+        <div class="stat__label">{{ t('成功率') }}</div>
         <div class="stat__value">{{ stats?.successRate ?? 100 }}<small>%</small></div>
       </div>
       <div class="stat">
-        <div class="stat__label">失败</div>
+        <div class="stat__label">{{ t('失败') }}</div>
         <div class="stat__value">{{ stats?.failed ?? 0 }}</div>
       </div>
       <div class="stat">
-        <div class="stat__label">活跃账号</div>
+        <div class="stat__label">{{ t('活跃账号') }}</div>
         <div class="stat__value">{{ stats?.activeUsers ?? 0 }}</div>
       </div>
     </div>
@@ -101,21 +110,35 @@ const {
       <header class="panel__head">
         <span class="panel__title">
           {{
-            view === 'heat'
-              ? heatWindow === 'year'
-                ? '操作热力（周 × 星期）'
-                : '操作热力（星期 × 小时）'
-              : '操作与失败趋势'
+            view === 'timeline'
+              ? t('当日操作泳道（模块 × 小时）')
+              : view === 'heat'
+                ? heatWindow === 'year'
+                  ? t('操作热力（周 × 星期）')
+                  : t('操作热力（星期 × 小时）')
+                : t('操作与失败趋势')
           }}
-          <i class="panel__sub">{{ heatWindow === 'year' ? '近一年' : `近 ${HEAT_DAYS} 天` }} · {{ heatRangeLabel }}</i>
+          <i v-if="view === 'timeline'" class="panel__sub">{{ timeline?.date || t('今天') }}{{ t('· 按模块分道') }}</i>
+          <i v-else class="panel__sub">{{ heatWindow === 'year' ? t('近一年') : `近 ${HEAT_DAYS} 天` }} · {{ heatRangeLabel }}</i>
         </span>
-        <span v-if="view === 'heat'" class="view-switch heat-nav">
+        <span v-if="view === 'timeline'" class="view-switch heat-nav">
+          <input
+            type="date"
+            class="input"
+            style="width: 148px"
+            :value="timelineDate || timeline?.date || ''"
+            :title="t('选择要查看的日期（空 = 今天）')"
+            @change="loadTimeline(($event.target as HTMLInputElement).value)"
+          />
+          <button class="btn btn--sm" type="button" :disabled="timelineLoading" @click="loadTimeline('')">{{ t('今天') }}</button>
+        </span>
+        <span v-else-if="view === 'heat'" class="view-switch heat-nav">
           <!-- 翻页：向过去逐段走，到最新一段时「下一段」禁用（未来没有数据可看） -->
           <button
             class="btn btn--sm btn--icon"
             type="button"
-            title="上一段"
-            aria-label="上一段"
+            :title="t('上一段')"
+            :aria-label="t('上一段')"
             :disabled="loading || yearLoading"
             @click="shiftHeat(-1)"
           >
@@ -124,8 +147,8 @@ const {
           <button
             class="btn btn--sm btn--icon"
             type="button"
-            title="下一段"
-            aria-label="下一段"
+            :title="t('下一段')"
+            :aria-label="t('下一段')"
             :disabled="heatOffset === 0 || loading || yearLoading"
             @click="shiftHeat(1)"
           >
@@ -137,7 +160,7 @@ const {
             :class="{ 'btn--primary': heatWindow === '7d' }"
             @click="switchWindow('7d')"
           >
-            7 天
+            {{ t('7 天') }}
           </button>
           <button
             class="btn btn--sm"
@@ -145,16 +168,16 @@ const {
             :class="{ 'btn--primary': heatWindow === 'year' }"
             @click="switchWindow('year')"
           >
-            一年
+            {{ t('一年') }}
           </button>
           <button
             v-if="heatOffset > 0"
             class="btn btn--ghost btn--sm"
             type="button"
-            title="回到最新"
+            :title="t('回到最新')"
             @click="shiftHeat(heatOffset)"
           >
-            最新
+            {{ t('最新') }}
           </button>
         </span>
         <span class="view-switch">
@@ -164,7 +187,7 @@ const {
             :class="{ 'btn--primary': view === 'heat' }"
             @click="switchView('heat')"
           >
-            热力
+            {{ t('热力') }}
           </button>
           <button
             class="btn btn--sm"
@@ -172,32 +195,46 @@ const {
             :class="{ 'btn--primary': view === 'trend' }"
             @click="switchView('trend')"
           >
-            趋势
+            {{ t('趋势') }}
+          </button>
+          <button
+            class="btn btn--sm"
+            type="button"
+            :class="{ 'btn--primary': view === 'timeline' }"
+            :title="t('今天哪些模块在什么时刻动手，按小时分道')"
+            @click="switchView('timeline')"
+          >
+            {{ t('泳道') }}
           </button>
         </span>
         <button
           class="btn btn--ghost btn--sm"
           type="button"
           :aria-expanded="!heatHidden"
-          :title="heatHidden ? '显示热力图' : '隐藏热力图'"
+          :title="heatHidden ? t('显示热力图') : t('隐藏热力图')"
           @click="toggleHeat"
         >
-          {{ heatHidden ? '显示' : '隐藏' }}
+          {{ heatHidden ? t('显示') : t('隐藏') }}
         </button>
       </header>
       <div v-show="!heatHidden" class="panel__body">
+        <OperTimeline
+          v-if="view === 'timeline'"
+          :data="timeline"
+          :loading="timelineLoading"
+        />
         <HeatGrid
-          v-if="view === 'heat' && heatWindow === '7d'"
+          v-else-if="view === 'heat' && heatWindow === '7d'"
           :cells="heat?.cells ?? []"
           :loading="loading"
-          unit="次"
+          :unit="t('次')"
           :window-label="heatRangeLabel"
         />
         <CalendarHeat
           v-else-if="view === 'heat'"
           :days="yearSeries"
           :loading="yearLoading"
-          unit="次"
+          :unit="t('次')"
           :window-label="heatRangeLabel"
         />
         <TrendChart
@@ -206,9 +243,9 @@ const {
           :secondary="seriesFailed"
           :labels="seriesLabels"
           :height="236"
-          unit=" 次"
-          primary-label="操作"
-          secondary-label="失败"
+          :unit="t(' 次')"
+          :primary-label="t('操作')"
+          :secondary-label="t('失败')"
           :dots="false"
         />
       </div>
@@ -219,13 +256,13 @@ const {
         v-model="query.keyword"
         class="input"
         style="width: 190px"
-        placeholder="操作者 / 事件 / IP / 路径 / 设备码"
+        :placeholder="t('操作者 / 事件 / IP / 路径 / 设备码')"
         @keyup.enter="search"
       />
       <select v-model.number="query.status" class="select" style="width: 100px">
-        <option :value="null">全部结果</option>
-        <option :value="1">成功</option>
-        <option :value="0">失败</option>
+        <option :value="null">{{ t('全部结果') }}</option>
+        <option :value="1">{{ t('成功') }}</option>
+        <option :value="0">{{ t('失败') }}</option>
       </select>
       <!--
           一个时间控件同时约束列表 / 导出 / 删除与统计图。
@@ -233,13 +270,13 @@ const {
           只作用于列表 —— 两个都叫"时间"，行为却不同。
         -->
       <select v-model="timeWindow" class="select" style="width: 116px" @change="applyTimeWindow">
-        <option value="all">全部时间</option>
-        <option value="24h">近 24 小时</option>
-        <option value="7d">近 7 天</option>
-        <option value="30d">近 30 天</option>
-        <option value="custom">自定义时间</option>
+        <option value="all">{{ t('全部时间') }}</option>
+        <option value="24h">{{ t('近 24 小时') }}</option>
+        <option value="7d">{{ t('近 7 天') }}</option>
+        <option value="30d">{{ t('近 30 天') }}</option>
+        <option value="custom">{{ t('自定义时间') }}</option>
       </select>
-      <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> 查询</button>
+      <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> {{ t('查询') }}</button>
 
       <!--
           精确条件（账号 / IP / 操作码 / 起止）收进「高级」：它们和关键词是同一件事的
@@ -252,35 +289,35 @@ const {
         :aria-expanded="advancedOpen"
         @click="advancedOpen = !advancedOpen"
       >
-        <SlidersHorizontal :size="15" /> 高级
+        <SlidersHorizontal :size="15" /> {{ t('高级') }}
         <span v-if="advancedCount" class="tag tag--info">{{ advancedCount }}</span>
         <ChevronDown :size="13" class="adv-caret" :class="{ 'is-open': advancedOpen }" />
       </button>
-      <button class="btn btn--ghost btn--sm" type="button" @click="resetFilters">清空</button>
+      <button class="btn btn--ghost btn--sm" type="button" @click="resetFilters">{{ t('清空') }}</button>
 
       <span class="toolbar__actions">
         <!-- 刷新放在动作组首位：它是"重查一遍"，与导出/删除同属动作，不跟筛选项混排 -->
         <button class="btn btn--sm" type="button" :disabled="loading" @click="load">
-          <RefreshCw :size="15" /> 刷新
+          <RefreshCw :size="15" /> {{ t('刷新') }}
         </button>
         <button
           v-if="canRead"
           class="btn btn--sm"
           type="button"
-          title="按当前筛选条件导出 CSV（与列表同口径）"
+          :title="t('按当前筛选条件导出 CSV（与列表同口径）')"
           @click="exportCsv"
         >
-          <Download :size="15" /> 导出
+          <Download :size="15" /> {{ t('导出') }}
         </button>
         <button
           v-if="canRemove"
           class="btn btn--danger btn--sm"
           type="button"
           :disabled="total === 0"
-          :title="hasLogFilter(filters) ? '按当前筛选条件删除日志' : '没有筛选条件：将删除全部日志（仍需二次验证）'"
+          :title="hasLogFilter(filters) ? t('按当前筛选条件删除日志') : t('没有筛选条件：将删除全部日志（仍需二次验证）')"
           @click="openPurge"
         >
-          <Trash2 :size="15" /> {{ hasLogFilter(filters) ? '删除日志' : '删除全部' }}
+          <Trash2 :size="15" /> {{ hasLogFilter(filters) ? t('删除日志') : t('删除全部') }}
         </button>
       </span>
     </div>
@@ -291,30 +328,30 @@ const {
         v-model="query.username"
         class="input"
         style="width: 150px"
-        placeholder="操作者账号（模糊）"
+        :placeholder="t('操作者账号（模糊）')"
         @keyup.enter="search"
       />
       <input
         v-model="query.ip"
         class="input"
         style="width: 160px"
-        placeholder="IP 前缀，如 192.168"
+        :placeholder="t('IP 前缀，如 192.168')"
         @keyup.enter="search"
       />
       <input
         v-model="query.deviceId"
         class="input"
         style="width: 200px"
-        placeholder="设备码（含片段即可）"
-        title="按设备码子串匹配，如 WEB-DaBOS 或整串；用于把同一台设备上的操作串起来"
+        :placeholder="t('设备码（含片段即可）')"
+        :title="t('按设备码子串匹配，如 WEB-DaBOS 或整串；用于把同一台设备上的操作串起来')"
         @keyup.enter="search"
       />
       <input
         v-model="query.action"
         class="input"
         style="width: 150px"
-        placeholder="操作码（精确）"
-        title="精确匹配事件码，如 PERMISSION_CHANGE"
+        :placeholder="t('操作码（精确）')"
+        :title="t('精确匹配事件码，如 PERMISSION_CHANGE')"
         @keyup.enter="search"
       />
       <span class="filter-sep"></span>
@@ -324,7 +361,7 @@ const {
         style="width: 180px"
         type="datetime-local"
         :disabled="timeWindow !== 'custom'"
-        :title="timeWindow === 'custom' ? '' : '请先把时间选为「自定义时间」'"
+        :title="timeWindow === 'custom' ? '' : t('请先把时间选为「自定义时间」')"
         @change="search"
       />
       <span class="filter-tilde">~</span>
@@ -334,7 +371,7 @@ const {
         style="width: 180px"
         type="datetime-local"
         :disabled="timeWindow !== 'custom'"
-        :title="timeWindow === 'custom' ? '' : '请先把时间选为「自定义时间」'"
+        :title="timeWindow === 'custom' ? '' : t('请先把时间选为「自定义时间」')"
         @change="search"
       />
 
@@ -363,17 +400,17 @@ const {
           </colgroup>
           <thead>
             <tr>
-              <th>时间</th>
+              <th>{{ t('时间') }}</th>
               <!-- 这列恒是「谁点的按钮」，不是"这条日志关于谁"。被操作对象见详情弹窗的
                    「被操作账号」一格 —— 表头写清，避免把被改的人当成操作者读 -->
-              <th title="发起这次操作的人（audit_logs.user_id）">操作者</th>
-              <th>模块</th>
-              <th>事件</th>
-              <th title="后端事件码（audit_logs.event）">动作</th>
-              <th>路径</th>
-              <th>结果</th>
-              <th>来源</th>
-              <th class="oper-col-act">详情</th>
+              <th :title="t('发起这次操作的人（audit_logs.user_id）')">{{ t('操作者') }}</th>
+              <th>{{ t('模块') }}</th>
+              <th>{{ t('事件') }}</th>
+              <th :title="t('后端事件码（audit_logs.event）')">{{ t('动作') }}</th>
+              <th>{{ t('路径') }}</th>
+              <th>{{ t('结果') }}</th>
+              <th>{{ t('来源') }}</th>
+              <th class="oper-col-act">{{ t('详情') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -391,9 +428,9 @@ const {
               -->
               <td
                 class="oper-actor"
-                :title="row.email || row.uid || (row.user_id ? '' : '系统事件：启动期配置同步，无关联账号')"
+                :title="row.email || row.uid || (row.user_id ? '' : t('系统事件：启动期配置同步，无关联账号'))"
               >
-                {{ row.username || (row.user_id ? '—' : '系统') }}
+                {{ row.username || (row.user_id ? '—' : t('系统')) }}
               </td>
               <td class="oper-module" :title="row.module">{{ row.module }}</td>
               <!--
@@ -419,7 +456,7 @@ const {
               </td>
               <td>
                 <span class="tag" :class="row.status === 1 ? 'tag--ok' : 'tag--off'">{{
-                  row.status === 1 ? '成功' : '失败'
+                  row.status === 1 ? t('成功') : t('失败')
                 }}</span>
               </td>
               <!-- 来源 = IP + 设备码缩写：不额外加列（表格已经 8 列），
@@ -437,12 +474,12 @@ const {
                   :aria-label="`查看 #${row.id} 的操作详情`"
                   @click.stop="activeRow = row"
                 >
-                  <Eye :size="14" /> 详情
+                  <Eye :size="14" /> {{ t('详情') }}
                 </button>
               </td>
             </tr>
             <tr v-if="!loading && rows.length === 0">
-              <td colspan="9"><div class="empty">该条件下没有操作记录</div></td>
+              <td colspan="9"><div class="empty">{{ t('该条件下没有操作记录') }}</div></td>
             </tr>
           </tbody>
         </table>
@@ -497,8 +534,13 @@ const {
       </div>
     </section>
 
-    <!-- 详情弹窗：details 载荷在这里展开，列表只负责指路 -->
-    <OperLogDetailDialog :row="activeRow" @close="activeRow = null" />
+    <!-- 详情弹窗：details 载荷在这里展开，列表只负责指路；有删除权限时弹窗内出现单条删除 -->
+    <OperLogDetailDialog
+      :row="activeRow"
+      :can-remove="canRemove"
+      @remove="removeOne"
+      @close="activeRow = null"
+    />
 
     <LogPurgeDialog
       :scope="'oper'"

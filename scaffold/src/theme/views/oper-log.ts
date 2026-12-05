@@ -20,6 +20,36 @@ export type { LogHeat, LogHeatCell, LogYearPoint } from './log-shared';
 /** 时间窗档位（一个控件同时约束列表与统计，见容器注释） */
 export type OperTimeWindow = 'all' | '24h' | '7d' | '30d' | 'custom';
 
+/** 分析视图档位：热力格 / 趋势曲线 / 当日泳道 */
+export type OperViewMode = 'heat' | 'trend' | 'timeline';
+
+/** 泳道里的一个方块（后端按「模块 × 小时」聚合，见 log.dao.js operTimeline） */
+export interface OperTimelineBlock {
+  /** 起始秒（小时 × 3600） */
+  startSec: number;
+  /** 结束秒（(小时 + 1) × 3600） */
+  endSec: number;
+  count: number;
+  failed: number;
+  maxCost: number;
+  ids: number[];
+}
+
+/** 一条泳道（一个模块） */
+export interface OperTimelineLane {
+  module: string;
+  count: number;
+  blocks: OperTimelineBlock[];
+}
+
+/** 当日泳道数据（后端 GET /oper-logs/timeline 原样透传） */
+export interface OperTimelineData {
+  date: string;
+  /** 当天此刻的秒数；非今天为 null（不画"当前时刻"线） */
+  nowSec: number | null;
+  lanes: OperTimelineLane[];
+}
+
 /** 列表 / 导出 / 清除共用的筛选条件 */
 export interface OperLogQuery {
   pageNum: number;
@@ -51,8 +81,14 @@ export interface OperLogViewContext {
   heatOffset: Ref<number>;
   yearSeries: Ref<LogYearPoint[]>;
   yearLoading: Ref<boolean>;
-  view: Ref<'heat' | 'trend'>;
+  view: Ref<OperViewMode>;
   heatHidden: Ref<boolean>;
+  /** 当日泳道数据（切到泳道档时才拉取，null = 尚未加载） */
+  timeline: Ref<OperTimelineData | null>;
+  /** 泳道查询日期（YYYY-MM-DD，空 = 今天） */
+  timelineDate: Ref<string>;
+  /** 泳道加载中 */
+  timelineLoading: Ref<boolean>;
   query: OperLogQuery;
   /** 时间窗（同时约束列表与统计） */
   timeWindow: Ref<OperTimeWindow>;
@@ -62,6 +98,7 @@ export interface OperLogViewContext {
   purgeMatched: Ref<number>;
   filters: ComputedRef<LogFilters>;
   canRead: boolean;
+  /** 是否有单条删除权限（admin:log:remove） */
   canRemove: ComputedRef<boolean>;
   pageCount: ComputedRef<number>;
   heatRangeLabel: ComputedRef<string>;
@@ -73,7 +110,11 @@ export interface OperLogViewContext {
   /** 时间拆成「日期 / 时刻」两段 */
   timeParts: (iso: string) => { date: string; time: string };
   load: () => Promise<void>;
-  switchView: (value: 'heat' | 'trend') => void;
+  switchView: (value: OperViewMode) => void;
+  /** 拉取当日泳道（date 空 = 今天） */
+  loadTimeline: (date?: string) => Promise<void>;
+  /** 删除单条日志（带二次确认，成功后刷新列表） */
+  removeOne: (row: OperLogRow) => Promise<void>;
   switchWindow: (value: '7d' | 'year') => Promise<void>;
   shiftHeat: (delta: number) => Promise<void>;
   toggleHeat: () => void;

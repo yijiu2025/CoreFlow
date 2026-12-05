@@ -1,0 +1,10 @@
+/**
+ * 星空配色没有专属样式（`theme.scss` 保持空壳是有意的）
+ *
+ * 壁纸已经升级成独立的「背景」档（`theme/backgrounds.ts` + `assets/styles/backgrounds.css`），
+ * 任何配色都能配任何背景。这里**不要**再写 `background-image` —— 一旦写进来，就又会变成
+ * "想要壁纸必须选这套配色"，与三档配置（背景 / 颜色 / 主题）正交的前提冲突。
+ *
+ * @author yijiu2025
+ * @since 2026-11-15
+ */

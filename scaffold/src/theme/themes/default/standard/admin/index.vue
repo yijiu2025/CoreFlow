@@ -6,6 +6,9 @@
 `wechat/standard/admin` → 转发（微信的"App 感"在手机端，桌面沿用本骨架） * · `wechat/mobile/admin` →
 **自己一套**（导航栏 + 底部 TabBar + cell 列表） * * @author yijiu2025 * @since 2026-11-15 */
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃壳（侧栏 + 顶栏 + 内容区）
  *
@@ -86,10 +89,10 @@ onBeforeUnmount(() => uninstallTables?.());
     <aside class="rail" :data-collapsed="collapsed" :data-open="drawerOpen">
       <div class="rail__brand">
         <span class="rail__mark">C</span>
-        <span v-show="!collapsed">管理后台</span>
+        <span v-show="!collapsed">{{ t('管理后台') }}</span>
       </div>
 
-      <nav class="rail__nav" aria-label="主导航">
+      <nav class="rail__nav" :aria-label="t('主导航')">
         <template v-for="group in ctx.groups" :key="group.key">
           <div v-if="!collapsed && group.title !== '导航'" class="rail__group">{{ group.title }}</div>
           <a

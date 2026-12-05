@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 岗位管理版式
  *
@@ -46,9 +49,9 @@ const {
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">岗位管理</h2>
-      <span class="page__sub">共 {{ list.total.value }} 个岗位</span>
-      <ReadOnlyTag code="admin:post:update" scope="岗位" />
+      <h2 class="page__title">{{ t('岗位管理') }}</h2>
+      <span class="page__sub">{{ t('共') }}{{ list.total.value }}{{ t('个岗位') }}</span>
+      <ReadOnlyTag code="admin:post:update" :scope="t('岗位')" />
     </div>
 
     <!--
@@ -57,7 +60,7 @@ const {
       分段控件必须始终渲染（阶梯视图也要靠它切回来），所以只对其它控件用 v-if。
     -->
     <div class="toolbar posts-bar">
-      <div class="tabbar" role="tablist" aria-label="视图">
+      <div class="tabbar" role="tablist" :aria-label="t('视图')">
         <button
           type="button"
           role="tab"
@@ -65,7 +68,7 @@ const {
           :class="['tab', { 'is-on': altView === 'table' }]"
           @click="altView = 'table'"
         >
-          列表
+          {{ t('列表') }}
         </button>
         <button
           type="button"
@@ -74,7 +77,7 @@ const {
           :class="['tab', { 'is-on': altView === 'ladder' }]"
           @click="altView = 'ladder'"
         >
-          岗位阶梯
+          {{ t('岗位阶梯') }}
         </button>
       </div>
       <template v-if="altView === 'table'">
@@ -82,14 +85,14 @@ const {
           v-model="list.query.keyword"
           class="input"
           style="width: 200px"
-          placeholder="编码 / 名称"
+          :placeholder="t('编码 / 名称')"
           @keyup.enter="list.search"
         />
-        <button class="btn btn--sm" type="button" @click="list.search">查询</button>
+        <button class="btn btn--sm" type="button" @click="list.search">{{ t('查询') }}</button>
         <span class="toolbar__spacer"></span>
         <!-- 刷新与新建同属动作组、靠右：筛选项在左，动作在右，全站一套 -->
         <button class="btn btn--sm" type="button" :disabled="list.loading.value" @click="list.load">
-          <RefreshCw :size="15" /> 刷新
+          <RefreshCw :size="15" /> {{ t('刷新') }}
         </button>
         <button
           v-if="canCreate"
@@ -97,7 +100,7 @@ const {
           type="button"
           @click="openCreate"
         >
-          <Plus :size="15" /> 新建岗位
+          <Plus :size="15" /> {{ t('新建岗位') }}
         </button>
       </template>
     </div>
@@ -232,7 +235,13 @@ const {
         用 <component :is> 而不是 <PostLadder>：静态组件自检关卡只认本文件里
         import 过的名字，动态组件走 is 绑定，才是"版式不认识业务组件"的正确写法。
       -->
-      <component :is="PostLadder" :posts="ladderPosts" :loading="list.loading.value" @edit="editFromLadder" />
+      <component
+        :is="PostLadder"
+        :posts="ladderPosts"
+        :loading="list.loading.value"
+        :compact="device === 'mobile'"
+        @edit="editFromLadder"
+      />
     </section>
 
     <div v-if="dialogOpen" class="modal-mask" v-mask-close="() => (dialogOpen = false)">

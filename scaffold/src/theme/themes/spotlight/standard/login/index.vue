@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 登录页版式 · spotlight（聚光 / 左深右浅）
  *
@@ -32,44 +35,44 @@ defineProps<LoginViewProps>();
       <div class="spot__aside-inner">
         <span class="spot__brand">
           <span class="spot__mark" aria-hidden="true">C</span>
-          <span class="spot__wordmark">管理后台</span>
+          <span class="spot__wordmark">{{ t('管理后台') }}</span>
         </span>
 
         <div class="spot__lead">
           <p class="spot__eyebrow">SSO · UNIFIED SIGN-IN</p>
-          <h1 class="spot__headline">一套身份<br />管住所有入口</h1>
-          <p class="spot__sub">账号、权限、设备与审计收敛到一处，业务系统只认这份凭证。</p>
+          <h1 class="spot__headline">{{ t('一套身份') }}<br />{{ t('管住所有入口') }}</h1>
+          <p class="spot__sub">{{ t('账号、权限、设备与审计收敛到一处，业务系统只认这份凭证。') }}</p>
         </div>
 
         <ul class="spot__points">
           <li>
             <span class="spot__point-tile"><ShieldCheck :size="15" /></span>
             <span class="spot__point-body">
-              <strong>PBAC 权限</strong>
-              <span>接口级放行由后端判定，前端只负责可见性</span>
+              <strong>{{ t('PBAC 权限') }}</strong>
+              <span>{{ t('接口级放行由后端判定，前端只负责可见性') }}</span>
             </span>
           </li>
           <li>
             <span class="spot__point-tile"><Fingerprint :size="15" /></span>
             <span class="spot__point-body">
-              <strong>设备归一</strong>
-              <span>登录即绑定设备身份，异常变更触发二次验证</span>
+              <strong>{{ t('设备归一') }}</strong>
+              <span>{{ t('登录即绑定设备身份，异常变更触发二次验证') }}</span>
             </span>
           </li>
           <li>
             <span class="spot__point-tile"><ScrollText :size="15" /></span>
             <span class="spot__point-body">
-              <strong>审计留痕</strong>
-              <span>登录、授权与敏感操作分别落库，可回溯</span>
+              <strong>{{ t('审计留痕') }}</strong>
+              <span>{{ t('登录、授权与敏感操作分别落库，可回溯') }}</span>
             </span>
           </li>
         </ul>
 
         <footer class="spot__aside-foot">
           <span class="spot__dot" :class="{ 'is-dev': ctx.isDev }" aria-hidden="true"></span>
-          <span>{{ ctx.isDev ? '开发环境' : '生产环境' }}</span>
+          <span>{{ ctx.isDev ? t('开发环境') : t('生产环境') }}</span>
           <span class="spot__sep" aria-hidden="true">·</span>
-          <span>认证服务 oauth21</span>
+          <span>{{ t('认证服务 oauth21') }}</span>
           <span class="spot__sep" aria-hidden="true">·</span>
           <span>© {{ new Date().getFullYear() }}</span>
         </footer>
@@ -82,10 +85,10 @@ defineProps<LoginViewProps>();
 
       <div class="spot__stage-inner">
         <header class="spot__stage-top">
-          <p class="spot__stage-label">账号登录</p>
+          <p class="spot__stage-label">{{ t('账号登录') }}</p>
           <button class="spot__reload" type="button" @click="ctx.reload">
             <RotateCw :size="13" />
-            重新加载
+            {{ t('重新加载') }}
           </button>
         </header>
 
@@ -94,7 +97,7 @@ defineProps<LoginViewProps>();
             :ref="ctx.bindIframe"
             :src="ctx.loginUrl"
             class="spot__iframe"
-            title="统一身份认证"
+            :title="t('统一身份认证')"
             allow="payment"
             @load="ctx.onIframeLoad"
           ></iframe>
@@ -109,7 +112,7 @@ defineProps<LoginViewProps>();
             </div>
             <p class="spot__mask-text">
               <Loader2 class="spin" :size="15" />
-              {{ ctx.busy ? '正在建立会话…' : '正在加载安全登录…' }}
+              {{ ctx.busy ? t('正在建立会话…') : t('正在加载安全登录…') }}
             </p>
           </div>
         </div>
@@ -118,19 +121,19 @@ defineProps<LoginViewProps>();
           <ShieldOff v-if="ctx.denied" :size="18" class="spot__alert-icon" />
           <AlertCircle v-else :size="18" class="spot__alert-icon" />
           <div class="spot__alert-body">
-            <p class="spot__alert-title">{{ ctx.denied ? '没有访问权限' : '登录未完成' }}</p>
+            <p class="spot__alert-title">{{ ctx.denied ? t('没有访问权限') : t('登录未完成') }}</p>
             <p class="spot__alert-text">{{ ctx.errorMessage }}</p>
           </div>
           <button class="btn btn--ghost btn--sm spot__alert-action" type="button" @click="ctx.reload">
             <RotateCw :size="14" />
-            {{ ctx.denied ? '换账号' : '重试' }}
+            {{ ctx.denied ? t('换账号') : t('重试') }}
           </button>
         </div>
 
         <p class="spot__stage-foot">
-          登录即表示同意《服务协议》与《隐私政策》
+          {{ t('登录即表示同意《服务协议》与《隐私政策》') }}
           <span class="spot__sep" aria-hidden="true">·</span>
-          没有账号请联系管理员开通
+          {{ t('没有账号请联系管理员开通') }}
         </p>
       </div>
     </main>

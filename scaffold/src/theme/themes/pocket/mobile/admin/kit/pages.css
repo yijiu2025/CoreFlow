@@ -43,74 +43,131 @@
   color: var(--mauth-text-soft);
 }
 
-/* ── 工作台（/dashboard）───────────────────────────────────── */
+/* ── 工作台（/dashboard）─────────────────────────────────────
+   🔴 default 手机版式改用 `.gd-*` 独立类名 + 全局 `.ag-*` 玻璃材质后，
+   原先针对 `.dash__*` / `.side__*` / `.bars__*` 的规则已全部失效。
+   这里按同一口径把新版式覆盖回微信白块：业务 DOM 一行不改，只改材质与排版。 */
 
-.wx[data-page='dashboard'] .dash__head {
-  position: relative;
-  margin-bottom: 12px;
+/* ① 舞台：微信是纯灰底，不要玻璃光斑 */
+.wx[data-page='dashboard'] .ag-stage::before {
+  display: none;
 }
 
-.wx[data-page='dashboard'] .dash__greet {
-  font-size: var(--wx-fs-row);
+/* ② 卡片：玻璃卡 → 微信白块（无描边、无阴影、实心底） */
+.wx[data-page='dashboard'] .ag-card {
+  border: 0;
+  border-radius: var(--wx-radius);
+  background: var(--mauth-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* ③ 页头：日期/问候降成微信的字号层级 */
+.wx[data-page='dashboard'] .gd-head {
+  align-items: center;
+}
+
+.wx[data-page='dashboard'] .gd-head__date {
+  margin-bottom: 4px;
+  font-size: var(--wx-fs-note);
+  color: var(--mauth-text-soft);
+}
+
+.wx[data-page='dashboard'] .gd-head__greet {
+  font-size: var(--wx-fs-title);
   font-weight: 500;
+  letter-spacing: 0;
 }
 
-.wx[data-page='dashboard'] .dash__date {
-  font-size: var(--wx-fs-note);
-  color: var(--mauth-text-soft);
-}
-
-/*
- * 页头的刷新按钮不在 toolbar 里，单独把它降成文字（白块在灰底上太抢眼），
- * 并搬到日期行右端 —— 让它独占一行既占高度又抢注意力，而它是个低频动作。
- */
-.wx[data-page='dashboard'] .dash__head .btn {
-  position: absolute;
-  top: -4px;
-  right: 0;
-  height: 24px;
+/* 刷新降成文字按钮（白块在灰底上太抢眼，且是低频动作） */
+.wx[data-page='dashboard'] .gd-head__refresh {
+  height: 26px;
   padding: 0 2px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   color: var(--mauth-text-soft);
   font-size: var(--wx-fs-note);
 }
 
-/* 日期行右侧要给刷新让位，否则长星期名会被按到按钮底下 */
-.wx[data-page='dashboard'] .dash__date {
-  padding-right: 44px;
+/* ④ 状态条：玻璃小票 → 一行灰字 */
+.wx[data-page='dashboard'] .ag-note.gd-status {
+  min-height: 0;
+  margin: 0 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--mauth-text-soft);
+  font-size: var(--wx-fs-note);
 }
 
-/* 状态胶囊（系统健康度）退成一行灰字，不抢主卡的注意力 */
-.wx[data-page='dashboard'] .dash__status {
-  padding: 4px 8px;
+/* ⑤ 分段器：玻璃 → 微信灰底胶囊 */
+.wx[data-page='dashboard'] .ag-seg.gd-seg {
   border: 0;
   border-radius: 6px;
   background: var(--mauth-surface-2);
-  font-size: var(--wx-fs-note);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
-.wx[data-page='dashboard'] .side__label {
-  font-size: var(--wx-fs-note);
+.wx[data-page='dashboard'] .ag-seg.gd-seg button {
+  min-width: 0;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
   color: var(--mauth-text-soft);
-}
-
-.wx[data-page='dashboard'] .side__value {
-  font-size: 24px;
-  font-weight: 600;
-}
-
-.wx[data-page='dashboard'] .side__hint {
-  font-size: var(--wx-fs-tag);
-  color: var(--mauth-text-faint);
-}
-
-.wx[data-page='dashboard'] .bars__labels {
-  font-size: 10px;
-  color: var(--mauth-text-faint);
-}
-
-.wx[data-page='dashboard'] .bars__readout {
   font-size: var(--wx-fs-note);
+}
+
+.wx[data-page='dashboard'] .ag-seg.gd-seg button.is-on {
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary, var(--mauth-plate-bg));
+  box-shadow: none;
+}
+
+/* ⑥ 读数：微信不追求仪表盘超大数字（紧凑卡已无三联表） */
+.wx[data-page='dashboard'] .gd-hero__num {
+  font-size: 28px;
+}
+
+.wx[data-page='dashboard'] .gd-hero__badge {
+  border-radius: 4px;
+  font-size: var(--wx-fs-tag);
+}
+
+.wx[data-page='dashboard'] .gd-hero__hint {
+  font-size: var(--wx-fs-tag);
+}
+
+/* ⑦ 柱状图：去掉玻璃渐变，微信是实心细柱 */
+.wx[data-page='dashboard'] .gd-bars__col {
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in srgb, var(--mauth-text) 14%, transparent);
+  box-shadow: none;
+}
+
+.wx[data-page='dashboard'] .gd-bars__col.is-today {
+  background: var(--mauth-primary);
+  box-shadow: none;
+}
+
+/* ⑧ 常用入口瓦片 → 微信灰底小块 */
+.wx[data-page='dashboard'] .gd-tile {
+  border: 0;
+  border-radius: var(--wx-radius);
+  background: var(--mauth-surface-2);
+  box-shadow: none;
 }
 
 /* ── 用户管理（/system/user）──────────────────────────────── */

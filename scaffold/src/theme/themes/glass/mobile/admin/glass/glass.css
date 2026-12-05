@@ -1,0 +1,457 @@
+/**
+ * 苹果玻璃 · 统一组件层（全站唯一真相）
+ *
+ * 为什么单独一层：手机端十几个业务页过去各写各的 `.page__head` / `.toolbar` / `.panel`，
+ * 间距、圆角、按钮高度全不一致 —— 用户反馈「组件位置都不搭配」。本层把「所有页面共用
+ * 的壳语言」收口到一处：舞台光斑、页头、玻璃卡、列表行、空态、悬浮 TabBar。
+ * 业务页只需套 `.gl-*` 类名，位置由这一层统一决定。
+ *
+ * 🔴 色值一律 `var(--mauth-*)` / `color-mix(in srgb, var(--mauth-*) …, transparent)`，
+ *    不写颜色字面量（样式守卫 hardcoded-color 判新增违规）。
+ * 🔴 圆角 / 阴影 / z-index / blur 一律走令牌：
+ *      圆角 → `--gl-r-lg` / `--gl-r-md` / `--gl-r-sm` / `--gl-r-xs`（定义在 bridge.css，
+ *             5 档 + pill，本文件不重复定义）
+ *      阴影 → `--e1` / `--e2` / `--e3`
+ *      层级 → `--gl-z-nav` / `--gl-z-tabbar`
+ *      模糊 → `--gl-blur`（大面）/ `--gl-blur-sm`（小控件）
+ * 🔴 本文件由 `admin/index.vue` 以 `<style src>` 最后引入，权重高于 default 转发版式。
+ *
+ * @author yijiu2025
+ * @since 2026-12-04
+ */
+
+/* ── ① 舞台 ──────────────────────────────────────────────────────────
+   默认背景完全透出全局 --mauth-bg（body 已铺），本包不私有铺色。
+   唯独工作台（data-page='dashboard'）保留一层**淡蓝氛围**：
+     · 只用 primary + bg 令牌混合、且最终淡出到 --mauth-bg——颜色来源是全局主题，
+       不是"单独拎出来的一个颜色"，和整页底色连续；
+     · 作用域钉死 dashboard，其他手机页（我/通讯录/发现）仍是纯 --mauth-bg；
+     · 工作台模板根带 .ag-stage 类，apple-glass.css 的全局光斑也要一并覆盖。
+
+   🔴 光斑的**唯一真相**是 apple-glass.css 的 `--ag-glow`（三层径向渐变）。本层只把它
+   叠到自己那层不透明底色之上，不再复制渐变、也不再整块覆盖掉它 —— 过去这里用
+   `background` 简写把三层径向渐变全部抹掉，Apple Liquid Glass「背景有彩色光晕可折射」
+   的质感就没了。嵌套的 `.ag-stage::before` 必须关掉，否则同一屏叠两层光斑会过曝。 */
+.gl-stage,
+.gl-stage .ag-stage {
+  --gl-blur: 1px;
+  --gl-blur-sm: 20px;
+  --gl-saturate: 113%;
+  --gl-z-nav: 40;
+  --gl-z-tabbar: 60;
+  /* 顶部留距单一真相（不同机型顶部安全区不同，统一在这里调）：
+     · --gl-nav-safe = 系统安全区（刘海 / 状态栏），刘海机约 47px，普通机 0；
+     · --gl-nav-tune = 手调旋钮，想让标题再往下 / 往上几像素只改这一个值；
+     · --gl-nav-h = 三者合成，`.gl-nav` 高度、`.gl-body` 上方 sticky 导航的 top
+       都引用它 —— 不能写死 58px，否则刘海机实际栏高（含 padding-top）会比它大，
+       二级导航按旧值吸顶就被顶栏盖住。
+     🔴 用 padding 不用 margin：margin 不沾背景，安全区会露出页面底色形成断层，
+       与「顶栏与页面融合」冲突；padding 计入 border-box 高度，背景连续。 */
+  --gl-nav-safe: env(safe-area-inset-top, 0px);
+  --gl-nav-tune: 0px;
+  --gl-nav-h: calc(58px + var(--gl-nav-safe) + var(--gl-nav-tune));
+}
+
+/* 🔴 盒子属性只给 `.gl-stage` 自己，**不能**挂到合并选择器上：
+   `.gl-stage` 100dvh，嵌在里面的 `.gd.ag-stage` 再来一层 100dvh 就是「双重 100dvh」——
+   短内容页凭空多出一整屏空白滚动（实测 docScrollH 958 vs winH 802）。
+   `.ag-stage` 的 position/isolation 由 apple-glass.css 自己定义，不需要这里重复。 */
+.gl-stage {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+}
+
+/* 全域氛围：光斑只做「玻璃的折射源」，**不改变页面色相**。
+   `--ag-glow` 三层径向光斑（primary 26% / tint 24% / success 16%）直接铺在页面上会把
+   底色染成蓝紫/绿渐变，而卡片是 surface 白玻璃 ⇒ 同一屏两个色相。
+   修法：在光斑之上叠一层 `--mauth-bg` 中和罩把它压淡，页面底色回到中性，
+   卡片靠「纯白 + 阴影 + 1px 高光描边」与页面分层 —— 这是 Apple 的分层方式。
+
+   🔴 中和罩必须挂在**默认层**，不能只挂 `[data-page='dashboard']`：
+   业务页（如 /system/user）拿到的就是裸 `--ag-glow`，顶部偏蓝、底部偏绿，
+   「颜色不统一」在业务页照样存在。
+
+   浓度取 85%：实测光斑最浓处的 chroma ——
+     无罩   蓝 rgb(191,212,243) c52 / 绿 rgb(219,231,212) c19
+     62%    蓝 c20 / 绿 c8      ← 仍能看出页面被染色
+     85%    蓝 c8  / 绿 c3      ← 只剩极淡折射源，页面回到中性
+   杠杆是**罩浓度**而不是底色：white 的 `--mauth-bg #f6f8f7` chroma 只有 2/255
+   （HSL 报的「150° 绿相、12.5% 饱和度」是亮度接近 100% 时分母趋零的虚高），
+   换中性底算出来 ΔE ≈ 1–2，几乎无差别。
+   🔴 也不要改 `--ag-glow` 的色相：它定义在 apple-glass.css 的 `:root`，default 包
+   移动端工作台共用同一个 token，改色相会跨包波及。 */
+.gl-stage::before {
+  content: '';
+  display: block;
+  /* 🔴 这里用 `fixed` 而不是 `absolute`，是刻意的取舍：
+     任何一个祖先拿到 `filter` / `backdrop-filter` / `transform` / `contain` /
+     `will-change` 都会给 fixed 后代**创建包含块**，把本层连同 `.gl-tabbar` 一起拽离视口
+     —— 本轮就真实中招过（`LoginPulseSheet.vue` 的 `:global()` 写错，把 `backdrop-filter`
+     漏到了 `body` 上）。但改成 `absolute; inset: 0` 也不对：三层径向光斑的百分比基准会
+     从视口变成整篇文档高度，长页面里底部那朵光斑几乎永远看不到，观感更差。
+     结论：保留 `fixed`，靠「别让 body / 祖先拿到 backdrop-filter」来保证
+     （已修），而不是牺牲光斑的视口锚定。 */
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(color-mix(in srgb, var(--mauth-bg) 85%, transparent), color-mix(in srgb, var(--mauth-bg) 85%, transparent)),
+    var(--ag-glow);
+}
+
+/* 嵌套舞台不再自带第二层光斑（`.gl-stage::before` 已经是全屏唯一那一层） */
+.gl-stage .ag-stage::before {
+  display: none;
+}
+
+/* 深色下光斑同样要压 —— 而且**必须与浅色同构**（中和罩 + 光斑），
+   不能像早先那样只写 `opacity: .62` 了事：
+   ① 顶栏是全透明的（见下方 `.gl-nav`），它背后**只有**这一层。
+      浅色有 85% 中和罩顶着，顶栏透上来的是近乎中性的底色，所以看不出边界；
+      深色没有罩，26% 的 primary 径向渐变直接透进顶栏 —— 实测顶栏区
+      `rgb(19,35,56)` vs 页面区 `rgb(22,30,41)`，蓝通道差 15，
+      于是「透明顶栏」反而在深色下画出了一条蓝色光带，比有底色时还明显。
+   ② 早先那层 `linear-gradient(180deg, primary 4% → bg)` 是给**带底色的顶栏**
+      垫的渐变；顶栏透明后它成了顶栏区独有的染色源，同样让顶栏显形。删掉。
+   ③ 深色罩浓度取 92% 而非 85%：暗底上同样的 26% primary 绝对亮度差更小但**观感**
+      更跳（近黑底上任何彩色都显眼），实测 85% 仍有可见蓝带，92% 才落回中性。 */
+.dark .gl-stage::before {
+  background:
+    linear-gradient(color-mix(in srgb, var(--mauth-bg) 92%, transparent), color-mix(in srgb, var(--mauth-bg) 92%, transparent)),
+    var(--ag-glow);
+  opacity: 1;
+}
+
+/* ── ② 标题栏：贴顶毛玻璃吸顶（无顶部悬空缝隙） ─────────────────── */
+.gl-nav {
+  position: sticky;
+  top: 0;
+  z-index: var(--gl-z-nav);
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 76px;
+  align-items: center;
+  /* height 而非 min-height：让栏高与 --gl-nav-h 严格相等，
+     这样 bridge.css 里 `top: calc(var(--gl-nav-h) + 6px)` 的二级导航不会钻到栏下。 */
+  height: var(--gl-nav-h);
+  min-height: 0;
+  padding: calc(8px + var(--gl-nav-safe) + var(--gl-nav-tune)) 14px 8px;
+  /* 🔴 顶栏与页面**彻底融入**，看不出这里有根栏：
+     ① 底色用「页面同色渐变」而非纯 transparent —— 用户把 --gl-blur 定到 1px
+        （几乎不模糊），滚动内容会清晰顶到栏下并与标题叠字、在栏下沿切出一条硬边。
+        渐变底上部与页面同色、下部淡出，把内容柔化掉，边界随之消失；
+        纯 transparent 在这种低模糊下办不到这一点。
+     ② 去掉 `border-bottom` —— 那条 1px 线是「有顶栏」最直接的视觉证据。
+     ③ 保留极轻模糊：`blur(calc(var(--gl-blur) * 1.5))` = 1.5px，只做折射 hint，
+        不承担遮内容（遮内容交给渐变底）。 */
+  background: linear-gradient(
+    to bottom,
+    var(--mauth-bg) 0%,
+    var(--mauth-bg) 58%,
+    color-mix(in srgb, var(--mauth-bg) 0%, transparent) 100%
+  );
+  border-bottom: 0;
+  -webkit-backdrop-filter: blur(calc(var(--gl-blur) * 1.5)) saturate(var(--gl-saturate));
+  backdrop-filter: blur(calc(var(--gl-blur) * 1.5)) saturate(var(--gl-saturate));
+}
+
+/* 深色下顶栏的饱和度补偿要收一档：`saturate(1.75)` 是给浅色玻璃提「通透感」的，
+   但在近黑底上它会把滚到顶栏背后的**彩色内容**（实测是工作台的图表柱子）抬成一块
+   明显的亮色光斑 —— 顶栏本来已经看不见了，反而被这块光斑重新「画」出形状。
+   降到 1.15 后柱子仍被 blur(39px) 糊到不可辨，但不再比页面亮一个量级。 */
+.dark .gl-nav {
+  -webkit-backdrop-filter: blur(calc(var(--gl-blur) * 1.5)) saturate(1.15);
+  backdrop-filter: blur(calc(var(--gl-blur) * 1.5)) saturate(1.15);
+}
+
+.gl-nav__side {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gl-nav__side--right {
+  justify-content: flex-end;
+}
+
+.gl-nav__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: var(--mauth-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-nav__btn {
+  display: inline-flex;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  /* 🔴 视觉 34px 不变，触控区靠伪元素扩到 44px（Apple HIG 最小触控目标）。
+     不改 width/height 是为了保住 58px 顶栏里的比例 —— 按钮撑到 40px 会显得顶栏很挤。 */
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 92%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--mauth-surface) 68%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur-sm)) saturate(var(--gl-saturate));
+  backdrop-filter: blur(var(--gl-blur-sm)) saturate(var(--gl-saturate));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-surface) 96%, transparent),
+    var(--e1);
+  color: var(--mauth-text-soft);
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.14s var(--ease), background 0.16s var(--ease);
+}
+
+.dark .gl-nav__btn {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent);
+  background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 16%, transparent),
+    var(--e1);
+}
+
+.gl-nav__btn:active {
+  transform: scale(0.94);
+  background: color-mix(in srgb, var(--mauth-primary) 14%, transparent);
+  color: var(--mauth-primary);
+}
+
+/* 触控区扩到 44×44（视觉仍是 34px 圆钮）：伪元素不占布局，不影响 58px 顶栏排版 */
+.gl-nav__btn::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+
+.gl-nav__dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mauth-danger);
+  border: 1.5px solid var(--mauth-surface);
+}
+
+/* ── ③ 内容区（给悬浮 TabBar 留位） ─────────────────────────────── */
+.gl-body {
+  /* 顶部留距：这是「顶栏底边到内容」的呼吸间距，固定 18px，不引用 --gl-nav-h ——
+     顶栏自己已经因安全区变高了，这里再按 nav-h 比例加一次就是双重留白。
+     顶栏高度的变化由 .gl-nav 的 height 吸收，内容自然跟着往下走。 */
+  padding: 18px 14px calc(104px + env(safe-area-inset-bottom, 0px));
+}
+
+.gl-body--plain {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ── ④ 玻璃卡：高光描边 + 内高光 + 环境阴影 ─────────────────────── */
+.gl-card {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--mauth-surface) 76%, transparent);
+  border-radius: var(--gl-r-lg, 22px);
+  /* 🔴 顶部高光走渐变而不是 inset 硬线：96% 的 surface 比 68% 卡底、76% 边框
+     都更实，高 DPI 下会变成「卡片里面一条线」。渐变只在圆角附近提亮，
+     保留玻璃厚度又不出现生硬的边。 */
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mauth-surface) 24%, transparent), transparent 22px),
+    color-mix(in srgb, var(--mauth-surface) 68%, transparent);
+  -webkit-backdrop-filter: blur(var(--gl-blur)) saturate(var(--gl-saturate));
+  backdrop-filter: blur(var(--gl-blur)) saturate(var(--gl-saturate));
+  box-shadow: var(--e2);
+  padding: 16px;
+}
+
+.dark .gl-card {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 12%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mauth-plate-ink) 10%, transparent), transparent 22px),
+    color-mix(in srgb, var(--mauth-surface) 62%, transparent);
+  box-shadow: var(--e2);
+}
+
+.gl-card + .gl-card {
+  margin-top: 12px;
+}
+
+/* 工作台模板用的是 apple-glass.css 的 `.ag-card`，它自带 `--ag-radius: 24px` ——
+   与本包的 `--gl-r-lg: 22px` 是两套圆角真相。glass 上下文里统一收敛到本包这一套。 */
+.gl-stage .ag-card {
+  border-radius: var(--gl-r-lg, 22px);
+}
+
+/* ── ⑤ 列表行（cell）：统一图标底 + 主副标题 + 尾标 ─────────────── */
+.gl-list {
+  overflow: hidden;
+}
+
+.gl-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 80%, transparent);
+  background: transparent;
+  color: var(--mauth-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.gl-row:last-child {
+  border-bottom: 0;
+}
+
+.gl-row:active {
+  background: color-mix(in srgb, var(--mauth-primary) 8%, transparent);
+}
+
+.gl-row__ico {
+  display: inline-flex;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--gl-r-xs, 12px);
+  background: color-mix(in srgb, var(--mauth-primary) 12%, transparent);
+  color: var(--mauth-primary);
+}
+
+.gl-row__ico--danger {
+  background: color-mix(in srgb, var(--mauth-danger) 12%, transparent);
+  color: var(--mauth-danger);
+}
+
+.gl-row__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.gl-row__title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--mauth-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-row > .gl-row__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.gl-row__sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--mauth-text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-row__tail {
+  flex: none;
+  color: var(--mauth-text-faint);
+  font-size: 12.5px;
+}
+
+/* ── ⑥ 空态 ─────────────────────────────────────────────────────── */
+.gl-empty {
+  padding: 36px 12px;
+  text-align: center;
+  color: var(--mauth-text-soft);
+  font-size: 13.5px;
+}
+
+/* ── ⑦ 悬浮胶囊 TabBar ───────────────────────────────────────────── */
+.gl-tabbar {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  z-index: var(--gl-z-tabbar);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  height: 62px;
+  padding: 5px;
+  /* 描边走 `--mauth-border`（与 `.gl-nav` 同源）。原先用 `surface 76%` 是白底画白边，
+     亮色下等于没有描边。 */
+  border: 1px solid color-mix(in srgb, var(--mauth-border) 55%, transparent);
+  border-radius: var(--gl-r-lg, 22px);
+  /* 底色要高不透明度 + 重模糊：72% 时下方卡片文字会清晰透出，滚动中途形成「文字叠文字」。
+     Apple 的 TabBar 是「重度模糊 + 高不透明度」，下方内容只留色块不可辨认。
+     🔴 基底与 `.gl-nav` 统一走 `--mauth-bg`、浓度同为 86% —— 早先导航用 bg、TabBar 用
+     surface，一屏出现「导航偏灰 + TabBar 偏白」两个玻璃色。 */
+  background: color-mix(in srgb, var(--mauth-bg) 86%, transparent);
+  -webkit-backdrop-filter: blur(calc(var(--gl-blur) * 1.5)) saturate(var(--gl-saturate));
+  backdrop-filter: blur(calc(var(--gl-blur) * 1.5)) saturate(var(--gl-saturate));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-surface) 92%, transparent),
+    var(--e3);
+}
+
+.dark .gl-tabbar {
+  border-color: color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent);
+  /* 底色不重复写：`--mauth-bg` 是主题感知的，深色自动跟着变（与 `.gl-nav` 同一处理）。 */
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent),
+    var(--e3);
+}
+
+.gl-tabbar__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 0;
+  border-radius: var(--gl-r-md, 16px);
+  background: transparent;
+  color: var(--mauth-text-soft);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.18s var(--ease),
+    color 0.18s var(--ease),
+    transform 0.14s var(--ease);
+}
+
+.gl-tabbar__item:active {
+  transform: scale(0.94);
+}
+
+.gl-tabbar__item.is-on {
+  background: color-mix(in srgb, var(--mauth-primary) 14%, transparent);
+  color: var(--mauth-primary);
+}
+
+.dark .gl-tabbar__item.is-on {
+  background: color-mix(in srgb, var(--mauth-primary) 26%, transparent);
+}
+
+/* ── ⑧ 降低动效偏好 ─────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .gl-row,
+  .gl-tabbar__item,
+  .gl-nav__btn {
+    transition: none;
+  }
+}

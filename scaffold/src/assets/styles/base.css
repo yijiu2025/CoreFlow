@@ -80,6 +80,82 @@ button {
   border-radius: 999px;
 }
 
+/* 手机端不显示滚动条 —— 只隐藏视觉，滚动能力不变（不要加 overflow: hidden）。
+   上面那套 8px 滚动条是给桌面侧栏设计的，手机上会白占一条右侧灰边。
+
+   两条判据并存，**都不含宽度断点**（守卫的 breakpoint 规则会命中 `@media` 里的
+   `(max|min)-width`，而基线原则是「只减不增」）：
+     ① `(hover: none) and (pointer: coarse)` —— 真触屏设备（iOS / Android）；
+     ② 手机壳根类 —— `.gl-stage` / `body[data-glass='1']`（glass 包）、
+        `.wx` / `.wxlogin`（pocket 包）。这条覆盖「桌面浏览器把窗口拉窄看手机版」
+        的场景：此时 pointer 仍是 fine，只有壳类能判出来。
+
+   🔴 `layout.css` 里 `.rail__nav` 那套是**桌面侧栏**的滚动条样式，不要动。 */
+@media (hover: none) and (pointer: coarse) {
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+.gl-stage,
+.gl-stage *,
+body[data-glass='1'],
+body[data-glass='1'] *,
+.wx,
+.wx *,
+.wxlogin,
+.wxlogin * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.gl-stage *::-webkit-scrollbar,
+body[data-glass='1'] *::-webkit-scrollbar,
+.wx *::-webkit-scrollbar,
+.wxlogin *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/*
+ * 文档级滚动条（**`html` 上的那一条**）—— 上面那段壳类选择器够不到它。
+ *
+ * 🔴 根因：`html` 是 `body` 的**父节点**，而 `.gl-stage` / `body[data-glass='1']` / `.wx`
+ *    全挂在 body 及其后代上；`body[data-glass='1'] *` 选不中 `html` 自己，`*::-webkit-scrollbar`
+ *    的 8px 也照旧生效。于是壳内（body / 卡片）滚动条都藏了，**唯独文档右侧那条 10px 还在**。
+ *    实测（桌面仿真 390×844）：`getComputedStyle(document.documentElement).scrollbarWidth`
+ *    仍是 `thin`，`innerWidth - clientWidth = 10`。
+ *
+ *    用 `:has()` 反查 —— 只有页面真挂了手机壳时才动 `html`，桌面端完全不受影响。
+ *    `:has()` 已在 Chrome 105+ / Safari 15.4+ / Firefox 121+ 落地。
+ *
+ * 🔴 仍然只藏视觉：**不要**写 `overflow: hidden`，那会把滚动能力一起关掉。
+ */
+html:has(body[data-glass='1']),
+html:has(.gl-stage),
+html:has(.wx),
+html:has(.wxlogin) {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html:has(body[data-glass='1'])::-webkit-scrollbar,
+html:has(.gl-stage)::-webkit-scrollbar,
+html:has(.wx)::-webkit-scrollbar,
+html:has(.wxlogin)::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

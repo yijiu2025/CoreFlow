@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 登录日志版式
  *
@@ -73,25 +76,25 @@ const {
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">登录日志</h2>
-      <span class="page__sub">共 {{ total }} 条</span>
+      <h2 class="page__title">{{ t('登录日志') }}</h2>
+      <span class="page__sub">{{ t('共') }}{{ total }}{{ t('条') }}</span>
     </div>
 
     <div class="stats">
       <div class="stat">
-        <div class="stat__label">总次数</div>
+        <div class="stat__label">{{ t('总次数') }}</div>
         <div class="stat__value">{{ stats?.total ?? 0 }}</div>
       </div>
       <div class="stat">
-        <div class="stat__label">成功率</div>
+        <div class="stat__label">{{ t('成功率') }}</div>
         <div class="stat__value">{{ stats?.successRate ?? 100 }}<small>%</small></div>
       </div>
       <div class="stat">
-        <div class="stat__label">账号数</div>
+        <div class="stat__label">{{ t('账号数') }}</div>
         <div class="stat__value">{{ stats?.users ?? 0 }}</div>
       </div>
       <div class="stat">
-        <div class="stat__label">来源 IP</div>
+        <div class="stat__label">{{ t('来源 IP') }}</div>
         <div class="stat__value">{{ stats?.ips ?? 0 }}</div>
       </div>
     </div>
@@ -102,18 +105,18 @@ const {
           {{
             view === 'heat'
               ? heatWindow === 'year'
-                ? '登录热力（周 × 星期）'
-                : '登录热力（星期 × 小时）'
-              : '登录与失败趋势'
+                ? t('登录热力（周 × 星期）')
+                : t('登录热力（星期 × 小时）')
+              : t('登录与失败趋势')
           }}
-          <i class="panel__sub">{{ heatWindow === 'year' ? '近一年' : `近 ${HEAT_DAYS} 天` }} · {{ heatRangeLabel }}</i>
+          <i class="panel__sub">{{ heatWindow === 'year' ? t('近一年') : `近 ${HEAT_DAYS} 天` }} · {{ heatRangeLabel }}</i>
         </span>
         <span v-if="view === 'heat'" class="view-switch heat-nav">
           <button
             class="btn btn--sm btn--icon"
             type="button"
-            title="上一段"
-            aria-label="上一段"
+            :title="t('上一段')"
+            :aria-label="t('上一段')"
             :disabled="loading || yearLoading"
             @click="shiftHeat(-1)"
           >
@@ -122,8 +125,8 @@ const {
           <button
             class="btn btn--sm btn--icon"
             type="button"
-            title="下一段"
-            aria-label="下一段"
+            :title="t('下一段')"
+            :aria-label="t('下一段')"
             :disabled="heatOffset === 0 || loading || yearLoading"
             @click="shiftHeat(1)"
           >
@@ -135,7 +138,7 @@ const {
             :class="{ 'btn--primary': heatWindow === '7d' }"
             @click="switchWindow('7d')"
           >
-            7 天
+            {{ t('7 天') }}
           </button>
           <button
             class="btn btn--sm"
@@ -143,16 +146,16 @@ const {
             :class="{ 'btn--primary': heatWindow === 'year' }"
             @click="switchWindow('year')"
           >
-            一年
+            {{ t('一年') }}
           </button>
           <button
             v-if="heatOffset > 0"
             class="btn btn--ghost btn--sm"
             type="button"
-            title="回到最新"
+            :title="t('回到最新')"
             @click="shiftHeat(heatOffset)"
           >
-            最新
+            {{ t('最新') }}
           </button>
         </span>
         <span class="view-switch">
@@ -162,7 +165,7 @@ const {
             :class="{ 'btn--primary': view === 'heat' }"
             @click="switchView('heat')"
           >
-            热力
+            {{ t('热力') }}
           </button>
           <button
             class="btn btn--sm"
@@ -170,17 +173,17 @@ const {
             :class="{ 'btn--primary': view === 'trend' }"
             @click="switchView('trend')"
           >
-            趋势
+            {{ t('趋势') }}
           </button>
         </span>
         <button
           class="btn btn--ghost btn--sm"
           type="button"
           :aria-expanded="!heatHidden"
-          :title="heatHidden ? '显示热力图' : '隐藏热力图'"
+          :title="heatHidden ? t('显示热力图') : t('隐藏热力图')"
           @click="toggleHeat"
         >
-          {{ heatHidden ? '显示' : '隐藏' }}
+          {{ heatHidden ? t('显示') : t('隐藏') }}
         </button>
       </header>
       <div v-show="!heatHidden" class="panel__body">
@@ -188,14 +191,14 @@ const {
           v-if="view === 'heat' && heatWindow === '7d'"
           :cells="heat?.cells ?? []"
           :loading="loading"
-          unit="次"
+          :unit="t('次')"
           :window-label="heatRangeLabel"
         />
         <CalendarHeat
           v-else-if="view === 'heat'"
           :days="yearSeries"
           :loading="yearLoading"
-          unit="次"
+          :unit="t('次')"
           :window-label="heatRangeLabel"
         />
         <TrendChart
@@ -204,9 +207,9 @@ const {
           :secondary="seriesFailed"
           :labels="seriesLabels"
           :height="236"
-          unit=" 次"
-          primary-label="登录"
-          secondary-label="失败"
+          :unit="t(' 次')"
+          :primary-label="t('登录')"
+          :secondary-label="t('失败')"
           :dots="false"
         />
       </div>
@@ -217,7 +220,7 @@ const {
         v-model="query.keyword"
         class="input"
         style="width: 190px"
-        placeholder="账号 / IP / 归属地"
+        :placeholder="t('账号 / IP / 归属地')"
         @keyup.enter="search"
       />
       <!-- 选项 = `models/session/SessionLog.js` 里 event 字段注释列出的全集。
@@ -225,15 +228,15 @@ const {
              等于把最常见的一类事件从筛选里漏掉了 —— 用户在列表里看到 KICK，
              却找不到能筛它的选项。 -->
       <select v-model="query.event" class="select" style="width: 132px" @change="search">
-        <option value="">全部事件</option>
-        <option value="LOGIN">登录</option>
-        <option value="LOGIN_FAILED">登录失败</option>
-        <option value="LOGOUT">退出登录</option>
-        <option value="KICK">会话下线</option>
-        <option value="SESSION_REFRESH">会话续期</option>
-        <option value="FORBIDDEN">访问被拒</option>
+        <option value="">{{ t('全部事件') }}</option>
+        <option value="LOGIN">{{ t('登录') }}</option>
+        <option value="LOGIN_FAILED">{{ t('登录失败') }}</option>
+        <option value="LOGOUT">{{ t('退出登录') }}</option>
+        <option value="KICK">{{ t('会话下线') }}</option>
+        <option value="SESSION_REFRESH">{{ t('会话续期') }}</option>
+        <option value="FORBIDDEN">{{ t('访问被拒') }}</option>
       </select>
-      <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> 查询</button>
+      <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> {{ t('查询') }}</button>
 
       <!--
           精确条件（账号 / IP / 起止）收进「高级」：它们与关键词是同一件事的不同粒度，
@@ -246,35 +249,35 @@ const {
         :aria-expanded="advancedOpen"
         @click="advancedOpen = !advancedOpen"
       >
-        <SlidersHorizontal :size="15" /> 高级
+        <SlidersHorizontal :size="15" /> {{ t('高级') }}
         <span v-if="advancedCount" class="tag tag--info">{{ advancedCount }}</span>
         <ChevronDown :size="13" class="adv-caret" :class="{ 'is-open': advancedOpen }" />
       </button>
-      <button class="btn btn--ghost btn--sm" type="button" @click="resetFilters">清空</button>
+      <button class="btn btn--ghost btn--sm" type="button" @click="resetFilters">{{ t('清空') }}</button>
 
       <span class="toolbar__actions">
         <!-- 刷新放在动作组首位：它是"重查一遍"，与导出/删除同属动作，不跟筛选项混排 -->
         <button class="btn btn--sm" type="button" :disabled="loading" @click="load">
-          <RefreshCw :size="15" /> 刷新
+          <RefreshCw :size="15" /> {{ t('刷新') }}
         </button>
         <button
           v-if="canRead"
           class="btn btn--sm"
           type="button"
-          title="按当前筛选条件导出 CSV（与列表同口径）"
+          :title="t('按当前筛选条件导出 CSV（与列表同口径）')"
           @click="exportCsv"
         >
-          <Download :size="15" /> 导出
+          <Download :size="15" /> {{ t('导出') }}
         </button>
         <button
           v-if="canRemove"
           class="btn btn--danger btn--sm"
           type="button"
           :disabled="total === 0"
-          :title="hasLogFilter(filters) ? '按当前筛选条件删除日志' : '没有筛选条件：将删除全部日志（仍需二次验证）'"
+          :title="hasLogFilter(filters) ? t('按当前筛选条件删除日志') : t('没有筛选条件：将删除全部日志（仍需二次验证）')"
           @click="openPurge"
         >
-          <Trash2 :size="15" /> {{ hasLogFilter(filters) ? '删除日志' : '删除全部' }}
+          <Trash2 :size="15" /> {{ hasLogFilter(filters) ? t('删除日志') : t('删除全部') }}
         </button>
       </span>
     </div>
@@ -285,14 +288,14 @@ const {
         v-model="query.username"
         class="input"
         style="width: 180px"
-        placeholder="账号（含注销前用户名）"
+        :placeholder="t('账号（含注销前用户名）')"
         @keyup.enter="search"
       />
       <input
         v-model="query.ip"
         class="input"
         style="width: 160px"
-        placeholder="IP 前缀，如 192.168"
+        :placeholder="t('IP 前缀，如 192.168')"
         @keyup.enter="search"
       />
       <span class="filter-sep"></span>
@@ -319,23 +322,23 @@ const {
           </colgroup>
           <thead>
             <tr>
-              <th>时间</th>
+              <th>{{ t('时间') }}</th>
               <!-- 登录日志只有当事人一方：这列就是"谁在登录"，不是"谁被操作"。
                    操作日志里才存在"操作者 / 被操作账号"两个角色（见那边的详情弹窗） -->
               <th
-                title="本条记录所属的账号（当事人）。管理员发起的事件（如踢下线）里，操作者不是这个人，操作者见「说明」与详情的「操作者」一行"
+                :title="t('本条记录所属的账号（当事人）。管理员发起的事件（如踢下线）里，操作者不是这个人，操作者见「说明」与详情的「操作者」一行')"
               >
-                账号
+                {{ t('账号') }}
               </th>
-              <th>事件</th>
-              <th>应用</th>
+              <th>{{ t('事件') }}</th>
+              <th>{{ t('应用') }}</th>
               <!-- IP 与归属地合并成一列：9 列在 800px 内容区里放不下，
                    单独一列"归属地"只能显示"本地/北京"两三个字却占 70px，
                    并把说明列压到只剩 3 个字。合并后说明列回到 118px。 -->
-              <th title="来源 IP 与归属地（长 IP 会省略，完整值见行详情）">IP / 归属地</th>
-              <th>结果</th>
-              <th>说明</th>
-              <th class="log-col-act">详情</th>
+              <th :title="t('来源 IP 与归属地（长 IP 会省略，完整值见行详情）')">{{ t('IP / 归属地') }}</th>
+              <th>{{ t('结果') }}</th>
+              <th>{{ t('说明') }}</th>
+              <th class="log-col-act">{{ t('详情') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -354,7 +357,7 @@ const {
                    快照功能上线前注销的拿不到原名，如实保留占位名并给悬停说明。 -->
               <td>
                 <span v-if="row.user_status === -1 && row.prev_username" class="log-prev">
-                  <i class="log-prev__tag">注销-</i>{{ row.prev_username }}
+                  <i class="log-prev__tag">{{ t('注销-') }}</i>{{ row.prev_username }}
                 </span>
                 <span
                   v-else-if="row.user_status === -1"

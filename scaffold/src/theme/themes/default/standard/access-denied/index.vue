@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 后台准入被拒版式
  *
@@ -35,22 +38,22 @@ const {
           <ShieldOff :size="22" />
         </span>
 
-        <h1 class="denied__title">没有访问权限</h1>
+        <h1 class="denied__title">{{ t('没有访问权限') }}</h1>
         <p class="denied__text">
           {{ message }}
         </p>
         <p class="denied__hint">
-          这不是密码错误，也不是掉线 —— 你的身份已验证通过，只是这个账号还没被授予后台角色。
+          {{ t('这不是密码错误，也不是掉线 —— 你的身份已验证通过，只是这个账号还没被授予后台角色。') }}
         </p>
 
         <div class="denied__actions">
           <button class="btn btn--primary btn--sm" type="button" @click="switchAccount">
             <UserRoundPlus :size="15" />
-            换账号登录
+            {{ t('换账号登录') }}
           </button>
           <button class="btn btn--ghost btn--sm" type="button" @click="switchAccount">
             <LogOut :size="15" />
-            退出
+            {{ t('退出') }}
           </button>
         </div>
       </div>

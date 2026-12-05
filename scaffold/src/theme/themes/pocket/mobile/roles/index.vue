@@ -16,8 +16,12 @@ defineProps<{ ctx: RolesViewContext }>();
 </script>
 
 <template>
-  <!-- display:contents：本层只为携带版式身份（data-mauth-view = 包名），不生成盒子 -->
-  <div class="device-view-alias" data-mauth-view="pocket">
+  <!--
+    display:contents：本层只为携带版式身份（data-mauth-view = 包名），不生成盒子。
+    图谱视图（授权溯源）由 standard 版式按 device === 'mobile' 传 compact 给
+    PermissionTrace：右侧满高卡改为底部横向卡、舞台限高，窄屏可用。
+  -->
+  <div class="device-view-alias" data-mauth-view="pocket" data-graph-view="pocket-mobile">
     <Base :ctx="ctx" />
   </div>
 </template>

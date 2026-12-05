@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 部门管理版式
  *
@@ -67,8 +70,8 @@ const {
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">部门管理</h2>
-      <ReadOnlyTag code="admin:dept:update" scope="部门" />
+      <h2 class="page__title">{{ t('部门管理') }}</h2>
+      <ReadOnlyTag code="admin:dept:update" :scope="t('部门')" />
     </div>
 
     <!--
@@ -78,22 +81,22 @@ const {
     -->
     <div v-if="altView === 'table'" class="stats dept-stats">
       <div class="stat">
-        <div class="stat__label">部门总数</div>
+        <div class="stat__label">{{ t('部门总数') }}</div>
         <div class="stat__value">{{ summary.count }}</div>
-        <div class="stat__hint">{{ summary.roots }} 个顶级</div>
+        <div class="stat__hint">{{ summary.roots }}{{ t('个顶级') }}</div>
       </div>
       <div class="stat">
-        <div class="stat__label">成员合计</div>
+        <div class="stat__label">{{ t('成员合计') }}</div>
         <div class="stat__value">{{ summary.members }}</div>
 
       </div>
       <div class="stat">
-        <div class="stat__label">最大层级</div>
+        <div class="stat__label">{{ t('最大层级') }}</div>
         <div class="stat__value">{{ summary.depth }}</div>
 
       </div>
       <div class="stat">
-        <div class="stat__label">停用部门</div>
+        <div class="stat__label">{{ t('停用部门') }}</div>
         <div class="stat__value">{{ summary.disabled }}</div>
 
       </div>
@@ -105,7 +108,7 @@ const {
       分段控件必须始终渲染（组织架构视图也要靠它切回来），所以只对其它控件用 v-if。
     -->
     <div class="toolbar dept-bar">
-      <div class="tabbar" role="tablist" aria-label="视图">
+      <div class="tabbar" role="tablist" :aria-label="t('视图')">
         <button
           type="button"
           role="tab"
@@ -113,7 +116,7 @@ const {
           :class="['tab', { 'is-on': altView === 'table' }]"
           @click="altView = 'table'"
         >
-          列表
+          {{ t('列表') }}
         </button>
         <button
           type="button"
@@ -122,18 +125,18 @@ const {
           :class="['tab', { 'is-on': altView === 'canvas' }]"
           @click="altView = 'canvas'"
         >
-          组织架构
+          {{ t('组织架构') }}
         </button>
       </div>
       <template v-if="altView === 'table'">
         <span class="input-wrap">
           <Search :size="14" class="input-wrap__icon" />
-          <input v-model="query.keyword" class="input" style="width: 220px" placeholder="部门名称 / 负责人 / 电话" />
+          <input v-model="query.keyword" class="input" style="width: 220px" :placeholder="t('部门名称 / 负责人 / 电话')" />
         </span>
         <select v-model="query.status" class="select" style="width: 118px">
-          <option value="">全部状态</option>
-          <option :value="1">启用</option>
-          <option :value="0">停用</option>
+          <option value="">{{ t('全部状态') }}</option>
+          <option :value="1">{{ t('启用') }}</option>
+          <option :value="0">{{ t('停用') }}</option>
         </select>
         <button
           v-if="query.keyword || query.status !== ''"
@@ -144,7 +147,7 @@ const {
             query.status = '';
           "
         >
-          清空
+          {{ t('清空') }}
         </button>
         <!--
           展开 / 收起放在**左侧控件区**（与「列表 / 组织架构」同侧），不进右侧动作组：
@@ -152,13 +155,13 @@ const {
           会打接口 / 改数据的动作。与菜单页的「展开全部」同一套位置与边框。
         -->
         <span class="toolbar__group">
-          <button class="btn btn--sm" type="button" @click="expandAll">展开</button>
-          <button class="btn btn--sm" type="button" @click="collapseAll">收起</button>
+          <button class="btn btn--sm" type="button" @click="expandAll">{{ t('展开') }}</button>
+          <button class="btn btn--sm" type="button" @click="collapseAll">{{ t('收起') }}</button>
         </span>
         <span class="toolbar__spacer"></span>
         <!-- 刷新：实边框 + 图标文字，与其它页同一形态（纯图标只留给行内小操作） -->
         <button class="btn btn--sm dept-refresh" type="button" :disabled="loading" @click="load">
-          <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> 刷新
+          <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> {{ t('刷新') }}
         </button>
         <button
           v-if="canCreate"
@@ -166,7 +169,7 @@ const {
           type="button"
           @click="openCreate()"
         >
-          <Plus :size="15" /> 新建部门
+          <Plus :size="15" /> {{ t('新建部门') }}
         </button>
       </template>
     </div>

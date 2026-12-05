@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 工作台版式
  *
@@ -53,13 +56,13 @@ const {
         <h2 class="dash__greet">{{ greeting }}，{{ userName }}</h2>
         <p class="dash__status">
           <ShieldCheck :size="14" class="dash__status-icon" />
-          {{ statusLine || '正在读取系统状态…' }}
+          {{ statusLine || t('正在读取系统状态…') }}
         </p>
       </div>
       <!-- 刷新统一为实边框：全站九处刷新按钮同一形态，只有"刷新中…"时文案变、外形不变 -->
       <button class="btn btn--sm" type="button" :disabled="loading" @click="load">
         <RefreshCw :size="14" :class="{ spin: loading }" />
-        {{ loading ? '刷新中…' : '刷新' }}
+        {{ loading ? t('刷新中…') : t('刷新') }}
       </button>
     </header>
 
@@ -79,12 +82,12 @@ const {
            前者算 0、后者算 1。Redis 不可用时回落到 activeUsers（近 24h 成功登录数）。 -->
       <section class="bento bento--side">
         <div class="side__top">
-          <span class="side__label">在线用户</span>
+          <span class="side__label">{{ t('在线用户') }}</span>
           <span class="side__ico"><Users :size="16" /></span>
         </div>
-        <p class="side__value mono"><Odometer :value="onlineCount" /><small> 人</small></p>
+        <p class="side__value mono"><Odometer :value="onlineCount" /><small> {{ t('人') }}</small></p>
         <div class="side__foot">
-          <span class="side__hint">{{ data.onlineUsers === null ? '近 24 小时登录' : '当前有会话' }}</span>
+          <span class="side__hint">{{ data.onlineUsers === null ? t('近 24 小时登录') : t('当前有会话') }}</span>
           <!--
             🔴 页脚右侧必须是**同一口径的对照值**。
             原来这里写的是 `共 {{ data.users }} 位`（账号总数），和左边的大数字（在线数）
@@ -92,24 +95,22 @@ const {
             现在给「近 24h 活跃」：在线与活跃可以互相解释（在线但超过 24h 没登录 = 只在线不活跃）。
             日志权限被隐去时 activeUsers 恒为 0，这时退回账号总数，别显示"活跃 0"。
           -->
-          <span v-if="data.logDataLocked || data.onlineUsers === null" class="side__hint mono">
-            共 {{ data.users }} 个账号
-          </span>
-          <span v-else class="side__hint mono">近 24h 活跃 {{ data.activeUsers }}</span>
+          <span v-if="data.logDataLocked || data.onlineUsers === null" class="side__hint mono">{{ t('共') }}{{ data.users }}{{ t('个账号') }}</span>
+          <span v-else class="side__hint mono">{{ t('近 24h 活跃') }}{{ data.activeUsers }}</span>
         </div>
       </section>
 
       <!-- ③ 侧卡：今日操作 -->
       <section class="bento bento--side">
         <div class="side__top">
-          <span class="side__label">今日操作</span>
+          <span class="side__label">{{ t('今日操作') }}</span>
           <span class="side__ico"><Activity :size="16" /></span>
         </div>
         <!-- 锁定时不显示 0：0 会被读成"今天没人操作"，实际是"没权限看" -->
-        <p v-if="data.logDataLocked" class="side__value mono">—<small> 无权限</small></p>
-        <p v-else class="side__value mono"><Odometer :value="data.todayOps" /><small> 次</small></p>
+        <p v-if="data.logDataLocked" class="side__value mono">—<small> {{ t('无权限') }}</small></p>
+        <p v-else class="side__value mono"><Odometer :value="data.todayOps" /><small> {{ t('次') }}</small></p>
         <div class="side__foot">
-          <span class="side__hint">{{ data.logDataLocked ? '需要日志权限' : '成功率' }}</span>
+          <span class="side__hint">{{ data.logDataLocked ? t('需要日志权限') : t('成功率') }}</span>
           <span class="side__hint is-ok mono">{{ data.logDataLocked ? '—' : `${data.successRate}%` }}</span>
         </div>
       </section>
@@ -117,8 +118,8 @@ const {
       <!-- ④ 近 7 天操作量 -->
       <section class="bento bento--third">
         <header class="bento__head">
-          <span class="bento__title">近 7 天操作量</span>
-          <span class="bento__meta mono">峰值 {{ trendMax }}</span>
+          <span class="bento__title">{{ t('近 7 天操作量') }}</span>
+          <span class="bento__meta mono">{{ t('峰值') }}{{ trendMax }}</span>
         </header>
         <div v-if="trendBars.length" class="bars" @pointerleave="trendHover = null">
           <div class="bars__plot" role="img" :aria-label="`近 7 天操作柱状图，最高 ${trendMax} 次`">
@@ -146,20 +147,20 @@ const {
               :key="`l${bar.bucket}`"
               :class="{ 'is-today': bar.isToday || i === trendBars.length - 1 }"
             >
-              {{ bar.isToday || i === trendBars.length - 1 ? '今天' : bar.label.replace('-', '/') }}
+              {{ bar.isToday || i === trendBars.length - 1 ? t('今天') : bar.label.replace('-', '/') }}
             </span>
           </div>
         </div>
         <div v-else class="empty">
-          {{ data?.logDataLocked ? '需要「日志查看」权限才能看到操作趋势' : '近 7 天没有操作记录' }}
+          {{ data?.logDataLocked ? t('需要「日志查看」权限才能看到操作趋势') : t('近 7 天没有操作记录') }}
         </div>
       </section>
 
       <!-- ④ 操作成功率：刻度环 -->
       <section class="bento bento--third">
         <header class="bento__head">
-          <span class="bento__title">操作成功率</span>
-          <span class="bento__meta">今日</span>
+          <span class="bento__title">{{ t('操作成功率') }}</span>
+          <span class="bento__meta">{{ t('今日') }}</span>
         </header>
         <div class="ring-wrap">
           <div class="ring">
@@ -177,17 +178,17 @@ const {
             </svg>
             <div class="ring__center">
               <strong>{{ data.successRate }}<small>%</small></strong>
-              <span>成功率</span>
+              <span>{{ t('成功率') }}</span>
             </div>
           </div>
           <dl class="ring__readouts">
             <div>
-              <dt>今日操作</dt>
-              <dd class="mono">{{ data.todayOps }} 次</dd>
+              <dt>{{ t('今日操作') }}</dt>
+              <dd class="mono">{{ data.todayOps }}{{ t('次') }}</dd>
             </div>
             <div>
-              <dt>失败</dt>
-              <dd class="mono" :class="{ 'is-warn': data.failedLogins > 0 }">{{ data.failedLogins }} 次</dd>
+              <dt>{{ t('失败') }}</dt>
+              <dd class="mono" :class="{ 'is-warn': data.failedLogins > 0 }">{{ data.failedLogins }}{{ t('次') }}</dd>
             </div>
           </dl>
         </div>
@@ -196,8 +197,8 @@ const {
       <!-- ④ 系统资源：四格读数 -->
       <section class="bento bento--third">
         <header class="bento__head">
-          <span class="bento__title">系统资源</span>
-          <span class="bento__meta">当前台账</span>
+          <span class="bento__title">{{ t('系统资源') }}</span>
+          <span class="bento__meta">{{ t('当前台账') }}</span>
         </header>
         <dl class="res">
           <div v-for="item in resources" :key="item.label">
@@ -210,14 +211,14 @@ const {
       <!-- ⑤ 最近登录 -->
       <section class="bento bento--narrow">
         <header class="bento__head">
-          <span class="bento__title">最近登录</span>
-          <router-link to="/monitor/login-log" class="bento__link"> 全部<ArrowRight :size="12" /> </router-link>
+          <span class="bento__title">{{ t('最近登录') }}</span>
+          <router-link to="/monitor/login-log" class="bento__link"> {{ t('全部') }}<ArrowRight :size="12" /> </router-link>
         </header>
         <ul v-if="data.recentLogins.length" class="recent">
           <li v-for="item in data.recentLogins" :key="item.id" class="recent__item">
             <span class="recent__avatar" aria-hidden="true">{{ initial(item.username) }}</span>
             <span class="recent__body">
-              <span class="recent__user">{{ item.username || '未知账号' }}</span>
+              <span class="recent__user">{{ item.username || t('未知账号') }}</span>
               <span class="recent__meta mono">{{ item.ip }}{{ item.location ? ` · ${item.location}` : '' }}</span>
             </span>
             <span class="recent__time mono" :title="new Date(item.created_at).toLocaleString('zh-CN')">
@@ -227,15 +228,15 @@ const {
         </ul>
         <!-- 「没权限」与「确实没有」必须分开说，否则用户会反复刷新等记录出现 -->
         <div v-else class="empty">
-          {{ data?.logDataLocked ? '需要「日志查看」权限才能看到登录明细' : '暂无登录记录' }}
+          {{ data?.logDataLocked ? t('需要「日志查看」权限才能看到登录明细') : t('暂无登录记录') }}
         </div>
       </section>
 
       <!-- ⑤ 常用入口 -->
       <section class="bento bento--wide">
         <header class="bento__head">
-          <span class="bento__title">常用入口</span>
-          <span class="bento__meta">按权限可见的页面</span>
+          <span class="bento__title">{{ t('常用入口') }}</span>
+          <span class="bento__meta">{{ t('按权限可见的页面') }}</span>
         </header>
         <div v-if="shortcuts.length > 0" class="quick">
           <router-link v-for="item in shortcuts" :key="item.path" :to="item.path" class="quick__link">
@@ -248,7 +249,7 @@ const {
           </router-link>
         </div>
         <!-- 一个入口都没有时别留空框：让人以为页面加载失败 -->
-        <div v-else class="empty">当前账号没有可进入的管理页面，请联系管理员授权</div>
+        <div v-else class="empty">{{ t('当前账号没有可进入的管理页面，请联系管理员授权') }}</div>
       </section>
     </div>
   </div>

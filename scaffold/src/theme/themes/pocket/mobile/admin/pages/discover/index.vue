@@ -1,47 +1,39 @@
 <script setup lang="ts">
 /**
- * 发现 —— 微信「发现」栏目根页
+ * 发现 —— 安卓 App 标准 · 监控与审计入口
  *
- * 微信的「发现」是"看一眼就走"的功能格：扫一扫、看一看、搜一搜这类。后台里
- * 与之对应的是**只读的运维页**（日志、防火墙）—— 它们不需要常驻在 TabBar 上，
- * 但每天都会点一两次。
- *
- * 与「我」的分工：个人偏好只放在「我」，这里不放。上一版把「个人设置」也摆了一份，
- * 结果同一个人从两个栏目点进同一屏，这不符合"一个功能只有一个入口"。
- *
- * 组标题只在一组以上时才渲染：只有一组的时候，标题等于把页面名又说一遍。
- * 入口按路由 `meta.permission` 过滤（与守卫同一份判据），进不去的直接不出现。
+ * 只放运维类只读页；个人偏好统一收在「我」，一处功能一个入口。
+ * 补齐旧版缺的「防火墙安全策略」；所有入口按路由 meta.permission 过滤。
  *
  * @author yijiu2025
- * @since 2026-11-14
+ * @since 2026-12-03
  */
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
 import { useRouter } from 'vue-router';
-import { ChevronRight, LogIn, ScrollText, ShieldAlert } from 'lucide-vue-next';
+import { ChevronRight, LogIn, ScrollText, ShieldAlert, SlidersHorizontal } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { filterByRoutePermission } from '@/utils/permission';
 
 const auth = useAuthStore();
 const router = useRouter();
 
-/** 一条入口 */
 interface Entry {
   path: string;
   title: string;
-  /** 右侧短说明（≤7 字，说清"这一屏能查到什么"） */
-  note: string;
+  note?: string;
   icon: typeof LogIn;
-  color: string;
 }
 
-/** 分组：组标题 → 入口 */
 const GROUPS: Array<{ title: string; items: Entry[] }> = [
   {
-    title: '监控与审计',
+    title: t('监控与审计'),
     items: [
-      { path: '/monitor/oper-log', title: '操作日志', note: '谁改了什么', icon: ScrollText, color: '#2f7cf6' },
-      { path: '/monitor/login-log', title: '登录日志', note: '登录与失败', icon: LogIn, color: '#10b981' },
-      { path: '/monitor/firewall', title: '防火墙', note: '拦截记录', icon: ShieldAlert, color: '#fa5151' }
+      { path: '/monitor/oper-log', title: t('操作日志'), note: t('谁改了什么'), icon: ScrollText },
+      { path: '/monitor/login-log', title: t('登录日志'), note: t('登录与失败'), icon: LogIn },
+      { path: '/monitor/firewall', title: t('防火墙'), note: t('拦截记录'), icon: ShieldAlert },
+      { path: '/monitor/firewall/settings', title: t('防火墙安全策略'), icon: SlidersHorizontal }
     ]
   }
 ];
@@ -54,7 +46,7 @@ const groups = computed(() =>
   })).filter(group => group.items.length > 0)
 );
 
-/** 只有一组时不写组标题（写了等于把页面名重复一遍） */
+/** 只有一组时不写组标题（写了等于把页面名又说一遍） */
 const showGroupTitle = computed(() => groups.value.length > 1);
 </script>
 
@@ -70,18 +62,16 @@ const showGroupTitle = computed(() => groups.value.length > 1);
           type="button"
           @click="router.push(item.path)"
         >
-          <span class="wxcell__ico" :style="{ background: item.color }">
-            <component :is="item.icon" :size="17" :stroke-width="1.9" />
-          </span>
+          <span class="wxcell__ico"><component :is="item.icon" :size="19" :stroke-width="1.9" /></span>
           <span class="wxcell__title">{{ item.title }}</span>
-          <span class="wxcell__note">{{ item.note }}</span>
+          <span v-if="item.note" class="wxcell__note">{{ item.note }}</span>
           <ChevronRight class="wxcell__chev" :size="16" />
         </button>
       </div>
     </template>
 
     <div v-if="groups.length === 0" class="wxcells">
-      <div class="wxcells__empty">当前账号没有可查看的内容</div>
+      <div class="wxcells__empty">{{ t('当前账号没有可查看的内容') }}</div>
     </div>
   </div>
 </template>

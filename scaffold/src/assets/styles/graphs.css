@@ -1389,6 +1389,65 @@ button.trace-crumb:hover { color: var(--mauth-primary); }
   }
 }
 
+/* ============================================================
+   移动端图谱版式（compact）
+
+   由版式层按 device === 'mobile' 传给三张图谱（导航星系 / 授权溯源 / 岗位阶梯）。
+   桌面版把信息卡做成 320~360px 的右侧满高卡，窄屏下会盖掉整张舞台；阶梯卡在
+   ≤899px 更是直接 display:none（读数全丢）。compact 下统一改为：
+     舞台限高、标签收紧；信息卡落到底部横向铺开并限高；阶梯卡恢复为底部读数卡。
+   选择器刻意带两级类（比组件 scoped 的 [data-v] 更具体），保证能覆盖组件内样式。
+   ============================================================ */
+.rg.is-compact {
+  min-height: 360px;
+  max-height: max(420px, calc(100dvh - 220px));
+}
+
+.rg.is-compact .rg-tools button {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.rg.is-compact .rg-label {
+  max-width: 140px;
+  font-size: 11.5px;
+}
+
+.rg.is-compact .rg-sub {
+  max-width: 140px;
+  font-size: 9.5px;
+}
+
+.rg.is-compact .trace-crumbs,
+.rg.is-compact .trace-legend {
+  max-width: calc(100% - 24px);
+  font-size: 10.5px;
+}
+
+/* 右侧满高卡 → 底部横向卡：把中心舞台让出来 */
+.starmap.is-compact .star-panel.is-compact,
+.trace.is-compact .trace-panel.is-compact {
+  top: auto;
+  right: 10px;
+  bottom: 10px;
+  left: 10px;
+  width: auto;
+  max-height: 40%;
+  padding: 12px;
+  gap: 8px;
+}
+
+/* 阶梯卡在 ≤899px 本被隐藏；compact 下以底部读数卡形态恢复 */
+.ladder-stage.is-compact .ladder-card.is-compact {
+  display: flex;
+  top: auto;
+  right: 10px;
+  bottom: 10px;
+  left: 10px;
+  width: auto;
+  max-height: 44%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .org-layer {
     will-change: auto;

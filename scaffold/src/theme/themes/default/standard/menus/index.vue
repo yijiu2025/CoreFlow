@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+const { t: t } = useI18n();
+
 /**
  * 珍珠玻璃 · 菜单管理版式
  *
@@ -65,9 +68,9 @@ const {
 <template>
   <div>
     <div class="page__head">
-      <h2 class="page__title">菜单管理</h2>
-      <span class="page__sub">共 {{ totalCount }} 项</span>
-      <ReadOnlyTag code="admin:menu:update" scope="菜单" />
+      <h2 class="page__title">{{ t('菜单管理') }}</h2>
+      <span class="page__sub">{{ t('共') }}{{ totalCount }}{{ t('项') }}</span>
+      <ReadOnlyTag code="admin:menu:update" :scope="t('菜单')" />
     </div>
 
     <!--
@@ -76,7 +79,7 @@ const {
       改成下拉后与视图切换、右侧动作同排；不可写的应用在下拉里标「只读」。
     -->
     <div class="filterbar">
-      <div class="tabbar filterbar__views" role="tablist" aria-label="视图">
+      <div class="tabbar filterbar__views" role="tablist" :aria-label="t('视图')">
         <button
           type="button"
           role="tab"
@@ -84,7 +87,7 @@ const {
           :class="['tab', { 'is-on': altView === 'table' }]"
           @click="altView = 'table'"
         >
-          列表
+          {{ t('列表') }}
         </button>
         <button
           type="button"
@@ -93,7 +96,7 @@ const {
           :class="['tab', { 'is-on': altView === 'star' }]"
           @click="altView = 'star'"
         >
-          导航星系
+          {{ t('导航星系') }}
         </button>
       </div>
 
@@ -102,12 +105,12 @@ const {
         v-if="altView === 'table'"
         :value="appFilter"
         class="select filterbar__app"
-        aria-label="按应用筛选"
+        :aria-label="t('按应用筛选')"
         @change="onPickApp"
       >
-        <option value="">全部应用（{{ totalCount }}）</option>
+        <option value="">{{ t('全部应用（') }}{{ totalCount }}）</option>
         <option v-for="app in apps" :key="app.id" :value="app.id">
-          {{ app.name }}{{ app.writable === false ? '（只读）' : '' }}
+          {{ app.name }}{{ app.writable === false ? t('（只读）') : '' }}
         </option>
       </select>
 
@@ -124,22 +127,22 @@ const {
         @click="toggleAll"
       >
         <AppIcon name="chevronRight" :size="14" :class="{ 'is-open': !allCollapsed }" />
-        {{ allCollapsed ? '展开全部' : '折叠全部' }}
+        {{ allCollapsed ? t('展开全部') : t('折叠全部') }}
       </button>
 
       <div class="filterbar__actions">
         <button class="btn btn--sm" type="button" :disabled="loading" @click="refreshAll">
-          <RefreshCw :size="15" /> 刷新
+          <RefreshCw :size="15" /> {{ t('刷新') }}
         </button>
         <button
           v-if="altView === 'table' && canCreate"
           class="btn btn--primary btn--sm"
           type="button"
           :disabled="!currentAppWritable"
-          :title="currentAppWritable ? '' : '你没有该应用的管理权限'"
+          :title="currentAppWritable ? '' : t('你没有该应用的管理权限')"
           @click="openCreate()"
         >
-          <Plus :size="15" /> 新建菜单
+          <Plus :size="15" /> {{ t('新建菜单') }}
         </button>
       </div>
     </div>
@@ -161,14 +164,14 @@ const {
           </colgroup>
           <thead>
             <tr>
-              <th>名称</th>
-              <th>类型</th>
-              <th>路由</th>
-              <th>权限码</th>
-              <th>排序</th>
-              <th>显示</th>
-              <th>状态</th>
-              <th class="col-actions">操作</th>
+              <th>{{ t('名称') }}</th>
+              <th>{{ t('类型') }}</th>
+              <th>{{ t('路由') }}</th>
+              <th>{{ t('权限码') }}</th>
+              <th>{{ t('排序') }}</th>
+              <th>{{ t('显示') }}</th>
+              <th>{{ t('状态') }}</th>
+              <th class="col-actions">{{ t('操作') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -223,7 +226,7 @@ const {
               <td>
                 <!-- 状态是记录（正常 / 停用），不是开关；停用后连授权都判否 -->
                 <span :class="['tag', item.node.status === 1 ? 'tag--ok' : 'tag--off']">
-                  {{ item.node.status === 1 ? '正常' : '停用' }}
+                  {{ item.node.status === 1 ? t('正常') : t('停用') }}
                 </span>
               </td>
               <td class="col-actions">
@@ -231,8 +234,8 @@ const {
                   v-if="canCreate && item.node.type !== 'btn'"
                   class="btn btn--ghost btn--sm btn--icon"
                   type="button"
-                  :title="`在「${item.node.name}」下新增${item.node.type === 'menu' ? '按钮' : '页面'}`"
-                  :aria-label="`在「${item.node.name}」下新增${item.node.type === 'menu' ? '按钮' : '页面'}`"
+                  :title="`在「${item.node.name}」下新增${item.node.type === 'menu' ? t('按钮') : t('页面')}`"
+                  :aria-label="`在「${item.node.name}」下新增${item.node.type === 'menu' ? t('按钮') : t('页面')}`"
                   @click="openCreate(item.node)"
                 >
                   <Plus :size="15" />
@@ -241,8 +244,8 @@ const {
                   v-if="canUpdate"
                   class="btn btn--ghost btn--sm btn--icon"
                   type="button"
-                  title="编辑"
-                  aria-label="编辑"
+                  :title="t('编辑')"
+                  :aria-label="t('编辑')"
                   @click="openEdit(item.node)"
                 >
                   <Pencil :size="15" />
@@ -251,8 +254,8 @@ const {
                   v-if="canDelete"
                   class="btn btn--ghost btn--sm btn--icon is-danger"
                   type="button"
-                  title="删除"
-                  aria-label="删除"
+                  :title="t('删除')"
+                  :aria-label="t('删除')"
                   @click="remove(item.node)"
                 >
                   <Trash2 :size="15" />
@@ -260,7 +263,7 @@ const {
               </td>
             </tr>
             <tr v-if="!loading && flat.length === 0">
-              <td colspan="8"><div class="empty">暂无菜单</div></td>
+              <td colspan="8"><div class="empty">{{ t('暂无菜单') }}</div></td>
             </tr>
           </tbody>
         </table>
@@ -295,13 +298,13 @@ const {
                 <span v-if="item.hasChildren" class="menu-count">{{ item.node.children?.length }}</span>
               </span>
               <span class="mcard__sub mono" :style="{ paddingLeft: `${20 + item.depth * 14}px` }">
-                {{ item.node.path || '无路由' }} · {{ item.node.permission || '无权限码' }}
+                {{ item.node.path || t('无路由') }} · {{ item.node.permission || t('无权限码') }}
               </span>
               <span class="mcard__meta" :style="{ paddingLeft: `${20 + item.depth * 14}px` }">
-                <span>排序 {{ item.node.sort }}</span>
+                <span>{{ t('排序') }}{{ item.node.sort }}</span>
                 <span v-if="appFilter === '' && item.depth === 0">{{ appLabelOf(item.node.app_id) }}</span>
                 <span :class="['tag', item.node.status === 1 ? 'tag--ok' : 'tag--off']">
-                  {{ item.node.status === 1 ? '正常' : '停用' }}
+                  {{ item.node.status === 1 ? t('正常') : t('停用') }}
                 </span>
               </span>
             </div>
@@ -320,7 +323,7 @@ const {
               type="button"
               @click="openCreate(item.node)"
             >
-              <Plus :size="13" /> {{ item.node.type === 'menu' ? '按钮' : '下级' }}
+              <Plus :size="13" /> {{ item.node.type === 'menu' ? t('按钮') : t('下级') }}
             </button>
             <button
               v-if="canUpdate"
@@ -328,7 +331,7 @@ const {
               type="button"
               @click="openEdit(item.node)"
             >
-              <Pencil :size="13" /> 编辑
+              <Pencil :size="13" /> {{ t('编辑') }}
             </button>
             <button
               v-if="canDelete"
@@ -336,17 +339,23 @@ const {
               type="button"
               @click="remove(item.node)"
             >
-              <Trash2 :size="13" /> 删除
+              <Trash2 :size="13" /> {{ t('删除') }}
             </button>
           </div>
         </li>
-        <li v-if="!loading && flat.length === 0" class="mlist__hint">暂无菜单</li>
+        <li v-if="!loading && flat.length === 0" class="mlist__hint">{{ t('暂无菜单') }}</li>
       </ul>
     </section>
 
     <!-- 导航星系：目录 / 页面 / 按钮的三层星图（复用同一份菜单树） -->
     <section v-if="altView === 'star'">
-      <component :is="starMap" :tree="trees" @edit="openEdit" @create="openCreate" />
+      <component
+        :is="starMap"
+        :tree="trees"
+        :compact="device === 'mobile'"
+        @edit="openEdit"
+        @create="openCreate"
+      />
     </section>
 
     <div v-if="dialogOpen" class="modal-mask" v-mask-close="() => (dialogOpen = false)">
@@ -360,40 +369,40 @@ const {
             换应用要连父子一起换，单条换会造出跨应用的父子关系。
           -->
           <label class="field">
-            <span class="field__label">归属应用</span>
+            <span class="field__label">{{ t('归属应用') }}</span>
             <select v-model="form.appId" class="select" :disabled="editingId !== null" @change="onAppChange">
               <option v-for="app in writableApps" :key="app.id" :value="app.id">{{ app.name }}</option>
             </select>
 
           </label>
           <label class="field">
-            <span class="field__label">上级菜单</span>
+            <span class="field__label">{{ t('上级菜单') }}</span>
             <select v-model.number="form.parentId" class="select">
-              <option :value="0">（根节点）</option>
+              <option :value="0">{{ t('（根节点）') }}</option>
               <option v-for="item in parentOptions" :key="item.id" :value="item.id">
                 {{ '　'.repeat(item.depth) }}{{ item.name }}
               </option>
             </select>
           </label>
           <label class="field">
-            <span class="field__label">名称</span>
+            <span class="field__label">{{ t('名称') }}</span>
             <input
               v-model="form.name"
               class="input"
               maxlength="50"
-              :placeholder="form.type === 'btn' ? '如：新增用户' : ''"
+              :placeholder="form.type === 'btn' ? t('如：新增用户') : ''"
             />
           </label>
           <label class="field">
-            <span class="field__label">类型</span>
+            <span class="field__label">{{ t('类型') }}</span>
             <select v-model="form.type" class="select">
-              <option value="dir">目录</option>
-              <option value="menu">页面</option>
-              <option value="btn">按钮</option>
+              <option value="dir">{{ t('目录') }}</option>
+              <option value="menu">{{ t('页面') }}</option>
+              <option value="btn">{{ t('按钮') }}</option>
             </select>
           </label>
           <label v-if="form.type !== 'btn'" class="field">
-            <span class="field__label">图标</span>
+            <span class="field__label">{{ t('图标') }}</span>
             <div class="icon-pick">
               <span class="icon-pick__preview"><AppIcon :name="form.icon" :size="16" /></span>
               <select v-model="form.icon" class="select">
@@ -402,15 +411,15 @@ const {
             </div>
           </label>
           <label v-if="form.type !== 'btn'" class="field">
-            <span class="field__label">路由</span>
+            <span class="field__label">{{ t('路由') }}</span>
             <input v-model="form.path" class="input" maxlength="200" placeholder="/system/user" />
           </label>
           <label v-if="form.type === 'menu'" class="field">
-            <span class="field__label">视图键</span>
+            <span class="field__label">{{ t('视图键') }}</span>
             <input v-model="form.component" class="input" maxlength="200" />
           </label>
           <label class="field">
-            <span class="field__label">权限码{{ form.type === 'btn' ? '（按钮必填）' : '' }}</span>
+            <span class="field__label">{{ t('权限码') }}{{ form.type === 'btn' ? t('（按钮必填）') : '' }}</span>
             <input
               v-model="form.permission"
               class="input"
@@ -427,27 +436,27 @@ const {
 
           </label>
           <label class="field">
-            <span class="field__label">排序</span>
+            <span class="field__label">{{ t('排序') }}</span>
             <input v-model.number="form.sort" class="input" type="number" min="0" />
           </label>
           <label v-if="form.type !== 'btn'" class="field">
-            <span class="field__label">显示</span>
+            <span class="field__label">{{ t('显示') }}</span>
             <select v-model.number="form.visible" class="select">
-              <option :value="1">显示</option>
-              <option :value="0">隐藏（所有角色都不显示）</option>
+              <option :value="1">{{ t('显示') }}</option>
+              <option :value="0">{{ t('隐藏（所有角色都不显示）') }}</option>
             </select>
           </label>
           <label class="field">
-            <span class="field__label">状态</span>
+            <span class="field__label">{{ t('状态') }}</span>
             <select v-model.number="form.status" class="select">
-              <option :value="1">启用</option>
-              <option :value="0">停用</option>
+              <option :value="1">{{ t('启用') }}</option>
+              <option :value="0">{{ t('停用') }}</option>
             </select>
           </label>
         </div>
         <footer class="modal__foot">
-          <button class="btn btn--ghost" type="button" @click="dialogOpen = false">取消</button>
-          <button class="btn btn--primary" type="button" @click="submit">保存</button>
+          <button class="btn btn--ghost" type="button" @click="dialogOpen = false">{{ t('取消') }}</button>
+          <button class="btn btn--primary" type="button" @click="submit">{{ t('保存') }}</button>
         </footer>
       </div>
     </div>
