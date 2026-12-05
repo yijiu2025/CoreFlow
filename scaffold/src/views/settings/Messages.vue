@@ -15,7 +15,8 @@ const { t: t } = useI18n();
  * @since 2026-11-22
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ArrowLeft, Bookmark, BookmarkCheck, CheckCheck, Inbox, MessagesSquare, RefreshCw } from 'lucide-vue-next';
+import { ArrowLeft, Bookmark, BookmarkCheck, CheckCheck, Inbox, MessagesSquare, RefreshCw, SlidersHorizontal, X, Check } from 'lucide-vue-next';
+import { useRenderDevice } from '@/views/device/useRenderDevice';
 import {
   confirmPopupMessages,
   deleteMyMessages,
@@ -68,6 +69,21 @@ const activeCategory = ref('');
 const eventCode = ref('');
 const keyword = ref('');
 const selectedIds = ref<Set<number>>(new Set());
+
+/** 设备判断：手机端把次级筛选收进底部抽屉，桌面端保留原筛选条 */
+const device = useRenderDevice();
+const filterOpen = ref(false);
+/** 抽屉里生效的筛选数：显示在筛选按钮角标上 */
+const activeFilterCount = computed(() => {
+  let n = 0;
+  if (activeCategory.value) n++;
+  if (eventCode.value) n++;
+  if (unreadOnly.value) n++;
+  if (savedOnly.value) n++;
+  if (dateFrom.value) n++;
+  if (dateTo.value) n++;
+  return n;
+});
 
 const categoryTabs = computed(() => ['', ...catalog.value.categories]);
 /** 分类 tab 下的事件下拉只列该分类，避免选到筛不掉的事件 */
@@ -181,6 +197,28 @@ function setCategory(value: string): void {
   if (activeCategory.value === value) return;
   activeCategory.value = value;
   eventCode.value = '';
+  void reload();
+}
+
+/** 抽屉里的两个布尔开关：改完回到第一页重查 */
+function toggleUnread(): void {
+  unreadOnly.value = !unreadOnly.value;
+  void reload();
+}
+function toggleSaved(): void {
+  savedOnly.value = !savedOnly.value;
+  void reload();
+}
+
+/** 抽屉「清空」：所有筛选（含关键词）回到默认态 */
+function resetFilters(): void {
+  keyword.value = '';
+  activeCategory.value = '';
+  eventCode.value = '';
+  unreadOnly.value = false;
+  savedOnly.value = false;
+  dateFrom.value = '';
+  dateTo.value = '';
   void reload();
 }
 
@@ -485,7 +523,29 @@ watch(unread, value => messagesStore.setUnread(value));
       </header>
 
       <div class="panel__body">
-        <div class="msg-view-switch" role="group" :aria-label="t('消息视图')">
+        <!-- 手机端：关键词常驻 + 筛选入口（次级条件全部收进抽屉） -->
+        <div v-if="device === 'mobile'" class="msg-toolbar">
+          <input
+            v-model="keyword"
+            class="input msg-toolbar__search"
+            type="search"
+            :placeholder="t('搜索标题 / 正文')"
+            :aria-label="t('搜索标题或正文')"
+          />
+          <button
+            class="btn btn--sm msg-toolbar__filter"
+            type="button"
+            :aria-expanded="filterOpen"
+            :aria-label="t('筛选')"
+            @click="filterOpen = true"
+          >
+            <SlidersHorizontal :size="15" aria-hidden="true" />
+            <span>{{ t('筛选') }}</span>
+            <span v-if="activeFilterCount" class="msg-filter-badge">{{ activeFilterCount }}</span>
+          </button>
+        </div>
+
+        <div class="msg-view-switch" :class="{ 'msg-view-switch--mobile': device === 'mobile' }" role="group" :aria-label="t('消息视图')">
           <button
             type="button"
             :class="['btn', 'btn--sm', { 'btn--primary': viewMode === 'list' }]"
@@ -503,51 +563,54 @@ watch(unread, value => messagesStore.setUnread(value));
           </button>
         </div>
 
-        <div v-if="catalog.categories.length && viewMode === 'list'" class="msg-tabs" role="tablist" :aria-label="t('消息分类')">
-          <button
-            v-for="item in categoryTabs"
-            :key="item || 'all'"
-            type="button"
-            role="tab"
-            :aria-selected="activeCategory === item"
-            :class="['tab', { 'is-on': activeCategory === item }]"
-            @click="setCategory(item)"
-          >
-            {{ item || t('全部') }}
-          </button>
-        </div>
+        <!-- 分类 tab 与次级筛选：桌面端原样；手机端只在抽屉里出现 -->
+        <template v-if="device !== 'mobile'">
+          <div v-if="catalog.categories.length && viewMode === 'list'" class="msg-tabs" role="tablist" :aria-label="t('消息分类')">
+            <button
+              v-for="item in categoryTabs"
+              :key="item || 'all'"
+              type="button"
+              role="tab"
+              :aria-selected="activeCategory === item"
+              :class="['tab', { 'is-on': activeCategory === item }]"
+              @click="setCategory(item)"
+            >
+              {{ item || t('全部') }}
+            </button>
+          </div>
 
-        <div class="msg-filters">
-          <label v-if="viewMode === 'list'" class="field msg-filters__field">
-            <span class="field__label">{{ t('事件') }}</span>
-            <select v-model="eventCode" class="select" :aria-label="t('按事件筛选')" @change="reload">
-              <option value="">{{ t('全部事件') }}</option>
-              <option v-for="event in filteredEvents" :key="event.code" :value="event.code">
-                {{ event.label }}
-              </option>
-            </select>
-          </label>
-          <label class="field msg-filters__field">
-            <span class="field__label">{{ t('关键词') }}</span>
-            <input v-model="keyword" class="input" type="search" :placeholder="t('标题 / 正文')" :aria-label="t('搜索标题或正文')" />
-          </label>
-          <label class="only-unread">
-            <input v-model="unreadOnly" type="checkbox" @change="reload" />
-            {{ t('只看未读') }}
-          </label>
-          <label class="only-unread">
-            <input v-model="savedOnly" type="checkbox" @change="reload" />
-            {{ t('只看收藏') }}
-          </label>
-          <label v-if="viewMode === 'list'" class="field msg-filters__field">
-            <span class="field__label">{{ t('起始日期') }}</span>
-            <input v-model="dateFrom" class="input" type="date" :aria-label="t('起始日期')" @change="reload" />
-          </label>
-          <label v-if="viewMode === 'list'" class="field msg-filters__field">
-            <span class="field__label">{{ t('结束日期') }}</span>
-            <input v-model="dateTo" class="input" type="date" :aria-label="t('结束日期')" @change="reload" />
-          </label>
-        </div>
+          <div class="msg-filters">
+            <label v-if="viewMode === 'list'" class="field msg-filters__field">
+              <span class="field__label">{{ t('事件') }}</span>
+              <select v-model="eventCode" class="select" :aria-label="t('按事件筛选')" @change="reload">
+                <option value="">{{ t('全部事件') }}</option>
+                <option v-for="event in filteredEvents" :key="event.code" :value="event.code">
+                  {{ event.label }}
+                </option>
+              </select>
+            </label>
+            <label class="field msg-filters__field">
+              <span class="field__label">{{ t('关键词') }}</span>
+              <input v-model="keyword" class="input" type="search" :placeholder="t('标题 / 正文')" :aria-label="t('搜索标题或正文')" />
+            </label>
+            <label class="only-unread">
+              <input v-model="unreadOnly" type="checkbox" @change="reload" />
+              {{ t('只看未读') }}
+            </label>
+            <label class="only-unread">
+              <input v-model="savedOnly" type="checkbox" @change="reload" />
+              {{ t('只看收藏') }}
+            </label>
+            <label v-if="viewMode === 'list'" class="field msg-filters__field">
+              <span class="field__label">{{ t('起始日期') }}</span>
+              <input v-model="dateFrom" class="input" type="date" :aria-label="t('起始日期')" @change="reload" />
+            </label>
+            <label v-if="viewMode === 'list'" class="field msg-filters__field">
+              <span class="field__label">{{ t('结束日期') }}</span>
+              <input v-model="dateTo" class="input" type="date" :aria-label="t('结束日期')" @change="reload" />
+            </label>
+          </div>
+        </template>
 
         <div v-if="activeConversation" class="msg-conversation-crumb">
           <span>{{ t('正在查看会话：') }}{{ activeConversationTitle }}</span>
@@ -557,8 +620,8 @@ watch(unread, value => messagesStore.setUnread(value));
           </button>
         </div>
 
-        <div v-if="viewMode === 'list'" class="msg-bulk">
-          <label class="msg-check--all">
+        <div v-if="viewMode === 'list' && (device !== 'mobile' || selectedIds.size)" class="msg-bulk">
+          <label v-if="device !== 'mobile'" class="msg-check--all">
             <input
               type="checkbox"
               :checked="allSelected"
@@ -694,10 +757,284 @@ watch(unread, value => messagesStore.setUnread(value));
         </footer>
       </div>
     </section>
+
+    <!-- 手机端筛选抽屉：分类 / 事件 / 未读 / 收藏 / 日期都收进这里 -->
+    <Teleport to="body">
+      <Transition name="msg-sheet">
+        <div v-if="device === 'mobile' && filterOpen" class="msg-sheet-mask" @click="filterOpen = false">
+          <div class="msg-sheet" role="dialog" aria-modal="true" :aria-label="t('筛选条件')" @click.stop>
+            <header class="msg-sheet__head">
+              <span class="msg-sheet__grip" aria-hidden="true"></span>
+              <h3>{{ t('筛选条件') }}</h3>
+              <button class="msg-sheet__close" type="button" :aria-label="t('关闭')" @click="filterOpen = false">
+                <X :size="18" aria-hidden="true" />
+              </button>
+            </header>
+
+            <div class="msg-sheet__body">
+              <div v-if="catalog.categories.length && viewMode === 'list'" class="msg-sheet__field">
+                <span>{{ t('分类') }}</span>
+                <div class="msg-sheet__chips">
+                  <button
+                    v-for="item in categoryTabs"
+                    :key="item || 'all'"
+                    type="button"
+                    :class="['btn', 'btn--sm', { 'btn--primary': activeCategory === item }]"
+                    @click="setCategory(item)"
+                  >
+                    {{ item || t('全部') }}
+                  </button>
+                </div>
+              </div>
+
+              <label v-if="viewMode === 'list'" class="msg-sheet__field">
+                <span>{{ t('事件') }}</span>
+                <select v-model="eventCode" class="select" :aria-label="t('按事件筛选')" @change="reload">
+                  <option value="">{{ t('全部事件') }}</option>
+                  <option v-for="event in filteredEvents" :key="event.code" :value="event.code">
+                    {{ event.label }}
+                  </option>
+                </select>
+              </label>
+
+              <button class="msg-sheet__toggle" type="button" :aria-pressed="unreadOnly" @click="toggleUnread">
+                <span>{{ t('只看未读') }}</span>
+                <span class="msg-sheet__check" :class="{ 'is-on': unreadOnly }">
+                  <Check v-if="unreadOnly" :size="14" aria-hidden="true" />
+                </span>
+              </button>
+
+              <button class="msg-sheet__toggle" type="button" :aria-pressed="savedOnly" @click="toggleSaved">
+                <span>{{ t('只看收藏') }}</span>
+                <span class="msg-sheet__check" :class="{ 'is-on': savedOnly }">
+                  <Check v-if="savedOnly" :size="14" aria-hidden="true" />
+                </span>
+              </button>
+
+              <label v-if="viewMode === 'list'" class="msg-sheet__field">
+                <span>{{ t('起始日期') }}</span>
+                <input v-model="dateFrom" class="input" type="date" :aria-label="t('起始日期')" @change="reload" />
+              </label>
+
+              <label v-if="viewMode === 'list'" class="msg-sheet__field">
+                <span>{{ t('结束日期') }}</span>
+                <input v-model="dateTo" class="input" type="date" :aria-label="t('结束日期')" @change="reload" />
+              </label>
+            </div>
+
+            <footer class="msg-sheet__foot">
+              <button class="btn btn--ghost" type="button" @click="resetFilters">{{ t('清空') }}</button>
+              <button class="btn btn--primary" type="button" @click="filterOpen = false">
+                <Check :size="16" aria-hidden="true" /> {{ t('完成') }}
+              </button>
+            </footer>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </PersonalPage>
 </template>
 
 <style scoped>
+/* ── 手机端工具栏 / 筛选抽屉 ─────────────────────────────────────────── */
+.msg-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.msg-toolbar__search {
+  width: 100%;
+  min-width: 0;
+}
+
+.msg-toolbar__filter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.msg-filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--gl-pill, 999px);
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary, var(--mauth-surface));
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.msg-view-switch--mobile {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.msg-view-switch--mobile .btn {
+  justify-content: center;
+}
+
+/* Teleport 到 body，scoped 属性仍生效 */
+.msg-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: var(--gl-z-sheet, 1200);
+  display: flex;
+  align-items: flex-end;
+  background: var(--mauth-overlay, color-mix(in srgb, var(--mauth-text) 34%, transparent));
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.msg-sheet {
+  width: 100%;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
+  background: var(--mauth-surface);
+  box-shadow: var(--e3);
+}
+
+.msg-sheet__head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 16px 10px;
+}
+
+.msg-sheet__grip {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  border-radius: var(--gl-pill, 999px);
+  background: var(--mauth-border-strong);
+  transform: translateX(-50%);
+}
+
+.msg-sheet__head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--mauth-text);
+}
+
+.msg-sheet__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-hover);
+  color: var(--mauth-text-soft);
+  cursor: pointer;
+}
+
+.msg-sheet__body {
+  display: grid;
+  gap: 14px;
+  padding: 6px 16px 14px;
+}
+
+.msg-sheet__field {
+  display: grid;
+  gap: 7px;
+}
+
+.msg-sheet__field > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mauth-text-soft);
+}
+
+.msg-sheet__field .select,
+.msg-sheet__field .input {
+  width: 100%;
+}
+
+.msg-sheet__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.msg-sheet__toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--mauth-text);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.msg-sheet__check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  border: 1.5px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius-xs);
+  color: var(--mauth-on-primary, var(--mauth-surface));
+}
+
+.msg-sheet__check.is-on {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary);
+}
+
+.msg-sheet__foot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--mauth-border);
+}
+
+.msg-sheet__foot .btn {
+  flex: 1;
+}
+
+.msg-sheet-enter-active,
+.msg-sheet-leave-active {
+  transition: opacity 0.2s var(--ease);
+}
+
+.msg-sheet-enter-active .msg-sheet,
+.msg-sheet-leave-active .msg-sheet {
+  transition: transform 0.2s var(--ease);
+}
+
+.msg-sheet-enter-from,
+.msg-sheet-leave-to {
+  opacity: 0;
+}
+
+.msg-sheet-enter-from .msg-sheet,
+.msg-sheet-leave-to .msg-sheet {
+  transform: translateY(100%);
+}
+
 .panel__actions {
   display: flex;
   align-items: center;
