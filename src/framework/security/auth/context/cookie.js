@@ -72,7 +72,9 @@ const COOKIE_SID_R = 'sid_r';
  * @returns {boolean} 是否启用按应用分名
  */
 function cookieScopedByApp() {
-  return authSessionConfig()?.session?.cookieScopedByApp === true;
+  // authSessionConfig() 返回的已是 session 分组本身（见 session-config.js:74），
+  // 不能再取一层 .session —— 那会让分名开关永远读到 undefined。
+  return authSessionConfig()?.cookieScopedByApp === true;
 }
 
 /**

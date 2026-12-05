@@ -937,29 +937,36 @@ class LogDao {
   }
 
   /**
-   * 批量取用户**最近一次登录时间**（用户列表「在线状态」列用）
+   * 批量取用户**最近一次登录时间 + 来源应用**（用户列表「在线状态」列用）
    *
-   * 与 `recentLogins` 同源（session_logs 的 LOGIN/LOGIN_SUCCESS），按 user_id 分组
-   * 一次 IN 查询，不做 N+1；没有登录记录的用户不会出现在结果 Map 里。
+   * 与 `recentLogins` 同源（session_logs 的 LOGIN/LOGIN_SUCCESS）。按 created_at DESC
+   * 一次 IN 查询，在 JS 里取每个 uid 的第一条；有 `(user_id,event,created_at)` 索引，
+   * 不做 N+1。没有登录记录的用户不会出现在结果 Map 里。
    *
    * @param {Array<number|string>} userIds 用户 id
-   * @returns {Promise<Map<number, string|null>>} uid → 最近登录时间
+   * @returns {Promise<Map<number, {at: string, appId: string|null}>>} uid → 最近登录信息
    */
-  async lastLoginTimesByUsers(userIds) {
+  async lastLoginByUsers(userIds) {
     const ids = [...new Set((userIds ?? []).map(Number).filter(n => n > 0))];
     if (ids.length === 0) return new Map();
     const SessionLog = getModel('SessionLog');
-    const { Op, fn, col } = SessionLog.sequelize.Sequelize;
-    const rows = await SessionLog.findAll({
-      attributes: ['user_id', [fn('MAX', col('created_at')), 'last_at']],
+    const { Op } = SessionLog.sequelize.Sequelize;
+    const logs = await SessionLog.findAll({
       where: {
         user_id: { [Op.in]: ids },
         event: { [Op.in]: ['LOGIN', 'LOGIN_SUCCESS'] }
       },
-      group: ['user_id'],
+      attributes: ['user_id', 'created_at', 'app_id'],
+      order: [['created_at', 'DESC']],
       raw: true
     });
-    return new Map(rows.map(r => [Number(r.user_id), r.last_at ?? null]));
+    const result = new Map();
+    for (const log of logs) {
+      const uid = Number(log.user_id);
+      if (result.has(uid)) continue;
+      result.set(uid, { at: log.created_at, appId: log.app_id || null });
+    }
+    return result;
   }
 
   /**

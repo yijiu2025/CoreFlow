@@ -362,6 +362,10 @@ export interface UserRow {
   online?: boolean;
   /** 最近一次登录时间；无登录记录为 null，前端显示「从未登录」 */
   lastActiveAt?: string | null;
+  /** 当前在线会话来源应用 id（同一账号可多应用同时在线） */
+  onlineApps?: string[] | null;
+  /** 最近一次登录的来源应用 id */
+  lastLoginApp?: string | null;
   /**
    * 人员职级（0-99）
    *

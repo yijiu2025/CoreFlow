@@ -47,6 +47,8 @@ export interface UserQuery {
   noRole?: boolean;
   /** 只看当前在线（Redis 有有效会话）的用户 */
   online?: boolean;
+  /** 按在线会话来源应用筛选（命中该 app 的有效会话） */
+  onlineApp?: string | null;
   /**
    * 按相关性排序（完全相等 > 账号前缀 > 邮箱前缀 > 其它模糊）
    *

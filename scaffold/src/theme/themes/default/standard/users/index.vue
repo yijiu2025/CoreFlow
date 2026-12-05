@@ -21,6 +21,7 @@ import UserDangerDialog from '@/components/business/UserDangerDialog.vue';
 import UserEditDialog from '@/components/business/UserEditDialog.vue';
 import UserImportDialog from '@/components/business/UserImportDialog.vue';
 import type { UsersViewContext } from '@/theme/views/users';
+import type { UserRow } from '@/api/types';
 
 const props = defineProps<{ ctx: UsersViewContext }>();
 
@@ -51,6 +52,7 @@ const activeFilterCount = computed(() => {
   if (query.status !== null) n++;
   if (query.noRole) n++;
   if (query.online) n++;
+  if (query.onlineApp) n++;
   if (filterMode.value === 'dept' && query.deptId !== null) n++;
   return n;
 });
@@ -71,6 +73,22 @@ function lastSeen(iso: string | null | undefined): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} ${t('小时前')}`;
   return `${Math.floor(hours / 24)} ${t('天前')}`;
+}
+
+/** 应用 id → 中文名（候选来自 userOptions().apps），找不到就原样展示 */
+function appNameOf(id: string | null | undefined): string {
+  if (!id) return '';
+  return options.value?.apps?.find(app => app.id === id)?.label || id;
+}
+
+/** 在线状态列文案：在线带来源应用，离线带最近登录应用 */
+function onlineText(row: UserRow): string {
+  if (row.online) {
+    const apps = row.onlineApps?.length ? row.onlineApps.map(appNameOf).join(' / ') : '';
+    return apps ? `在线 · ${apps}` : t('在线');
+  }
+  const when = lastSeen(row.lastActiveAt);
+  return row.lastLoginApp ? `${when} · ${appNameOf(row.lastLoginApp)}` : when;
 }
 </script>
 
@@ -150,6 +168,14 @@ function lastSeen(iso: string | null | undefined): string {
                 <label>{{ t('应用') }}</label>
                 <select v-model="query.appId" class="select">
                   <option :value="null">{{ t('全部应用') }}</option>
+                  <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
+                </select>
+              </div>
+
+              <div v-if="options.apps?.length" class="filter-sheet__field">
+                <label>{{ t('在线应用') }}</label>
+                <select v-model="query.onlineApp" class="select">
+                  <option :value="null">{{ t('全部') }}</option>
                   <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
                 </select>
               </div>
@@ -283,6 +309,17 @@ function lastSeen(iso: string | null | undefined): string {
       >
         <Radio :size="15" /> {{ t('在线') }}
       </button>
+      <!-- 在线应用：按「当前会话来自哪个 app」筛，与上面的「所属应用」不是一回事 -->
+      <select
+        v-if="options.apps?.length"
+        v-model="query.onlineApp"
+        class="select"
+        style="width: 130px"
+        :title="t('只看该应用有有效会话的在线用户')"
+      >
+        <option :value="null">{{ t('在线应用') }}</option>
+        <option v-for="app in options.apps" :key="app.id" :value="app.id">{{ app.label }}</option>
+      </select>
       <button class="btn btn--sm" type="button" @click="search"><Search :size="15" /> {{ t('查询') }}</button>
       <!-- 清空筛选：与其它页同一形态（ghost 无边框 + 纯文字），不挂图标 -->
       <button class="btn btn--ghost btn--sm" type="button" @click="resetQuery">{{ t('清空') }}</button>
@@ -389,7 +426,7 @@ function lastSeen(iso: string | null | undefined): string {
                 <col style="width: 110px" />
                 <col style="width: 70px" />
                 <col style="width: 58px" />
-                <col style="width: 96px" />
+                <col style="width: 150px" />
                 <col style="width: 168px" />
               </colgroup>
               <thead>
@@ -462,11 +499,11 @@ function lastSeen(iso: string | null | undefined): string {
                     </span>
                   </td>
                   <td>
-                    <span v-if="row.online" class="on-dot on-dot--live">
-                      <i class="on-dot__bulb" aria-hidden="true" />{{ t('在线') }}
+                    <span v-if="row.online" class="on-dot on-dot--live" :title="onlineText(row)">
+                      <i class="on-dot__bulb" aria-hidden="true" /><span class="on-dot__text">{{ onlineText(row) }}</span>
                     </span>
-                    <span v-else class="on-dot" :title="row.lastActiveAt || t('从未登录')">
-                      {{ lastSeen(row.lastActiveAt) }}
+                    <span v-else class="on-dot" :title="onlineText(row)">
+                      <span class="on-dot__text">{{ onlineText(row) }}</span>
                     </span>
                   </td>
                   <td class="col-actions" @click.stop>
@@ -568,8 +605,8 @@ function lastSeen(iso: string | null | undefined): string {
                 <span class="m-user__name">{{ row.username }}</span>
                 <span class="m-user__meta">
                   <span class="m-user__addr">{{ row.email || row.uid }}</span>
-                  <em v-if="row.online" class="m-user__live">{{ t('在线') }}</em>
-                  <em v-else class="m-user__away">{{ lastSeen(row.lastActiveAt) }}</em>
+                  <em v-if="row.online" class="m-user__live" :title="onlineText(row)">{{ onlineText(row) }}</em>
+                  <em v-else class="m-user__away" :title="onlineText(row)">{{ onlineText(row) }}</em>
                 </span>
               </span>
               <span :class="['m-user__state', row.status === 1 ? 'is-on' : 'is-off']">
@@ -646,9 +683,17 @@ function lastSeen(iso: string | null | undefined): string {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--mauth-text-soft);
   font-size: 12px;
   white-space: nowrap;
+}
+
+.on-dot__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .on-dot--live {
@@ -665,7 +710,10 @@ function lastSeen(iso: string | null | undefined): string {
 
 .m-user__live,
 .m-user__away {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-style: normal;
   font-size: 11px;
 }

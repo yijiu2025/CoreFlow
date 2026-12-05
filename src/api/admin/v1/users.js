@@ -73,7 +73,7 @@ import userDangerService from '../../../app/admin/services/user-danger.service.j
 import stepUpService from '../../../app/admin/services/stepup.service.js';
 import { withFail } from '../../../app/admin/utils/respond.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
-import { listOnlineUserIds } from '../../../app/admin/services/dashboard.service.js';
+import { listOnlineSessions } from '../../../app/admin/services/dashboard.service.js';
 import { listAppIds } from '../../../framework/config/app-registry.js';
 import {
   USER_EVENTS,
@@ -190,6 +190,8 @@ const listQuerySchema = {
     noRole: { type: 'boolean', default: false },
     /** 只看当前在线（Redis 有效会话有 uid）的用户 */
     online: { type: 'boolean', default: false },
+    /** 按在线会话来源应用筛选（与 online 取交集；无需先开 online） */
+    onlineApp: { type: 'string', maxLength: 64, default: '' },
     /**
      * 按相关性排序（完全相等 > 账号前缀 > 邮箱前缀 > 其它）
      *
@@ -255,7 +257,8 @@ async function registerUserRoutes(fastify) {
         noRole = false,
         rankByKeyword = false,
         deviceId = '',
-        online = false
+        online = false,
+        onlineApp = ''
       } = request.query;
       const actorId = request.state.user?.userId;
       /*
@@ -269,9 +272,15 @@ async function registerUserRoutes(fastify) {
        * 在线筛选：从 Redis 有效会话取 uid，分页前落到 where.id 与其它条件取交集。
        * Redis 不可用时返回空列表，比静默返回全量更诚实（卡片会回落日志口径）。
        */
-      const onlineUidList = await listOnlineUserIds();
-      const onlineSet = new Set((onlineUidList ?? []).map(String));
-      const onlineIds = online ? (onlineUidList ?? []) : null;
+      const onlineSessions = await listOnlineSessions();
+      const onlineSet = new Set(onlineSessions?.keys() ?? []);
+      let onlineIds = null;
+      if (onlineApp) {
+        // 按在线会话来源应用筛：命中该 app 的 uid 与数据权限在 DAO 取交集
+        onlineIds = [...(onlineSessions ?? [])].filter(([, apps]) => apps.has(onlineApp)).map(([uid]) => uid);
+      } else if (online) {
+        onlineIds = [...onlineSet];
+      }
       const actor = await getActorScope(actorId);
       const dataScope = { ...(await resolveDataScope(actorId)), actorId };
       const actorRank = actor.isSuper ? null : actor.maxRank;
@@ -300,15 +309,21 @@ async function registerUserRoutes(fastify) {
       const userIds = rows.map(row => Number(row.id));
       const [pending, lastLogin] = await Promise.all([
         userDangerService.pendingByUsers(userIds),
-        logDao.lastLoginTimesByUsers(userIds)
+        logDao.lastLoginByUsers(userIds)
       ]);
-      const withDeletion = rows.map(row => ({
-        ...row,
-        deletion: pending.get(Number(row.id)) || null,
-        // 🔴 与看板同源：Redis 有效会话算在线；否则回落最近登录时间，前端显示「N 天前」
-        online: onlineSet.has(String(row.id)),
-        lastActiveAt: lastLogin.get(Number(row.id)) ?? null
-      }));
+      const withDeletion = rows.map(row => {
+        const uid = String(row.id);
+        const login = lastLogin.get(Number(row.id));
+        return {
+          ...row,
+          deletion: pending.get(Number(row.id)) || null,
+          // 🔴 与看板同源：Redis 有效会话算在线；否则回落最近登录时间，前端显示「N 天前」
+          online: onlineSet.has(uid),
+          onlineApps: [...(onlineSessions?.get(uid) ?? [])],
+          lastActiveAt: login?.at ?? null,
+          lastLoginApp: login?.appId ?? null
+        };
+      });
       return reply.result.success('获取成功', { rows: withDeletion, total, pageNum, pageSize });
     })
   });
@@ -676,12 +691,19 @@ async function registerUserRoutes(fastify) {
         status = null,
         deviceId = '',
         noRole = false,
-        online = false
+        online = false,
+        onlineApp = ''
       } = request.query;
       const actor = await getActorScope(request.state.user?.userId);
-      const onlineUidList = await listOnlineUserIds();
-      const onlineSet = new Set((onlineUidList ?? []).map(String));
-      const onlineIds = online ? (onlineUidList ?? []) : null;
+      const onlineSessions = await listOnlineSessions();
+      const onlineSet = new Set(onlineSessions?.keys() ?? []);
+      let onlineIds = null;
+      if (onlineApp) {
+        // 按在线会话来源应用筛：命中该 app 的 uid 与数据权限在 DAO 取交集
+        onlineIds = [...(onlineSessions ?? [])].filter(([, apps]) => apps.has(onlineApp)).map(([uid]) => uid);
+      } else if (online) {
+        onlineIds = [...onlineSet];
+      }
       // 导出与列表同一口径：给应用管理员导全表等于把别家应用的用户名单往外带
       const { rows } = await userDao.page({
         pageNum: 1,
@@ -700,13 +722,15 @@ async function registerUserRoutes(fastify) {
         noRole,
         onlineIds
       });
-      const lastLogin = await logDao.lastLoginTimesByUsers(rows.map(row => Number(row.id)));
+      const lastLogin = await logDao.lastLoginByUsers(rows.map(row => Number(row.id)));
       const onlineLabel = uid => {
-        if (onlineSet.has(String(uid))) return '在线';
-        const at = lastLogin.get(Number(uid));
-        if (!at) return '从未登录';
-        const d = new Date(at);
-        return Number.isNaN(d.getTime()) ? '—' : d.toISOString().slice(0, 10);
+        const apps = onlineSessions?.get(String(uid));
+        if (apps?.size) return `在线 · ${[...apps].map(appLabel).join('/')}`;
+        const login = lastLogin.get(Number(uid));
+        if (!login) return '从未登录';
+        const d = new Date(login.at);
+        const date = Number.isNaN(d.getTime()) ? '—' : d.toISOString().slice(0, 10);
+        return login.appId ? `${date} · ${appLabel(login.appId)}` : date;
       };
       const header = ['ID', '账号', '邮箱', '部门', '角色', '岗位', '状态', '在线状态', '创建时间'];
       const lines = rows.map(r =>
@@ -737,7 +761,7 @@ async function registerUserRoutes(fastify) {
         targetUsername: '',
         details: {
           count: rows.length,
-          filters: { keyword, deptId, appId, status, deviceId, online }
+          filters: { keyword, deptId, appId, status, deviceId, online, onlineApp }
         }
       });
       return reply

@@ -56,7 +56,8 @@ const list = useListPage<UserRow, UsersQuery>(
     appId: null,
     status: null,
     noRole: false,
-    online: false
+    online: false,
+    onlineApp: null
   },
   {
     beforeLoad: () => {
@@ -71,7 +72,8 @@ const list = useListPage<UserRow, UsersQuery>(
       appId: q.appId ?? undefined,
       status: q.status ?? undefined,
       noRole: q.noRole || undefined,
-      online: q.online || undefined
+      online: q.online || undefined,
+      onlineApp: q.onlineApp ?? undefined
     })
   }
 );
@@ -332,6 +334,7 @@ function syncQuery(): void {
   if (query.status !== null) next.status = String(query.status);
   if (query.noRole) next.noRole = '1';
   if (query.online) next.online = '1';
+  if (query.onlineApp) next.onlineApp = query.onlineApp;
   if (query.pageNum > 1) next.page = String(query.pageNum);
   // 与当前地址完全一致就别折腾：每次挂载都 replace 一遍会白跑一次导航守卫
   const same =
@@ -603,6 +606,7 @@ function restoreQuery(): void {
   if (q.status === '0' || q.status === '1') query.status = Number(q.status);
   if (q.noRole === '1') query.noRole = true;
   if (q.online === '1') query.online = true;
+  if (typeof q.onlineApp === 'string' && q.onlineApp) query.onlineApp = q.onlineApp;
 
   const page = Number(q.page);
   if (Number.isInteger(page) && page > 0) query.pageNum = page;

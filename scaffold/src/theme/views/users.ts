@@ -28,6 +28,8 @@ export interface UsersQuery {
   noRole: boolean;
   /** 只看当前在线（有有效会话）的用户 */
   online: boolean;
+  /** 按在线会话来源应用筛选（命中该 app 的有效会话） */
+  onlineApp: string | null;
 }
 
 /** 左侧部门树展平后的一行 */

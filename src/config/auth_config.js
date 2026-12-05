@@ -17,6 +17,10 @@
  *                                宽限期内旧密钥仍留在 JWKS 供旧 token 验签，应 >= 最长 token TTL。
  *
  * 可用键（session 组）：
+ *   cookieScopedByApp       sid cookie 是否按应用分名（默认 false）。同 host 不同端口
+ *                            多应用联调时必须开启，否则登录 B 会顶掉 A 的凭证。
+ *                            开启后 cookie 名 = sid_<应用ID>，且读取时回落裸 sid，
+ *                            迁移期旧 cookie 不会立即掉线。
  *   rotatedRetentionSeconds  旧 refresh token「已轮转」标记保留时长（秒，默认 604800 = 7 天，
  *                            消费方兜底最小 60 秒）
  *   maxRefreshTokens         单用户最多保留的 refresh token 数（默认 10，超出裁剪最旧）
@@ -32,6 +36,9 @@
  *     session: { maxActiveDevices: 5, singleDeviceTypes: ['app', 'desktop'] }
  *   };
  */
-const AUTH_CONFIG = {};
+const AUTH_CONFIG = {
+  // 同 host 多前端（5173~5177）联调时各应用 cookie 隔离，避免互相顶掉会话
+  session: { cookieScopedByApp: true }
+};
 
 export { AUTH_CONFIG };

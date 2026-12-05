@@ -14,7 +14,7 @@ import { getStore } from '../../../framework/persistence/redis/index.js';
 import { isRedisReady } from '../../../framework/persistence/redis/index.js';
 
 /**
- * 当前在线账号的 uid（有有效会话的账号）
+ * 当前在线会话明细：uid → 该账号在线会话来自哪些应用
  *
  * 「近 24 小时登录过」与「现在在线」是两件事：一直挂着不重登的账号，
  * 前者是 0、后者是 1。这里按 Redis 里的有效会话算 —— 唯一能反映「会话还活着」
@@ -23,18 +23,20 @@ import { isRedisReady } from '../../../framework/persistence/redis/index.js';
  * 实现要点：
  * - `user_sessions` 是 uid → sessionId 的 zset（每账号一个键），scan 出 uid 即可；
  * - 索引里可能残留已过期的 sid，所以还要至少一个 `session:<sid>` 键仍在，才算在线；
+ * - 顺带解析 session value 里的 appId —— 同一账号可在多个应用同时在线；
  * - Redis 不可用时返回 null，调用方回落到日志口径，绝不让看板变成 0 或报错。
  *
- * 🔴 看板计数与「只看在线」筛选共用这一个口径，避免「卡片写 3 人、点进去 5 人」。
+ * 🔴 看板计数、「只看在线」筛选、「在线应用」展示与筛选共用这一个口径，
+ *    避免「卡片写 3 人、点进去 5 人」或「显示 A 应用、筛出 B 应用」。
  *
- * @returns {Promise<string[]|null>} 在线 uid 列表；Redis 不可用为 null
+ * @returns {Promise<Map<string, Set<string>>|null>} uid → 在线 appId 集合；Redis 不可用为 null
  */
-async function listOnlineUserIds() {
+async function listOnlineSessions() {
   if (!isRedisReady()) return null;
   try {
     const index = getStore('user_sessions');
     const sessions = getStore('session');
-    const uids = new Set();
+    const byUid = new Map();
     let cursor = '0';
     do {
       // node-redis 返回 { cursor, keys }（不是元组）；cursor 是字符串 '0' 表示扫完
@@ -45,18 +47,26 @@ async function listOnlineUserIds() {
         if (!uid) continue;
         const sids = await index.zRangeByScore(uid, '-inf', '+inf');
         for (const sid of sids) {
-          if (await sessions.get(sid)) {
-            uids.add(uid);
-            break;
-          }
+          // get() 内部已 safeParse，拿到的是 sessionData 对象
+          const session = await sessions.get(sid);
+          if (!session) continue;
+          if (!byUid.has(uid)) byUid.set(uid, new Set());
+          const appId = session.appId || session.app_id;
+          if (appId) byUid.get(uid).add(String(appId));
         }
       }
     } while (cursor !== '0');
-    return [...uids];
+    return byUid;
   } catch {
     // 只读聚合，Redis 抖动不该让整页 500
     return null;
   }
+}
+
+/** 当前在线账号的 uid：看板计数与在线筛选共用的薄封装 */
+async function listOnlineUserIds() {
+  const sessions = await listOnlineSessions();
+  return sessions === null ? null : [...sessions.keys()];
 }
 
 /** 当前在线账号数：与「只看在线」筛选共用 uid 口径 */
@@ -160,5 +170,5 @@ class DashboardService {
 
 const dashboardService = new DashboardService();
 
-export { listOnlineUserIds };
+export { listOnlineSessions, listOnlineUserIds };
 export default dashboardService;
