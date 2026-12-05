@@ -2377,24 +2377,25 @@ watch(
      pocket 主题用更高特异性的 .wx[data-page='system-user-detail'] .drawer--page .tabbar
      覆盖，保留微信下划线页签 */
 
-  /* 页签：内容宽度聚拢居中；每片胶囊贴合图标+文字，不拉伸铺满 */
+  /* 页签：通栏横滑胶囊（形态不变）；is-on 白片在胶囊内上下居中 */
   .tabbar {
     display: flex;
-    width: fit-content;
+    width: 100%;               /* 恢复通栏，绝不 fit-content */
     max-width: 100%;
-    margin: 0 auto 12px;
+    height: var(--control-h);  /* 与全局 controls 同高，避免内容盒比 tab 矮 */
+    margin: 0 0 12px;
+    padding: 0 3px;
     gap: 4px;
-    padding: 3px;
+    align-items: center;       /* 关键：让 30px 的 .tab 在胶囊内垂直居中 */
     border: 1px solid var(--mauth-border);
     border-radius: var(--mauth-radius-md);
     background: var(--mauth-surface-2);
-    overflow-x: auto;
+    overflow-x: auto;          /* 通栏内横滑 */
+    overflow-y: hidden;
     scrollbar-width: none;
   }
 
-  .tabbar::-webkit-scrollbar {
-    display: none;
-  }
+  .tabbar::-webkit-scrollbar { display: none; }
 
   .tabbar .tab {
     display: flex;
@@ -2415,20 +2416,9 @@ watch(
     box-shadow: none;
   }
 
-  .tabbar .tab :deep(svg) {
-    display: block;
-    width: 14px;
-    height: 14px;
-    flex: none;
-  }
+  .tabbar .tab :deep(svg) { display: block; width: 14px; height: 14px; flex: none; }
+  .tabbar .tab .tab__label { line-height: 1; transform: translateY(-0.75px); } /* 保持不动，与本问题无关 */
 
-  /* 中文墨迹在 16px 行盒里天然偏下，rect 测不出；放大截图实测后上提 0.75px 与图标墨迹齐平 */
-  .tabbar .tab .tab__label {
-    line-height: 1;
-    transform: translateY(-0.75px);
-  }
-
-  /* 选中态：白底凸起 + 正文色字；选中由底色 + aria-selected 表达，不靠主色或加粗 */
   .tabbar .tab.is-on,
   .tabbar .tab.is-on:hover {
     border-color: var(--mauth-border);

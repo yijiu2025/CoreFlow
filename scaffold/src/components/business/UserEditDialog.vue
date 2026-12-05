@@ -1994,6 +1994,20 @@ async function submit(): Promise<void> {
   flex-wrap: wrap;
 }
 
+.uec-foot .btn--ghost {
+  border-color: color-mix(in srgb, var(--mauth-text) 50%, var(--mauth-surface));
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+}
+
+.uec-foot .btn--primary:disabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--mauth-primary) 16%, var(--mauth-surface));
+  border-color: color-mix(in srgb, var(--mauth-primary) 90%, var(--mauth-surface));
+  color: color-mix(in srgb, var(--mauth-primary) 70%, var(--mauth-text));
+  box-shadow: none;
+}
+
 .uec-foot__meta {
   display: flex;
   flex: 1;

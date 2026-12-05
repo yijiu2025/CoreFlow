@@ -1006,9 +1006,11 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   flex: 1;
   min-width: 0;
   height: var(--control-h);
-  border: 1px solid var(--mauth-border-strong);
+  --e-rp-search-inset: inset 0 1px 2px color-mix(in srgb, var(--mauth-text) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mauth-text) 50%, var(--mauth-surface));
   border-radius: var(--mauth-radius-xs);
-  background: var(--mauth-input-bg, var(--mauth-surface));
+  background: var(--mauth-surface);
+  box-shadow: var(--e-rp-search-inset);
   transition:
     border-color 0.16s var(--ease),
     box-shadow 0.16s var(--ease);
@@ -1039,7 +1041,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 }
 
 .rp-search__input::placeholder {
-  color: var(--mauth-text-faint);
+  color: var(--mauth-text-mid);
 }
 
 .rp-search__input:disabled {
@@ -1078,10 +1080,10 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   flex: none;
   height: var(--control-h);
   padding: 0 10px;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--mauth-text) 50%, var(--mauth-surface));
   border-radius: var(--mauth-radius-xs);
-  background: transparent;
-  color: var(--mauth-text-soft);
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -1096,7 +1098,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 }
 
 .rp-tools__clear:disabled {
-  color: var(--mauth-text-faint);
+  color: var(--mauth-text-mid);
   cursor: not-allowed;
 }
 
@@ -1159,7 +1161,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   gap: 5px;
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--mauth-border-strong);
+  border: 1px solid color-mix(in srgb, var(--mauth-text) 50%, var(--mauth-surface));
   border-radius: 999px;
   background: var(--mauth-surface);
   color: var(--mauth-text-mid);
@@ -1179,9 +1181,9 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 }
 
 .rp-app.is-on {
-  border-color: color-mix(in srgb, var(--mauth-primary) 42%, transparent);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
+  border-color: color-mix(in srgb, var(--mauth-primary) 80%, var(--mauth-border-strong));
+  background: color-mix(in srgb, var(--mauth-primary) 14%, var(--mauth-surface));
+  color: color-mix(in srgb, var(--mauth-primary) 70%, var(--mauth-text));
   font-weight: 620;
 }
 
