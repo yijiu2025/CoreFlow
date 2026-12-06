@@ -26,7 +26,10 @@
 .wx .wxbody .page__head {
   align-items: baseline;
   gap: 8px;
-  margin: 2px 4px 8px;
+  /* 🔴 左右别加外边距：`.wxbody` 已经是 12px，「共 N 人」这类小灰字一旦再多 4px，
+     就会比下面的页签条 / 搜索框 / 白卡都往里缩一格（实测 16 vs 12），
+     一屏里唯一没对齐的就是这一行。 */
+  margin: 2px 0 8px;
 }
 
 .wx .wxbody .page__title {
@@ -41,6 +44,25 @@
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--mauth-text-soft);
+}
+
+/* ── 底部固定操作条 ───────────────────────────────────────── */
+/*
+ * 页脚是「贴底的一条动作区」，不是「页面末尾多出来的一张白卡」。
+ * 跟顶栏同一口径：页面底 94% + 发丝线 + 极轻模糊。原先各页写的是
+ * `surface 88%`（= 白），压在整个灰底页面上就是一条突兀的白带。
+ *
+ * 🔴 四个页脚的类名前缀各不相同（`dept-` / `menus-` / `posts-` / `roles-`），
+ *    这里按「footer 元素 + 类名后缀」收口，避免逐个页面复制。它们是静态
+ *    class —— 以后别往上拼 `is-*` 状态类，否则 `$=` 会失配。
+ *    抽屉自己的 `.X-sheet__foot` 不以 `-actions` 结尾，不会被误伤。
+ */
+.wx .wxbody footer[class$='-actions'] {
+  background: color-mix(in srgb, var(--mauth-bg) 94%, transparent);
+  border-top: var(--wx-hairline);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: none;
 }
 
 /* ── 工作台（/dashboard）─────────────────────────────────────

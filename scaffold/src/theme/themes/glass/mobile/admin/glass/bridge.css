@@ -408,7 +408,7 @@ body[data-glass='1'] {
 /* 次级按钮统一铺一层玻璃板 —— 但「裸按钮」(`.btn--bare`) 除外：
    它的语义就是"不许画"（卡片右上角的「···」、菜单行项），铺上玻璃板会变成
    卡中卡的灰色小方块，看着像禁用的按钮。见 components.css 的 `.btn--bare`。 */
-.gl-stage .gl-body .btn:not(.btn--primary):not(.btn--danger):not(.btn--bare) {
+.gl-stage .gl-body .btn:not(.btn--primary):not(.btn--danger):where(:not(.btn--bare)) {
   border-color: color-mix(in srgb, var(--mauth-surface) 76%, transparent);
   background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
   color: var(--mauth-text);
@@ -416,7 +416,7 @@ body[data-glass='1'] {
   backdrop-filter: blur(var(--gl-blur-sm, 20px)) saturate(var(--gl-saturate, 175%));
 }
 
-.dark .gl-stage .gl-body .btn:not(.btn--primary):not(.btn--danger):not(.btn--bare) {
+.dark .gl-stage .gl-body .btn:not(.btn--primary):not(.btn--danger):where(:not(.btn--bare)) {
   border-color: color-mix(in srgb, var(--mauth-plate-ink) 14%, transparent);
   background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
 }
