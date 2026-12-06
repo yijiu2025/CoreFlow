@@ -60,21 +60,21 @@ const routes: RouteRecordRaw[] = [
         name: 'org',
         component: () => import('@/components/layout/ThemedRootPage.vue'),
         props: { page: 'org' },
-        meta: { title: '通讯录', themePkg: ['pocket', 'glass'] }
+        meta: { title: '组织', themePkg: ['pocket', 'glass'] }
       },
       {
         path: 'discover',
         name: 'discover',
         component: () => import('@/components/layout/ThemedRootPage.vue'),
         props: { page: 'discover' },
-        meta: { title: '发现', themePkg: ['pocket', 'glass'] }
+        meta: { title: '监控', themePkg: ['pocket', 'glass'] }
       },
       {
         path: 'me',
         name: 'me',
         component: () => import('@/components/layout/ThemedRootPage.vue'),
         props: { page: 'me' },
-        meta: { title: '我', themePkg: ['pocket', 'glass'] }
+        meta: { title: '我的', themePkg: ['pocket', 'glass'] }
       },
       {
         path: 'system/user',

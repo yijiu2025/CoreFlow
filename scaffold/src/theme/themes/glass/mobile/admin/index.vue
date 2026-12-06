@@ -6,7 +6,7 @@
  * 差别只在视觉语言与本文件内的交互骨架；业务代码一行不改。
  *
  *   · 顶部：56px 吸顶玻璃导航（居中标题 + 返回 / 消息 / 更多）
- *   · 底部：悬浮胶囊 TabBar（首页 / 通讯录 / 发现 / 我），只在栏目根页出现
+ *   · 底部：悬浮胶囊 TabBar（首页 / 组织 / 监控 / 我的），只在栏目根页出现
  *   · 手势：左缘右滑返回（二级页）
  *   · 舞台：固定彩色光斑，给所有玻璃卡提供可模糊的底
  *
@@ -65,12 +65,12 @@ interface GlassTab {
   icon: typeof LayoutGrid;
 }
 
-/** 四档：工作台 / 通讯录 / 发现 / 我 */
+/** 四档：工作台 / 组织 / 监控 / 我的 */
 const TABS: GlassTab[] = [
   { key: 'home', label: t('工作台'), path: '/dashboard', icon: LayoutGrid },
-  { key: 'org', label: t('通讯录'), path: '/org', icon: Users },
-  { key: 'discover', label: t('发现'), path: '/discover', icon: Compass },
-  { key: 'me', label: t('我'), path: '/me', icon: UserRound }
+  { key: 'org', label: t('组织'), path: '/org', icon: Users },
+  { key: 'discover', label: t('监控'), path: '/discover', icon: Compass },
+  { key: 'me', label: t('我的'), path: '/me', icon: UserRound }
 ];
 
 /** 权限过滤：进不去的格子不出现（判据仍由宿主 ctx.can） */

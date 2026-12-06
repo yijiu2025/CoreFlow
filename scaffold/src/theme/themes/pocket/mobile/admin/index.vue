@@ -8,7 +8,7 @@ const { t: t } = useI18n();
  * 一套"手机上像 App"的壳，和珍珠玻璃最大的区别不在配色，而在**操作方式**：
  *
  *   · 顶部：44px 居中标题；二级页左侧「‹ 返回」，右侧「⋯」打开底部面板
- *   · 底部：四档 TabBar（工作台 / 通讯录 / 发现 / 我），只在 tab 根页出现 ——
+ *   · 底部：四档 TabBar（工作台 / 组织 / 监控 / 我的），只在 tab 根页出现 ——
  *     微信的二级页是没有 TabBar 的，退回去才回到栏目
  *   · 手势：从屏幕左缘往右滑 = 返回上一屏（二级页才响应，和微信一致）
  *   · 内容：灰底 + 白色 cell 块 + 发丝线，不用卡片间距
@@ -100,9 +100,9 @@ interface WxTab {
  */
 const TABS: WxTab[] = [
   { key: 'home', label: t('工作台'), path: '/dashboard', icon: LayoutGrid },
-  { key: 'org', label: t('通讯录'), path: '/org', icon: Users },
-  { key: 'discover', label: t('发现'), path: '/discover', icon: Compass },
-  { key: 'me', label: t('我'), path: '/me', icon: UserRound }
+  { key: 'org', label: t('组织'), path: '/org', icon: Users },
+  { key: 'discover', label: t('监控'), path: '/discover', icon: Compass },
+  { key: 'me', label: t('我的'), path: '/me', icon: UserRound }
 ];
 
 /**
