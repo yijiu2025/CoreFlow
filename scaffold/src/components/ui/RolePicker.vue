@@ -705,7 +705,12 @@ function measureAll(): void {
 }
 
 onMounted(() => {
-  void nextTick(measureAll);
+  void nextTick(() => {
+    // 初次进弹窗若停在「全部」，索引条必须落在起点，不能承接浏览器恢复的半截滚动位置。
+    // 🔴 只在此处归零一次：之后用户手动滑动不再碰 scrollLeft，否则又变成"拖不动"。
+    if (activeApp.value === null && appsEl.value) appsEl.value.scrollLeft = 0;
+    measureAll();
+  });
   // 容器变宽变窄（弹窗拉伸 / 窗口缩放）也会改变可滚状态
   window.addEventListener('resize', measureAll);
 });
@@ -768,7 +773,11 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
     <!-- 应用索引条：候选应用 ≥2 才出现；单行横滑，两端 chevron 在滚动视口之外。
          搜索中加 `is-searching`：此刻应用筛选被忽略，索引条不许有任何"选中"的视觉 -->
-    <div v-if="showApps && !loading && !failed" class="rp-apps-wrap">
+    <div
+      v-if="showApps && !loading && !failed"
+      class="rp-apps-wrap"
+      :class="{ 'has-prev': canScrollAppsPrev, 'has-next': canScrollAppsNext }"
+    >
       <button
         class="rp-apps__nav rp-apps__nav--prev"
         type="button"
@@ -785,7 +794,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
         :class="['rp-apps', { 'is-searching': !!appliedQuery }]"
         role="radiogroup"
         :aria-label="t('按应用筛选')"
-        @scroll="measureApps"
+        @scroll.passive="measureApps"
         @keydown="onAppsKeydown"
       >
         <button
@@ -1104,11 +1113,49 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
 /* ── 应用索引条 ───────────────────────────────────────────── */
 .rp-apps-wrap {
+  /* 局部 z 阶梯：项目暂无全站 --z-* 令牌，故在组件作用域内定义 */
+  --z-rp-fade: 1;
+  --z-rp-nav: 2;
+
   position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
   min-width: 0;
+  /* 与搜索框、已选摘要行拉开距离，避免紧贴造成视觉粘连 */
+  margin-block: 8px;
+}
+
+/*
+ * 两端渐隐：只在对应方向确实还有内容时亮起（has-prev / has-next 由 canScroll 绑定）。
+ * 20px 只覆盖视口最边缘，chips 的数字角标不会被整片削掉；pointer-events:none 保证点击穿透。
+ */
+.rp-apps-wrap::before,
+.rp-apps-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: var(--z-rp-fade);
+  width: 20px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s var(--ease);
+}
+
+.rp-apps-wrap::before {
+  left: 0;
+  background: linear-gradient(to right, var(--mauth-surface), transparent);
+}
+
+.rp-apps-wrap::after {
+  right: 0;
+  background: linear-gradient(to left, var(--mauth-surface), transparent);
+}
+
+.rp-apps-wrap.has-prev::before,
+.rp-apps-wrap.has-next::after {
+  opacity: 1;
 }
 
 .rp-apps {
@@ -1118,9 +1165,10 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   gap: 6px;
   min-width: 0;
   overflow-x: auto;
-  padding-bottom: 2px;
+  padding: 0 8px 2px;
   scrollbar-width: none;
-  scroll-snap-type: x proximity;
+  /* 横向过滚不外串到浏览器前进后退手势 */
+  overscroll-behavior-x: contain;
 }
 
 .rp-apps::-webkit-scrollbar {
@@ -1128,23 +1176,40 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 }
 
 /*
- * chevron 放在滚动视口之外（wrap 的子节点、apps 的兄弟），因此不会被 overflow 裁切，
- * 也不会叠在第一枚 chip 上。隐藏靠 opacity+visibility+disabled：既看不见也不可聚焦。
+ * chevron 浮在滚动视口之上（absolute，不占 flex 宽度，不挤窄可滑区）。
+ * 命中区 28×28 满足 WCAG 2.2 目标尺寸，14px 图标居中；半透明底 + 轻阴影，
+ * 被盖住的 chip 仍可辨认（计数角标不会被实心块吃掉）。
+ * 渐隐层在 chevron 之下：z-index 走上面的局部令牌。
+ * 隐藏靠 opacity+visibility+disabled：既看不见也不可聚焦。
  */
 .rp-apps__nav {
+  position: absolute;
+  top: 50%;
+  z-index: var(--z-rp-nav);
   display: grid;
   place-items: center;
-  flex: none;
-  width: 20px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  background: transparent;
+  border-radius: var(--mauth-radius-xs);
+  background: color-mix(in srgb, var(--mauth-surface) 88%, transparent);
+  box-shadow: var(--e1);
+  backdrop-filter: blur(4px);
   color: var(--mauth-text-mid);
   cursor: pointer;
   opacity: 1;
   visibility: visible;
+  transform: translateY(-50%);
   transition: opacity 0.16s var(--ease), visibility 0.16s var(--ease);
+}
+
+.rp-apps__nav--prev {
+  left: 0;
+}
+
+.rp-apps__nav--next {
+  right: 0;
 }
 
 .rp-apps__nav:disabled {
@@ -1168,7 +1233,6 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-  scroll-snap-align: start;
   transition:
     background 0.16s var(--ease),
     border-color 0.16s var(--ease),
@@ -1684,6 +1748,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 /* ── 键盘焦点 ─────────────────────────────────────────────── */
 .rp-row:focus-visible,
 .rp-app:focus-visible,
+.rp-apps__nav:focus-visible,
 .rp-group__all:focus-visible,
 .rp-chip__x:focus-visible,
 .rp-picked__clear:focus-visible,
@@ -1731,6 +1796,12 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
   .rp-row.is-locked .rp-row__name {
     color: CanvasText;
+  }
+
+  /* 高对比度下渐变渲染不可靠，渐隐层整体撤掉（chevron 与 chip 计数角标优先） */
+  .rp-apps-wrap::before,
+  .rp-apps-wrap::after {
+    display: none;
   }
 }
 </style>
