@@ -133,7 +133,15 @@
   background: var(--mauth-surface-2);
 }
 
+/*
+ * 🔴 带图标的输入框必须把左内边距让出来。
+ *    上面 `.wx .wxbody .input { padding: 0 12px }`（(0,3,0)）压过了全局
+ *    `.input-wrap .input { padding-left: 30px }`（(0,2,0)）—— 图标 `left: 10px` 宽 14，
+ *    右缘落在 24px，而文字从 12px 起排，占位符直接被放大镜压住半截，
+ *    用户看到的是「🔍称 / 编码」。这里补一条 (0,4,0) 把空间还给图标。
+ */
 .wx .wxbody .input-wrap .input {
+  padding-left: 30px;
   background: transparent;
 }
 

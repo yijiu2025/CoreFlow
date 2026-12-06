@@ -1205,27 +1205,29 @@ function resetFilters() {
   flex: 0 0 82px;
 }
 
-/* 手机端 tab 才独立成行、通栏横滑；桌面恢复全局 .tabbar 紧凑形态，与筛选同排 */
+/* 手机端 tab 才独立成行、通栏三等分；桌面恢复全局 .tabbar 紧凑形态，与筛选同排。
+ *
+ * 🔴 这里**只管排版，不管配色**。
+ *    早先给 `.is-on` 写了 `background: primary-soft` + `border-color: primary`，
+ *    想"让选中更明显"，结果是：pocket 的页签语言本来是「文字 + 2px 下划线」，
+ *    被强行套成一个蓝底蓝框的小方块，看着像输入框而不是页签；default/glass 也被
+ *    多套了一层框。选中态该长什么样是**主题的知识**（pocket 下划线 / glass 玻璃胶囊 /
+ *    default 白胶囊），页面越权写它就是每个主题都错。
+ *    另外这几条的权重与主题 kit 恰好打平（都是四个类），靠"后注入"才赢下来 ——
+ *    真正的隐患是它随时可能随打包顺序反转，所以不是"改小一点"而是整段删掉。 */
 @media (max-width: 820px) {
   .roles-tabs {
     width: 100%;
-    margin-top: 12px;
+    margin-top: 8px;
     margin-bottom: 8px;
-    overflow-x: auto;
+    /* 不要 overflow-x：三项在 320px 也放得下，而 overflow 会把胶囊的圆角与阴影裁掉 */
+    overflow: visible;
   }
 
   .roles-tabs .tab {
     flex: 1 1 0;
     justify-content: center;
     min-width: 0;
-    border: 1px solid transparent;
-  }
-
-  .roles-tabs .tab.is-on {
-    border-color: var(--mauth-primary);
-    background: var(--mauth-primary-soft);
-    color: var(--mauth-primary);
-    box-shadow: none;
   }
 }
 
@@ -1249,6 +1251,17 @@ function resetFilters() {
   flex: none;
   gap: 5px;
   white-space: nowrap;
+}
+
+/* 筛选按钮与搜索框同高。
+   pocket 的 `.btn--sm` 只有 28px（(0,3,0)），搜索框是 36px，两者在 `align-items: center`
+   下中心对齐、上下各差 4px —— 看着就是"没对齐"。这里用 `align-self: stretch` 让它撑满
+   这一行，比写死高度稳：输入框在各主题里是 36/38px 不定。
+   选择器抬到 (0,4,0) 是为了压过 `.wx .wxbody .btn { height: 34px }`。 */
+.roles-bar > .btn.roles-filter-btn {
+  align-self: stretch;
+  height: auto;
+  min-height: 32px;
 }
 
 .roles-filter-badge {
@@ -1303,16 +1316,25 @@ function resetFilters() {
   box-shadow: var(--e1);
 }
 
-.roles-actions__main {
-  flex: 1;
+/*
+ * 🔴 选择器故意写成 `.roles-actions > .btn.roles-actions__xxx`（三个类 + scoped 属性 = (0,4,0)）：
+ *    pocket 的 kit 给 `.wx .wxbody .btn`（(0,3,0)）打了 `flex: none`（防窄容器把两字按钮
+ *    挤成竖排），本页的 `.roles-actions__main`（(0,2,0)）压不过它 ⇒「新建角色」缩成一个小
+ *    胶囊、右边空一大片。这不是"微调一下宽度"能解决的，必须把权重抬上去。
+ */
+.roles-actions > .btn.roles-actions__main {
+  flex: 1 1 auto;
+  width: auto;
   min-height: var(--control-h);
 }
 
-/* 「···」是次级入口，不要描边不要底色 —— 描个方框在旁边，看着像把主按钮劈成了两半 */
-.roles-actions__more {
+/* 次级入口跟着主按钮一样高：`align-self: stretch` 比写死高度稳 ——
+   pocket 的主按钮 40px、default 36px、compact 32px，写死一个值总有一个主题对不上。 */
+.roles-actions > .btn.roles-actions__more {
   flex: none;
+  align-self: stretch;
   width: var(--control-h);
-  height: var(--control-h);
+  height: auto;
   min-height: var(--control-h);
   padding: 0;
   justify-content: center;
