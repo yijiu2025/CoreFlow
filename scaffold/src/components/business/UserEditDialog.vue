@@ -1347,8 +1347,6 @@ async function submit(): Promise<void> {
 .user-modal {
   /* 定位锚点：.sr-only 用的是 absolute，没有它就会被当成相对视口定位 */
   position: relative;
-  /* 身份带吸顶高度：子组件 RolePicker 分组头据此错开，变量沿 DOM 继承 */
-  --uec-ident-h: 50px;
   /* 弹窗内部层级刻度：身份带 3 > 分组头 2 > 底栏 1，不动全局 z 轴 */
   --z-uec-ident: 3;
   --z-uec-foot: 1;

@@ -1475,7 +1475,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
 .rp-group__head {
   position: sticky;
-  top: var(--uec-ident-h, 50px);
+  top: 0;
   z-index: 2;
   display: flex;
   align-items: center;
