@@ -251,7 +251,18 @@
   border-bottom: var(--wx-hairline);
 }
 
-.wx .wxbody .tab {
+/*
+ * 🔴 下面四条都要求祖先是 `.tabbar`，而且是写成 `:where(.tabbar)` —— **不加特异性**。
+ *    原因有两层：
+ *    ① `.tab` 是共享类，`UserEditDialog` / `AppEditDialog` 的 `.uec-seg` / `.aed-seg`
+ *       分段控件里也是 `.tab`，但它们**不是页签**：被套上 38px 高、0 内边距、
+ *       再加一条下划线，白胶囊直接撑破 40px 的轨道（这两个弹窗没有 teleport，
+ *       就在 `.wxbody` 里，所以真的会被命中）。加祖先条件即可排除。
+ *    ② 不能用普通类名写祖先：那会从 (0,3,0) 抬到 (0,4,0)，反压各页
+ *       `.X-tabs .tab { flex: 1 1 0 }`（(0,3,0)）—— 页签会从"等分横排"退回
+ *       "文字宽度、左对齐"。`:where()` 贡献 0 特异性，正好两全。
+ */
+.wx .wxbody :where(.tabbar) .tab {
   position: relative;
   /* 页签在窄容器里不许被压缩：5 个页签挤在 390px 时，shrink 会把文字竖排 */
   flex: none;
@@ -272,7 +283,7 @@
  * 放在微信的"文字页签"上就成了截图里那个突兀的白方块。
  * 这里必须显式归零，否则它会跟着字色一起留在页签上。
  */
-.wx .wxbody .tab.is-on {
+.wx .wxbody :where(.tabbar) .tab.is-on {
   background: transparent;
   box-shadow: none;
   color: var(--mauth-primary);
@@ -280,7 +291,7 @@
 }
 
 /* 选中指示：微信是靠字色 + 一条短下划线，不是整块填充 */
-.wx .wxbody .tab.is-on::after {
+.wx .wxbody :where(.tabbar) .tab.is-on::after {
   content: '';
   position: absolute;
   left: 2px;
@@ -291,7 +302,7 @@
   background: var(--mauth-primary);
 }
 
-.wx .wxbody .tab:hover {
+.wx .wxbody :where(.tabbar) .tab:hover {
   background: transparent;
   color: var(--mauth-text);
 }

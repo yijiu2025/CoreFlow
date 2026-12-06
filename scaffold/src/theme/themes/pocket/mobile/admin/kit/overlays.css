@@ -216,6 +216,28 @@ body[data-wx] .toast {
   box-shadow: none;
 }
 
+/* ── 贴底面板（teleport 到 body，只能靠 body 标记命中）───────── */
+/*
+ * 微信的贴底面板是"一张纯白面 + 上圆角"，**没有上边线、没有立面投影** ——
+ * 那是珍珠玻璃的语言。五个页面的面板（`dept-` / `menus-` / `posts-` /
+ * `roles-sheet` / `filter-sheet`）以及用户详情抽屉里的 `.sheet` 各自写了
+ * `border-top: 1px` + `box-shadow: var(--e1|--e3)`，叠在深色遮罩上就露出一圈
+ * "珍珠边"。它们全是 `<Teleport to="body">` 出去的，`.wx .wxbody` 前缀永远打不到，
+ * 所以只能用 `body[data-wx]`（特异性 (0,2,1)，稳定压过页面的 (0,2,0)）。
+ *
+ * 🔴 桌面用的是 `.X-sheet--modal`（居中弹窗）变体，但 `data-wx` 只由 pocket 的
+ *    手机壳挂上，桌面不会出现，所以这里不需要再排除它。
+ */
+body[data-wx] .dept-sheet,
+body[data-wx] .menus-sheet,
+body[data-wx] .posts-sheet,
+body[data-wx] .roles-sheet,
+body[data-wx] .filter-sheet,
+body[data-wx] .sheet {
+  border-top: 0;
+  box-shadow: none;
+}
+
 /* ── 选择器下拉（teleport 到 body，只能靠 body 标记命中）───── */
 /*
  * 下拉是"浮在页面之上的列表"，在微信里就是一张白卡：

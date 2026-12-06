@@ -918,6 +918,8 @@ function onlineText(row: UserRow): string {
 }
 
 .row-clickable:hover td {
+  background: var(--mauth-surface-2);
+}
 
 /* 职级不高于自己的账号：能看见、能点开详情，但按钮全部禁用（见 Users.vue 的 verdictOf） */
 .is-locked > td {
@@ -926,9 +928,6 @@ function onlineText(row: UserRow): string {
 
 .is-locked > td.col-actions {
   opacity: 1;
-}
-
-  background: var(--mauth-surface-2);
 }
 
 @media (max-width: 900px) {
