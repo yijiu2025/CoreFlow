@@ -87,6 +87,7 @@ export {
 export {
   bindTokenToCookie,
   bindSessionToCookie,
+  grantAppSession,
   clearAuthCookies,
   updateRememberMeCookies,
   switchAccount,

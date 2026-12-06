@@ -20,7 +20,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { REPO_ROOT, WEBAPPS_ROOT } from '../../../framework/config/paths.js';
 import { getAppState, updateAppState, requestRestart } from '../../../framework/config/app-lifecycle.js';
-import { readAppManifest, clearManifestCache, compareAppVersions } from '../../../framework/config/app-manifest.js';
+import {
+  readAppManifest,
+  listAppManifests,
+  clearManifestCache,
+  compareAppVersions
+} from '../../../framework/config/app-manifest.js';
+import { listAppConfigs } from '../../../framework/config/app-registry.js';
 import { verifyBundle, publicReport, reportError } from '../../../framework/security/app-import/verify.js';
 import { runAppMigrations } from '../../../framework/persistence/db/run-app-migrations.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
@@ -59,6 +65,8 @@ function reasonOf(code, message = '') {
   if (code === 'NO_PUBLIC_KEY' || code === 'SIGNATURE_INVALID') return 'SIGNATURE_INVALID';
   if (code === 'VERSION_NOT_NEWER') return 'VERSION_NOT_NEWER';
   if (code === 'DEPENDENCY_MISSING') return 'DEPENDENCY_MISSING';
+  /* 卸载通道的依赖占用：复用 DEPENDENCY_MISSING 文案，前端不用扩枚举 */
+  if (code === 'DEPENDENCY_IN_USE') return 'DEPENDENCY_MISSING';
   if (code === 'ALREADY_INSTALLED' || code === 'BUILTIN_PROTECTED') return 'APP_ID_CONFLICT';
   if (code === 'INVALID_BUNDLE' && /上限|体积|文件数/.test(text)) return 'BUNDLE_TOO_LARGE';
   if (code === 'INVALID_BUNDLE') return 'INVALID_BUNDLE';
@@ -185,6 +193,21 @@ function decideImport(manifest, roots, stateProvider) {
     throw domainError('DEPENDENCY_MISSING', `依赖应用未安装或未启用: ${missingDependencies.join(', ')}`, 409, {
       missingDependencies
     });
+  }
+  /* 前端挂载前缀冲突：manifest.web.prefix 与已注册应用重复时给出警告级阻断。
+     运行期 web-apps.js 还有一层去重兜底（重复前缀告警并丢弃后者），这里是提前告知。 */
+  const webPrefix = String(manifest?.web?.prefix || '');
+  if (webPrefix) {
+    const taken = listAppConfigs()
+      .filter(config => String(config.app_id) !== appId)
+      .flatMap(config => {
+        const web = config?.web || {};
+        return [String(web.prefix || ''), String(web.console?.prefix || '')];
+      })
+      .filter(Boolean);
+    if (taken.includes(webPrefix)) {
+      throw domainError('INVALID_BUNDLE', `前端挂载前缀 ${webPrefix} 已被其它应用占用`, 409, { prefix: webPrefix });
+    }
   }
   return {
     kind: diskManifest || state.appVersion != null ? 'upgrade' : 'install',
@@ -586,6 +609,18 @@ async function uninstallImportedApp({
     });
   }
   if (state.status === 'uninstalled') throw domainError('ALREADY_UNINSTALLED', '应用已卸载', 409);
+
+  /* 依赖检查：被别的**已启用**应用 dependsOn 时禁止卸载 —— 否则重启后依赖方起不来，
+     而重启是异步的，用户当场看不到失败（与 app-lifecycle.service.js:138-143 同口径）。 */
+  const dependents = listAppManifests({ appsRoot: roots.appsRoot })
+    .filter(other => other.appId !== id && (other.dependsOn || []).includes(id))
+    .filter(other => stateProvider.getAppState(other.appId).status === 'enabled')
+    .map(other => other.appId);
+  if (dependents.length > 0) {
+    throw domainError('DEPENDENCY_IN_USE', `以下应用依赖 ${id}，请先停用: ${dependents.join(', ')}`, 409, {
+      dependents
+    });
+  }
 
   const sources = [
     path.join(roots.appsRoot, id),

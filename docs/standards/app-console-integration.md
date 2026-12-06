@@ -199,6 +199,355 @@ console?: {
 
 ---
 
+## 8. 应用控制台：**包化**，不是页面化
+
+> 本节回答一个更具体的问题：应用管理里点开某个应用，要能进它**自己的**管理后台
+> （功能控制 / 用户管理 / 数据管理 / 数据审核）。是「各应用前端做好、平台只导航」，
+> 还是「把页面写好、安装时导入进管理后台」？
+>
+> 结论：**两者都要，但「导入」的粒度必须是整个应用包，不是单个 `.vue` 页面。**
+> 平台其实已经实现了包导入（`src/app/admin/services/app-import.service.js`
+> + `src/framework/security/app-import/verify.js`），缺的只是「控制台」这个概念。
+
+### 8.1 为什么不能「安装时导入 .vue 页面」
+
+| 障碍 | 说明 |
+|---|---|
+| **SFC 不能运行期编译** | `.vue` 必须先编译成 render 函数。带 runtime compiler 进产物 ≈ +30KB，且 `scoped` 的 `data-v-*` 无法在运行期注入 |
+| **Vue 双实例** | 远程 chunk 里 `import { ref } from 'vue'` 会解析到第二份 Vue，跨实例的 ref 不触发渲染 —— 这是微前端最经典的坑 |
+| **升级不原子** | 页面在平台仓里 ⇒ 应用每次改页面都要重发平台，正好违背「框架锁死」 |
+| **样式无隔离** | `scoped` 是构建期加属性；运行期装载的组件与平台共用全局 token，主题包会互相污染 |
+
+反证：平台自己的 `virtual:theme` 是**构建期** `import.meta.glob`
+（`packages/theme-core/src/vue/registry/view-registry.ts:114-133`，键形
+`./<包>/<设备>/<页面>/index.vue`），不是运行期装载 —— 这正是它能安全工作的原因。
+
+### 8.2 一条判据（比「页面多少」可靠）
+
+> **这个页面的改动，是否要和该应用的数据库 / 接口在同一个发版里完成？**
+
+- 是 ⇒ **应用控制台**，进应用包，跟应用一起发版；
+- 否（跨应用通用，改了谁都要跟着改）⇒ **平台**，写进 `scaffold/src/views/`。
+
+按这条判据切，边界是清楚的：
+
+| 进平台（锁死，永不随应用改） | 进应用包（各应用自己发版） |
+|---|---|
+| 登录 / 会话 / 主题壳 / 导航 | 该应用的功能开关 |
+| 用户、角色、部门、岗位、菜单 | 该应用的业务数据管理 |
+| 权限码注册与授权 | 该应用的业务数据审核 / 审批流 |
+| 操作日志、登录日志、防火墙、通知中心 | 该应用特有的报表与配置 |
+| **应用管理（本页）** | —— |
+
+「用户管理」容易混淆：**平台级的用户/角色/授权是平台页**；某个应用内部的「会员/客户/成员」
+属于该应用的业务数据，进应用包。两者权限码命名空间也不同（`admin:user:*` vs `crm:user:*`）。
+
+### 8.3 包清单扩一个 `console` 段
+
+`manifest.json` 现在是 `appId/name/builtin/version/apiSystems/dependsOn`（`app-manifest.js:85-95`），
+导入包还可以带 `web`（`app-import/verify.js:71-92` 已校验并归一）。再加一段：
+
+```json
+{
+  "appId": "crm",
+  "name": "客户管理",
+  "builtin": false,
+  "version": "1.4.0",
+  "apiSystems": ["Crm"],
+  "dependsOn": ["user"],
+  "web": { "enabled": true, "prefix": "/crm", "spa": true, "injectBase": true },
+  "console": {
+    "label": "CRM 控制台",
+    "entry": "/crm/",
+    "mode": "embed",
+    "sections": [
+      { "id": "features", "label": "功能控制", "icon": "switch",   "path": "/settings/features", "permission": "crm:feature:read" },
+      { "id": "users",    "label": "用户管理", "icon": "users",    "path": "/members",           "permission": "crm:user:read" },
+      { "id": "data",     "label": "数据管理", "icon": "database", "path": "/data",              "permission": "crm:data:read" },
+      { "id": "audit",    "label": "数据审核", "icon": "check",    "path": "/audit",             "permission": "crm:audit:read" }
+    ]
+  }
+}
+```
+
+契约只有三条：
+
+1. `sections[].path` 必须**能通过 URL 直达**（`entry + path`，刷新不 404）。
+   平台只负责拼 URL 与权限过滤，**从不 import 应用代码** —— 这是「框架锁死」的技术前提。
+2. `sections[].permission` 用平台已注册的权限码（各应用 `createPermissionRegistry('<appId>', …)`），
+   平台按 `auth.hasPermission` 过滤导航项；不认识的码一律当"没权限"，不报错。
+3. 应用控制台要容忍「没有平台顶栏」的形态（`mode=redirect` 时整页就是它自己）。
+
+> `console` **只描述入口，不参与挂载**：`listWebMounts()`（`web-apps.js:65-85`）只读
+> `enabled/prefix/dir/spa/injectBase`，加这一段不改变任何挂载行为，零风险。
+
+### 8.4 平台侧只需加三样
+
+| 位置 | 改动 |
+|---|---|
+| `src/framework/config/app-manifest.js:85-95` | `normalizeManifest` 透传 `console`（当前是字段白名单，不认识的会被丢掉） |
+| `src/app/admin/services/app-overview.service.js:150-200` | `assembleApp` 输出 `console` + `reachable`（与 `state.status` 联动） |
+| `scaffold/src/views/system/Apps.vue` | 卡片加「进入控制台」，配一个容器页 |
+
+容器页 `<AppConsoleHost>` 走**一条静态路由**：`/system/app/:appId/console/:section?`。
+内部按 `console.mode` 分流：`embed` → 同源 iframe；`redirect` → `location.assign(entry + path)`。
+**路由表永不增加** —— 与 `router/index.ts:8-10`「不做动态 addRoute」完全一致。
+
+### 8.5 为什么 `embed` 优先于「新标签页跳走」
+
+- 用户不会觉得"离开后台了"；
+- 同源 ⇒ 不需要 postMessage 跨域，`bind-session`（§2.2 B2）后 cookie 直接生效；
+- 深链可分享：`/system/app/crm/console/audit`；
+- 高度自适应只需一条协议：子页 `postMessage({ type: 'console:height', value })`。
+
+代价：iframe 内是第二个 SPA（双份 Vue / 双份样式），首屏多一次加载。
+这笔账换的是**应用可以独立发版**，正是「框架锁死」的前提，值得付。
+
+### 8.6 升级与卸载
+
+- **升级** = 替换 `webapps/<appId>/` + `api/<System>/` + `app/<appId>/` + `manifest.json`，重启；
+  `appVersion` 比对与 `pendingRestart` 已在 `app-lifecycle.js` 里，平台代码零改动；
+- `dependsOn` 已有 ⇒ 升级顺序可拓扑排序；
+- **卸载** 会清理 `webapps/<appId>`（`app-import.service.js:594-595`）；
+- 🔴 控制台入口**不进 `sys_menu`** —— 否则卸载后留孤儿菜单行（`app-registry.js:86-99`
+  的策略是「靠白名单过滤、不删库」），入口靠 `reachable` 与生命周期联动即可。
+
+---
+
+## 9. 落地实现：安装 / 卸载 / 升级 / 接口管理 / 控制台入口
+
+### 9.1 现状盘点 —— 一半已经做完了
+
+先把「已经有的」和「真的缺的」分开，避免重复造。
+
+| 能力 | 现状 | 位置 |
+|---|---|---|
+| 安装 / 升级 | ✅ 已有。整目录替换 + 全链回滚 + Ed25519 验签 + CAS 版本 | `app-import.service.js:353-546` |
+| 卸载（删源码） | ✅ 已有。rename 到临时目录，失败还原 | `app-import.service.js:561-639` |
+| 卸载（只改状态） | ✅ 已有。代码声明应用走这条，不删文件 | `app-lifecycle.service.js:259-279` |
+| 版本比较 | ✅ 已有。整数与 semver 可混比，预发布排正式版前 | `app-manifest.js:60-77, 168-193` |
+| 接口管理 | ✅ 已有。接口树 / 开关 / 二次验证 / IP 与角色白名单 | `api/admin/v1/apps.js:443-707` |
+| 待重启提示 | ✅ 已有。`pendingRestart` + `restartRequested` | `apps.js:234-239` |
+| **控制台入口** | ❌ **缺** | — |
+| **跨应用会话换签** | ❌ **缺** | — |
+| **包内系统名/前缀冲突校验** | ❌ **缺**（安全缺口） | — |
+
+结论：**这次要写的只有三样** —— `web.console` 配置段、换签端点、容器页。
+其余全是补安全校验，不是新功能。
+
+### 9.2 入口形态
+
+`web.console.mode` 三选一，默认 `embed`：
+
+| mode | 行为 | 适用 |
+|---|---|---|
+| `embed` | 同源 iframe 嵌入容器页 | 控制台产物随包分发、与应用同源 |
+| `redirect` | 换签后 `location.assign(url)` | 控制台是独立站点 / 另一端口 |
+| `none` | 不显示入口 | 无自带后台的应用 |
+
+配置写在**应用的 `config.js`**（不是 `manifest.json`）：
+
+```js
+web: {
+  enabled: true, prefix: '/crm', dir: 'crm', spa: true, injectBase: true,
+  console: {
+    enabled: true,
+    mode: 'embed',
+    prefix: '/crm-console',      // 必须独立于 web.prefix，理由见 9.5
+    dir: 'crm/console',          // webapps/ 下的子目录
+    label: '客户管理后台',
+    sections: [                  // 只用于前端导航与深链，不参与鉴权
+      { id: 'features', label: '功能开关', path: '/console/features' },
+      { id: 'audit', label: '数据审核', path: '/console/audit' }
+    ]
+  }
+}
+```
+
+🔴 **为什么不放进 `manifest.json`**：`normalizeManifest`（`app-manifest.js:85-95`）与
+`checkManifest`（`verify.js:90-98`）都是**字段白名单**，加字段要改两处并且要同步发版；
+而 `config.js` 由 `web-apps.js:65-85` 直接读取，**零改动即可生效**。
+代价是「控制台入口的存在性依赖 config.js 被加载」，而安装本来就要重启，不影响。
+
+### 9.3 会话：换签，不是共享
+
+这是整件事唯一真正的坑，先说结论：
+
+> **同源 iframe 里，`sid_admin` 对 CRM 的接口是无效的。**
+> `resolveRequestApp`（`app-registry.js:201`）按**路径前缀**判归属，`/api/crm/...` → `crm`；
+> `getSession` 于是只找 `sid_crm`，候选名是 `['sid_crm', 'sid']`
+> （`cookie.js:109-112`）——**回落项是裸 `sid`，不是 `sid_admin`**。
+> 所以不换签，iframe 一进去就是 401。
+
+正确做法：**容器页在渲染 iframe 之前，先让服务端给当前用户换一张 `sid_<appId>`。**
+
+```
+浏览器                      平台后端                      Redis / DB
+  │  POST /apps/crm/console/session
+  ├──────────────────────────>│
+  │                           │ ① 源会话有 admin:app:crm:manage ?
+  │                           │ ② checkAppAccess('crm', userId) ?
+  │                           │ ③ loadUserPermissions('crm', userId)
+  │                           │ ④ createSession({appId:'crm', ...})
+  │<──────────────────────────┤    Set-Cookie: sid_crm=...; HttpOnly
+  │  iframe src=/crm-console/ │
+  │  → 自动带 sid_crm         │
+```
+
+四条**不可让步**的不变量：
+1. **换签不扩权**。新会话的权限必须由 `loadUserPermissions(appId, userId)`
+   重新加载（`permission-loader.js:128-146` 只查 `app_id IN (appId,'GLOBAL')` 的角色）。
+   🔴 **禁止把源会话的 `permissions` 数组直接复制过去** —— 那等于用 admin 的权限开一张
+   CRM 的票，是整条链上唯一的越权口子。
+2. **准入先于发券**。`checkAppAccess(appId, userId)` 必须在 `createSession` **之前**
+   （`session-api.service.js:99-118` 就是这么做的），拒绝时不写任何 cookie。
+3. **只写 Cookie，不回 token**。响应体里不能有凭据字符串 —— 一旦有，前端就会
+   `localStorage.setItem`，XSS 直接拿到。`HttpOnly` 是这条链唯一的保护。
+4. **审计 + 限频 + 防 CSRF**。换签是「凭证 → 会话」转换端点，安全级别与 `bind-session`
+   相同：`isAllowedOrigin(request)` 来源校验（`session.js:78`）、独立 rateLimit 桶、
+   `logAuditEvent` 记录 `fromAppId / toAppId / userId / ip`。
+
+### 9.3.1 前置条件：应用的 `system.json` 必须写 `app_id`
+
+这条不满足，换签做对了也没用。
+
+`08-api.js:97` 只在 `config.app_id` 存在时才 `registerApiBinding(prefix, app_id)`，
+而 `resolveAppByPath`（`app-registry.js:150-164`）正是靠这张表把 `/api/<sys>` 映射到 appId。
+**只写 `owner_app_id` 的系统解析出来是 `null`**，于是 `sidCookieName(null)` 回落裸 `sid`
+（`cookie.js:91-98`），`sid_<appId>` 根本不会被读 —— iframe 里照样 401。
+
+所以每个要带控制台的应用，`src/api/<System>/system.json` 必须是：
+
+```json
+{ "name": "crm", "prefix": "/api/crm", "app_id": "crm", "owner_app_id": "crm" }
+```
+
+`app_id` = 会话归属（决定读哪张 sid），`owner_app_id` = 管理归属（生命周期/停用）。
+两个都写才既有隔离又能被应用管理页管到。这条也是 §9.5 第 3 个补丁的校验目标。
+
+### 9.4 权限：三道闸，各管一件事
+| 闸 | 管什么 | 判据 | 位置 |
+|---|---|---|---|
+| ① 入口可见 | 列表上有没有「进入控制台」按钮 | `canManageApp(actor, appId)` = `admin:app:<appId>:manage`（含 `admin:app:*` 通配与 deny 优先） | 复用 `app-overview.service.js:99-105` |
+| ② 换签准入 | 能不能拿到 `sid_<appId>` | ① + `checkAppAccess` + 应用有 `console.enabled` | 新端点 |
+| ③ 数据 | 进去之后能看什么 | 应用自己的 PBAC（`crm:*`） | 已有 |
+
+🔴 **三道闸不能用同一个码**。① 是「能不能进这个应用的后台」，③ 是「进去之后能改什么」。
+把 ① 也挂到 `crm:*` 上，会让「CRM 数据审核员」顺带获得整个后台的入口。
+
+🔴 **`reachable` 必须服务端算**，不能前端拿 `console.enabled` 自己判断 ——
+前端只能决定「按钮灰不灰」，不能决定「能不能发券」。
+
+### 9.5 安全：iframe 的六条 + 包信任边界的四个补丁
+
+**iframe 侧：**
+
+1. `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"`
+   —— 必须给 `allow-same-origin`，否则 iframe 变成 opaque origin，**cookie 不发**，
+   控制台直接 401。这条与「sandbox 是安全边界」是矛盾的，必须说清楚：
+   **这里的 sandbox 不是用来防应用的**（应用本来就通过 `config.js` 拿到代码执行权，
+   见 9.5 末尾），它防的是**误跳转父窗口**。
+2. `referrerpolicy="no-referrer"` —— 不把平台 URL（含 appId）泄给应用。
+3. 反框架策略**不要**在 `web-apps.js` 里逐响应加头。全局 helmet 已经设好
+   `frameAncestors = hasOrigins ? ["'self'", ...origins] : ["'none'"]`
+   （`security-options.js:79`，且 `frameguard:false` 就是为避免两套策略打架）。
+   🔴 按响应再写一个 `frame-ancestors 'self'` 会**覆盖**它、丢掉受信域白名单 ——
+   而 `/auth` 这个挂载点本身就是被其它域 iframe 嵌入的 SSO 登录页，一改就打断现有跨域登录。
+   控制台的同源嵌入在 `'self'` 之内，天然被放行。
+4. 高度协议只接受同源消息：`postMessage` 回调里校验 `event.origin === location.origin`
+   与 `event.source === iframe.contentWindow`，**双校验**（retroweb 的 `/mini-login` 同款）。
+5. `console.prefix` **必须与 `web.prefix` 不同**，且启动期做冲突检测：
+   `listWebMounts` 现在只按长度排序、`find` 取第一个命中（`web-apps.js:83-84, 143, 151`），
+   两个应用声明同一个 prefix 时**静默抢占**。改为「重复 prefix → 后者跳过 + `process.emitWarning`」。
+6. 控制台入口**不进 `sys_menu`**（卸载后留孤儿行，见 8.6）。
+
+**包信任边界（这是真正的安全缺口，与本功能无关但必须一起补）：**
+
+现有校验已经很完整（zip-slip / 压缩炸弹 / 文件归属 / 摘要 / Ed25519），
+缺口全在「声明与实际不符」这一类：
+
+1. 🔴 **`apiSystems` 不校验是否被内置系统占用**。`verify.js:150-153` 只查
+   「∈ manifest.apiSystems」，`buildGroups` 直接 `path.join(apiRoot, system)`
+   （`app-import.service.js:271-282`）。于是 `apiSystems:["Auth"]` 在 Windows 上
+   等同覆盖 `src/api/auth`。**必须加保留名单**（`admin / auth / guard / files / verify`
+   等平台系统名一律拒绝）。
+2. 🔴 **`web.prefix` 无冲突检测**。声明 `/admin` 就能抢平台前端挂载点。安装时校验
+   「不与任何已注册 `web.prefix` / `console.prefix` 重复」。
+3. 🔴 **包内 `system.json` 的 `app_id` / `prefix` 与 manifest 不校验**。
+   `08-api.js:78-81` 直接信任 `system.json` 自述，于是包可以声明
+   `app_id:'admin'` 让 `SESSION_APP_MISMATCH`（`guard.js:466-481`）失效，
+   或 `prefix:'/api/admin'` 把路由挂进别人命名空间（只有完全相同的 method+url 会被
+   `DUPLICATE_ROUTE` 拦下）。**安装时读包内每个 `api/<System>/system.json`，
+   要求 `app_id === manifest.appId` 且 `prefix` 落在自己的系统名下**。
+4. 🔴 **卸载不检查依赖者**。导入通道 `uninstallImportedApp` 没有
+   `assertCanDeactivate` 那套依赖检查（`app-lifecycle.service.js:138-143` 有）。
+   补一条：有 `dependsOn` 指向它的应用处于 enabled ⇒ 409。
+
+⚠️ 最后一句必须写在文档里，否则前面这些校验会被误当成安全保证：
+**导入通道的真实信任边界是「持有平台签名私钥 = 任意代码执行权」**
+（`config.js` 下次启动被 `await import()`，`init` / `rootPlugins` 照常注册，
+`10-apps.js:96-104, 165-174`）。文件白名单只防误操作，不防恶意发布者。
+
+### 9.6 落地清单
+
+**后端（5 处）**
+
+| # | 文件 | 改动 |
+|---|---|---|
+| 1 | `src/framework/ingress/http/web-apps.js` | `listWebMounts` 追加 `web.console` 挂载；重复 prefix 告警跳过；HTML 响应补 `frame-ancestors` |
+| 2 | `src/app/admin/services/app-overview.service.js` | `assembleApp` 增 `console` 字段：`{ available, mode, label, url, sections, reachable }`，`reachable = canManageApp && available` |
+| 3 | `src/api/admin/v1/apps.js` | 新增 `GET /apps/:appId/console`（读，`admin:app:read`）与 `POST /apps/:appId/console/session`（写，`canManageApp` + 换签） |
+| 4 | `src/framework/security/auth/session/session-api.service.js` | 新增 `grantAppSession({ appId, actor, request, reply })`：准入 → 重新加载权限 → `createSession` → 审计 |
+| 5 | `src/framework/security/app-import/verify.js` + `app-import.service.js` | 补 9.5 的四个校验（保留系统名 / prefix 冲突 / system.json 一致性 / 卸载依赖检查） |
+
+**前端（3 处）**
+
+| # | 文件 | 改动 |
+|---|---|---|
+| 1 | `scaffold/src/router/index.ts` | 加一条静态路由 `system/app/:appId/console/:section?` → `AppConsole.vue`，`meta: { permission: 'admin:app:read', stack: true }` |
+| 2 | `scaffold/src/views/system/AppConsole.vue` | 新建。先 `POST .../console/session`，成功后按 `mode` 渲染 iframe 或跳转；失败给明确文案 |
+| 3 | `scaffold/src/views/system/Apps.vue` | 卡片加「进入控制台」，按 `console.reachable` 显示 / 置灰 |
+
+**路由表只增加一条**，且不随应用数量增长 —— 这是 8.4 的承诺。
+
+### 9.7 明确不做
+
+- ❌ 不做运行期装载应用 `.vue`（8.1 四条硬障碍）。
+- ❌ 不做 `sys_menu` 动态注册控制台入口（孤儿行）。
+- ❌ 不做「共享会话」（`cookieScopedByApp` 保持 `true`）。
+- ❌ 不把源会话权限复制给新会话（换签不扩权）。
+- ❌ 不做跨域 iframe 的 `SameSite=None` 放宽 —— 需要时走 `mode: 'redirect'`。
+
+### 9.8 本次顺带修掉 / 记录的既有缺陷
+
+**已修：会话续期把分名 cookie 写成了裸 `sid`**
+
+`session.js` 登录时写 `sidCookieName(appId)`（L354），但两处**续期**写的是裸 `COOKIE_SID`：
+Redis 命中续期（原 L490）与 DB 恢复重建（原 L633）。
+
+后果：用户第一个已认证请求之后，浏览器同时持有 `sid_admin` 与 `sid`（path 都是 `/`）。
+而 `sidCookieCandidates` 的回落项正是裸 `sid` —— 这份会话对**所有**应用可见，
+`cookieScopedByApp` 的隔离当场失效。表现有两种：
+B 应用的请求命中裸 sid → 被判 `SESSION_APP_MISMATCH`（fail-closed，但用户莫名 401）；
+`requestAppId=null` 的共享系统（`/api/auth`、`/api/user`、`/api/files`）直接用裸 sid 认身份。
+
+两处都改成 `sidCookieName(session.appId)` / `sidCookieName(sessionData.appId)`。
+这条不修，多应用包化之后隔离就是纸面上的。
+
+**已记录（本次不改，但必须知道）**
+
+- `webapps/<appId>/` 的静态产物**零鉴权**：`registerWebApps` 没有任何会话判定，
+  页面壳谁都能直接打开。数据仍然靠 API 的 401 兜住，所以这是「壳公开、数据受控」的
+  常规 SPA 形态。若要求「未登录连壳都看不到」，得在 handler 里加会话判定 —— 但那样
+  `/auth` 的登录页也会被拦（它必须在未登录时可访问），需要按 mount 区分。
+- 业务 API（`/api/admin`、`/api/<sys>`）**零 CSRF 校验**，唯一防线是 `SameSite=Lax`
+  （`csrf.middleware.js` 只覆盖 `/api/oauth2.1`）。同源 iframe 不受影响；
+  一旦改成跨域（`SameSite=None`），这条防线立刻消失，必须给业务 API 补 double-submit。
+- `createSession` 首步 `checkDisable(userId, BAN_SERVICE_LOGIN)` 对已封禁账号会抛错，
+  换签端点未单独翻译该错误码，会以原样抛给上层错误处理（表现为 500 而非 403）。
+
+---
+
 ## 附：容易看错的字段语义
 
 - `app_id` vs `owner_app_id`（`src/api/guard-config.js:607-618`）：

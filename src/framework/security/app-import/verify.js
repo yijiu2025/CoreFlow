@@ -18,6 +18,25 @@ const APP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const SYSTEM_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
+ * 平台保留系统名（大小写不敏感）
+ *
+ * 导入包一律不得占用：`buildGroups` 把 `api/<System>/` 直接解到 `src/api/<System>`，
+ * 而 Windows 文件系统大小写不敏感 —— 包声明 `apiSystems:["Auth"]` 就能把平台真实的
+ * `src/api/auth` 整个换掉。这不是文件白名单能挡的，必须在校验阶段按名字拒绝。
+ */
+const RESERVED_SYSTEMS = Object.freeze([
+  'admin',
+  'auth',
+  'files',
+  'firewall',
+  'notice',
+  'oauth21',
+  'system',
+  'user',
+  'verify'
+]);
+
+/**
  * 归一化公钥入参：接受完整配置对象或 keyId → PEM 映射
  *
  * @param {object|undefined} publicKeys 入参
@@ -63,6 +82,11 @@ function checkManifest(raw) {
   if (dependsOn.includes(appId) && appId) errors.push('INVALID_BUNDLE:应用不能依赖自身');
   const apiSystems = Array.isArray(raw.apiSystems) ? raw.apiSystems.map(String) : [];
   if (apiSystems.some(name => !SYSTEM_RE.test(name))) errors.push('INVALID_BUNDLE:apiSystems 含非法系统标识');
+  /* 平台保留系统名：`Auth` 在 Windows 上等同 `auth`，不挡就能替换平台登录接口 */
+  const reserved = apiSystems.filter(name => RESERVED_SYSTEMS.includes(String(name).toLowerCase()));
+  if (reserved.length > 0) {
+    errors.push(`INVALID_BUNDLE:apiSystems 含平台保留系统名: ${reserved.join(', ')}`);
+  }
   if (apiSystems.length === 0) warnings.push('该包没有声明任何 apiSystems');
   if (typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > 64) {
     errors.push('INVALID_BUNDLE:manifest.name 必须是 1~64 字符的字符串');
@@ -154,6 +178,64 @@ function checkFiles(manifest, entries) {
     /* app/models/migrations/web 的相对路径剥掉 appId；api 保留 system/ 前缀以便分组 */
     const relative = entry.kind === 'api' ? entry.path : segments.slice(1).join('/');
     files[entry.kind].push(relative);
+  }
+  /*
+   * 包内 api/<System>/system.json 是"自述"：loader（registry/08-api.js）直接信任它的
+   * name / prefix / app_id。不校验就等于让包自己决定**会话归属**和**命名空间**：
+   * 写 app_id:'admin' 会让 SESSION_APP_MISMATCH 校验对它失效；写 prefix:'/api/admin'
+   * 则把路由挂进 admin 命名空间（只有 method+url 完全相同时才会被路由去重拦住，
+   * url 不同就静默共存，且用它自己那份更松的 guard 配置）。
+   * 因此这里把自述钉死在包自己的身份上：app_id 必须等于包 appId，
+   * prefix 的命名空间段必须等于目录名 <System>。
+   */
+  for (const entry of entries) {
+    if (entry.kind !== 'api' || !entry.path.endsWith('/system.json')) continue;
+    const system = entry.path.split('/')[0];
+    let parsed;
+    try {
+      parsed = JSON.parse(entry.buffer.toString('utf8'));
+    } catch {
+      errors.push(`INVALID_BUNDLE:api/${system}/system.json 不是合法 JSON`);
+      continue;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      errors.push(`INVALID_BUNDLE:api/${system}/system.json 必须是对象`);
+      continue;
+    }
+    if (parsed.app_id !== undefined && String(parsed.app_id) !== appId) {
+      errors.push(
+        `INVALID_BUNDLE:api/${system}/system.json 的 app_id (${parsed.app_id}) 与包的应用标识 ${appId} 不一致`
+      );
+    }
+    const prefix = typeof parsed.prefix === 'string' ? parsed.prefix.trim() : '';
+    if (prefix) {
+      const namespace = prefix.split('/')[2] || '';
+      if (!prefix.startsWith('/api/')) {
+        errors.push(`INVALID_BUNDLE:api/${system}/system.json 的 prefix (${prefix}) 必须以 /api/ 开头`);
+      } else {
+        /*
+         * 命名空间段必须**以目录名开头**，而不是逐字相等。
+         *
+         * 为什么要留余量：应用可能需要版本化前缀（`/api/crm-v2`）或二级命名
+         * （`/api/crm.admin`），逐字相等会把这类合法写法一并拒掉。
+         *
+         * 为什么留余量仍然安全：这一条要挡的是「目录名 crm、prefix 却写 /api/admin」
+         * 这种把路由挂进别人命名空间的写法。只要要求「以 crm 开头且紧跟分隔符」，
+         * `admin` 就永远过不了（`admin` 不以 `crm` 开头），而 `crm-v2` 能过。
+         * 空命名空间（`/api/`、`/api`）落进 `!ownNamespace` 一并拒绝。
+         */
+        const lowerNs = namespace.toLowerCase();
+        const lowerSystem = String(system).toLowerCase();
+        const ownNamespace =
+          lowerNs === lowerSystem ||
+          lowerNs.startsWith(`${lowerSystem}-`) ||
+          lowerNs.startsWith(`${lowerSystem}.`) ||
+          lowerNs.startsWith(`${lowerSystem}_`);
+        if (!ownNamespace) {
+          errors.push(`INVALID_BUNDLE:api/${system}/system.json 的 prefix (${prefix}) 不属于该系统`);
+        }
+      }
+    }
   }
   if (!files.app.some(file => file === 'config.js')) warnings.push('包内没有 app/<appId>/config.js');
   if (!files.migrations.length) warnings.push('包内没有 migrations/<appId>/ 迁移文件');
@@ -266,6 +348,7 @@ function reportError(report) {
 export {
   APP_ID_RE,
   SYSTEM_RE,
+  RESERVED_SYSTEMS,
   DEFAULT_ZIP_LIMITS,
   resolvePublicKeys,
   checkManifest,

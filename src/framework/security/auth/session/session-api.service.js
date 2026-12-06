@@ -14,6 +14,9 @@ import { getModel } from '../../../persistence/db/index.js';
 import { getStore } from '../../../persistence/redis/index.js';
 import { userRefreshStore } from './session-store.js';
 import { checkAppAccess } from '../permission/app-access.js';
+// 审计直连权威源文件（不走 ./index.js 门面）：门面已 re-export 本文件，
+// 反向 import 会成环；audit-logger 只依赖 persistence/support/request-context，无回边。
+import { logAuditEvent } from '../audit/audit-logger.js';
 import { log } from '../../../support/log/index.js';
 import {
   signCookie,
@@ -179,6 +182,121 @@ async function bindSessionToCookie(sessionToken, request, reply) {
     // rememberMe 信号：true=已写凭证 cookie 可免切；false=临时登录，点它应直接跳登录页
     rememberMe: !!sessionData.rememberMe
   };
+}
+
+/**
+ * 给当前已登录用户在目标应用上开一份会话（跨应用换签）
+ *
+ * 用途：应用控制台以同源 iframe 嵌入平台时，iframe 内的应用请求走
+ * `/api/<system>/...`，平台按路径前缀解析出 appId，只认 `sid_<appId>`；
+ * 没有这张 cookie 就是 401。本函数把「已认证的源会话」换成「目标应用的会话」。
+ *
+ * 🔴 换签不扩权：权限由 createSession 内部按目标 appId 重新加载
+ *    （session.js 的 getPermissions(userId, resolvePermissionAppId(appId))，
+ *    只查 app_id IN (appId,'GLOBAL') 的角色）。**严禁把源会话的 permissions/roles
+ *    复制进新会话** —— 那等于用 admin 的权限开一张别的应用的票，是整条链上唯一的越权口子。
+ *
+ * 🔴 准入先于发券：checkAppAccess 必须在 createSession 之前，拒绝时不写任何 cookie
+ *    （与 bindSessionToCookie 同口径）。
+ *
+ * 🔴 只写 Cookie，不回凭据。返回值里不含 sessionId 之外的任何令牌，
+ *    尤其不能把 refreshToken 返回给调用方 —— 一旦返回，前端就会存 localStorage。
+ *
+ * @param {object} params 参数
+ * @param {string} params.appId 目标应用标识
+ * @param {object} params.actor 源会话的操作者（`request.state.user`）
+ * @param {object} params.request Fastify request
+ * @param {object} params.reply Fastify reply
+ * @returns {Promise<{ok:true, appId:string, sessionId:string|null}
+ *   | {ok:false, statusCode:number, body:object}>} 结果
+ */
+async function grantAppSession({ appId, actor, request, reply }) {
+  // 1. 入参校验
+  const targetAppId = String(appId || '').trim();
+  if (!targetAppId) {
+    return { ok: false, statusCode: 400, body: { code: 400, message: '缺少应用标识', data: null } };
+  }
+
+  const userId = Number(actor?.userId);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return { ok: false, statusCode: 401, body: { code: 401, message: '会话无效', data: null } };
+  }
+
+  // 目标 appId 会被拼进 cookie 名（`sid_<appId>`）。sidCookieName 内部虽已清洗非法字符，
+  // 但清洗后可能与请求的 appId 不一致（写了一张永远读不到的 cookie），故此处先拒。
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(targetAppId)) {
+    return { ok: false, statusCode: 400, body: { code: 400, message: '应用标识非法', data: null } };
+  }
+
+  // 2. 同应用短路：源会话本身就是目标应用的会话，直接复用。
+  //    不能走 createSession —— 它会执行 kickByDeviceType(userId, appId, deviceType)，
+  //    把同 appId 同 deviceType 的既有会话全部顶掉（新会话此刻还没入库，被顶的正是
+  //    用户当前这一个），用户表现为"点一下就被踢下线"。
+  if (String(actor?.appId || '') === targetAppId) {
+    return { ok: true, appId: targetAppId, sessionId: actor?.sessionId ?? null };
+  }
+
+  // 3. 准入闸门：开会话之前判定，拒绝时不写任何 cookie（策略见 src/app/<app>/config.js 的 `access`）
+  const access = await checkAppAccess(targetAppId, userId);
+  if (!access.allowed) {
+    log.warn(`🚫 [Session] 换签准入被拒: appId=${targetAppId}, userId=${userId}, reason=${access.reason}`);
+    return {
+      ok: false,
+      statusCode: 403,
+      body: { code: 403, message: access.message, data: { reason: 'APP_ACCESS_DENIED', appId: targetAppId } }
+    };
+  }
+
+  // 4. 开会话：roles/permissions 由 createSession 按目标 appId 重新加载，此处不传不复制。
+  let sess;
+  try {
+    sess = await createSession({
+      userId,
+      uid: actor?.uid,
+      username: actor?.username,
+      email: actor?.email,
+      avatar: actor?.avatar,
+      status: actor?.status,
+      appId: targetAppId,
+      ip: request?.ip,
+      deviceId: actor?.deviceId,
+      deviceType: actor?.deviceType,
+      userAgent: request?.headers?.['user-agent'] || '',
+      /* 控制台换签不写免切凭证 cookie：这是一次性授权，不是"记住我" */
+      rememberMe: false,
+      reply
+    });
+  } catch (err) {
+    // 并发会话超限：翻译成 409（否则冒成 500，前端无从引导用户下线旧设备）
+    if (err?.code === 'MAX_SESSIONS_EXCEEDED') {
+      return {
+        ok: false,
+        statusCode: 409,
+        body: {
+          code: 409,
+          message: '该应用的并发会话已达上限，请先下线其它设备',
+          data: { sessions: err.sessions || [] }
+        }
+      };
+    }
+    throw err;
+  }
+
+  // 5. 审计：失败不影响换签结果（审计是附属能力，不该让已签发的会话变成 500）
+  try {
+    await logAuditEvent({
+      type: 'APP_CONSOLE_SESSION_GRANTED',
+      userId,
+      ip: request?.ip || null,
+      userAgent: request?.headers?.['user-agent'] || '',
+      appId: targetAppId,
+      details: { fromAppId: actor?.appId || null, toAppId: targetAppId }
+    });
+  } catch (err) {
+    log.warn(`[Session] 换签审计写入失败: appId=${targetAppId}, userId=${userId}, err=${err?.message}`);
+  }
+
+  return { ok: true, appId: targetAppId, sessionId: sess?.sessionId ?? null };
 }
 
 /**
@@ -370,6 +488,7 @@ async function removeSavedAccount(request, reply, accountKey) {
 export {
   bindTokenToCookie,
   bindSessionToCookie,
+  grantAppSession,
   clearAuthCookies,
   updateRememberMeCookies,
   switchAccount,

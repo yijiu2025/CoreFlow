@@ -132,6 +132,25 @@ const routes: RouteRecordRaw[] = [
       },
       {
         /*
+         * 应用自带的管理控制台（容器页）
+         *
+         * 🔴 这是**一条**静态路由，不随应用数量增长 —— 应用的控制台产物挂在自己的
+         *    `web.console.prefix` 上，这里只负责换签 + 嵌 iframe / 跳转。
+         *    也不做动态 addRoute（见文件头 L8-10 的约定）。
+         *
+         * `:section?` 是可选参数（vue-router 4 支持，同 `monitor/firewall/settings/:section?`）：
+         * 有值时拼到控制台入口后面做深链，控制台内部是前端路由，所以走路径不走查询串。
+         *
+         * 权限码与列表页相同：能看应用就能尝试进它的控制台；真正的准入在换签端点
+         * （`POST .../console/session`）按管理码再判一次，前端只是展示层。
+         */
+        path: 'system/app/:appId/console/:section?',
+        name: 'system-app-console',
+        component: () => import('@/views/system/AppConsole.vue'),
+        meta: { title: '应用控制台', permission: 'admin:app:read', stack: true }
+      },
+      {
+        /*
          * 通知配置：渠道 / 模板 / 事件订阅 / 发送记录。
          *
          * 权限码用 `notice:config:read`（通知中心自己的命名空间），而不是 admin:* ——

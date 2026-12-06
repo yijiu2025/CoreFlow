@@ -16,6 +16,24 @@
  *      深链刷新（/admin/a/b）也不会把 ./assets 指到 /admin/a/assets。
  *
  * ════════════════════════════════════════════════════════════════════
+ * 应用控制台（`web.console`）
+ * ════════════════════════════════════════════════════════════════════
+ * 应用可在 `config.js` 里额外声明
+ * `web.console = { enabled, prefix, dir, mode, label, sections }`，平台据此把
+ * **同一份产物的第二个挂载点**挂到 `console.prefix`，供"应用管理页"同源 iframe
+ * 嵌入（mode=embed）或直接跳转（mode=redirect）。
+ *
+ * 🔴 控制台必须是**独立 prefix**，不能复用主挂载点：
+ *    HTML 返回时注入的 `<base href>` 要指到 console 子目录，相对资源
+ *    （`./assets/…`）才会解析到 `<consolePrefix>/assets/…`；若与主挂载点同前缀，
+ *    相对路径会解析到主应用的根，两个前端就搅在一起了。因此 `console.prefix`
+ *    缺失时**直接跳过**（不给 `/${appId}-console` 之类默认值，避免与已有挂载点
+ *    静默撞车）—— 配错就是"没挂"，启动期一眼可见。
+ *
+ * 🔴 两个应用声明同一个 prefix 是**越权挂载面**（导入包写 `web.prefix: '/admin'`
+ *    就能抢平台前端），`listWebMounts` 会告警并丢弃后来者，不静默抢占。
+ *
+ * ════════════════════════════════════════════════════════════════════
  * 为什么不复用 @fastify/static
  * ════════════════════════════════════════════════════════════════════
  * @fastify/static 已经以 root=public/ prefix=/ 注册（上传文件直出），它占着
@@ -60,7 +78,14 @@ const MIME = Object.freeze({
 /**
  * 从应用配置里收集"启用前端挂载"的路由表
  *
- * @returns {Array<{appId:string, prefix:string, dir:string, spa:boolean, injectBase:boolean}>}
+ * 一个应用最多产出**两个**挂载点：
+ *   ① 主挂载点（`web.prefix`）—— 应用自身前端；
+ *   ② 控制台挂载点（`web.console.prefix`，需 `web.console.enabled === true`）——
+ *      同一份产物（或其 console 子目录）的第二个入口，供平台同源 iframe 嵌入。
+ *
+ * 返回前按 prefix 去重：同前缀只保留排序后的第一个，其余告警丢弃（理由见下方注释）。
+ *
+ * @returns {Array<{appId:string, prefix:string, dir:string, spa:boolean, injectBase:boolean, console?:boolean}>}
  */
 function listWebMounts() {
   const mounts = [];
@@ -79,9 +104,48 @@ function listWebMounts() {
       spa: web.spa !== false,
       injectBase: web.injectBase !== false
     });
+
+    /* 控制台：同一份产物的第二个挂载点（为什么必须独立 prefix 见文件头注释） */
+    const consoleCfg = web.console;
+    if (consoleCfg && consoleCfg.enabled === true) {
+      const consolePrefix = normalizePrefix(consoleCfg.prefix);
+      /* 前缀为空 ⇒ 没配好，不挂；与主挂载点相同 ⇒ 相对资源会解析错，同样跳过 */
+      if (consolePrefix && consolePrefix !== prefix) {
+        mounts.push({
+          appId,
+          prefix: consolePrefix,
+          dir: String(consoleCfg.dir || `${dir}/console`),
+          spa: true,
+          injectBase: true,
+          console: true
+        });
+      }
+    }
   }
   /* 长前缀优先：/admin 和 /admin/x 同时存在时先匹配更具体的 */
-  return mounts.sort((a, b) => b.prefix.length - a.prefix.length);
+  mounts.sort((a, b) => b.prefix.length - a.prefix.length);
+
+  /*
+   * 前缀去重（越权挂载面的封堵点）。
+   *
+   * `registerWebApps` 用 `mounts.find(m => m.prefix === prefix)` 取第一个命中，两个应用
+   * 声明同一个 prefix 时后者会被**静默吃掉** —— 导入包只要写 `web.prefix: '/admin'`
+   * 就能抢走平台前端。这里显式告警并丢弃后来者，保留排序后的第一个（最长前缀优先）。
+   */
+  const ownerByPrefix = new Map();
+  const unique = [];
+  for (const mount of mounts) {
+    const owner = ownerByPrefix.get(mount.prefix);
+    if (owner) {
+      process.emitWarning(
+        `[WebApps] 挂载前缀冲突，已忽略后者: prefix=${mount.prefix}, appId=${mount.appId}, 已被 appId=${owner} 占用`
+      );
+      continue;
+    }
+    ownerByPrefix.set(mount.prefix, mount.appId);
+    unique.push(mount);
+  }
+  return unique;
 }
 
 /** 前缀归一：去尾斜杠、保证以 / 开头；空串视为无效 */
@@ -164,6 +228,16 @@ function registerWebApps(app) {
           /* HTML 每次都读：需要注入 <base>；产物更新也不需要清缓存 */
           const html = fs.readFileSync(target, 'utf8');
           const body = mount.injectBase ? injectBase(html, prefix) : html;
+          /*
+           * 🔴 这里**不要**补 `X-Frame-Options` / `Content-Security-Policy: frame-ancestors`。
+           *
+           * 反框架策略已由全局 helmet 统一设置（`security-options.js:79`：
+           * `frameAncestors = hasOrigins ? ["'self'", ...origins] : ["'none'"]`，
+           * 且 `frameguard:false` 正是为了避免两套策略打架）。
+           * 按响应再写一个 `frame-ancestors 'self'` 会**覆盖**它、丢掉受信域白名单 ——
+           * 而 `/auth` 这个挂载点本身就是被其它域 iframe 嵌入的 SSO 登录页，
+           * 一改就打断现有跨域登录。控制台的同源嵌入在 `'self'` 之内，天然被放行。
+           */
           return reply.type('text/html; charset=utf-8').send(body);
         }
         const mime = MIME[path.extname(target).toLowerCase()] || 'application/octet-stream';
@@ -183,6 +257,7 @@ function registerWebApps(app) {
         if (fs.existsSync(index)) {
           const html = fs.readFileSync(index, 'utf8');
           const body = mount.injectBase ? injectBase(html, prefix) : html;
+          /* 同 1. 分支：反框架策略交给全局 helmet，不在此覆盖 */
           return reply.type('text/html; charset=utf-8').send(body);
         }
       } catch {

@@ -9,6 +9,8 @@
  * POST   /admin/v1/apps/:appId/uninstall      —— 卸载（必须输入 confirmAppId）
  * PATCH  /admin/v1/apps/:appId                —— 改 name / description 覆盖
  * POST   /admin/v1/apps/restart               —— 落重启请求标记（不自动重启进程）
+ * GET    /admin/v1/apps/:appId/console       —— 该应用的控制台入口（available / mode / url / sections）
+ * POST   /admin/v1/apps/:appId/console/session —— 进入控制台（换签开 sid_<appId> 会话，供同源 iframe 用）
  * GET    /admin/v1/apps/:appId/apis          —— 该应用的接口树（系统 / 模块 / 接口）
  * POST   /admin/v1/apps/:appId/apis/toggle   —— 切换某个节点的启用状态
  * PATCH  /admin/v1/apps/:appId/apis          —— 改节点字段（描述 / 白名单 / 是否要求登录）
@@ -68,6 +70,7 @@ import { isSuperAdmin } from '../../../app/guard/services/authority.js';
 import { withFail } from '../../../app/admin/utils/respond.js';
 import { validateImport, applyImport, uninstallImportedApp } from '../../../app/admin/services/app-import.service.js';
 import { getPublicKeyConfig, listPublicKeys } from '../../../framework/security/app-import/public-keys.js';
+import { grantAppSession } from '../../../framework/security/auth/index.js';
 
 /**
  * 断言操作者能管理该应用
@@ -311,6 +314,66 @@ async function registerAppRoutes(fastify) {
       const app = await getAppDetail(appId, request.state.user);
       if (!app) return reply.code(404).send({ code: 404, message: '应用不存在', data: null });
       return reply.result.success('获取成功', app);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppConsole',
+    alias: '应用控制台入口',
+    method: 'GET',
+    url: '/apps/:appId/console',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.READ,
+    schema: { params: appIdParams },
+    handler: withFail(async (request, reply) => {
+      const detail = await getAppDetail(request.params.appId, request.state.user);
+      if (!detail) return reply.code(404).send({ code: 404, message: '应用不存在', data: null });
+      return reply.result.success('获取成功', {
+        appId: detail.appId,
+        name: detail.name,
+        console: detail.console
+      });
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppConsoleSession',
+    alias: '进入应用控制台（换签）',
+    method: 'POST',
+    url: '/apps/:appId/console/session',
+    requireLogin: true,
+    /*
+     * 权限不用 requirePermission 声明：放行判据是「能管这个应用」（admin:app:<appId>:manage，
+     * 含 admin:app:* 通配与显式 deny 优先），它由 canManageApp 在 handler 里判，
+     * 因为 requirePermission 只支持静态码。
+     */
+    config: { rateLimit: { max: 20, timeWindow: '1 minute', groupId: 'app-console-session' } },
+    schema: { params: appIdParams },
+    handler: withFail(async (request, reply) => {
+      const appId = request.params.appId;
+      const detail = await getAppDetail(appId, request.state.user);
+      if (!detail) return reply.code(404).send({ code: 404, message: '应用不存在', data: null });
+      if (!detail.console?.reachable) {
+        return reply.code(403).send({
+          code: 403,
+          message: '没有该应用控制台的访问权限',
+          data: { reason: 'CONSOLE_DENIED', appId }
+        });
+      }
+      const granted = await grantAppSession({
+        appId,
+        actor: request.state.user,
+        request,
+        reply
+      });
+      if (!granted.ok) {
+        return reply.code(granted.statusCode).send(granted.body);
+      }
+      return reply.result.success('已进入控制台', {
+        appId,
+        mode: detail.console.mode,
+        url: detail.console.url
+      });
     })
   });
 

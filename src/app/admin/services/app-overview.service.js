@@ -14,12 +14,15 @@
  * @author yijiu2025
  * @since 2026-11-21
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { ADMIN_PERMISSIONS } from '../permission/index.js';
 import {
   getEffectiveAppConfig,
   listAppConfigs,
   resolvePermissionAppId
 } from '../../../framework/config/app-registry.js';
+import { WEBAPPS_ROOT } from '../../../framework/config/paths.js';
 import { listAppManifests } from '../../../framework/config/app-manifest.js';
 import { getAppState, listAppStates } from '../../../framework/config/app-lifecycle.js';
 import { actionMetaRegistry } from '../../../framework/security/pbac/index.js';
@@ -146,6 +149,60 @@ function buildActions(appId, actor, state, builtin) {
 }
 
 /**
+ * 控制台入口（服务端算，前端只负责显示/置灰）
+ *
+ * reachable 是唯一的放行判据：它同时要求「应用真的带控制台产物」与
+ * 「当前操作者有该应用的管理码」。前端不得自行用 available 判断能否进入 ——
+ * 前端只能决定按钮灰不灰，不能决定能不能发券。
+ *
+ * @param {string} appId 应用标识
+ * @param {object|undefined} web 应用配置的 `web` 段
+ * @param {object} state 生命周期状态
+ * @param {object} actor 操作者
+ * @returns {{available:boolean, mode:string, label:string, prefix:string, url:string, sections:object[], reachable:boolean}} 控制台入口
+ */
+function buildConsoleEntry(appId, web, state, actor) {
+  const cfg = web && typeof web.console === 'object' && web.console ? web.console : null;
+  /*
+   * 三道「真的能用吗」缺一不可：
+   *   ① 应用声明了 console.enabled；
+   *   ② 应用没被卸载；
+   *   ③ webapps/ 下**真的存在**入口文件。
+   *
+   * ③ 是必须的：`web.console.enabled=true` 只说明「包声称带控制台」，
+   * 产物可能没随包解出来（老版本包 / 解包失败 / 目录名写错）。少了这一条，
+   * 前端会渲染一个按钮，点进去是 404 —— 用户无从判断是没权限还是没部署。
+   */
+  const dir = String(cfg?.dir || `${web?.dir || appId}/console`);
+  const declared = Boolean(cfg && cfg.enabled === true && state?.status !== 'uninstalled');
+  const entryFile = path.join(WEBAPPS_ROOT, dir, 'index.html');
+  const available = declared && fs.existsSync(entryFile);
+  const prefix = available && typeof cfg.prefix === 'string' ? cfg.prefix.trim() : '';
+  const sections =
+    available && Array.isArray(cfg.sections)
+      ? cfg.sections
+          .filter(item => item && typeof item.id === 'string' && item.id)
+          .map(item => ({
+            id: String(item.id),
+            label: typeof item.label === 'string' ? item.label : String(item.id),
+            path: typeof item.path === 'string' && item.path.startsWith('/') ? item.path : `/${item.id}`
+          }))
+      : [];
+  return {
+    available,
+    /* declared 但产物缺失：前端可据此给出「已声明未部署」的运维提示，而不是静默消失 */
+    declared,
+    mode: available ? (cfg.mode === 'redirect' ? 'redirect' : 'embed') : 'none',
+    label: available && typeof cfg.label === 'string' && cfg.label.trim() ? cfg.label.trim() : '',
+    prefix,
+    /* 尾斜杠不可省：iframe src 是 /prefix/ 时 <base href> 与相对资源才对齐 */
+    url: available && prefix ? `${prefix.replace(/\/+$/, '')}/` : '',
+    sections,
+    reachable: available && Boolean(prefix) && canManageApp(actor, appId)
+  };
+}
+
+/**
  * 装配单行的生命周期字段
  *
  * @param {object} params 参数
@@ -196,6 +253,8 @@ function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCoun
     overrides: state.overrides,
     hasManifest: Boolean(manifest),
     apiSystems: manifest?.apiSystems || [],
+    /* 控制台入口：优先用叠加覆盖后的 config（含 web 段），无 config 时退化为「无控制台」 */
+    console: buildConsoleEntry(appId, effective?.web || config?.web, state, actor),
     dependsOn: manifest?.dependsOn || [],
     actions: buildActions(appId, actor, state, builtin)
   };
@@ -316,6 +375,7 @@ async function getAppDetail(appId, actor) {
 export {
   ADMIN_APP_ID,
   buildActions,
+  buildConsoleEntry,
   canManageLifecycle,
   listAppsOverview,
   listAppCandidates,

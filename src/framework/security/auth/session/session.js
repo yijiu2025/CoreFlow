@@ -487,7 +487,17 @@ async function getSession(params) {
     await sessionStore.expire(sessionId, ttl);
     if (reply) {
       const newSidValue = signCookie(sessionId, accessCount + 1);
-      reply.setCookie(COOKIE_SID, newSidValue, {
+      /*
+       * 🔴 必须写 `sid_<appId>`，不能写裸 `sid`。
+       *
+       * 登录时写的是分名 cookie（本文件 L354 `sidCookieName(appId)`）；续期若写裸名，
+       * 浏览器会同时持有 `sid_admin` 与 `sid`（path 都是 `/`）。而 `sidCookieCandidates`
+       * 的回落项正是裸 `sid` —— 于是这份会话对**所有**应用可见，
+       * `session.cookieScopedByApp` 的隔离当场失效：B 应用请求要么命中裸 sid 被判
+       * `SESSION_APP_MISMATCH`（fail-closed，但用户莫名 401），要么共享系统
+       * （/api/auth、/api/user、/api/files）直接拿它认身份。
+       */
+      reply.setCookie(sidCookieName(session.appId), newSidValue, {
         ...COOKIE_OPTIONS.SID,
         maxAge: ttl
       });
@@ -630,7 +640,8 @@ async function getSession(params) {
   // 重新签名 cookie（带 app 隔离的 path）
   if (reply) {
     const newSidValue = signCookie(sessionId, 0);
-    reply.setCookie(COOKIE_SID, newSidValue, {
+    /* 同 L490 的理由：DB 恢复重建会话时也必须写分名 cookie，否则又落一份裸 `sid` 出来 */
+    reply.setCookie(sidCookieName(sessionData.appId), newSidValue, {
       ...COOKIE_OPTIONS.SID,
       maxAge: rebuildTtl
     });

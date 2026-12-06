@@ -272,6 +272,11 @@ async function doRestart(): Promise<void> {
 function goApis(app: AppOverview): void {
   void router.push({ name: 'system-app-apis', params: { appId: app.appId } });
 }
+
+/** 进入该应用自带的管理控制台（容器页，iframe 或跳转由服务端决定） */
+function goConsole(app: AppOverview): void {
+  void router.push({ name: 'system-app-console', params: { appId: app.appId } });
+}
 </script>
 
 <template>
@@ -417,9 +422,29 @@ function goApis(app: AppOverview): void {
                   <dd class="mono">{{ app.builtin ? '—' : app.defaultRole || '—' }}</dd>
                 </div>
               </dl>
-              <button class="appcard__apis" type="button" @click="goApis(app)">
-                <SlidersHorizontal :size="13" aria-hidden="true" /> {{ apisOf(app).total }} {{ t('接口') }}
-              </button>
+              <div class="appcard__links">
+                <button class="appcard__apis" type="button" @click="goApis(app)">
+                  <SlidersHorizontal :size="13" aria-hidden="true" /> {{ apisOf(app).total }} {{ t('接口') }}
+                </button>
+                <!--
+                  🔴 这里**不显示**而不是置灰，是本文件里唯一的例外。
+                  其它按钮（导入 / 生命周期动作）置灰是有意义的：功能在同一套系统里，
+                  灰掉等于"你有这个按钮，但现在不能用，去申请"。
+                  控制台是**另一个系统的入口**：置灰一个不可用的入口只会让人反复点、
+                  反复失败，还会以为是自己权限没配好。`reachable` 是服务端算好的
+                  唯一判据（available && 有该应用管理码），false 时这个入口对用户
+                  根本不该存在。
+                -->
+                <button
+                  v-if="app.console?.reachable"
+                  class="appcard__apis appcard__console"
+                  type="button"
+                  @click="goConsole(app)"
+                >
+                  <AppWindow :size="13" aria-hidden="true" />
+                  {{ app.console?.label || t('进入控制台') }}
+                </button>
+              </div>
             </article>
           </div>
         </section>
@@ -715,6 +740,14 @@ function goApis(app: AppOverview): void {
   font-size: 10px;
 }
 
+/* 卡片底部入口行：接口开关 + 控制台（控制台可缺，缺了这行只剩一个链接） */
+.appcard__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
 .appcard__apis {
   display: flex;
   align-items: center;
@@ -731,6 +764,11 @@ function goApis(app: AppOverview): void {
 
 .appcard__apis:hover {
   text-decoration: underline;
+}
+
+/* 控制台入口：与接口开关同形，只多一个「通往另一个系统」的视觉区分（不换色，保持同级） */
+.appcard__console {
+  font-weight: 600;
 }
 
 /* 禁用态：文字降一档，状态胶囊自身颜色不受继承影响；不做整体 opacity */
