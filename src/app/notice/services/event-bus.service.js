@@ -14,10 +14,18 @@
  *    早先这里写的是 `findForEvent(code, 'email')`，于是只配站内信的事件被判成
  *    "没有模板"直接 return —— 连站内信也不发，而且不报错（2026-12-06 修）。
  *
+ * 🔴 三层职责边界（管理员最容易误解的地方）：
+ *    ① 事件定义（`notice_event_defs`）——后台可新建任意 `aaa.bbb`；
+ *    ② 路由表（`notice_event_subscriptions`）——后台可配渠道/语言/模板/自动执行/优先级；
+ *    ③ **触发源**——必须有人在事件真的发生时喊一声 `emit('aaa.bbb', payload)`。
+ *    ①② 全在后台，③ 只能在代码里或由外部系统调用通用触发端点。
+ *    所以本文件用「一个精确订阅（内置码，要整理 payload）+ 一个通配订阅（其余全部）」
+ *    的分工：管理员以后新增事件码 **不需要再改本文件**，只要业务侧 emit 一次。
+ *
  * @author yijiu2025
  * @since 2026-11-25
  */
-import { on } from '../../../framework/support/events/index.js';
+import { on, onAny } from '../../../framework/support/events/index.js';
 import noticeCenterDao from '../dao/notice-center.dao.js';
 
 /** 自动事件的投递口径：事件编码 → 处理函数 */
@@ -81,11 +89,81 @@ const NOTICE_AUTO_HANDLERS = {
   }
 };
 
+/**
+ * 已有精确订阅的事件码：通配订阅必须跳过，否则同一个事件会被发两遍
+ *
+ * 加新内置事件时：要么在这里登记 + 写一个专用 handler（需要整理 payload 时），
+ * 要么什么都不做，让它走通配订阅（payload 里给 `userId` / `userIds` / `uid` 即可）。
+ */
+const PRECISE_EVENT_CODES = new Set(['user.created', 'user.app_authorized', 'user.deactivated']);
+
+/**
+ * 从任意 payload 推导收件人
+ *
+ * 通配订阅的 payload 契约（写进后台事件定义的「变量说明」里给业务方看）：
+ * - `userId`  单个数字用户 id（推荐）
+ * - `userIds` 数字用户 id 数组（批量）
+ * - `uid`     OAuth 的 sub/uid，通知域内反查数字 id（业务方手上只有 uid 时用）
+ *
+ * 三个都给时优先用显式的数字 id，`uid` 只在完全没有数字 id 时才查库
+ * —— 反查是多余的一次 DB 往返。
+ *
+ * @param {object} payload 事件数据
+ * @returns {Promise<number[]>} 去重后的收件人 id（空数组 = 没有收件人）
+ */
+async function resolveAutoRecipients(payload) {
+  const direct = [...(Array.isArray(payload.userIds) ? payload.userIds : []), payload.userId]
+    .map(Number)
+    .filter(id => Number.isInteger(id) && id > 0);
+  if (direct.length > 0) return [...new Set(direct)];
+
+  if (payload.uid) {
+    const resolved = Number(await noticeCenterDao.findUserIdByUid(payload.uid));
+    if (Number.isInteger(resolved) && resolved > 0) return [resolved];
+  }
+  return [];
+}
+
+/**
+ * 通配投递：**任意**在后台配了「启用 + 自动执行 + 渠道非空」路由的事件码，一律自动发
+ *
+ * 这是「后台新建事件码不用改代码」的落点：管理员在通知设置里新建 `aaa.bbb`、
+ * 配好渠道与模板后，业务侧只要 `emit('aaa.bbb', { userId })`，本函数就会接住。
+ * 通知域此后**不需要任何改动**。
+ *
+ * 三条自我约束，与精确订阅保持一致：
+ * 1. 没有可自动投递的路由就静默不发（预检在任何 DB 操作之前，避免白建批次与 skipped 日志）；
+ * 2. 推导不出收件人就静默不发 —— 宁可漏发也不要把通知群发给"所有人"；
+ * 3. 异常由事件总线统一吞掉，绝不影响业务主流程。
+ *
+ * @param {object} payload 事件数据
+ * @param {string} code 事件编码（通配订阅的第二个入参）
+ * @returns {Promise<void>}
+ */
+async function handleAnyAutoEvent(payload, code) {
+  const eventCode = String(code || '');
+  if (!eventCode) return;
+  // 内置码有专用 handler（要整理 payload / 校验必填字段），这里跳过避免重复投递
+  if (PRECISE_EVENT_CODES.has(eventCode)) return;
+
+  const data = payload && typeof payload === 'object' ? payload : {};
+  if (!(await noticeCenterDao.hasDeliverableRoute(eventCode))) return;
+
+  const userIds = await resolveAutoRecipients(data);
+  if (userIds.length === 0) return;
+
+  const { send } = await import('./delivery.service.js');
+  // payload 原样透传给模板变量；事件定义里没声明的键不会报错，只是用不上
+  await send({ eventCode, userIds, payload: data, source: 'auto' });
+}
+
 /** 注册订阅（Set 去重，重复调用安全） */
 function registerNoticeEventHandlers() {
   on('user.created', NOTICE_AUTO_HANDLERS.userCreated);
   on('user.app_authorized', NOTICE_AUTO_HANDLERS.userAppAuthorized);
   on('user.deactivated', NOTICE_AUTO_HANDLERS.userDeactivated);
+  // 兜底：后台新建的任何事件码都走这里，不需要再改本文件
+  onAny(handleAnyAutoEvent);
 }
 
-export { registerNoticeEventHandlers, NOTICE_AUTO_HANDLERS };
+export { registerNoticeEventHandlers, NOTICE_AUTO_HANDLERS, handleAnyAutoEvent };
