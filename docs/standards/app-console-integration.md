@@ -692,9 +692,198 @@ firewall 的 `config.js` 就是最小样本：**只有 `web.console`，没有 `w
 | **只带** `sid_firewall` GET `/api/admin/v1/apps` | **401**（没造出万能凭据） |
 | `resolveAppByPath('/firewall-console/')` | **`null`**（实证闸门必须显式传 appId） |
 
-⚠️ 控制台目录缺失时返回 **404**（`callNotFound`），不是 403 —— 磁盘上没有 index.html 就
-没有可服务的东西。副作用是可从状态码区分「没部署」与「没登录」，可接受；
-前端要靠 `reason` 区分，不要靠状态码猜。
+⚠️ 控制台目录缺失时返回 **404**，不是 403 —— 磁盘上没有 index.html 就没有可服务的东西。
+副作用是可从状态码区分「没部署」与「没登录」，可接受；前端要靠 `reason` 区分，不要靠状态码猜。
+
+🔴 但这个 404 **必须由 `web-apps.js` 自己发**（`missingHtml()`），不能 `reply.callNotFound()`。
+后者会把请求交回平台的 notFound 处理器，最终发出**平台 SPA** —— 控制台 iframe 里显示的
+就是平台自己的 404 页，连「返回工作台」按钮都是平台的，用户完全无法判断「控制台没部署」。
+见 §9.10.3。
+
+---
+
+## 9.10 控制台重做：减层契约 / 应用自带操作 / 二级导航 / 三处修正
+
+### 9.10.1 套娃的三层，以及"谁画什么"的契约
+
+用户截图里的"套娃"不是一个 iframe 嵌套 bug，而是**平台从未规定控制台里谁画什么**，
+于是应用把自己整个后台又画了一遍（内层侧栏菜单与外层完全一致：工作台 / 用户管理 /
+系统管理 / 日志与审计 / 个人设置）。实测三层：
+
+| 层 | 位置 | 处置 |
+|---|---|---|
+| ① 外壳顶栏 | `meta.title='应用控制台'` + `stack:true` 的返回键（`theme/.../admin/index.vue:127`、`:150`） | **保留**，唯一权威 |
+| ② 容器页头部 | `AppConsole.vue` 原 `header`：「← 返回 ｜ 标题 ｜ 重试」 | **删除** |
+| ③ 应用自带后台壳 | iframe 内的 logo / 侧栏 / 顶栏 / 用户菜单 | **契约禁止 + 运行时兜底** |
+
+第 ② 层删掉之后，容器页只剩**一条**控制条：应用名 + 二级导航 + 刷新。这三样都是外壳
+没有的东西（外壳标题是静态的「应用控制台」，不带应用名）。
+
+**契约表（新增应用评审时按这张表看）**：
+
+| 元素 | 平台份内 | 应用份内 |
+|---|---|---|
+| 页面骨架（侧栏 / 顶栏 / 面包屑 / 返回） | ✅ 全部由平台给 | ❌ 禁止自绘 |
+| 一级 + 二级导航 | ✅ 平台读 `sections` 渲染 | ❌ 只声明，不自绘 |
+| 品牌三件套（logo / 产品名 / 版权页脚） | ✅ 平台给 | ❌ 禁止出现 |
+| 用户菜单 / 退出登录 / 主题切换 | ✅ 平台给 | ❌ 禁止出现 |
+| 业务页面内容、业务级子导航（页内 tab） | ❌ 只给 iframe 容器 | ✅ 负责 |
+| 主题 token | ✅ 提供 CSS 变量 | ✅ 只消费，不覆盖平台级选择器 |
+
+**运行时兜底**（契约之外的一层保险）：应用在 `window.top !== window.self` 时若仍有
+残留的全局导航，应自行隐藏。平台不强制、也无法强制（同源 iframe 里平台能操作 DOM，
+但那是把应用当子组件管，比套娃更糟）。
+
+### 9.10.2 应用自带操作：`web.console.actions`
+
+应用卡片上现在可以有**应用自己声明的**操作按钮：
+
+```js
+web: {
+  console: {
+    enabled: true,
+    prefix: '/firewall-console',
+    label: '防火墙控制台',
+    actions: [
+      {
+        id: 'rules',                      // 唯一标识，兼作前端 key；重复 id 只留第一个
+        label: '规则管理',
+        icon: 'shield',                   // 白名单图标名，不接受任意 SVG
+        to: '/rules',                     // 控制台内深链（**不含前缀**）
+        permission: 'admin:firewall:read', // 谁能看到；服务端过滤
+        placement: 'card'                 // card=卡片操作区 / overflow=收进「···」
+      }
+    ]
+  }
+}
+```
+
+五条铁律，每条都对应一种真实故障：
+
+1. **只允许「跳转」，不允许「直接执行」**。只有 `to`（控制台内深链）与 `url`（`http(s)` 外链）
+   两种去处；`javascript:` / 空去处 / 两者都没有的条目**直接丢弃**。允许"直接执行"意味着
+   卡片上出现一个写数据的按钮，而它绕过了应用页面里的二次确认、字段校验与审批链。
+2. **权限在服务端过滤，前端不做任何判断**。没权限的动作**不在数组里**（不是 `disabled: true`），
+   与 `reachable` 沿用同一条"**不显示，不置灰**"口径（`Apps.vue` 里那段"本文件里唯一的例外"）。
+3. **`permission` 是完整权限码**，含命名空间。防火墙的码住在 `admin` 域（`admin:firewall:read`），
+   写 `firewall:rule:read` 会**永远命中不了**，表现为"配了但按钮不出现"。
+4. **卡片位最多 2 个**，超出的按声明顺序降级为 `placement:'overflow'`（`MAX_CARD_ACTIONS`）。
+   卡片宽约 220px（桌面 `auto-fill: 220px`、手机 2 列），第 3 个按钮就挤成两行。
+5. **`icon` 走白名单**（`CONSOLE_ACTION_ICONS`，16 个具名图标）。名字不在表里 → 下发空串，
+   前端回落默认图标。允许任意 SVG 字符串等于给每个装控制台的应用开一个跨应用 XSS 口子。
+
+前端（`Apps.vue`）只做两件事：按 `placement` 分到「卡片操作区」与「⋯ 卡内展开」，
+以及把 `to` 拆成 `section` 路由参数。**「⋯」是卡内展开而不是浮层菜单** —— 浮层要靠绝对
+定位，而本页外层 `.panel` 是 `overflow: hidden`，浮层会被裁掉（弹窗裁切那个老坑）。
+
+### 9.10.3 二级导航：`sections` 从清单变成树
+
+`sections` 原来是扁平一层 `{id,label,path}`，等于"能进控制台"就"能看所有二级页"。现在：
+
+```js
+sections: [
+  { id: 'overview', label: '防护概览', path: '/overview', permission: 'admin:firewall:read' },
+  {
+    id: 'policy',
+    label: '防护策略',                     // 不写 path ⇒ 纯分组标题（不可点）
+    children: [
+      { id: 'rules', label: '规则管理', path: '/rules', permission: 'admin:firewall:read' },
+      { id: 'whitelist', label: '白名单', path: '/whitelist', permission: 'admin:firewall:write' }
+    ]
+  }
+]
+```
+
+服务端 `normalizeSections()` 的四条保留规则（顺序即优先级）：
+
+1. `permission` 为空，或操作者覆盖该码 ⇒ 节点自身可见；
+2. 自身不可见但**有子项可见** ⇒ 降级为纯分组标题（`path: ''`，不可点）—— 避免"分组没了、
+   子页面也就找不到了"；
+3. 自身不可见且子项全不可见 ⇒ 整组消失；
+4. **分组塌陷**：声明里有子项、过滤后一个不剩、自己又没写 `path` ⇒ 整组丢掉。
+   ⚠️ 这条容易漏：不特判的话，节点会退回"按 id 兜一个 `path`"的叶子分支，表现为
+   一个没有子项权限的账号看到「防护策略」这个**可点按钮**，点进去是应用里根本不存在的 `/policy`。
+
+`children` 最多两层（`MAX_SECTION_DEPTH = 2`），更深的层级静默截断。控制台本身嵌在平台
+页壳里，第三级只能在 220px 宽的侧栏里做缩进。
+
+**渲染与深链**：
+
+- 导航由**平台渲染**（`AppConsole.vue` 的 `navTree`），横向胶囊条，窄屏换行 + 横向滚动。
+- 分区走**路径**不走查询串：`/console/policy/rules`。
+- 路由因此从 `:section?` 改成 **`:section(.*)*`（可重复通配）** —— 单段参数装不下
+  `policy/rules`，会静默丢掉后半段，表现为"点了子项却停在父页"。
+  可重复参数在 `route.params.section` 上是**数组**，拼接由 `sectionPath` 负责。
+- 切分区**只改 iframe 的 src，不重新换签**：cookie 是应用级的，与分区无关；刷新同理，
+  再调一次换签端点只会白占一个并发会话名额（409 就是它）。
+
+### 9.10.4 三处修正
+
+**(a) `reachable` 用错了权限码**
+
+`buildConsoleEntry` 原来把 `canManageApp`（= `admin:app:<appId>:manage`）当入口判据。
+那是**改应用配置 / 启停**的权，不是"能不能看这个应用的控制台"。结果：能改配置的人才能进
+控制台，只想看防火墙日志的人进不去。
+
+现在改用**应用自己的准入策略**（`canEnterApp`），与换签闸门 `checkAppAccess` 同一份
+`config.js` 的 `access`、同一套匹配规则（`matchesAccessPolicy`：双向通配 + deny 优先 +
+`selfService`）。三级判据：
+
+1. 应用没声明 `access` ⇒ 不设限（与 `checkAppAccess` 的早退分支一致）。
+   这类应用任何已登录账号都能换签，所以按钮本来就该亮 —— **亮与不亮都必须反映真实可换签结果**，
+   而不是"看起来更安全"。
+2. 声明了 ⇒ 按 `anyPermission` / `anyRole` / `selfService` 判。
+3. 地板：至少要有本页自己的 `admin:app:read`。
+
+⚠️ **权限命名空间的坑（配 `access` 之前必读）**：`checkAppAccess` 读的是
+`getPermissions(userId, resolvePermissionAppId(appId))`，即**应用自己命名空间**下的权限集。
+防火墙的权限码住在 `admin` 域（`admin:firewall:*`，由 admin 域角色授予），而 firewall
+没有 `permission_app_id` ⇒ 给 firewall 写 `access.anyPermission: ['admin:firewall:read']`
+会**把所有人挡在外面**（firewall 命名空间下一条权限都没有）。
+给 `permission_app_id: 'admin'` 也不行：`namespaceOnlyAppIds()` 会把被引用的 `admin`
+当成"只作为命名空间存在"而**从应用清单里隐藏**。
+所以：**要给平台型应用加准入，得先把权限码迁到它自己的命名空间**。在迁完之前，
+防火墙控制台的准入靠「能进应用管理页」+ 「控制台内每个接口自己的权限码」两道，
+页面壳本身不额外设卡。这条是已知缺口，不要用"看起来很对"的 `access` 去补。
+
+**(b) 页壳闸门只判"有会话"，不判权限**
+
+`web-apps.js` 原来 `getSession()` 拿到会话就放行，隐含假设是"会话还在 = 还有权限"。
+但权限被收回（角色调整、准入策略变严）**不会立刻吊销已发出的会话** —— 页壳会继续开到
+会话 TTL 到期，最长 30 分钟。
+
+现在两个 HTML 分支（命中真实文件 / SPA 回退）统一走 `gateHtml()`：会话 + `checkAppAccess`
+（与换签同一口径），被拒时发 `deniedHtml(verdict.message)` —— 文案来自应用的
+`access.denyMessage`，让"没登录"与"登录了但没这个应用的准入"这两件事对用户可区分
+（前者要重新登录，后者要找管理员要权限）。
+
+未声明 `access` 的应用在 `checkAppAccess` 里是**早退放行**，不走 Redis / DB，所以这一步
+对绝大多数挂载点是零成本。判定失败按拒绝处理（`checkAppAccess` 内部已 fail-closed）。
+
+**(c) 平台 404 被塞进 iframe**
+
+挂载点匹配到、但没有文件也没有 SPA 入口时，原来 `reply.callNotFound()` 会把请求交回
+平台的 notFound 处理器，最终发出**平台 SPA** ⇒ 控制台 iframe 里显示的是平台的 404 组件
+（那个"返回工作台"按钮也是平台的），用户无从判断"控制台没部署"。
+
+现在由 `missingHtml(mount)` 自己发 404：控制台挂载点说"控制台未部署"并给出
+`webapps/<dir>/index.html` 的具体路径，主挂载点说"页面不存在"。
+
+### 9.10.5 本轮实测
+
+| 检查 | 结果 |
+|---|---|
+| `node --check` 三个后端文件 | 通过 |
+| `vue-tsc -b`（前端类型闸门） | 退出码 0，零输出 |
+| 一次性冒烟（35 条断言，纯函数 + `buildConsoleEntry`） | **35/35 通过** |
+| 无 cookie `GET /firewall-console/` | **403**，页面标题「无法访问」 |
+| 无 cookie `GET /firewall-console/probe.json` | **200**（不拦资源，设计如此） |
+| 对照 `GET /admin/` | **200**（主壳行为未变） |
+
+冒烟覆盖的边界（都是上文的真实故障点）：`access` 未声明/声明、通配命中、显式 deny 压过通配、
+地板码缺失、分组塌陷、超两层截断、分组无权但子项有权降级为标题、重复 id、`javascript:` 外链、
+非法 icon、卡片位降级、`reachable=false` 时不下发 sections/actions、已卸载 → `not-declared`、
+无挂载 → `no-mount`。
 
 ---
 

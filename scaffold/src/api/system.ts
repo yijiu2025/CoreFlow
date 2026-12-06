@@ -518,7 +518,45 @@ export interface AppActions {
   edit: boolean;
 }
 
-/** 应用控制台入口（服务端算好，前端只负责显示 / 置灰） */
+/**
+ * 控制台二级导航节点
+ *
+ * 由**服务端**按当前账号的权限过滤后下发，前端只负责画 —— 前端不做任何权限判断，
+ * 也不该拿到"看不见的节点"（节点名本身会泄露应用结构，例如「白名单」「规则管理」）。
+ */
+export interface AppConsoleSection {
+  id: string;
+  label: string;
+  /**
+   * 控制台内的站内绝对路径（`/rules`），**不含挂载前缀**。
+   * 空串 = 纯分组标题（不可点，只用来给 `children` 归类）。
+   */
+  path: string;
+  /** 子节点（服务端最多下发两层，更深的层级已被截断） */
+  children: AppConsoleSection[];
+}
+
+/**
+ * 应用卡片上的操作（`web.console.actions` 声明，服务端过滤后下发）
+ *
+ * 🔴 只有两种去处：`to`（控制台内深链，仍是不含前缀的相对路径）与 `url`（外链）。
+ *    平台**不支持**「直接执行」类动作 —— 卡片上直接调写接口会绕过应用页面里的
+ *    二次确认、字段校验与审批链。
+ */
+export interface AppConsoleAction {
+  id: string;
+  label: string;
+  /** 白名单图标名（`shield` / `list` / `scroll` …），空串表示用默认图标 */
+  icon: string;
+  /** 控制台内深链（`/rules`），不含挂载前缀；与 `url` 二选一 */
+  to: string;
+  /** 外链（`https://…`）；与 `to` 二选一 */
+  url: string;
+  /** `card` = 卡片操作区（最多 2 个，超出由服务端降级为 `overflow`）；`overflow` = 收进「···」 */
+  placement: 'card' | 'overflow';
+}
+
+/** 应用控制台入口（服务端算好，前端只负责显示） */
 export interface AppConsoleInfo {
   /** 应用真的带了控制台产物且未卸载 */
   available: boolean;
@@ -532,10 +570,13 @@ export interface AppConsoleInfo {
   prefix: string;
   /** 控制台入口 URL（带尾斜杠）；available=false 时为空串 */
   url: string;
-  /** 控制台内部分区（仅用于导航与深链，不参与鉴权） */
-  sections: Array<{ id: string; label: string; path: string }>;
+  /** 控制台内部分区（树；已按权限过滤；仅用于导航与深链，不参与鉴权） */
+  sections: AppConsoleSection[];
+  /** 应用卡片上的操作（已按权限过滤；`reachable=false` 时为空数组） */
+  actions: AppConsoleAction[];
   /**
-   * 🔴 唯一的放行判据 = available && 当前账号有该应用管理码（服务端已判好）
+   * 🔴 唯一的放行判据 = available && 挂载存在 && 当前账号通过了应用的准入策略
+   * （服务端已判好，与换签闸门 `checkAppAccess` 同一份 `access`）
    *
    * 前端不得用 `available` 自己判断能否进入：前端只能决定按钮灰不灰，
    * 不能决定能不能发券（换签端点在服务端会再判一次）。

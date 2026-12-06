@@ -27,12 +27,17 @@
  * @author yijiu2025
  * @since 2026-12-06
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { ArrowLeft, RefreshCw } from 'lucide-vue-next';
+import { RefreshCw } from 'lucide-vue-next';
 import { ApiError } from '@/api/http';
-import { fetchAppConsole, grantAppConsoleSession, type AppConsoleInfo } from '@/api/system';
+import {
+  fetchAppConsole,
+  grantAppConsoleSession,
+  type AppConsoleInfo,
+  type AppConsoleSection
+} from '@/api/system';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -77,21 +82,39 @@ const title = computed(() => info.value?.label || appName.value || t('应用控�
 const stageStyle = computed(() => (height.value > 0 ? { height: `${height.value}px` } : undefined));
 
 /**
+ * 路由里的分区路径
+ *
+ * 路由是 `system/app/:appId/console/:section(.*)*` —— **可重复通配**，所以
+ * `route.params.section` 是数组（`/console/policy/rules` → `['policy','rules']`），
+ * 也可能是 `undefined`（不带分区，进控制台首页）。这里统一拼成 `policy/rules`。
+ *
+ * 🔴 不要改回单段 `:section?`：应用声明的分区路径可能是两段（`sections[].children`），
+ *    单段参数会把 `policy/rules` 里的后半段直接丢掉，表现为"点了子项却停在父页"。
+ */
+const sectionPath = computed(() => {
+  const raw = route.params.section;
+  const parts = Array.isArray(raw) ? raw : raw ? [String(raw)] : [];
+  return parts
+    .map(part => String(part).replace(/^\/+|\/+$/g, ''))
+    .filter(Boolean)
+    .join('/');
+});
+
+/**
  * 拼分区深链
  *
  * 分区走**路径**而不是查询串：控制台内部是前端路由，`/console/orders` 这种形式
  * 才能被它自己的 router 命中（`?section=orders` 只会被当成当前页的查询参数）。
  *
  * @param base 入口基址（带尾斜杠）
+ * @param path 分区路径（默认取路由）
  * @returns 带分区的地址；没有分区时原样返回
  */
-function withSection(base: string): string {
+function withSection(base: string, path = sectionPath.value): string {
   if (!base) return '';
-  const section = String(route.params.section || '')
-    .trim()
-    .replace(/^\/+|\/+$/g, '');
-  if (!section) return base;
-  return base.replace(/\/$/, '') + '/' + section;
+  const clean = String(path).trim().replace(/^\/+|\/+$/g, '');
+  if (!clean) return base;
+  return base.replace(/\/$/, '') + '/' + clean;
 }
 
 /**
@@ -260,6 +283,7 @@ function onMessage(event: MessageEvent): void {
 /** iframe 首次加载完成：撤掉遮罩提示 */
 function onFrameLoad(): void {
   frameReady.value = true;
+  refreshing.value = false;
 }
 
 /**
@@ -276,19 +300,118 @@ function goBack(): void {
   void router.push({ name: 'system-app' });
 }
 
+/* ── 二级导航（平台渲染，应用不自绘侧栏） ───────────────────── */
+
+/**
+ * 导航节点
+ *
+ * `section` 是**去掉前导斜杠的分区路径**（`policy/rules`），空串表示这个节点只是
+ * 分组标题（不可点）。服务端已经把无权限的节点滤掉了，前端只负责画。
+ */
+interface NavNode {
+  id: string;
+  label: string;
+  section: string;
+  children: NavNode[];
+}
+
+/**
+ * 把服务端下发的树转成渲染用节点
+ *
+ * 只做一件事：把 `path`（`/policy/rules`）变成 `section`（`policy/rules`）。
+ *
+ * @param item 服务端节点
+ * @returns 渲染节点
+ */
+function toNavNode(item: AppConsoleSection): NavNode {
+  return {
+    id: item.id,
+    label: item.label,
+    section: String(item.path || '')
+      .replace(/^\/+|\/+$/g, ''),
+    children: (item.children || []).map(toNavNode)
+  };
+}
+
+const navTree = computed<NavNode[]>(() => (info.value?.sections || []).map(toNavNode));
+
+/** 第一个可点节点的分区（没有指定分区时用它高亮，避免"一条都不亮"） */
+function firstSection(nodes: NavNode[]): string {
+  for (const node of nodes) {
+    if (node.section) return node.section;
+    const child = firstSection(node.children);
+    if (child) return child;
+  }
+  return '';
+}
+
+/** 当前实际所在分区（路由没写时回落第一个可点节点） */
+const activeSection = computed(() => sectionPath.value || firstSection(navTree.value));
+
+/**
+ * 节点/分组是否处于激活态
+ *
+ * 用前缀匹配：`policy/rules` 激活时，它的父分组 `policy`（若也是页面）同样高亮。
+ *
+ * @param section 节点的分区路径
+ * @returns 是否激活
+ */
+function isActive(section: string): boolean {
+  if (!section) return false;
+  const current = activeSection.value;
+  return current === section || current.startsWith(`${section}/`);
+}
+
+/** 分组自身不可点时，只要有子项激活就高亮分组标题 */
+function groupActive(node: NavNode): boolean {
+  return !node.section && node.children.some(child => isActive(child.section) || groupActive(child));
+}
+
+/** 切到某个分区（只改路由，iframe 的 src 由 watch 重算，不重新换签） */
+function goNav(node: NavNode): void {
+  const section = node.section.split('/').filter(Boolean);
+  void router.push({ name: 'system-app-console', params: { appId: appId.value, section } });
+}
+
+/* ── 刷新（只重载 iframe，不重新换签） ──────────────────────── */
+
+const refreshing = ref(false);
+
+/**
+ * 重载 iframe
+ *
+ * 🔴 为什么重新换签不必要：cookie 是应用级的（`sid_<appId>`），刷新页面不会让它失效；
+ *    再调一次换签端点只会白白占用一个并发会话名额（后端有上限，409 就是它）。
+ * 🔴 同源直连 `contentWindow.location.reload()`；万一跨源（不该发生，控制台就是
+ *    同源 iframe）抛错，退化成清空 src 再设回去 —— 宁可慢一帧，也不要静默失败。
+ */
+function reloadFrame(): void {
+  const frame = frameRef.value;
+  if (!frame || !baseUrl.value) return;
+  refreshing.value = true;
+  frameReady.value = false;
+  height.value = 0;
+  try {
+    frame.contentWindow?.location.reload();
+  } catch {
+    const target = withSection(baseUrl.value);
+    src.value = '';
+    void nextTick(() => {
+      src.value = target;
+    });
+  }
+}
+
 /*
  * 同页切换分区（`/console/a` → `/console/b`）：只改 src，不重新换签 ——
  * cookie 是应用级的，与分区无关。高度归零让应用重新上报。
  */
-watch(
-  () => route.params.section,
-  () => {
-    if (phase.value !== 'ready') return;
-    frameReady.value = false;
-    height.value = 0;
-    src.value = withSection(baseUrl.value);
-  }
-);
+watch(sectionPath, () => {
+  if (phase.value !== 'ready') return;
+  frameReady.value = false;
+  height.value = 0;
+  src.value = withSection(baseUrl.value);
+});
 
 onMounted(() => {
   /*
@@ -306,18 +429,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="appconsole">
-    <header class="appconsole__head">
-      <button class="btn btn--ghost btn--sm" type="button" @click="goBack">
-        <ArrowLeft :size="14" aria-hidden="true" />
-        {{ t('返回') }}
-      </button>
-      <h1 class="appconsole__title">{{ title }}</h1>
-      <button v-if="phase === 'failed'" class="btn btn--ghost btn--sm" type="button" @click="boot">
-        <RefreshCw :size="14" aria-hidden="true" />
-        {{ t('重试') }}
-      </button>
-    </header>
-
     <p v-if="phase === 'loading'" class="appconsole__hint" role="status">{{ t('正在进入控制台…') }}</p>
 
     <div v-else-if="phase === 'blocked'" class="appconsole__state">
@@ -332,27 +443,80 @@ onBeforeUnmount(() => {
       <button class="btn btn--sm" type="button" @click="boot">{{ t('重试') }}</button>
     </div>
 
-    <div v-else class="appconsole__stage" :style="stageStyle">
-      <p v-if="!frameReady" class="appconsole__frame-hint">{{ t('正在加载控制台…') }}</p>
+    <template v-else>
       <!--
-        sandbox 里的 `allow-same-origin` 是**必须**的：去掉它 iframe 变成 opaque origin，
-        请求不会带上 `sid_<appId>` cookie，控制台一进去就 401。
+        控制条：**只有一条**。
 
-        🔴 这里的 sandbox 不是用来防应用本身（应用本来就通过 `config.js` 拿到了代码
-           执行权，跟宿主同一套构建产物），它防的是**误跳转父窗口** —— 应用里一个
-           没加 target 的 `<a href>` 或 `window.top.location = ...` 会把整个管理后台
-           顶掉，用户以为"后台崩了"。
+        原来这里是「← 返回 ｜ 标题 ｜ 重试」一整行 header，而外壳顶栏已经画了返回键
+        和 `ctx.title` —— 同一件事画两遍，iframe 里再画第三遍（应用自带顶栏）就是
+        用户说的"套娃"。这里只保留外壳没有的三样东西：
+          ① 应用自己的名字（外壳标题是静态的「应用控制台」）；
+          ② 二级导航（由平台渲染，应用不再自绘侧栏）；
+          ③ 刷新（只重载 iframe，不重新换签）。
       -->
-      <iframe
-        ref="frameRef"
-        :src="src"
-        class="appconsole__frame"
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
-        referrerpolicy="no-referrer"
-        :title="t('应用控制台')"
-        @load="onFrameLoad"
-      />
-    </div>
+      <div class="appconsole__bar">
+        <span class="appconsole__name" :title="title">{{ title }}</span>
+        <nav v-if="navTree.length" class="appconsole__nav" :aria-label="t('控制台导航')">
+          <template v-for="node in navTree" :key="node.id">
+            <button
+              v-if="node.section"
+              class="appconsole__navitem"
+              :class="{ 'is-active': isActive(node.section) }"
+              type="button"
+              :aria-current="isActive(node.section) ? 'page' : undefined"
+              @click="goNav(node)"
+            >
+              {{ node.label }}
+            </button>
+            <span v-else class="appconsole__navgroup" :class="{ 'is-active': groupActive(node) }">
+              {{ node.label }}
+            </span>
+            <button
+              v-for="child in node.children"
+              :key="child.id"
+              class="appconsole__navitem"
+              :class="{ 'is-active': isActive(child.section) }"
+              type="button"
+              :aria-current="isActive(child.section) ? 'page' : undefined"
+              @click="goNav(child)"
+            >
+              {{ child.label }}
+            </button>
+          </template>
+        </nav>
+        <button
+          class="appconsole__refresh"
+          type="button"
+          :aria-label="t('刷新')"
+          :title="t('刷新')"
+          @click="reloadFrame"
+        >
+          <RefreshCw :size="15" :class="{ 'is-spinning': refreshing }" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div class="appconsole__stage" :style="stageStyle">
+        <p v-if="!frameReady" class="appconsole__frame-hint">{{ t('正在加载控制台…') }}</p>
+        <!--
+          sandbox 里的 `allow-same-origin` 是**必须**的：去掉它 iframe 变成 opaque origin，
+          请求不会带上 `sid_<appId>` cookie，控制台一进去就 401。
+
+          🔴 这里的 sandbox 不是用来防应用本身（应用本来就通过 `config.js` 拿到了代码
+             执行权，跟宿主同一套构建产物），它防的是**误跳转父窗口** —— 应用里一个
+             没加 target 的 `<a href>` 或 `window.top.location = ...` 会把整个管理后台
+             顶掉，用户以为"后台崩了"。
+        -->
+        <iframe
+          ref="frameRef"
+          :src="src"
+          class="appconsole__frame"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+          referrerpolicy="no-referrer"
+          :title="t('应用控制台')"
+          @load="onFrameLoad"
+        />
+      </div>
+    </template>
   </div>
 </template>
 
@@ -364,23 +528,107 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-.appconsole__head {
+/*
+ * 控制条（唯一一条）
+ *
+ * 三个槽位：应用名（可截断，`flex: 0 1 auto`）/ 二级导航（占满剩余宽度，横向滚动）/
+ * 刷新（`flex: none`）。窄屏时导航换行到第二行（见文件末尾的媒体查询）。
+ */
+.appconsole__bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
+  min-height: 32px;
 }
 
-.appconsole__title {
-  flex: 1;
+.appconsole__name {
+  flex: 0 1 auto;
   min-width: 0;
-  margin: 0;
+  max-width: 220px;
   overflow: hidden;
   color: var(--mauth-text);
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.appconsole__nav {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.appconsole__nav::-webkit-scrollbar {
+  display: none;
+}
+
+/* 导航项：胶囊，不做下划线（下划线在窄胶囊里会和文字挤在一起） */
+.appconsole__navitem {
+  flex: none;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mauth-text-soft);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.appconsole__navitem:hover {
+  color: var(--mauth-text);
+  background: var(--mauth-surface-muted, rgba(0, 0, 0, 0.04));
+}
+
+.appconsole__navitem:focus-visible {
+  outline: 2px solid var(--mauth-primary);
+  outline-offset: 1px;
+}
+
+.appconsole__navitem.is-active {
+  color: var(--mauth-primary);
+  background: var(--mauth-primary-soft, rgba(0, 0, 0, 0.06));
+  font-weight: 600;
+}
+
+/* 不可点的分组标题：比导航项更淡，且不响应 hover（它不是按钮） */
+.appconsole__navgroup {
+  flex: none;
+  padding: 4px 6px 4px 10px;
+  color: var(--mauth-text-faint);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.appconsole__navgroup.is-active {
+  color: var(--mauth-text-soft);
+}
+
+.appconsole__refresh {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm, 6px);
+  background: transparent;
+  color: var(--mauth-text-soft);
+  cursor: pointer;
+}
+
+.appconsole__refresh:hover {
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary);
 }
 
 .appconsole__hint {
@@ -415,8 +663,9 @@ onBeforeUnmount(() => {
 /*
  * iframe 舞台
  *
- * 高度先按视口算：顶栏（`--topbar-h`）+ 本页头与页面留白。应用上报真实高度后
- * 由内联 `height` 接管（见 `stageStyle`），所以这里只是"上报之前的兜底"。
+ * 高度先按视口算：顶栏（`--topbar-h`）+ 本页控制条与页面留白（118px ≈ 控制条 32 +
+ * 间距 10 + 页面上下 padding）。应用上报真实高度后由内联 `height` 接管
+ * （见 `stageStyle`），所以这里只是"上报之前的兜底"。
  */
 .appconsole__stage {
   position: relative;
@@ -448,5 +697,32 @@ onBeforeUnmount(() => {
   color: var(--mauth-text-faint);
   font-size: 12.5px;
   pointer-events: none;
+}
+
+/*
+ * 窄屏：控制条拆两行
+ *
+ * 手机宽度下「应用名 + 一堆导航项 + 刷新」挤在一行，导航会被压成只剩两三个字。
+ * 让导航独占第二行并保持横向滚动，比把它压瘪好读。刷新留在第一行右侧。
+ */
+@media (max-width: 560px) {
+  .appconsole__bar {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  .appconsole__name {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .appconsole__nav {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .appconsole__refresh {
+    order: 2;
+  }
 }
 </style>

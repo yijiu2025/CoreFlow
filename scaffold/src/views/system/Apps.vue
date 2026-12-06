@@ -24,24 +24,35 @@ const { t: t } = useI18n();
  */
 import { computed, defineAsyncComponent, onMounted, ref, type Component } from 'vue';
 import {
+  Activity,
   AlertTriangle,
   AppWindow,
   Bell,
   BookOpen,
   Boxes,
+  ChartLine,
+  ChevronDown,
+  Database,
   FolderOpen,
+  Gauge,
   KeyRound,
   LayoutGrid,
+  List,
+  Lock,
   MoreHorizontal,
+  Plug,
   RefreshCw,
   RotateCw,
+  ScrollText,
+  Settings,
   Shield,
   SlidersHorizontal,
+  Terminal,
   UploadCloud,
   Users,
   X
 } from 'lucide-vue-next';
-import { listApps, type AppOverview } from '@/api/system';
+import { listApps, type AppConsoleAction, type AppOverview } from '@/api/system';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useRouter } from 'vue-router';
 import { useConfirmStore } from '@/stores/confirm';
@@ -298,6 +309,78 @@ function goApis(app: AppOverview): void {
 function goConsole(app: AppOverview): void {
   void router.push({ name: 'system-app-console', params: { appId: app.appId } });
 }
+
+/* ── 应用自带操作（`web.console.actions`） ────────────────────── */
+
+/**
+ * 图标白名单 → lucide 组件
+ *
+ * 🔴 后端只下发**名字**（`shield` / `list` …），不下发 SVG：把任意标记塞进平台页面
+ *    等于给每个装控制台的应用开一个跨应用 XSS 口子。名字不在表里时回落 `AppWindow`
+ *    —— 未知图标要降级，不能让整张卡渲染失败。
+ */
+const CONSOLE_ACTION_ICONS: Record<string, Component> = {
+  activity: Activity,
+  bell: Bell,
+  book: BookOpen,
+  chart: ChartLine,
+  database: Database,
+  gauge: Gauge,
+  key: KeyRound,
+  list: List,
+  lock: Lock,
+  plug: Plug,
+  scroll: ScrollText,
+  settings: Settings,
+  shield: Shield,
+  sliders: SlidersHorizontal,
+  terminal: Terminal,
+  users: Users
+};
+
+/** 动作图标（未知名字回落默认图标） */
+function actionIcon(action: AppConsoleAction): Component {
+  return CONSOLE_ACTION_ICONS[action.icon] || AppWindow;
+}
+
+/** 留在卡片操作区的动作（服务端已按权限过滤，且已把超出 2 个的降级为 overflow） */
+function cardActions(app: AppOverview): AppConsoleAction[] {
+  return (app.console?.actions || []).filter(action => action.placement === 'card');
+}
+
+/** 收进「···」的动作 */
+function overflowActions(app: AppOverview): AppConsoleAction[] {
+  return (app.console?.actions || []).filter(action => action.placement === 'overflow');
+}
+
+/** 当前展开了「···」的应用（同时只展开一个，避免一排卡片各自撑开） */
+const expandedActions = ref('');
+
+/** 切换某张卡片的「···」 */
+function toggleActions(appId: string): void {
+  expandedActions.value = expandedActions.value === appId ? '' : appId;
+}
+
+/**
+ * 执行应用声明的动作
+ *
+ * 🔴 只有两种去处，平台**不支持**「直接执行」类动作：卡片上直接调写接口会绕过
+ *    应用页面里的二次确认、字段校验与审批链。
+ * 🔴 `to` 是**控制台内相对路径**（`/rules`），这里拆成 `section` 路由参数交给控制台
+ *    容器页拼到入口基址后面；前缀由服务端挂载表决定，前端不自己拼。
+ */
+function runAction(app: AppOverview, action: AppConsoleAction): void {
+  expandedActions.value = '';
+  if (action.url) {
+    window.open(action.url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  const section = action.to
+    .replace(/^\/+|\/+$/g, '')
+    .split('/')
+    .filter(Boolean);
+  void router.push({ name: 'system-app-console', params: { appId: app.appId, section } });
+}
 </script>
 
 <template>
@@ -475,6 +558,59 @@ function goConsole(app: AppOverview): void {
                 >
                   <AppWindow :size="13" aria-hidden="true" />
                   {{ app.console?.label || t('进入控制台') }}
+                </button>
+              </div>
+
+              <!--
+                应用自带操作（`web.console.actions`）
+
+                🔴 这里**没有任何权限判断**：服务端已经按当前账号过滤过，没权限的动作
+                   根本不在数组里（不是 `disabled: true`）。前端只按 `placement` 分成
+                   「卡片上」与「···」两处 —— 与上面控制台入口同一条口径：**不显示，不置灰**。
+                🔴 卡片宽约 220px，主操作最多 2 个（服务端已按 `MAX_CARD_ACTIONS` 降级），
+                   手机 2 列更窄，所以文字只在桌面显示，移动端只留图标 + `title`。
+                🔴 「···」是**卡内展开**，不是浮层菜单：浮层要靠绝对定位，而本页外层
+                   `.panel` 是 `overflow: hidden`，浮层会被裁掉（弹窗裁切那个老坑）。
+              -->
+              <div v-if="cardActions(app).length || overflowActions(app).length" class="appcard__ops">
+                <button
+                  v-for="action in cardActions(app)"
+                  :key="action.id"
+                  class="appcard__op"
+                  type="button"
+                  :title="action.label"
+                  :aria-label="action.label"
+                  @click="runAction(app, action)"
+                >
+                  <component :is="actionIcon(action)" :size="14" aria-hidden="true" />
+                  <span v-if="device !== 'mobile'" class="appcard__op-text">{{ action.label }}</span>
+                </button>
+                <button
+                  v-if="overflowActions(app).length"
+                  class="appcard__op appcard__op--more"
+                  type="button"
+                  :aria-expanded="expandedActions === app.appId"
+                  :aria-label="t('更多操作')"
+                  @click="toggleActions(app.appId)"
+                >
+                  <ChevronDown
+                    :size="14"
+                    :class="{ 'is-flipped': expandedActions === app.appId }"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+
+              <div v-if="overflowActions(app).length && expandedActions === app.appId" class="appcard__menu">
+                <button
+                  v-for="action in overflowActions(app)"
+                  :key="action.id"
+                  class="appcard__menuitem"
+                  type="button"
+                  @click="runAction(app, action)"
+                >
+                  <component :is="actionIcon(action)" :size="13" aria-hidden="true" />
+                  <span>{{ action.label }}</span>
                 </button>
               </div>
             </article>
@@ -819,6 +955,100 @@ function goConsole(app: AppOverview): void {
 /* 控制台入口：与接口开关同形，只多一个「通往另一个系统」的视觉区分（不换色，保持同级） */
 .appcard__console {
   font-weight: 600;
+}
+
+/*
+ * 应用自带操作行
+ *
+ * 与上面的「接口 / 控制台」链接行刻意不同形：那两行是**平台**给的能力（看接口、
+ * 进控制台），这一行是**应用**自己声明的入口 —— 用带边框的小胶囊把它和平台链接
+ * 分开，用户能一眼看出"这个按钮是应用塞进来的"。
+ */
+.appcard__ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--mauth-border);
+}
+
+.appcard__op {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mauth-text-soft);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+
+.appcard__op:hover {
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary);
+  background: var(--mauth-primary-soft, transparent);
+}
+
+.appcard__op:focus-visible {
+  outline: 2px solid var(--mauth-primary);
+  outline-offset: 1px;
+}
+
+/* 文字可截断：应用声明的 label 是自由文本，长标签不能把卡片撑破 */
+.appcard__op-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 「···」永远贴在行尾，与左侧的主操作分开 */
+.appcard__op--more {
+  margin-left: auto;
+  padding: 3px 5px;
+}
+
+.appcard__op--more svg {
+  transition: transform 0.15s;
+}
+
+/* 展开时箭头翻转（class 挂在 svg 上，见模板的 `is-flipped`） */
+.is-flipped {
+  transform: rotate(180deg);
+}
+
+/* 卡内展开的溢出动作：不浮层（外层 .panel 是 overflow:hidden，浮层会被裁掉） */
+.appcard__menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.appcard__menuitem {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--mauth-radius-sm, 6px);
+  background: transparent;
+  color: var(--mauth-text-soft);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.appcard__menuitem:hover {
+  background: var(--mauth-primary-soft, var(--mauth-surface-muted, rgba(0, 0, 0, 0.04)));
+  color: var(--mauth-text);
 }
 
 /* 禁用态：文字降一档，状态胶囊自身颜色不受继承影响；不做整体 opacity */

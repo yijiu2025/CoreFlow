@@ -165,13 +165,18 @@ const routes: RouteRecordRaw[] = [
          *    `web.console.prefix` 上，这里只负责换签 + 嵌 iframe / 跳转。
          *    也不做动态 addRoute（见文件头 L8-10 的约定）。
          *
-         * `:section?` 是可选参数（vue-router 4 支持，同 `monitor/firewall/settings/:section?`）：
-         * 有值时拼到控制台入口后面做深链，控制台内部是前端路由，所以走路径不走查询串。
+         * 分区走**路径**不走查询串：控制台内部是前端路由，`/console/orders` 这种形式
+         * 才能被它自己的 router 命中（`?section=orders` 只会被当成当前页的查询参数）。
          *
          * 权限码与列表页相同：能看应用就能尝试进它的控制台；真正的准入在换签端点
-         * （`POST .../console/session`）按管理码再判一次，前端只是展示层。
+         * （`POST .../console/session`）按应用 `access` 再判一次，前端只是展示层。
+         *
+         * 🔴 `:section(.*)*` 是**可重复通配**，不是 `:section?`：控制台分区由应用声明
+         *    （`web.console.sections[].path`），可能是 `policy/rules` 这种两段路径，
+         *    单段参数装不下。可重复参数在 `route.params.section` 上给的是**数组**，
+         *    拼接由 `AppConsole.vue` 的 `sectionPath` 负责。零段（不带分区）同样命中。
          */
-        path: 'system/app/:appId/console/:section?',
+        path: 'system/app/:appId/console/:section(.*)*',
         name: 'system-app-console',
         component: () => import('@/views/system/AppConsole.vue'),
         meta: { title: '应用控制台', permission: 'admin:app:read', stack: true }

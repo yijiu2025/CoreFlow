@@ -60,7 +60,59 @@ const firewallConfig = {
       prefix: '/firewall-console',
       dir: 'firewall/console',
       label: '防火墙控制台',
-      sections: [{ id: 'overview', label: '防护概览', path: '/overview' }]
+
+      /**
+       * 二级导航（平台渲染，应用不自绘侧栏）
+       *
+       * 🔴 声明的是**树**，不是清单：`children` 最多两层（`MAX_SECTION_DEPTH`），
+       *    更深的层级会被截断。`path` 是控制台内的站内绝对路径，平台拼成
+       *    `<prefix><path>` 作为 iframe 地址。
+       * 🔴 `permission` 是**完整权限码**（含命名空间），不是应用内相对码 ——
+       *    防火墙沿用 admin 域，所以写 `admin:firewall:read`。服务端按操作者过滤：
+       *    没权限的节点（以及整棵只剩空壳的分组）不会出现在返回里。
+       * 🔴 父节点不写 `path` 时降级为**纯分组标题**（不可点），这是「有子项的分组」
+       *    与「自己也是页面的分组」的区别。
+       */
+      sections: [
+        { id: 'overview', label: '防护概览', path: '/overview', permission: 'admin:firewall:read' },
+        {
+          id: 'policy',
+          label: '防护策略',
+          children: [
+            { id: 'rules', label: '规则管理', path: '/rules', permission: 'admin:firewall:read' },
+            { id: 'whitelist', label: '白名单', path: '/whitelist', permission: 'admin:firewall:write' }
+          ]
+        },
+        { id: 'audit', label: '操作审计', path: '/audit', permission: 'admin:firewall:read' }
+      ],
+
+      /**
+       * 应用卡片上的操作（服务端按权限过滤后下发，前端只渲染）
+       *
+       * 🔴 只允许**跳转**（`to` 控制台内深链 / `url` 外链），不允许声明"直接执行"：
+       *    卡片上直接调写接口会绕过应用页面里的二次确认、字段校验与审批链。
+       * 🔴 `placement: 'card'` 是**期望**位置，实际最多 2 个留在卡片上，其余自动
+       *    降级为 `overflow`（卡片宽度约 220px，第 3 个按钮就挤成一团）。
+       * 🔴 `icon` 走白名单（平台映射到 lucide 具名图标），不接受任意 SVG 字符串。
+       */
+      actions: [
+        {
+          id: 'rules',
+          label: '规则管理',
+          icon: 'shield',
+          to: '/rules',
+          permission: 'admin:firewall:read',
+          placement: 'card'
+        },
+        {
+          id: 'audit',
+          label: '操作审计',
+          icon: 'scroll',
+          to: '/audit',
+          permission: 'admin:firewall:read',
+          placement: 'overflow'
+        }
+      ]
     }
   }
 };

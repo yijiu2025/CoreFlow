@@ -27,6 +27,7 @@ import { listAppManifests } from '../../../framework/config/app-manifest.js';
 import { getAppState, listAppStates } from '../../../framework/config/app-lifecycle.js';
 import { listWebMounts } from '../../../framework/ingress/http/web-apps.js';
 import { actionMetaRegistry } from '../../../framework/security/pbac/index.js';
+import { matchesAccessPolicy } from '../../../framework/security/auth/permission/app-access.js';
 import appOverviewDao from '../dao/app-overview.dao.js';
 import { coversPermissionCode, isCodeDenied, isUnrestrictedGranter } from '../services/access-scope.service.js';
 
@@ -109,6 +110,66 @@ function canManageApp(actor, appId) {
 }
 
 /**
+ * 操作者是否覆盖某个权限码（deny 优先，最高授权方放行）
+ *
+ * 与 `coversPermissionCode` 的差别只有一个：`coversPermissionCode` 只回答"allows 里
+ * 有没有"，不回答"这个人是不是本来就不受权限清单约束"。超管 / `admin:*` 持有者
+ * 即使没在提案里显式列出某个码，也应当覆盖它 —— 否则新增一个权限码就会出现
+ * "超管看不见这个按钮"的幽灵缺陷。判定顺序与 `canManageApp` 完全一致：
+ * **显式 deny → allows 命中 → 最高授权方**。
+ *
+ * @param {object} actor 操作者（`request.state.user`）
+ * @param {string} code 权限码（完整形态，含命名空间）
+ * @returns {boolean} 是否覆盖
+ */
+function actorCovers(actor, code) {
+  if (!actor) return true;
+  if (!code) return true;
+  if (isCodeDenied(actor.permissions, code)) return false;
+  return coversPermissionCode(actor.permissions, code) || isUnrestrictedGranter(actor);
+}
+
+/**
+ * 操作者能否进入某应用的**控制台**（准入判定）
+ *
+ * 🔴 这是「入口按钮亮不亮」的唯一真相，必须与换签闸门同一个口径 ——
+ *    换签走 `checkAppAccess(appId, userId)`，它读的是应用 `config.js` 的 `access`；
+ *    这里读的是同一份 `access`，用的是同一套匹配规则（`matchesAccessPolicy`，
+ *    双向通配 + deny 优先 + `selfService`）。两处各写一份的结果必然是
+ *    "按钮亮着点进去 403"或"有权限但按钮不亮"。
+ *
+ * 三级判据（顺序即语义）：
+ *   ① 应用**没声明** `access` ⇒ 准入不设限（与 `checkAppAccess` 的早退分支一致）。
+ *      这类应用任何已登录账号都能换签到，所以按钮本来就该亮 —— 亮与不亮都必须
+ *      反映真实可换签结果，而不是"看起来更安全"。
+ *   ② 声明了 ⇒ 按其 `anyPermission` / `anyRole` / `selfService` 判定。
+ *   ③ 兜底地板：至少要有本页自己的查看码（`admin:app:read`）。走到这里说明
+ *      操作者有办法站在应用管理页上，但仍然不该在"连页面都无权"时被判 reachable。
+ *
+ * ⚠️ 为什么不再用 `canManageApp`（`admin:app:<id>:manage`）：那是**改应用配置 /
+ *    启停**的权。用它当入口判据会把"能改配置的人"和"要看这个应用的人"绑成同一类，
+ *    表现为「只是要看防火墙日志的人进不去，而能无条件改配置的超管才进得去」。
+ *
+ * @param {object} actor 操作者（`request.state.user`）
+ * @param {object|null} access 应用 `config.js` 的 `access` 段（已归一或原始均可）
+ * @returns {boolean} 是否可进入
+ */
+function canEnterApp(actor, access) {
+  if (!actor) return true;
+  if (!actorCovers(actor, ADMIN_PERMISSIONS.APP.READ)) return false;
+  const policy = normalizeAccess(access);
+  if (!policy) return true;
+  const verdict = matchesAccessPolicy(policy, {
+    codes: Array.isArray(actor.permissions?.allows) ? actor.permissions.allows : [],
+    roles: Array.isArray(actor.roles) ? actor.roles : [],
+    denies: Array.isArray(actor.permissions?.denies) ? actor.permissions.denies : [],
+    /* 走到这里说明请求已通过认证 —— 与 checkAppAccess 的 authenticated:true 对齐 */
+    authenticated: true
+  });
+  return verdict.allowed === true;
+}
+
+/**
  * 操作者能否执行应用生命周期变更
  *
  * 与 canManageApp 分权：能编辑展示字段，不代表能停用整个应用。
@@ -150,7 +211,191 @@ function buildActions(appId, actor, state, builtin) {
 }
 
 /**
- * 控制台入口（服务端算，前端只负责显示/置灰）
+ * 控制台二级导航的最大层级
+ *
+ * 声明的是**树**（`sections[].children`），但只允许两层：控制台本身嵌在平台页壳
+ * 里，再往下画第三级就只能在 220px 宽的侧栏里做缩进，点起来比滚鼠标还慢。
+ * 更深的层级一律截断（静默丢弃），而不是渲染成一棵树 —— 声明错了要在评审时发现，
+ * 不能等到界面上出现一排缩进方块。
+ */
+const MAX_SECTION_DEPTH = 2;
+
+/** 卡片操作区最多保留几个主操作，其余自动降级到「···」 */
+const MAX_CARD_ACTIONS = 2;
+
+/**
+ * 允许的图标名（白名单）
+ *
+ * 🔴 只接受**名字**，不接受 SVG 字符串 / 任意 HTML：`config.js` 是应用代码，
+ *    但渲染发生在平台页面上，把任意标记塞进 DOM 等于给每个装着控制台的应用
+ *    开了一个跨应用 XSS 的口子。名字由平台映射到 `lucide-vue-next` 的具名图标，
+ *    不在表里的一律回落默认图标（不报错，也不渲染未知内容）。
+ */
+const CONSOLE_ACTION_ICONS = new Set([
+  'activity',
+  'bell',
+  'book',
+  'chart',
+  'database',
+  'gauge',
+  'key',
+  'list',
+  'lock',
+  'plug',
+  'scroll',
+  'settings',
+  'shield',
+  'sliders',
+  'terminal',
+  'users'
+]);
+
+/** 允许的动作落位；缺省按 `overflow`（宁可变矮，不要撑破卡片） */
+const CONSOLE_ACTION_PLACEMENTS = new Set(['card', 'overflow']);
+
+/**
+ * 归一单条导航节点
+ *
+ * @param {object} item 原始声明
+ * @param {string} id 已校验的标识
+ * @param {object[]} children 已过滤的子节点（有子项时 `path` 可省 ⇒ 纯分组标题）
+ * @returns {{id:string,label:string,path:string,children:object[]}} 节点
+ */
+function toSectionNode(item, id, children) {
+  const declaredPath = typeof item.path === 'string' ? item.path.trim() : '';
+  const path = declaredPath
+    ? declaredPath.startsWith('/')
+      ? declaredPath
+      : `/${declaredPath.replace(/^\.?\//, '')}`
+    : /* 自己是页面且没写 path：按 id 兜一个；有子项则不兜（纯分组不可点） */
+      children.length === 0
+      ? `/${id}`
+      : '';
+  return {
+    id,
+    label: typeof item.label === 'string' && item.label.trim() ? item.label.trim() : id,
+    path,
+    children
+  };
+}
+
+/**
+ * 归一控制台导航树（**服务端按操作者过滤**）
+ *
+ * 🔴 权限过滤必须在服务端做完：前端拿到的就是"这个人能看的导航"。让前端按
+ *    `permission` 自己过滤等于把权限清单下发给浏览器 —— 一改前端就能看见全部节点名，
+ *    而节点名本身就会泄露应用结构（"白名单"、"规则管理"）。
+ *
+ * 保留规则（顺序即优先级）：
+ *   ① `permission` 为空，或操作者覆盖该码 ⇒ 节点自身可见；
+ *   ② 自身不可见但**有子项可见** ⇒ 降级为纯分组标题（`path: ''`，不可点），
+ *      避免"分组没了、子页面也就找不到了"；
+ *   ③ 自身不可见且子项全不可见 ⇒ 整组消失；
+ *   ④ 既没有 `path` 也没有子项 ⇒ 不是导航项，丢弃（防止手写配置造出空壳按钮）。
+ *
+ * @param {Array} list 原始声明
+ * @param {object} actor 操作者
+ * @param {number} [depth=1] 当前层级（1 起）
+ * @returns {object[]} 过滤后的导航树
+ */
+function normalizeSections(list, actor, depth = 1) {
+  if (!Array.isArray(list) || depth > MAX_SECTION_DEPTH) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    const permission = typeof item.permission === 'string' ? item.permission.trim() : '';
+    const allowed = !permission || actorCovers(actor, permission);
+    const children = normalizeSections(item.children, actor, depth + 1);
+    if (!allowed && children.length === 0) continue;
+    if (!allowed) {
+      /* 自己无权、子项有权：只留分组标题，不挂 path —— 点不进去也就无从越权 */
+      seen.add(id);
+      out.push({
+        id,
+        label: typeof item.label === 'string' && item.label.trim() ? item.label.trim() : id,
+        path: '',
+        children
+      });
+      continue;
+    }
+    /*
+     * 分组塌陷：声明里**有**子项，但过滤后一个都不剩，自己又没写 `path`。
+     *
+     * 🔴 这种情况必须整组丢掉，不能让它退化成「可按 id 兜一个 path」的叶子 ——
+     *    否则一个没有子项权限的账号会看到「防护策略」这个可点按钮，点进去是应用里
+     *    根本不存在的 `/policy` 页。兜底 path 只对"声明里本来就没有子项"的叶子有效。
+     */
+    const declaredPath = typeof item.path === 'string' ? item.path.trim() : '';
+    const hadChildren = Array.isArray(item.children) && item.children.length > 0;
+    if (hadChildren && children.length === 0 && !declaredPath) continue;
+    const node = toSectionNode(item, id, children);
+    if (!node.path && node.children.length === 0) continue;
+    seen.add(id);
+    out.push(node);
+  }
+  return out;
+}
+
+/**
+ * 归一应用卡片上的操作（**服务端按操作者过滤**）
+ *
+ * 🔴 只允许「跳转」，不允许「直接执行」：声明里只有 `to`（控制台内深链）与
+ *    `url`（外链）两种去处。允许直接执行意味着卡片上出现一个能写数据的按钮，
+ *    而它绕过了应用页面里的二次确认、字段校验与审批链 —— 那是把应用的护栏
+ *    从外面拆掉。
+ * 🔴 `to` 保持**控制台内相对路径**（`/rules`），不带前缀：前缀的唯一真相是挂载表
+ *    （`listWebMounts()`），这里再拼一次就会在"改前缀"时出现两处各说各话。
+ *    前端用同一份 `prefix` 拼成最终地址。
+ * 🔴 `placement: 'card'` 只是**期望**：超过 `MAX_CARD_ACTIONS` 的顺序降级为
+ *    `overflow`，避免应用声明五个主操作把 220px 的卡片撑成两行按钮。
+ *
+ * @param {object|null} cfg `web.console` 配置
+ * @param {object} actor 操作者
+ * @param {boolean} reachable 是否可进入控制台（进不去就一个动作都不下发）
+ * @returns {object[]} 动作列表（已按权限与数量过滤）
+ */
+function normalizeConsoleActions(cfg, actor, reachable) {
+  if (!reachable || !cfg || !Array.isArray(cfg.actions)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of cfg.actions) {
+    if (!item || typeof item !== 'object') continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const label = typeof item.label === 'string' ? item.label.trim() : '';
+    if (!id || !label || seen.has(id)) continue;
+    const to = typeof item.to === 'string' && item.to.startsWith('/') ? item.to : '';
+    const url = typeof item.url === 'string' && /^https?:\/\//i.test(item.url) ? item.url : '';
+    /* 两种去处都没写 / 写了不合法 ⇒ 不是一个可用的动作，直接丢（不渲染死按钮） */
+    if (!to && !url) continue;
+    const permission = typeof item.permission === 'string' ? item.permission.trim() : '';
+    if (permission && !actorCovers(actor, permission)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      label,
+      /* 白名单外的图标降级为空串：前端用默认图标补，不渲染未知内容 */
+      icon: CONSOLE_ACTION_ICONS.has(item.icon) ? item.icon : '',
+      to,
+      url,
+      placement: CONSOLE_ACTION_PLACEMENTS.has(item.placement) ? item.placement : 'overflow'
+    });
+  }
+  let cardUsed = 0;
+  return out.map(action => {
+    if (action.placement !== 'card') return action;
+    if (cardUsed < MAX_CARD_ACTIONS) {
+      cardUsed += 1;
+      return action;
+    }
+    return { ...action, placement: 'overflow' };
+  });
+}
+
+/**
+ * 控制台入口（服务端算，前端只负责显示）
  *
  * 🔴 `prefix` 的唯一真相是**挂载表**（`listWebMounts()`），不是 `config.js` 里
  * `web.console.prefix` 的原文。挂载表会做两件这里不能省的事：
@@ -168,9 +413,13 @@ function buildActions(appId, actor, state, builtin) {
  *                          （前缀为空 / 与主挂载点同前缀 / 被别的应用抢占）
  * 判定顺序：not-declared → missing-entry → no-mount → ''。
  *
- * reachable 是唯一的放行判据：它同时要求「应用真的带控制台产物」与
- * 「当前操作者有该应用的管理码」。前端不得自行用 available 判断能否进入 ——
- * 前端只能决定按钮灰不灰，不能决定能不能发券。
+ * 🔴 `reachable` 是唯一的放行判据，语义见 `canEnterApp`：**部署可用 + 准入通过**。
+ *    它不再要求「管理码」（`admin:app:<id>:manage`）—— 那是改配置的权，不是进门权。
+ *    前端不得自行用 `available` 判断能否进入：前端只能决定按钮灰不灰，
+ *    不能决定能不能发券（换签端点在服务端会再判一次，且用的是同一份 `access`）。
+ *
+ * 🔴 `sections` / `actions` 只在 `reachable` 时下发：进不去控制台的人不该看到
+ *    里面的导航结构（节点名本身就泄露应用结构）。
  *
  * @param {string} appId 应用标识
  * @param {object|undefined} web 应用配置的 `web` 段
@@ -179,9 +428,10 @@ function buildActions(appId, actor, state, builtin) {
  * @param {Array<{appId:string, prefix:string, dir:string, console?:boolean}>} [mounts]
  *        挂载表（`listWebMounts()` 的结果）。批量装配时由调用方在循环外算一次传入，
  *        避免每个应用重复扫描全部配置（O(n²)）；单次调用可省略，走默认值。
- * @returns {{available:boolean, declared:boolean, reason:string, mode:string, label:string, prefix:string, url:string, sections:object[], reachable:boolean}} 控制台入口
+ * @param {object|null} [access] 应用 `config.js` 的 `access` 段（准入策略，准入与换签同源）
+ * @returns {{available:boolean, declared:boolean, reason:string, mode:string, label:string, prefix:string, url:string, sections:object[], actions:object[], reachable:boolean}} 控制台入口
  */
-function buildConsoleEntry(appId, web, state, actor, mounts = listWebMounts()) {
+function buildConsoleEntry(appId, web, state, actor, mounts = listWebMounts(), access = null) {
   const cfg = web && typeof web.console === 'object' && web.console ? web.console : null;
   /*
    * 三道「真的能用吗」缺一不可：
@@ -202,16 +452,7 @@ function buildConsoleEntry(appId, web, state, actor, mounts = listWebMounts()) {
   const entryFile = path.join(WEBAPPS_ROOT, dir, 'index.html');
   const available = declared && fs.existsSync(entryFile);
   const reason = !declared ? 'not-declared' : !available ? 'missing-entry' : !consoleMount ? 'no-mount' : '';
-  const sections =
-    available && Array.isArray(cfg.sections)
-      ? cfg.sections
-          .filter(item => item && typeof item.id === 'string' && item.id)
-          .map(item => ({
-            id: String(item.id),
-            label: typeof item.label === 'string' ? item.label : String(item.id),
-            path: typeof item.path === 'string' && item.path.startsWith('/') ? item.path : `/${item.id}`
-          }))
-      : [];
+  const reachable = available && Boolean(prefix) && canEnterApp(actor, access);
   return {
     available,
     /* declared 但产物缺失：前端可据此给出「已声明未部署」的运维提示，而不是静默消失 */
@@ -223,8 +464,9 @@ function buildConsoleEntry(appId, web, state, actor, mounts = listWebMounts()) {
     prefix,
     /* 尾斜杠不可省：iframe src 是 /prefix/ 时 <base href> 与相对资源才对齐 */
     url: available && prefix ? `${prefix.replace(/\/+$/, '')}/` : '',
-    sections,
-    reachable: available && Boolean(prefix) && canManageApp(actor, appId)
+    sections: reachable ? normalizeSections(cfg.sections, actor) : [],
+    actions: normalizeConsoleActions(cfg, actor, reachable),
+    reachable
   };
 }
 
@@ -249,6 +491,8 @@ function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCoun
   const effective = config ? getEffectiveAppConfig(appId) : null;
   const namespace = config ? String(resolvePermissionAppId(appId)) : appId;
   const builtin = manifest?.builtin ?? (config?.builtin === true || state.builtin === true);
+  /* 准入策略算一次两处用：既作为行字段下发，也作为控制台入口的 reachable 判据 */
+  const access = normalizeAccess(effective?.access ?? config?.access);
   return {
     appId,
     name: effective?.name || manifest?.name || appId,
@@ -256,7 +500,7 @@ function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCoun
     builtin,
     permissionAppId: namespace,
     defaultRole: effective?.default_role || '',
-    access: normalizeAccess(effective?.access),
+    access,
     hosts: Array.isArray(effective?.hosts) ? effective.hosts : [],
     counts: {
       roles: roleCounts.get(namespace) || 0,
@@ -281,7 +525,7 @@ function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCoun
     hasManifest: Boolean(manifest),
     apiSystems: manifest?.apiSystems || [],
     /* 控制台入口：优先用叠加覆盖后的 config（含 web 段），无 config 时退化为「无控制台」 */
-    console: buildConsoleEntry(appId, effective?.web || config?.web, state, actor, mounts),
+    console: buildConsoleEntry(appId, effective?.web || config?.web, state, actor, mounts, access),
     dependsOn: manifest?.dependsOn || [],
     actions: buildActions(appId, actor, state, builtin)
   };
@@ -408,6 +652,10 @@ export {
   ADMIN_APP_ID,
   buildActions,
   buildConsoleEntry,
+  canEnterApp,
+  actorCovers,
+  normalizeSections,
+  normalizeConsoleActions,
   canManageLifecycle,
   listAppsOverview,
   listAppCandidates,

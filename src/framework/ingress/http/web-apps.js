@@ -77,7 +77,7 @@ import path from 'node:path';
 import { WEBAPPS_ROOT } from '../../config/paths.js';
 import { listAppConfigs } from '../../config/app-registry.js';
 /* 会话判定走 auth 门面（本项目约定：跨模块 import 一律走门面，不直连 session/） */
-import { getSession } from '../../security/auth/index.js';
+import { checkAppAccess, getSession } from '../../security/auth/index.js';
 
 /** 常见静态资源 MIME（够用即可；未知扩展名交回 octet-stream） */
 const MIME = Object.freeze({
@@ -243,24 +243,113 @@ function injectBase(html, prefix) {
 }
 
 /**
- * 未登录时返回的极简拦截页
+ * 未登录 / 无权限时返回的极简拦截页
  *
  * 为什么不是 JSON：这是浏览器直接导航（或被 iframe 嵌入）的 HTML 入口，
  * 返回 JSON 用户看到的是一坨花括号。
  * 为什么不带"去登录"链接：控制台可能被嵌在 iframe 里，链接会把 iframe 导去登录页，
  * 外层容器就失去控制；跳转由外层容器（AppConsole.vue）负责。
  *
+ * `message` 用于区分「没登录」与「登录了但没这个应用的准入」：两件事对用户的
+ * 处置完全不同（一个要重新登录，一个要找管理员要权限）。文案来自应用
+ * `config.js` 的 `access.denyMessage`，缺省用框架兜底文案。
+ *
+ * @param {string} [message] 自定义提示（来自准入策略）
  * @returns {string} 拦截页 HTML
  */
-function deniedHtml() {
+function deniedHtml(message) {
+  const text = typeof message === 'string' && message.trim() ? message.trim() : '未登录或会话已失效，请重新登录。';
   return [
     '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
-    '<title>需要登录</title></head>',
+    '<title>无法访问</title></head>',
     '<body style="margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;',
     'font:14px/1.6 system-ui,sans-serif;color:#444;background:#fafafa">',
-    '<p>未登录或会话已失效，请重新登录。</p></body></html>'
+    `<p>${escapeHtml(text)}</p></body></html>`
   ].join('');
+}
+
+/**
+ * HTML 文本转义（拦截页要拼进策略文案，不能直接插值）
+ *
+ * @param {string} text 原始文本
+ * @returns {string} 转义后文本
+ */
+function escapeHtml(text) {
+  return String(text).replace(
+    /[&<>"']/g,
+    ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]
+  );
+}
+
+/**
+ * 「挂载点存在，但没有可发的文件」的兜底页
+ *
+ * 🔴 这里**不能**再 `reply.callNotFound()`。原来那么做，Fastify 会把请求交回平台
+ *    的 notFound 处理器，最终发出**平台 SPA**（`/admin/index.html`）—— 于是
+ *    控制台 iframe 里显示的是平台自己的 404 页，连"返回工作台"按钮都是平台的。
+ *    用户看到的是一张正常的平台页面，只是内容是 404，完全无法判断"控制台没部署"。
+ *    控制台的缺失必须由控制台这一层说清楚，或者干脆说不了就只说这一句。
+ *
+ * @param {{console?: boolean, prefix: string, dir: string}} mount 挂载点
+ * @returns {string} 404 页 HTML
+ */
+function missingHtml(mount) {
+  const title = mount.console ? '控制台未部署' : '页面不存在';
+  const hint = mount.console
+    ? `该应用声明了控制台挂载点 <code>${escapeHtml(mount.prefix)}</code>，但 <code>webapps/${escapeHtml(
+        mount.dir
+      )}/index.html</code> 不存在。请重新构建产物，或确认安装包带了控制台目录。`
+    : `产物目录 <code>webapps/${escapeHtml(mount.dir)}</code> 里没有这个文件。`;
+  return [
+    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    `<title>${title}</title></head>`,
+    '<body style="margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;',
+    'font:14px/1.6 system-ui,sans-serif;color:#444;background:#fafafa;padding:24px">',
+    `<div style="max-width:520px"><h1 style="margin:0 0 8px;font-size:18px">${title}</h1>`,
+    `<p style="margin:0;color:#666">${hint}</p></div></body></html>`
+  ].join('');
+}
+
+/**
+ * HTML 入口的统一闸门：会话 + 准入
+ *
+ * 两个分支（命中真实文件 / SPA 回退）都要过这里，避免两份判定各写一遍而漂移。
+ *
+ * 🔴 只判会话是不够的。原来这里 `getSession()` 拿到会话就放行，隐含假设是
+ *    「会话还在 = 还有权限」；但权限被收回（角色调整、准入策略变严）不会立刻
+ *    吊销已发出的会话 —— 于是页壳会继续开到会话 TTL 到期，最长 30 分钟。
+ *    补上 `checkAppAccess` 之后，判定变成「这个账号现在还能不能进这个应用」，
+ *    与换签闸门（`grantAppSession` 里的同一次调用）口径完全一致。
+ * 🔴 未声明 `access` 的应用在 `checkAppAccess` 里是**早退放行**（不走 Redis / DB），
+ *    所以这一步对绝大多数挂载点是零成本；只有真的声明了策略的应用才付这次判定。
+ * 🔴 判定失败按拒绝处理（`checkAppAccess` 内部已 fail-closed）：Redis 抖动时
+ *    宁可让人重试，也不能把后台敞开。
+ *
+ * @param {object} request Fastify 请求
+ * @param {object} reply Fastify 响应
+ * @param {object} mount 挂载点
+ * @returns {Promise<string|null>} 被拦时返回要发的 HTML，放行时返回 null
+ */
+async function gateHtml(request, reply, mount) {
+  if (!mount.requireAuth) return null;
+  const session = await getSession({ cookies: request.cookies || {}, reply, appId: mount.appId });
+  if (!session) return deniedHtml();
+  const verdict = await checkAppAccess(mount.appId, session.userId);
+  if (!verdict.allowed) return deniedHtml(verdict.message);
+  return null;
+}
+
+/**
+ * 发出拦截页（统一头部：不缓存，避免 403 被 CDN / 浏览器记住）
+ *
+ * @param {object} reply Fastify 响应
+ * @param {string} html 拦截页
+ * @returns {object} reply
+ */
+function sendDenied(reply, html) {
+  return reply.code(403).header('Cache-Control', 'no-store').type('text/html; charset=utf-8').send(html);
 }
 
 /**
@@ -302,17 +391,9 @@ function registerWebApps(app) {
           /* HTML 每次都读：需要注入 <base>；产物更新也不需要清缓存 */
           const html = fs.readFileSync(target, 'utf8');
           const body = mount.injectBase ? injectBase(html, prefix) : html;
-          /* 会话闸门（只拦 HTML 入口，静态资源不拦；理由见文件头注释） */
-          if (mount.requireAuth) {
-            const session = await getSession({ cookies: request.cookies || {}, reply, appId: mount.appId });
-            if (!session) {
-              return reply
-                .code(403)
-                .header('Cache-Control', 'no-store')
-                .type('text/html; charset=utf-8')
-                .send(deniedHtml());
-            }
-          }
+          /* 入口闸门（只拦 HTML 入口，静态资源不拦；理由见文件头注释） */
+          const blocked = await gateHtml(request, reply, mount);
+          if (blocked) return sendDenied(reply, blocked);
           /*
            * 🔴 这里**不要**补 `X-Frame-Options` / `Content-Security-Policy: frame-ancestors`。
            *
@@ -342,17 +423,9 @@ function registerWebApps(app) {
         if (fs.existsSync(index)) {
           const html = fs.readFileSync(index, 'utf8');
           const body = mount.injectBase ? injectBase(html, prefix) : html;
-          /* 会话闸门（SPA 回退也是 HTML 入口，同 1. 分支的判定方式） */
-          if (mount.requireAuth) {
-            const session = await getSession({ cookies: request.cookies || {}, reply, appId: mount.appId });
-            if (!session) {
-              return reply
-                .code(403)
-                .header('Cache-Control', 'no-store')
-                .type('text/html; charset=utf-8')
-                .send(deniedHtml());
-            }
-          }
+          /* 闸门同 1. 分支：SPA 回退也是 HTML 入口，判定方式必须一致 */
+          const blocked = await gateHtml(request, reply, mount);
+          if (blocked) return sendDenied(reply, blocked);
           /* 同 1. 分支：反框架策略交给全局 helmet，不在此覆盖 */
           return reply.type('text/html; charset=utf-8').send(body);
         }
@@ -361,8 +434,18 @@ function registerWebApps(app) {
       }
     }
 
-    /* 3. 都不命中 → 404（交回全局 notFound / 错误处理器） */
-    return reply.callNotFound();
+    /*
+     * 3. 挂载点匹配到了，但这个文件不存在、也没有 SPA 入口可回退
+     *
+     * 🔴 不能 `reply.callNotFound()`：那会落到平台自己的 notFound 处理器，最终发出
+     *    平台 SPA —— 控制台 iframe 里就出现「平台 404 页」，连"返回工作台"按钮都是
+     *    平台的。缺失必须由这一层说，理由见 `missingHtml`。
+     */
+    return reply
+      .code(404)
+      .header('Cache-Control', 'no-store')
+      .type('text/html; charset=utf-8')
+      .send(missingHtml(mount));
   });
 }
 
