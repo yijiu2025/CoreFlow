@@ -779,7 +779,40 @@ function resetFilters() {
             <div class="dept-sheet__body">
               <label class="dept-sheet__field">
                 <span>{{ t('状态') }}</span>
-                <select v-model="query.status" class="select">
+                <!-- 手机：原生 select 的弹出层会脱离贴底抽屉、压到屏幕底栏，改成分段胶囊就地选择 -->
+                <div v-if="device === 'mobile'" class="dept-seg" role="radiogroup" :aria-label="t('状态')">
+                  <button
+                    class="dept-seg__item"
+                    :class="{ 'is-on': query.status === '' }"
+                    type="button"
+                    role="radio"
+                    :aria-checked="query.status === ''"
+                    @click="query.status = ''"
+                  >
+                    {{ t('全部状态') }}
+                  </button>
+                  <button
+                    class="dept-seg__item"
+                    :class="{ 'is-on': query.status === 1 }"
+                    type="button"
+                    role="radio"
+                    :aria-checked="query.status === 1"
+                    @click="query.status = 1"
+                  >
+                    {{ t('启用') }}
+                  </button>
+                  <button
+                    class="dept-seg__item"
+                    :class="{ 'is-on': query.status === 0 }"
+                    type="button"
+                    role="radio"
+                    :aria-checked="query.status === 0"
+                    @click="query.status = 0"
+                  >
+                    {{ t('停用') }}
+                  </button>
+                </div>
+                <select v-else v-model="query.status" class="select">
                   <option value="">{{ t('全部状态') }}</option>
                   <option :value="1">{{ t('启用') }}</option>
                   <option :value="0">{{ t('停用') }}</option>
@@ -1079,6 +1112,45 @@ function resetFilters() {
 
 .dept-sheet__field .select {
   width: 100%;
+}
+
+/* 手机端状态选择：原生 select 的浮层会脱离贴底抽屉压到屏幕底栏，改成等分胶囊就地选择 */
+.dept-seg {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  padding: 3px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2);
+}
+
+.dept-seg__item {
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--mauth-radius-xs);
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    background 0.16s var(--ease),
+    color 0.16s var(--ease),
+    border-color 0.16s var(--ease);
+}
+
+.dept-seg__item.is-on {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-primary);
+  font-weight: 600;
 }
 
 .dept-sheet__item {

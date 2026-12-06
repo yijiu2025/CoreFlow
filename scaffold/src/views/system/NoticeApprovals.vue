@@ -315,7 +315,12 @@ async function reviewTemplate(row: NoticeTemplateApprovalRow, action: 'publish' 
   }
 }
 
-onMounted(() => { if (canApprove.value) void load(); });
+onMounted(() => {
+  if (!canApprove.value) return;
+  void load();
+  // 历史记录 tab 的计数来自 historyAll，挂载时就预取，避免初始显示 0、点开后才刷新
+  void loadHistory();
+});
 </script>
 
 <template>
@@ -335,6 +340,7 @@ onMounted(() => { if (canApprove.value) void load(); });
     </section>
 
     <template v-else>
+    <div class="approval-toolbar">
     <nav class="approval-view-switch" :aria-label="t('审批视图')">
       <button :class="{ 'is-on': view === 'pending' }" type="button" @click="switchView('pending')">{{ t('待审批') }} <b>{{ pendingCount }}</b></button>
       <button :class="{ 'is-on': view === 'history' }" type="button" @click="switchView('history')">{{ t('历史记录') }} <b>{{ historyApprovedCount + historyRejectedCount }}</b></button>
@@ -346,9 +352,19 @@ onMounted(() => { if (canApprove.value) void load(); });
       <button :class="{ 'is-on': kind === 'template' }" @click="kind = 'template'">{{ t('模板审批') }} <b>{{ templates.length }}</b></button>
       <button class="approval-refresh" :disabled="loading" @click="load"><RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> {{ t('刷新') }}</button>
     </nav>
-
     <label class="approval-search"><Search :size="16" /><input v-model="search" type="search" :placeholder="t('搜索场景、批次、模板名称或内容')" /><button v-if="search" type="button" :aria-label="t('清除搜索')" @click="search = ''"><X :size="15" /></button><span>{{ visibleCount }}{{ t('项') }}</span></label>
-
+    </template>
+    <template v-else>
+    <nav class="approval-filters" aria-label="审批结果筛选">
+      <button :class="{ 'is-on': historyStatus === 'all' }" type="button" @click="historyStatus = 'all'">全部结果 <b>{{ historyAll.length }}</b></button>
+      <button :class="{ 'is-on': historyStatus === 'approved' }" type="button" @click="historyStatus = 'approved'">已通过 <b>{{ historyApprovedCount }}</b></button>
+      <button :class="{ 'is-on': historyStatus === 'rejected' }" type="button" @click="historyStatus = 'rejected'">已驳回 <b>{{ historyRejectedCount }}</b></button>
+      <button class="approval-refresh" :disabled="historyLoading" type="button" @click="loadHistory"><RefreshCw :size="15" :class="{ 'is-spinning': historyLoading }" /> 刷新</button>
+    </nav>
+    <label class="approval-search"><Search :size="16" /><input v-model="search" type="search" placeholder="搜索场景、批次、模板名称或审批意见" /><button v-if="search" type="button" aria-label="清除搜索" @click="search = ''"><X :size="15" /></button><span>{{ filteredHistory.length }} 项</span></label>
+    </template>
+    </div>
+    <template v-if="view === 'pending'">
     <div v-if="loading && !pendingCount" class="approval-empty"><RefreshCw :size="22" class="is-spinning" /><span>{{ t('正在加载审批待办…') }}</span></div>
     <div v-else-if="!visibleCount" class="approval-empty approval-empty--done">
       <div class="approval-empty__icon"><Check :size="24" /></div>
@@ -418,14 +434,6 @@ onMounted(() => { if (canApprove.value) void load(); });
     </template>
 
     <template v-else>
-    <nav class="approval-filters" aria-label="审批结果筛选">
-      <button :class="{ 'is-on': historyStatus === 'all' }" type="button" @click="historyStatus = 'all'">全部结果 <b>{{ historyAll.length }}</b></button>
-      <button :class="{ 'is-on': historyStatus === 'approved' }" type="button" @click="historyStatus = 'approved'">已通过 <b>{{ historyApprovedCount }}</b></button>
-      <button :class="{ 'is-on': historyStatus === 'rejected' }" type="button" @click="historyStatus = 'rejected'">已驳回 <b>{{ historyRejectedCount }}</b></button>
-      <button class="approval-refresh" :disabled="historyLoading" type="button" @click="loadHistory"><RefreshCw :size="15" :class="{ 'is-spinning': historyLoading }" /> 刷新</button>
-    </nav>
-
-    <label class="approval-search"><Search :size="16" /><input v-model="search" type="search" placeholder="搜索场景、批次、模板名称或审批意见" /><button v-if="search" type="button" aria-label="清除搜索" @click="search = ''"><X :size="15" /></button><span>{{ filteredHistory.length }} 项</span></label>
     <p class="approval-history-note">记录已处理的发送申请与模板发布申请，最多展示最近 200 条；审批操作不可撤销，驳回后可修改模板重新提交。</p>
 
     <div v-if="historyLoading && !historyAll.length" class="approval-empty"><RefreshCw :size="22" class="is-spinning" /><span>正在加载审批记录…</span></div>
@@ -565,15 +573,16 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-count { display: grid; justify-items: center; min-width: 64px; padding: 7px 12px; border-radius: 9px; background: var(--mauth-surface-2); }
 .approval-count strong { color: var(--mauth-primary); font-size: 21px; line-height: 1.1; }
 .approval-count span { color: var(--mauth-text-soft); font-size: 12px; }
-.approval-view-switch { display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; max-width: 100%; padding: 4px; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface-2); }
+.approval-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.approval-view-switch { display: flex; flex: 0 0 auto; gap: 4px; max-width: 100%; padding: 4px; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface-2); }
 .approval-view-switch button { display: flex; align-items: center; gap: 7px; padding: 7px 14px; border: 0; border-radius: 7px; background: transparent; color: var(--mauth-text-soft); cursor: pointer; font: inherit; font-size: 12px; }
 .approval-view-switch button.is-on { background: var(--mauth-surface); color: var(--mauth-primary); box-shadow: var(--e1); font-weight: 650; }
-.approval-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface); }
+.approval-filters { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; max-width: 100%; padding: 4px 6px; border: 1px solid var(--mauth-border); border-radius: 10px; background: var(--mauth-surface); }
 .approval-filters button { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--mauth-text-soft); cursor: pointer; font: inherit; font-size: 12px; }
 .approval-filters button.is-on { background: var(--mauth-primary-soft); color: var(--mauth-primary); font-weight: 650; }
 .approval-filters b { font-size: 11px; }
 .approval-filters .approval-refresh { margin-left: auto; }
-.approval-search { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 0 11px; border: 1px solid var(--mauth-border); border-radius: 9px; background: var(--mauth-surface); color: var(--mauth-text-soft); }
+.approval-search { display: flex; flex: 1 1 220px; min-width: 0; align-items: center; gap: 9px; min-height: 36px; padding: 0 11px; border: 1px solid var(--mauth-border); border-radius: 9px; background: var(--mauth-surface); color: var(--mauth-text-soft); }
 .approval-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--mauth-text); font: inherit; font-size: 13px; }
 .approval-search button { display: grid; place-items: center; padding: 3px; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .approval-search span { padding-left: 10px; border-left: 1px solid var(--mauth-border); font-size: 12px; white-space: nowrap; }
@@ -662,5 +671,5 @@ onMounted(() => { if (canApprove.value) void load(); });
 .approval-history-panel { padding: 0; overflow: hidden; }
 .approval-history__sub { display: block; margin-top: 2px; color: var(--mauth-text-soft); font-size: 11px; }
 .approval-history-pager { padding: 9px 14px; border-top: 1px solid var(--mauth-border); }
-@media (max-width: 720px) { .approval-hero { align-items: flex-start; padding: 18px; } .approval-count { min-width: 76px; } .approval-filters { overflow-x: auto; } .approval-filters button { flex: 0 0 auto; padding: 8px; } .approval-filters .approval-refresh { margin-left: 0; } .approval-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .approval-card { padding-inline: 14px; } .approval-card__top { align-items: flex-start; flex-direction: column; gap: 7px; } .approval-card__actions { flex-wrap: wrap; } }
+@media (max-width: 720px) { .approval-hero { align-items: flex-start; padding: 18px; } .approval-count { min-width: 76px; } .approval-filters { max-width: 100%; overflow-x: auto; } .approval-search { flex: 1 1 100%; } .approval-filters button { flex: 0 0 auto; padding: 8px; } .approval-filters .approval-refresh { margin-left: 0; } .approval-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .approval-card { padding-inline: 14px; } .approval-card__top { align-items: flex-start; flex-direction: column; gap: 7px; } .approval-card__actions { flex-wrap: wrap; } }
 </style>
