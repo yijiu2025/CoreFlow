@@ -23,6 +23,8 @@ const { t } = useI18n();
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { dashboardSummary } from '@/api/monitor';
+import { cachedGet } from '@/utils/requestCache';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 import { useAuthStore } from '@/stores/auth';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import type { DashboardSummary, MenuNode } from '@/api/types';
@@ -44,20 +46,47 @@ const loading = ref(true);
 const errorMessage = ref('');
 
 /**
- * 加载概览
+ * 取概览并落到状态
  *
+ * @param cacheMs 短时缓存窗口（毫秒）；0 = 直连后端拿最新
  * @returns 无
  */
-async function load(): Promise<void> {
+async function refreshSummary(cacheMs: number): Promise<void> {
   loading.value = true;
   errorMessage.value = '';
   try {
-    data.value = await dashboardSummary();
+    data.value = cacheMs > 0
+      ? await cachedGet('dashboard:summary', () => dashboardSummary(), cacheMs)
+      : await dashboardSummary();
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : t('加载失败');
   } finally {
     loading.value = false;
   }
+}
+
+/**
+ * 加载概览
+ *
+ * 🔴 走**新鲜数据**：版式顶栏的「刷新」按钮直接绑这个（`@click="load"`），
+ *    走缓存的话用户连点刷新会看到一模一样的旧数字，以为按钮坏了。
+ *
+ * @returns 无
+ */
+function load(): Promise<void> {
+  return refreshSummary(0);
+}
+
+/**
+ * 进页面取数
+ *
+ * 带 20 秒窗口：工作台 → 用户管理 → 工作台这样来回切时，摘要不必每次都打一遍
+ * （列表页切回来只该快，不该再等一次首屏骨架）。
+ *
+ * @returns 无
+ */
+function loadOnEnter(): Promise<void> {
+  return refreshSummary(20_000);
 }
 
 /** 问候语：按小时分档，比"欢迎回来"更像人说的话 */
@@ -240,7 +269,9 @@ function initial(name: string | null): string {
   return (name || '?').trim().charAt(0).toUpperCase();
 }
 
-onMounted(load);
+onMounted(loadOnEnter);
+/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
+useActivatedRefresh(loadOnEnter);
 /** 顶栏问候语里的账号名（版式不碰 store，这里算好再给） */
 const userName = computed(() => auth.me?.username || '管理员');
 

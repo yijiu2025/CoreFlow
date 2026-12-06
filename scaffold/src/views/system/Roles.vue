@@ -38,6 +38,8 @@ import { invalidatePermissionGraph } from '@/composables/permissionGraph';
 import type { DeptNode, MenuNode, RoleRow } from '@/api/types';
 import type { MatrixRole } from '@/components/business/PermissionMatrix.vue';
 import { matchPermission } from '@/utils/permission';
+import { cachedGet } from '@/utils/requestCache';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 
 const route = useRoute();
 
@@ -460,7 +462,11 @@ const catalogReady = ref(false);
 
 async function loadAppCatalog(): Promise<void> {
   try {
-    const list = await menuApps();
+    /*
+     * 60 秒短时缓存：这是「数据范围 → 应用」的候选清单，被应用管理页与角色页共用，
+     * 来回切页不该重复打。应用导入 / 卸载成功后 Apps 页会 `invalidateCache('app:')`。
+     */
+    const list = await cachedGet('app:catalog', () => menuApps(), 60_000);
     // 全量注册表（剔除 GLOBAL 占位）：只用于"是否还存在"的判定
     registeredAppIds.value = list.filter(item => item.id !== 'GLOBAL').map(item => item.id);
     /*
@@ -1145,6 +1151,8 @@ onMounted(() => {
   // 应用清单只在进页面时取一次：它是「数据范围 → 应用」的候选项，不随筛选变化
   void loadAppCatalog();
 });
+/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
+useActivatedRefresh(load);
 /** 矩阵与溯源（异步；版式经 ctx 拿，不自己 import 业务组件） */
 const matrix = PermissionMatrix;
 const trace = PermissionTrace;

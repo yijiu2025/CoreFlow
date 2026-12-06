@@ -64,6 +64,8 @@ import AppEditDialog from '@/components/business/AppEditDialog.vue';
 /** 导入弹窗只在超管点击时加载，不进应用列表首屏 chunk */
 const AppImportDialog = defineAsyncComponent(() => import('@/components/business/AppImportDialog.vue'));
 import { useAppActions, pendingCountOf } from '@/composables/useAppActions';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
+import { invalidateCache } from '@/utils/requestCache';
 import { apisOf, appStatusOf, metricsOf } from '@/utils/appMeta';
 
 const device = useRenderDevice();
@@ -237,6 +239,8 @@ onMounted(() => {
   /* 首次失败由 `error` 渲染成整块提示；这里吞掉拒绝，避免控制台出现未捕获异常 */
   void load().catch(() => undefined);
 });
+/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
+useActivatedRefresh(() => load().catch(() => undefined));
 
 /* ── 弹窗入口 ───────────────────────────────────────────────── */
 
@@ -250,8 +254,14 @@ function openEdit(app: AppOverview): void {
   editApp.value = app;
 }
 
-/** 任一写操作成功：刷新清单 + 读屏播报（状态真值以刷新后的后端为准） */
+/**
+ * 任一写操作成功：刷新清单 + 读屏播报（状态真值以刷新后的后端为准）
+ *
+ * 🔴 同时失效 `app:` 前缀的短时缓存：角色页的「数据范围 → 应用」下拉缓存了
+ *    应用目录，导入 / 编辑 / 卸载后不清，60 秒内那一边看到的还是旧应用清单。
+ */
 function onChanged(): void {
+  invalidateCache('app:');
   liveMessage.value = t('应用清单已刷新');
   void load().catch(() => undefined);
 }

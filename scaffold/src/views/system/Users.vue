@@ -19,6 +19,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { deptTree, exportUsers, listUsers, updateUserStatus, userOptions } from '@/api/system';
 import type { DeptNode, UserEditTarget, UserOptions, UserRow } from '@/api/types';
 import { canManageUser, indexRoles } from '@/utils/scope';
+import { cachedGet } from '@/utils/requestCache';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 import { useListPage } from '@/composables/useListPage';
 import { useAuthStore } from '@/stores/auth';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
@@ -204,10 +206,14 @@ function initialOf(row: UserRow): string {
  * 拉部门树
  *
  * 没 `admin:dept:read` 的账号会 403 —— 这时左侧栏留空而不是报错整页红。
+ *
+ * 走 60 秒短时缓存：部门树是「进页面顺手取一份」的辅助数据，从「用户管理」切到
+ * 「角色管理」再切回来不该重打一次；改部门的那一页（Depts）在保存/删除后会
+ * `invalidateCache('dept:')`，跨页不会看到旧名字。
  */
 async function loadDeptTree(): Promise<void> {
   try {
-    deptTrees.value = await deptTree();
+    deptTrees.value = await cachedGet('dept:tree', () => deptTree(), 60_000);
   } catch {
     deptTrees.value = [];
   }
@@ -612,22 +618,43 @@ function restoreQuery(): void {
   if (Number.isInteger(page) && page > 0) query.pageNum = page;
 }
 
-onMounted(async () => {
-  /*
-   * 从地址栏还原筛选条件
-   *
-   * 两个来源：① 手机端从详情返回（上一屏的条件在 URL 里）；② 别的页面跳过来时带的
-   * `?keyword=`。都只读一次，之后由 `syncQuery` 单向写出去，不存在两边互相覆盖。
-   */
-  restoreQuery();
-  loadDeptTree();
-  await load();
+/**
+ * 取表单选项（部门 / 角色 / 岗位下拉）
+ *
+ * 走 60 秒短时缓存：与部门树同理，是进页面顺手取一份的辅助数据；失败只吞掉自己，
+ * 不阻塞列表（表单里对应下拉为空即可）。
+ *
+ * @returns 无
+ */
+async function loadOptions(): Promise<void> {
   try {
-    options.value = await userOptions();
+    options.value = await cachedGet('user:options', () => userOptions(), 60_000);
   } catch {
     /* 选项拉取失败不阻塞列表：表单里对应下拉为空即可 */
   }
-});
+}
+
+/**
+ * 进页面取数
+ *
+ * 列表、部门树、表单选项三者互不依赖，**并行**发出：三者串行时首屏要等三趟往返，
+ * 这是这一页"点进来慢半拍"的直接原因。
+ *
+ * @returns 无
+ */
+async function loadOnEnter(): Promise<void> {
+  restoreQuery();
+  void loadDeptTree();
+  await Promise.all([load(), loadOptions()]);
+}
+
+onMounted(loadOnEnter);
+/*
+ * 被 KeepAlive 缓存后 onMounted 只跑一次：从别处带 `?keyword=` 跳进来时地址栏变了。
+ * `restoreQuery()` 必须一起跑 —— 它就是"从地址栏还原筛选条件"的那一句，不跑的话
+ * 新 query 不生效，页面还是上一批数据。
+ */
+useActivatedRefresh(loadOnEnter);
 
 /**
  * 版式上下文

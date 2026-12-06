@@ -20,6 +20,7 @@ import { ThemeView } from 'skinsuite/vue';
 import type { PostRow, PostsViewContext } from '@/theme/views/posts';
 import { useToastStore } from '@/stores/toast';
 import { useConfirmStore } from '@/stores/confirm';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 
 const auth = useAuthStore();
 
@@ -150,6 +151,8 @@ async function remove(row: PostRow): Promise<void> {
 }
 
 onMounted(list.load);
+/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
+useActivatedRefresh(() => list.load());
 
 /**
  * 版式上下文

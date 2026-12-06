@@ -28,6 +28,7 @@ import {
 import { hasLogFilter, pickLogFilters } from '@/utils/logFilters';
 import type { LogFilters, LogStats, OperLogRow } from '@/api/types';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 import { useAuthStore } from '@/stores/auth';
 import { useConfirmStore } from '@/stores/confirm';
 import { ThemeView } from 'skinsuite/vue';
@@ -482,6 +483,8 @@ function shortDevice(code: string): string {
 }
 
 onMounted(load);
+/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
+useActivatedRefresh(load);
 
 /**
  * 版式上下文

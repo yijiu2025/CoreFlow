@@ -14,7 +14,7 @@
  * @author yijiu2025
  * @since 2026-11-09
  */
-import { computed, defineComponent, h, onBeforeUnmount, onMounted } from 'vue';
+import { KeepAlive, computed, defineComponent, h, onBeforeUnmount, onMounted } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
@@ -25,6 +25,7 @@ import { useThemeStore } from '@/stores/theme';
 import { useMessagesStore } from '@/stores/messages';
 import NoticePopupModal from '@/components/notice/NoticePopupModal.vue';
 import { useLocale } from '@/composables/useLocale';
+import type { VNode } from 'vue';
 import type { MenuNode } from '@/api/types';
 import type { AdminNavGroup, AdminViewContext } from '@/theme/views/admin';
 
@@ -138,15 +139,60 @@ const messagesNode = computed(() => {
 const messagesStore = useMessagesStore();
 
 /**
+ * 需要缓存（切走再回来保留现场）的页面组件名
+ *
+ * 判据是「列表 / 看板类，状态多、重建贵、且不持有一次性会话」：
+ * 这些页切走再回来，筛选条件、分页页码、滚动位置、展开的树都该还在。
+ *
+ * 🔴 白名单按**组件名**匹配（`<KeepAlive include>` 用组件名，不是路由名）：
+ *    匹配的是 SFC 文件名推出的 `__name`，所以这里写的都是文件名。
+ *    改文件名会让它静默地不再被缓存（不报错），改名前记得同步这张表。
+ *
+ * 🔴 刻意排除的几类，加进来就会出事：
+ *    · `ThemedRootPage`（org / discover / me 三条路由**共用这一个组件**）——
+ *      按组件类型缓存会串页：打开"组织"再打开"监控"显示的是同一个实例；
+ *    · `Messages` —— 有轮询与会话态（见 stores/messages.ts），缓住会一直挂在那儿；
+ *    · `AppConsole` —— 内含同源 iframe，返回逻辑依赖 `meta.backTo` + `replace`，
+ *      缓住会让 iframe 常驻并与返回打架；
+ *    · 所有 `meta.stack` 的详情页 —— 要求每次进来都是最新数据。
+ */
+const KEEP_ALIVE_PAGES = [
+  'Dashboard',
+  'Users',
+  'Roles',
+  'Menus',
+  'Apps',
+  'Depts',
+  'Posts',
+  'OperLog',
+  'LoginLog',
+  'NoticeConfig'
+];
+
+/**
  * 页面内容（内部一个 `<RouterView />`）
  *
  * 为什么由宿主造这个组件而不是让版式自己写 `<router-view>`：版式与 AppShell 处在
  * **同一嵌套深度**（都挂在这一层路由记录下），两处各写一个会把当前页渲染两遍 ——
  * 一遍在版式里、一遍在壳里。做成组件当 ctx 传下去，深度只算一次。
+ *
+ * 🔴 `KeepAlive` 必须**无条件**包在这里，不能写成「本页需要缓存时才包」：
+ *    KeepAlive 与被缓存页面之间一旦插进一个非缓存的 vnode 类型，KeepAlive 会被
+ *    卸载，它攒下的缓存全丢 —— 表现为"从列表进详情再返回，列表状态没了"。
+ *    用 `include` 控制谁被缓存，KeepAlive 自身常驻。
+ *
+ * `max` 要比白名单条数大：KeepAlive 是 LRU，`max` 小于条目数会互相挤掉，
+ * 表现为"切了三个页面后最早那个又重建了"。
  */
 const RouteContent = defineComponent({
   name: 'AdminRouteContent',
-  setup: () => () => h(RouterView)
+  setup: () => () =>
+    h(RouterView, null, {
+      default: ({ Component }: { Component: VNode | null }) =>
+        Component
+          ? h(KeepAlive, { include: KEEP_ALIVE_PAGES, max: 12 }, { default: () => Component })
+          : null
+    })
 });
 
 /** 壳上下文（版式只读它；换包 / 换设备 / 换路由都会重算） */

@@ -58,6 +58,7 @@ import { useAuthStore } from '@/stores/auth';
 import { renderNoticeMarkdown, renderNoticePlainText, substituteNoticeVariables, type NoticeVariableDef } from '@/utils/notice-markdown';
 import { sanitizeNoticeHtml } from '@/utils/notice-html';
 import { useConfirmStore } from '@/stores/confirm';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 import { deptTree, listRoles, userOptions } from '@/api/system';
 import type { DeptNode, RoleRow } from '@/api/types';
 import {
@@ -2938,7 +2939,15 @@ watch(sendEventCode, code => {
   if (!events.value.find(event => event.code === code)?.forcePopup) sendForcePopup.value = false;
 });
 
-onMounted(async () => {
+/**
+ * 进页面取数
+ *
+ * 通知中心**不会**在首屏把每个页签的数据都取一遍 —— 每一档都按权限门控、按
+ * 现实需要才发请求（没有发件权限的人不该为「发送」那一档付一次请求）。
+ *
+ * @returns 无
+ */
+async function bootstrap(): Promise<void> {
   try {
     if (canManageConfig.value || canSend.value || canTemplateWrite.value) await loadChannels();
     if (canManageConfig.value) {
@@ -2957,7 +2966,14 @@ onMounted(async () => {
   } catch (err) {
     toast.push(err instanceof Error ? err.message : t('通知配置加载失败'));
   }
-});
+}
+
+onMounted(bootstrap);
+/*
+ * 被 KeepAlive 缓存后 onMounted 只跑一次：从审批页返回时用的是原现场（页签与草稿
+ * 都还在，这正是缓存的目的），带不同 query 进来时才按新条件重新取一遍。
+ */
+useActivatedRefresh(bootstrap);
 </script>
 
 <template>

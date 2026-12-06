@@ -22,6 +22,7 @@ import { ThemeView } from 'skinsuite/vue';
 import type { MenusViewContext } from '@/theme/views/menus';
 import { useToastStore } from '@/stores/toast';
 import { useConfirmStore } from '@/stores/confirm';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 
 const auth = useAuthStore();
 
@@ -554,6 +555,8 @@ onMounted(() => {
   loadPermissionOptions('admin');
   load();
 });
+/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
+useActivatedRefresh(load);
 /** 导航星系组件（异步；版式经 ctx 拿，不自己 import 业务组件） */
 const starMap = MenuStarMap;
 

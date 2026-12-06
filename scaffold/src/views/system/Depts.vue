@@ -36,6 +36,8 @@ import { ThemeView } from 'skinsuite/vue';
 import type { DeptsViewContext } from '@/theme/views/depts';
 import { useToastStore } from '@/stores/toast';
 import { useConfirmStore } from '@/stores/confirm';
+import { invalidateCache } from '@/utils/requestCache';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 
 const auth = useAuthStore();
 
@@ -463,6 +465,8 @@ async function submit(): Promise<void> {
       await createDept(payload);
       notify('已创建');
     }
+    /* 部门名 / 层级变了：清掉别的页面缓存的那份部门树，否则 60 秒内仍是旧名字 */
+    invalidateCache('dept:');
     dialogOpen.value = false;
     await load();
   } catch (err) {
@@ -494,6 +498,8 @@ async function remove(node: DeptNode): Promise<void> {
   try {
     await removeDept(node.id);
     notify('已删除');
+    /* 与保存同理：别的页面缓存的部门树里还有这一条 */
+    invalidateCache('dept:');
     await load();
   } catch (err) {
     notify(err instanceof Error ? err.message : t('删除失败'));
@@ -501,6 +507,8 @@ async function remove(node: DeptNode): Promise<void> {
 }
 
 onMounted(load);
+/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
+useActivatedRefresh(load);
 /** 组织架构画布（异步；版式经 ctx 拿，不自己 import 业务组件） */
 const canvas = OrgCanvas;
 

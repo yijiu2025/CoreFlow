@@ -16,6 +16,7 @@ import { exportLoginLogs, listLoginLogs, loginCalendar, loginHeatmap, loginLogSt
 import { hasLogFilter, pickLogFilters } from '@/utils/logFilters';
 import type { LogFilters, LogStats, LoginLogRow } from '@/api/types';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
+import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 import { useAuthStore } from '@/stores/auth';
 import { ThemeView } from 'skinsuite/vue';
 import type { LoginLogViewContext, LoginLogQuery } from '@/theme/views/login-log';
@@ -344,6 +345,8 @@ function onPurged(removed: number): void {
 }
 
 onMounted(load);
+/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
+useActivatedRefresh(load);
 
 /**
  * 版式上下文
