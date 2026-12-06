@@ -59,6 +59,14 @@ const pageKey = computed(() => {
 });
 
 /**
+ * 通顶沉浸页：个人资料。
+ * 与 glass 同机制 —— 隐藏全局顶栏、内容区零边距，让新版的通顶封面顶到状态栏；
+ * 否则 pocket 的 12px 内容边距 + 白底标题栏会把封面挤成「有白条的老界面」。
+ * 🔴 只覆盖 profile：pocket 没有自己的 devices 版式，那页仍依赖全局顶栏返回。
+ */
+const immersive = computed(() => route.path === '/settings/profile');
+
+/**
  * 给 `body` 打本包标记
  *
  * 为什么需要：UserPicker 的下拉、权限矩阵的弹层都 `Teleport to="body"`，
@@ -176,6 +184,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="wx"
+    :class="{ 'wx--immersive': immersive }"
     :data-page="pageKey"
     @touchstart.passive="onTouchStart"
     @touchmove.passive="onTouchMove"
@@ -364,6 +373,14 @@ onBeforeUnmount(() => {
 
 .wxbody--tabs {
   padding-bottom: calc(68px + env(safe-area-inset-bottom));
+}
+
+/* 通顶沉浸页：隐藏全局顶栏 + 内容区零边距，封面直接顶到状态栏（与 glass 同机制） */
+.wx--immersive .wxnav {
+  display: none;
+}
+.wx--immersive .wxbody {
+  padding: 0;
 }
 
 /* ── 底部 TabBar ───────────────────────────────────────────── */
