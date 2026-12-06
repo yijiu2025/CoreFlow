@@ -56,6 +56,36 @@ function isProduction() {
 }
 
 /**
+ * 同源判定：Origin/Referer 是否就是本服务自身的 origin
+ *
+ * 🔴 同源路径前缀部署（/admin/ 与 /auth/ 同域，仅路径不同）下，浏览器跨 iframe
+ *    调用 `POST /auth/v1/bind-session` 会带 `Origin: http(s)://<部署域名>`，而
+ *    CORS_ORIGINS 无法预知部署域名 —— 若只按白名单 fail-closed，宿主自己的
+ *    登录请求会被自身 403，直接死锁。白名单防的是「跨域凭证泄露」，同源本就不
+ *    跨域（同源页面本就能互相读写 DOM、发起任意请求），自动放行不削弱边界。
+ *
+ * @param {import('fastify').FastifyRequest} request Fastify 请求
+ * @param {string} value Origin 或 Referer 解析出的 origin
+ * @returns {boolean} 是否同源
+ */
+function isSelfOrigin(request, value) {
+  if (!value) return false;
+  let target;
+  try {
+    target = new URL(value);
+  } catch {
+    return false;
+  }
+  const host = request?.headers?.host;
+  if (!host) return false;
+  /* 反代场景以 X-Forwarded-Proto 为准，否则用 Fastify 按 trustProxy 推断的协议 */
+  const proto = String(request?.headers?.['x-forwarded-proto'] || request?.protocol || 'http')
+    .split(',')[0]
+    .trim();
+  return target.protocol === `${proto}:` && target.host.toLowerCase() === host.toLowerCase();
+}
+
+/**
  * 判断请求来源是否在白名单内
  * @param {import('fastify').FastifyRequest} request - Fastify 请求
  * @returns {boolean} 是否允许
@@ -66,6 +96,8 @@ function isAllowedOrigin(request) {
   const origin = request?.headers?.origin;
 
   if (origin) {
+    /* 同源请求（路径前缀部署的宿主 → iframe）天然受信，先于白名单放行 */
+    if (isSelfOrigin(request, origin)) return true;
     // 有 Origin：白名单为空时开发放行、生产拒绝；否则校验白名单
     if (origins.length === 0) return !production;
     return origins.includes(normalizeOrigin(origin));
@@ -76,6 +108,7 @@ function isAllowedOrigin(request) {
   if (referer) {
     try {
       const refOrigin = new URL(referer).origin;
+      if (isSelfOrigin(request, refOrigin)) return true;
       if (origins.length === 0) return !production;
       return origins.includes(normalizeOrigin(refOrigin));
     } catch {

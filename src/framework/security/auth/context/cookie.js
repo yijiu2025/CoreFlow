@@ -35,7 +35,7 @@ const log = createLogger('framework.auth.cookie');
 // ── 1. 原始常量 ──
 
 /** sid_r 刷新端点路径（sid_r cookie 的 path，只在该端点携带） */
-const REFRESH_COOKIE_PATH = '/auth/v1/refresh-session';
+const REFRESH_COOKIE_PATH = '/api/auth/v1/refresh-session';
 
 /** 短期登录: sid cookie maxAge (秒) */
 const SHORT_SESSION_TTL = 1800; // 30分钟
@@ -177,7 +177,7 @@ const COOKIE_OPTIONS = {
     path: '/',
     ...COOKIE_DOMAIN_OPTS
   },
-  // sid_r 仅在刷新端点携带：path 收窄到 /auth/v1/refresh-session + sameSite=strict（默认），
+  // sid_r 仅在刷新端点携带：path 收窄到 /api/auth/v1/refresh-session + sameSite=strict（默认），
   // 避免长期 refresh token 在每个业务请求暴露（与 JWT 模式 refresh_token 一致）；
   // 跨站分离部署时随 COOKIE_SAMESITE=none 切换
   SID_R: {
@@ -219,7 +219,7 @@ const USER_COOKIE_OPTS = {
   sameSite: COOKIE_POLICY.sameSite,
   // path 收窄到 switch-account 端点：k_<HMAC(uid)> 凭证 cookie 只在切换账号时携带，
   // 不随业务请求发送（减少凭证暴露面；其他端点不读此 cookie）
-  path: '/auth/v1/switch-account',
+  path: '/api/auth/v1/switch-account',
   maxAge: USER_COOKIE_TTL,
   ...COOKIE_DOMAIN_OPTS
 };

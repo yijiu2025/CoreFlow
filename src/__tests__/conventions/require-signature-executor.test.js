@@ -6,7 +6,7 @@
  *
  *   - `verifySignature` 在生产只有一个执行入口 —— oauth21 的全局 preHandler
  *     （`initOAuthMiddleware`，经 `rootPlugins` 挂根作用域），且它自带前缀闸门，
- *     只处理 `/oauth2.1` 及其子路径；
+ *     只处理 `/api/oauth2.1` 及其子路径；
  *   - `createGuard`（每个路由的 preHandler）**不调用** `verifySignature`；
  *   - 所以 user 域里的这个字段没有读者，配置看起来生效、实际是死的。
  *
@@ -21,7 +21,7 @@
  *   ① 静态：`src/api/**` 里凡是 `requireSignature: true` 的路由声明，必须落在 oauth21 目录内
  *      （路径代理判据 —— 真正的运行时判据是 guard 启动告警，见下）；
  *   ② 真加载 `api/guard.js` 的 `hasSignatureExecutor`，钉死作用域口径
- *      （`/oauth2.1` 内为真、`/oauth2.10` 为假，与 `isOAuth21Request` 同口径）。
+ *      （`/api/oauth2.1` 内为真、`/api/oauth2.10` 为假，与 `isOAuth21Request` 同口径）。
  *
  * 运行时配套：`registerSecureRoute` 对"显式声明 + 无执行者"会在启动时打 warn（不阻断启动）。
  *
@@ -117,20 +117,20 @@ describe('requireSignature 声明必须有执行者', () => {
 });
 
 describe('hasSignatureExecutor：作用域口径', () => {
-  it('/oauth2.1 及其子路径 → 有执行者', () => {
-    expect(hasSignatureExecutor('/oauth2.1')).toBe(true);
-    expect(hasSignatureExecutor('/oauth2.1/v1/login')).toBe(true);
-    expect(hasSignatureExecutor('/oauth2.1/v1/auth/qr/generate')).toBe(true);
+  it('/api/oauth2.1 及其子路径 → 有执行者', () => {
+    expect(hasSignatureExecutor('/api/oauth2.1')).toBe(true);
+    expect(hasSignatureExecutor('/api/oauth2.1/v1/login')).toBe(true);
+    expect(hasSignatureExecutor('/api/oauth2.1/v1/auth/qr/generate')).toBe(true);
   });
 
   it('其他域 → 没有执行者（写在这些地方就是死配置）', () => {
-    expect(hasSignatureExecutor('/user/v1/register')).toBe(false);
+    expect(hasSignatureExecutor('/api/user/v1/register')).toBe(false);
     expect(hasSignatureExecutor('/firewall/v1/monitor')).toBe(false);
   });
 
-  it('/oauth2.10 不是 /oauth2.1（与 isOAuth21Request 同口径，不误命中）', () => {
-    expect(hasSignatureExecutor('/oauth2.10/protected')).toBe(false);
-    expect(hasSignatureExecutor('/oauth2.1x/token')).toBe(false);
+  it('/api/oauth2.10 不是 /api/oauth2.1（与 isOAuth21Request 同口径，不误命中）', () => {
+    expect(hasSignatureExecutor('/api/oauth2.10/protected')).toBe(false);
+    expect(hasSignatureExecutor('/api/oauth2.1x/token')).toBe(false);
   });
 
   it('空值/非字符串 → 没有执行者', () => {

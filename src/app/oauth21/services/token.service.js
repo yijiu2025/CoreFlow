@@ -382,7 +382,7 @@ class TokenService {
           httpOnly: true,
           secure: COOKIE_POLICY.secure,
           maxAge: config.tokens.refreshTokenTTL || 604800,
-          path: '/oauth2.1/token',
+          path: '/api/oauth2.1/token',
           sameSite: COOKIE_POLICY.refreshSameSite,
           ...(COOKIE_POLICY.domain ? { domain: COOKIE_POLICY.domain } : {})
         });

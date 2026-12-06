@@ -87,6 +87,51 @@ function resetFilters() {
       <ReadOnlyTag code="admin:post:update" :scope="t('岗位')" />
     </div>
 
+    <!-- 桌面：视图切换与搜索/操作同一 toolbar 行，tab 是紧凑分段控件（改造前的形态） -->
+    <template v-if="device !== 'mobile'">
+      <div class="toolbar posts-bar">
+        <div class="tabbar" role="tablist" :aria-label="t('视图')">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'table'"
+            :class="['tab', { 'is-on': altView === 'table' }]"
+            @click="altView = 'table'"
+          >
+            {{ t('列表') }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'ladder'"
+            :class="['tab', { 'is-on': altView === 'ladder' }]"
+            @click="altView = 'ladder'"
+          >
+            {{ t('岗位阶梯') }}
+          </button>
+        </div>
+        <template v-if="altView === 'table'">
+          <input
+            v-model="list.query.keyword"
+            class="input"
+            style="width: 200px"
+            :placeholder="t('编码 / 名称')"
+            @keyup.enter="list.search"
+          />
+          <button class="btn btn--sm" type="button" @click="list.search">{{ t('查询') }}</button>
+          <span class="toolbar__spacer"></span>
+          <button class="btn btn--sm" type="button" :disabled="list.loading.value" @click="list.load">
+            <RefreshCw :size="15" /> {{ t('刷新') }}
+          </button>
+          <button v-if="canCreate" class="btn btn--primary btn--sm" type="button" @click="openCreate">
+            <Plus :size="15" /> {{ t('新建岗位') }}
+          </button>
+        </template>
+      </div>
+    </template>
+
+    <!-- 手机：tab 独立成行、通栏横滑；搜索筛选单独一行，操作下沉到底栏 -->
+    <template v-else>
     <!--
       视图 tab 独立成行、通栏横滑，不再和搜索框挤在一起。
       必须始终渲染（岗位阶梯视图也要靠它切回列表），所以不挂 v-if。
@@ -156,6 +201,7 @@ function resetFilters() {
         </button>
       </template>
     </div>
+    </template>
 
     <p v-if="list.errorMessage.value" class="tag tag--off">{{ list.errorMessage.value }}</p>
 
@@ -504,29 +550,28 @@ function resetFilters() {
   font-size: 12px;
 }
 
-/*
- * 视图 tab 独立成行：通栏横滑胶囊，绝不收成 fit-content。
- * is-on 用主色淡底 + 主色描边。
- */
-.posts-tabs {
-  width: 100%;
-  margin-top: 12px;
-  margin-bottom: 8px;
-  overflow-x: auto;
-}
+/* 手机端 tab 才独立成行、通栏横滑；桌面恢复全局 .tabbar 紧凑形态，与搜索同排 */
+@media (max-width: 820px) {
+  .posts-tabs {
+    width: 100%;
+    margin-top: 12px;
+    margin-bottom: 8px;
+    overflow-x: auto;
+  }
 
-.posts-tabs .tab {
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-  border: 1px solid transparent;
-}
+  .posts-tabs .tab {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    border: 1px solid transparent;
+  }
 
-.posts-tabs .tab.is-on {
-  border-color: var(--mauth-primary);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
-  box-shadow: none;
+  .posts-tabs .tab.is-on {
+    border-color: var(--mauth-primary);
+    background: var(--mauth-primary-soft);
+    color: var(--mauth-primary);
+    box-shadow: none;
+  }
 }
 
 /* 搜索 / 筛选行：搜索框吃掉剩余宽度 */

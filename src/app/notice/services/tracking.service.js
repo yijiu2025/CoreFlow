@@ -100,7 +100,7 @@ function parseToken(token) {
 function trackBase(origin) {
   const base = String(origin || '').replace(/\/+$/, '');
   if (!/^https?:\/\//.test(base)) return '';
-  return `${base}/notice/v1/track`;
+  return `${base}/api/notice/v1/track`;
 }
 
 /**
@@ -128,7 +128,7 @@ function injectTracking(html, context) {
   let result = String(html || '');
   // 只替换 href 里的明文链接；已经是追踪链接或相对路径的保持原样
   result = result.replace(/href="(https?:\/\/[^"]+)"/g, (match, url) => {
-    if (url.includes('/notice/v1/track/')) return match;
+    if (url.includes('/api/notice/v1/track/')) return match;
     if (!isTrackedLinkUrl(url)) return match;
     const clickToken = createToken({
       u: Number(context.userId),

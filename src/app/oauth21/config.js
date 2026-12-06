@@ -35,6 +35,21 @@ const oauth21Config = {
   description: 'OAuth 2.1 / OIDC 授权服务器，负责客户端管理、授权码流程、令牌签发与撤销',
 
   /**
+   * 前端产物挂载（同源路径前缀部署）
+   *
+   * 登录页构建产物在 webapps/oauth21/，挂到 /auth/ 供各应用 iframe 嵌入。
+   * prefix 与目录名解耦：目录仍按 appId，路径前缀由这里声明。
+   * 改成 enabled:false 则不挂载，可自行用 nginx/CDN 单独部署登录页。
+   */
+  web: {
+    enabled: true,
+    prefix: '/auth',
+    dir: 'oauth21',
+    spa: true,
+    injectBase: true
+  },
+
+  /**
    * 授权即送的默认角色（主口径）
    *
    * 与 `roles.js` 里 `oauth_viewer` 的 `is_default: true` 对应。
@@ -49,8 +64,8 @@ const oauth21Config = {
    * 作用域里；业务路由早于本应用由 08-api 注册在根作用域，`init` 内 `addHook` 的钩子
    * 覆盖不到它们（等于没接）。U4 的 H5 签名、U21 的 CSRF 与敏感接口限频，都栽在同一件事上。
    *
-   * 作用域收窄由各插件自身完成：三者都只处理 `/oauth2.1` 前缀内的请求
-   * （`/oauth2.10` 不误命中），不影响 admin / firewall / retroweb 等其他前端。
+   * 作用域收窄由各插件自身完成：三者都只处理 `/api/oauth2.1` 前缀内的请求
+   * （`/api/oauth2.10` 不误命中），不影响 admin / firewall / retroweb 等其他前端。
    *
    * 顺序：限频在最前（省掉后续解析），CSRF 次之（拒绝伪造请求），签名最后（业务级校验）。
    */

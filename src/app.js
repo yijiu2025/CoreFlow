@@ -33,6 +33,7 @@ import { bootstrapLogging } from './framework/lifecycle/startup/logging.js';
 import { checkEnvironment, reportAppConfigWarnings } from './framework/lifecycle/startup/config-check.js';
 import { buildServerOptions } from './framework/ingress/http/server-options.js';
 import { registerBasePlugins } from './framework/ingress/http/plugins.js';
+import { registerWebApps } from './framework/ingress/http/web-apps.js';
 import { createErrorHandler } from './framework/ingress/http/error-handler.js';
 import { registerShutdownHooks } from './framework/lifecycle/shutdown.js';
 import { parseOriginList, parseTrustProxy, describeProxyTrustRisk, formatProxyTrustRisks } from './utils/index.js';
@@ -92,6 +93,11 @@ async function createApp() {
 
   // 启动加载器引擎，按顺序初始化 Redis → DB → Auth → Firewall → Models → API → Apps
   await initLoader(app);
+
+  // 挂载前端产物（同源路径前缀部署）：必须在 initLoader 之后 —— web 配置由
+  // 10-apps 扫描 src/app/<app>/config.js 登记，此时 listAppConfigs() 才有数据。
+  // web.enabled=false 的应用不注册路由，可自行用 nginx/CDN 单独部署前端。
+  registerWebApps(app);
 
   // 启动定时任务调度器（session_tokens 清理等，频率从 data/scheduler_config.json 读）
   // scheduler 内部注册 onClose 钩子清理定时器，不阻塞启动

@@ -5,8 +5,8 @@
  * 规则表里写错一个路径不会报错、不会告警、也不会被任何其他测试发现 —— 它只是永远不命中，
  * 于是那条限频从未存在，而注释、文档、代码都还写着"已限频"。
  *
- * 真实发生过的事：`{ name: 'register', path: '/oauth2.1/register' }` —— 全仓没有这条路由。
- * 真实注册是 user 域的 `POST /user/v1/register`（另由该路由的 `config.rateLimit` 兜住），
+ * 真实发生过的事：`{ name: 'register', path: '/api/oauth2.1/register' }` —— 全仓没有这条路由。
+ * 真实注册是 user 域的 `POST /api/user/v1/register`（另由该路由的 `config.rateLimit` 兜住），
  * 所以"注册 3 次/时"这条承诺在线上一天都没有生效过。
  *
  * 判据构造方式：**真的把 oauth21 认证路由模块注册进一个 Fastify 实例**，用 `onRoute` 钩子
@@ -28,7 +28,7 @@ import {
 } from '../../app/oauth21/middleware/rate-limiter.js';
 
 /** oauth21 域的真实前缀（与 src/api/oauth21/system.json 一致） */
-const OAUTH21_PREFIX = '/oauth2.1';
+const OAUTH21_PREFIX = '/api/oauth2.1';
 
 /** @type {Set<string>} 真实注册出来的完整路径 */
 const registered = new Set();
@@ -58,11 +58,11 @@ afterAll(async () => {
 describe('限频规则表必须命中真实路由', () => {
   it('扫描范围有效（防路由注册写错导致本守卫空转）', () => {
     expect(registered.size).toBeGreaterThan(5);
-    expect(registered.has('/oauth2.1/login')).toBe(true);
-    expect(registered.has('/oauth2.1/mini-login')).toBe(true);
+    expect(registered.has('/api/oauth2.1/login')).toBe(true);
+    expect(registered.has('/api/oauth2.1/mini-login')).toBe(true);
   });
 
-  it('🔴 每条规则的每个 path 都必须是真实注册的路由（历史缺陷：/oauth2.1/register 不存在）', () => {
+  it('🔴 每条规则的每个 path 都必须是真实注册的路由（历史缺陷：/api/oauth2.1/register 不存在）', () => {
     const dead = [];
     for (const rule of RATE_LIMIT_RULES) {
       expect(Array.isArray(rule.paths)).toBe(true);
@@ -96,21 +96,21 @@ describe('限频规则表必须命中真实路由', () => {
 
 describe('matchRule / 作用域判定', () => {
   it('命中的路径返回对应规则', () => {
-    expect(matchRule('/oauth2.1/login')?.name).toBe('login');
-    expect(matchRule('/oauth2.1/qr/confirm')?.name).toBe('qrConfirm');
+    expect(matchRule('/api/oauth2.1/login')?.name).toBe('login');
+    expect(matchRule('/api/oauth2.1/qr/confirm')?.name).toBe('qrConfirm');
   });
 
   it('未登记的路径返回 null（不是抛错，也不是默认放行规则）', () => {
-    expect(matchRule('/oauth2.1/register')).toBeNull(); // ⬅️ 历史死规则，不得复活
-    expect(matchRule('/oauth2.1/token')).toBeNull();
-    expect(matchRule('/user/v1/register')).toBeNull();
+    expect(matchRule('/api/oauth2.1/register')).toBeNull(); // ⬅️ 历史死规则，不得复活
+    expect(matchRule('/api/oauth2.1/token')).toBeNull();
+    expect(matchRule('/api/user/v1/register')).toBeNull();
   });
 
-  it('作用域闸门只认 /oauth2.1 前缀（/oauth2.10 不误命中）', () => {
-    expect(isOAuth21Request('/oauth2.1/login')).toBe(true);
-    expect(isOAuth21Request('/oauth2.1/login?x=1')).toBe(true);
-    expect(isOAuth21Request('/oauth2.10/login')).toBe(false);
-    expect(isOAuth21Request('/user/v1/login')).toBe(false);
+  it('作用域闸门只认 /api/oauth2.1 前缀（/api/oauth2.10 不误命中）', () => {
+    expect(isOAuth21Request('/api/oauth2.1/login')).toBe(true);
+    expect(isOAuth21Request('/api/oauth2.1/login?x=1')).toBe(true);
+    expect(isOAuth21Request('/api/oauth2.10/login')).toBe(false);
+    expect(isOAuth21Request('/api/user/v1/login')).toBe(false);
     expect(isOAuth21Request('')).toBe(false);
   });
 });

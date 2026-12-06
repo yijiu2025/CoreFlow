@@ -105,6 +105,70 @@ function resetFilters() {
       <ReadOnlyTag code="admin:menu:update" :scope="t('菜单')" />
     </div>
 
+    <!-- 桌面：视图切换与应用分档/动作同一 filterbar 行，tab 是紧凑分段控件（改造前的形态） -->
+    <template v-if="device !== 'mobile'">
+      <div class="filterbar">
+        <div class="tabbar filterbar__views" role="tablist" :aria-label="t('视图')">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'table'"
+            :class="['tab', { 'is-on': altView === 'table' }]"
+            @click="altView = 'table'"
+          >
+            {{ t('列表') }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'star'"
+            :class="['tab', { 'is-on': altView === 'star' }]"
+            @click="altView = 'star'"
+          >
+            {{ t('导航星系') }}
+          </button>
+        </div>
+        <select
+          v-if="altView === 'table'"
+          :value="appFilter"
+          class="select filterbar__app"
+          :aria-label="t('按应用筛选')"
+          @change="onPickApp"
+        >
+          <option value="">{{ t('全部应用（') }}{{ totalCount }}）</option>
+          <option v-for="app in apps" :key="app.id" :value="app.id">
+            {{ app.name }}{{ app.writable === false ? t('（只读）') : '' }}
+          </option>
+        </select>
+        <button
+          v-if="altView === 'table' && expandableIds.length > 0"
+          class="btn btn--sm"
+          type="button"
+          @click="toggleAll"
+        >
+          <AppIcon name="chevronRight" :size="14" :class="{ 'is-open': !allCollapsed }" />
+          {{ allCollapsed ? t('展开全部') : t('折叠全部') }}
+        </button>
+        <div class="filterbar__actions">
+          <button class="btn btn--sm" type="button" :disabled="loading" @click="refreshAll">
+            <RefreshCw :size="15" /> {{ t('刷新') }}
+          </button>
+          <button
+            v-if="altView === 'table' && canCreate"
+            class="btn btn--primary btn--sm"
+            type="button"
+            :disabled="!currentAppWritable"
+            :title="currentAppWritable ? '' : t('你没有该应用的管理权限')"
+            @click="openCreate()"
+          >
+            <Plus :size="15" /> {{ t('新建菜单') }}
+          </button>
+        </div>
+      </div>
+    </template>
+
+    <!-- 手机：tab 独立成行、通栏横滑；搜索筛选单独一行，操作下沉到底栏 -->
+    <template v-else>
     <!--
       视图 tab 独立成行、通栏横滑，不再和筛选/动作挤在一起。
       必须始终渲染（导航星系视图也要靠它切回列表），所以不挂 v-if。
@@ -176,6 +240,7 @@ function resetFilters() {
         </button>
       </template>
     </div>
+    </template>
 
     <p v-if="errorMessage" class="tag tag--off">{{ errorMessage }}</p>
 
@@ -673,27 +738,28 @@ function resetFilters() {
 </template>
 
 <style scoped>
-/* 视图 tab 独立成行：通栏横滑胶囊，绝不收成 fit-content。
- * is-on 用主色淡底 + 主色描边。 */
-.menus-tabs {
-  width: 100%;
-  margin-top: 12px;
-  margin-bottom: 8px;
-  overflow-x: auto;
-}
+/* 手机端 tab 才独立成行、通栏横滑；桌面恢复全局 .tabbar 紧凑形态，与筛选同排 */
+@media (max-width: 820px) {
+  .menus-tabs {
+    width: 100%;
+    margin-top: 12px;
+    margin-bottom: 8px;
+    overflow-x: auto;
+  }
 
-.menus-tabs .tab {
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-  border: 1px solid transparent;
-}
+  .menus-tabs .tab {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    border: 1px solid transparent;
+  }
 
-.menus-tabs .tab.is-on {
-  border-color: var(--mauth-primary);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
-  box-shadow: none;
+  .menus-tabs .tab.is-on {
+    border-color: var(--mauth-primary);
+    background: var(--mauth-primary-soft);
+    color: var(--mauth-primary);
+    box-shadow: none;
+  }
 }
 
 /* 搜索 / 筛选行：本页无关键词搜索，搜索位由筛选按钮右侧占位吃掉剩余宽度 */

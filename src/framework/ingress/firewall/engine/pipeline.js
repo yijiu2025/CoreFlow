@@ -80,7 +80,7 @@ function isChallengeApiUrl(request) {
  * 2026-12-04 实测死锁：已登录用户被边界防护（CHALLENGE）拦到独立挑战页后，
  * 签发接口 `/api/firewall/v1/challenge/issue` 自身过 auth 钩子时会命中会话风险
  * （`fingerprint_changed` 等）→ 403 + `__risk__.verifyToken`；客户端带该 token 去
- * `/auth/v1/verify-challenge` 解套，但那个端点此前没有防火墙豁免 → 挑战态**第一阶段**
+ * `/api/auth/v1/verify-challenge` 解套，但那个端点此前没有防火墙豁免 → 挑战态**第一阶段**
  * 直接回 428（`x-firewall-challenge`）→ `fw_verified` 永远写不上 → issue 继续 403
  * → 死循环。用户侧症状就是"挑战页显示出来了但过不去"。
  *

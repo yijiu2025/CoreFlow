@@ -8,18 +8,18 @@
  *
  * 旧实现在 `init` 里 `addHook`，而 `init` 运行在封装子作用域，覆盖不到根作用域的业务路由
  * —— 也就是说**从未生效**。同时它按 `url.includes('/login')` 做子串匹配，一旦真的接到根作用域，
- * `/user/v1/register`、任何含 `/login` 的路径都会被一并限流（误伤其他前端）。
+ * `/api/user/v1/register`、任何含 `/login` 的路径都会被一并限流（误伤其他前端）。
  *
  * 现在：
  *   - 用 `fp` + `rootPlugins` 注册到**根作用域**；
- *   - 只处理 `/oauth2.1` 前缀（`/oauth2.10` 不误命中）；
+ *   - 只处理 `/api/oauth2.1` 前缀（`/api/oauth2.10` 不误命中）；
  *   - 规则用**精确路径**匹配，不做子串包含。
  *
  * 阈值刻意保守但可用（同一 NAT 出口的多人共用一份配额）：
  *   登录 5 次/分、邮箱二次验证 5 次/分、扫码确认 10 次/分、iframe 注册入口 3 次/时。
  * 触发时返回 429 + `Retry-After`，前端应提示"稍后再试"而不是当成登录失败。
  *
- * ⚠️ 本插件只作用于 `/oauth2.1` 前缀。user 域的 `POST /user/v1/register` 由该路由自己的
+ * ⚠️ 本插件只作用于 `/api/oauth2.1` 前缀。user 域的 `POST /api/user/v1/register` 由该路由自己的
  *    `config.rateLimit`（5 次/分/IP）拦住 —— 「注册 3 次/时」这个说法在本文件里**已经不成立**，
  *    文档若再这么写就是错的。
  *
@@ -30,8 +30,8 @@
 import fp from 'fastify-plugin';
 import { globalRedis } from '../../../framework/persistence/redis/plugin.js';
 
-/** 作用域前缀（`/oauth2.10` 不误命中） */
-const OAUTH21_SCOPE_PREFIX = '/oauth2.1';
+/** 作用域前缀（`/api/oauth2.10` 不误命中） */
+const OAUTH21_SCOPE_PREFIX = '/api/oauth2.1';
 
 /** 内存降级上限，防止 DoS 耗尽内存 */
 const MEMORY_MAX = 100000;
@@ -64,24 +64,24 @@ setInterval(() => {
 /**
  * 限频规则表
  *
- * `paths` 是**精确路径数组**（含 `/oauth2.1` 前缀，一条规则可覆盖多个真实端点）。
+ * `paths` 是**精确路径数组**（含 `/api/oauth2.1` 前缀，一条规则可覆盖多个真实端点）。
  * `windowSec` 是窗口长度。
  *
  * 🔴 每条路径都必须是**真实存在的路由**：本中间件按 `request.url` 精确比对，写错的路径
  * 不会报错、不会告警，只会让那条规则永远不命中 —— 等于这条限频从未存在。
- * 历史实现里 `{ name: 'register', path: '/oauth2.1/register' }` 就是这样一条死规则：
- * 全仓没有 `/oauth2.1/register` 这条路由（真实注册在 user 域 `POST /user/v1/register`，
+ * 历史实现里 `{ name: 'register', path: '/api/oauth2.1/register' }` 就是这样一条死规则：
+ * 全仓没有 `/api/oauth2.1/register` 这条路由（真实注册在 user 域 `POST /api/user/v1/register`，
  * 由该路由自己的 `config.rateLimit` 兜住），于是"注册 3 次/时"从未生效。
  * 现由 `src/__tests__/security/rate-limit-rules.test.js` 逐条比对真实路由表兜底。
  */
 const RATE_LIMIT_RULES = [
-  { name: 'login', paths: ['/oauth2.1/login'], maxRequests: 5, windowSec: 60 },
-  { name: 'miniLogin', paths: ['/oauth2.1/mini-login'], maxRequests: 5, windowSec: 60 },
-  { name: 'verifyEmail', paths: ['/oauth2.1/login/verify-email'], maxRequests: 5, windowSec: 60 },
-  { name: 'qrConfirm', paths: ['/oauth2.1/qr/confirm'], maxRequests: 10, windowSec: 60 },
+  { name: 'login', paths: ['/api/oauth2.1/login'], maxRequests: 5, windowSec: 60 },
+  { name: 'miniLogin', paths: ['/api/oauth2.1/mini-login'], maxRequests: 5, windowSec: 60 },
+  { name: 'verifyEmail', paths: ['/api/oauth2.1/login/verify-email'], maxRequests: 5, windowSec: 60 },
+  { name: 'qrConfirm', paths: ['/api/oauth2.1/qr/confirm'], maxRequests: 10, windowSec: 60 },
   // oauth21 只提供 iframe 嵌入入口（stub），真正的注册在 user 域；这里仍限住，
   // 避免它被当成免费的 201 探针反复调用。
-  { name: 'miniRegister', paths: ['/oauth2.1/mini-register'], maxRequests: 3, windowSec: 3600 }
+  { name: 'miniRegister', paths: ['/api/oauth2.1/mini-register'], maxRequests: 3, windowSec: 3600 }
 ];
 
 /** 按精确路径取规则（`null` = 不限频） */

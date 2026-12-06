@@ -10,7 +10,7 @@ const { t: t } = useI18n();
  * 页面不写死宽度，交给外层 `.page`；表格列的宽度用 `<colgroup>` 钉住，
  * 内容长了省略号收口（与 `views/system/Apps.vue` 同一套规则）。
  *
- * 渠道清单与字段全部来自 `/notice/v1/channels`（后端常量）：这里只负责把
+ * 渠道清单与字段全部来自 `/api/notice/v1/channels`（后端常量）：这里只负责把
  * `field.type` 映射成控件，不维护第二份渠道名单。
  *
  * @author yijiu2025

@@ -5,7 +5,7 @@
  * 2. 前端在**非安全方法**请求里回传 `x-csrf-token`，值必须与 cookie 相同
  * 3. 服务端用 `timingSafeEqual` 比较两者
  *
- * 🔴 作用域限定在 `/oauth2.1`（与 H5 签名中间件同一条边界）
+ * 🔴 作用域限定在 `/api/oauth2.1`（与 H5 签名中间件同一条边界）
  *
  * 为什么必须走 `fp` + `rootPlugins`：应用 `init` 由 loader 以 `app.register(init)` 调用，
  * 运行在**封装子作用域**里，`init` 内 `addHook` 覆盖不到 08-api 已注册在根作用域的业务路由
@@ -13,11 +13,11 @@
  *
  * 🔴 与旧实现的差别（旧版等于没防护）
  *
- * - 旧版**没有作用域闸门**，`/auth/v1/bind-session` 之类都能被它 403；
+ * - 旧版**没有作用域闸门**，`/api/auth/v1/bind-session` 之类都能被它 403；
  * - 旧版「没有 cookie 就放行」——攻击者构造的跨站表单恰好没有 cookie，等于直接放行。
  *   现在：安全方法负责**签发**，非安全方法**没有 cookie 一律 403**；
  * - 旧版只对"首个非安全请求"下发 cookie，前端永远赶不上把 token 带上；
- *   现在任何 `GET`（含 `/oauth2.1/csrf` 引导端点）都会把 cookie 铺好。
+ *   现在任何 `GET`（含 `/api/oauth2.1/csrf` 引导端点）都会把 cookie 铺好。
  *
  * @author yijiu2025
  * @since 2026-08-17
@@ -27,8 +27,8 @@ import crypto from 'node:crypto';
 import fp from 'fastify-plugin';
 import { COOKIE_POLICY } from '../../../framework/security/auth/index.js';
 
-/** 作用域前缀（`/oauth2.10` 不误命中） */
-const OAUTH21_SCOPE_PREFIX = '/oauth2.1';
+/** 作用域前缀（`/api/oauth2.10` 不误命中） */
+const OAUTH21_SCOPE_PREFIX = '/api/oauth2.1';
 
 /** CSRF cookie 名（前端读它） */
 const CSRF_COOKIE = '_csrf';
@@ -94,7 +94,7 @@ function tokensMatch(a, b) {
  * 若在外面再套一层箭头函数，钩子只会落在包装器的作用域里 —— 又变回"注册了但不生效"。
  *
  * @param {object} [opts] - 选项
- * @param {string[]} [opts.exclude] - 跳过校验的路径前缀（仍在 `/oauth2.1` 内）
+ * @param {string[]} [opts.exclude] - 跳过校验的路径前缀（仍在 `/api/oauth2.1` 内）
  * @returns {Function} fastify 插件
  */
 function createCsrfProtectionPlugin(opts = {}) {

@@ -44,7 +44,7 @@ const _routeRegistry = new Map();
  *
  * `verifySignature` 目前只有**一个**生产执行入口：oauth21 的全局 `preHandler`
  * （`initOAuthMiddleware`，经 `rootPlugins` 挂在根作用域），而它自带前缀闸门，
- * 只处理 `/oauth2.1` 及其子路径。`createGuard` 不调用 `verifySignature`。
+ * 只处理 `/api/oauth2.1` 及其子路径。`createGuard` 不调用 `verifySignature`。
  *
  * 🔴 所以 `requireSignature: true` 写在别的域里**不会生效、不会报错、也不会有任何提示**
  *    —— 它是一个"看起来有防护"的死配置。2026-11-10 在 `src/api/user/v1/open.js`
@@ -54,7 +54,7 @@ const _routeRegistry = new Map();
  * 而实现签名拦截器的前端目前只有 oauth21 自己 —— 全局接线会让 firewall / posecraft /
  * retroweb / admin 的登录态请求全部 403（见 `app/oauth21/middleware/auth.middleware.js` 头注释）。
  */
-const SIGNATURE_EXECUTOR_PREFIX = '/oauth2.1';
+const SIGNATURE_EXECUTOR_PREFIX = '/api/oauth2.1';
 
 /** 已告警过的路由（避免同一进程内重复刷日志） */
 const _warnedSignatureDeclarations = new Set();
@@ -62,8 +62,8 @@ const _warnedSignatureDeclarations = new Set();
 /**
  * 该 URL 是否落在签名校验的执行者作用域内
  *
- * 纯函数（导出给约定测试），判据只有一条：是否在 `/oauth2.1` 前缀内。
- * `/oauth2.10/...` 不算 —— 与 `auth.middleware.js` 的 `isOAuth21Request` 保持同一口径。
+ * 纯函数（导出给约定测试），判据只有一条：是否在 `/api/oauth2.1` 前缀内。
+ * `/api/oauth2.10/...` 不算 —— 与 `auth.middleware.js` 的 `isOAuth21Request` 保持同一口径。
  *
  * @param {string} fullUrl - 含 system/group 前缀的完整路径
  * @returns {boolean}
@@ -700,7 +700,7 @@ function registerSecureRoute(fastify, options) {
 
   // 需要登录的路由自动标记需要签名验证；requireSignature 可单独开启（公开端点防爬）
   //
-  // 🔴 这个标记只是**元数据**：真正执行签名校验的只有 oauth21 的全局钩子（/oauth2.1 作用域）。
+  // 🔴 这个标记只是**元数据**：真正执行签名校验的只有 oauth21 的全局钩子（/api/oauth2.1 作用域）。
   //    在别的域里 `requireLogin` 带来的这个 true 同样没有执行者 —— 那是历史行为，
   //    不要指望它提供防护（目前其他前端也没有签名拦截器）。
   const routeConfig = { ...config };
@@ -921,7 +921,7 @@ export {
   registerSecureWebSocket,
   getFullUrl,
   registerSystemMetadata,
-  // 签名声明自检（约定测试用）：requireSignature 只在 /oauth2.1 内有执行者
+  // 签名声明自检（约定测试用）：requireSignature 只在 /api/oauth2.1 内有执行者
   hasSignatureExecutor,
   // 仅供测试直接驱动守卫核心逻辑。前缀 `__test__` 明示"非公开 API"，
   // 生产代码不应调用 —— 正常路径是经 createGuard 生成的 preHandler。

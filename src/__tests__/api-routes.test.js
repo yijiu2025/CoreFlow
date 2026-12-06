@@ -53,16 +53,16 @@ beforeAll(async () => {
   });
 
   // 只注册真实模块本身，不重建任何业务逻辑
-  await app.register(registerVerifyRoutes, { prefix: '/verify' });
-  await app.register(registerUserRoutes, { prefix: '/user' });
-  await app.register(registerSessionsRoutes, { prefix: '/user' });
-  await app.register(registerSessionRoutes, { prefix: '/auth' });
-  await app.register(registerSavedAccountsRoutes, { prefix: '/auth' });
-  await app.register(registerVerifyChallengeRoutes, { prefix: '/auth' });
-  await app.register(registerLogoutRoutes, { prefix: '/oauth2.1' });
-  await app.register(registerDeactivationRoutes, { prefix: '/user' });
-  await app.register(registerNoticeConfigRoutes, { prefix: '/notice' });
-  await app.register(registerTokenRoutes, { prefix: '/oauth2.1' });
+  await app.register(registerVerifyRoutes, { prefix: '/api/verify' });
+  await app.register(registerUserRoutes, { prefix: '/api/user' });
+  await app.register(registerSessionsRoutes, { prefix: '/api/user' });
+  await app.register(registerSessionRoutes, { prefix: '/api/auth' });
+  await app.register(registerSavedAccountsRoutes, { prefix: '/api/auth' });
+  await app.register(registerVerifyChallengeRoutes, { prefix: '/api/auth' });
+  await app.register(registerLogoutRoutes, { prefix: '/api/oauth2.1' });
+  await app.register(registerDeactivationRoutes, { prefix: '/api/user' });
+  await app.register(registerNoticeConfigRoutes, { prefix: '/api/notice' });
+  await app.register(registerTokenRoutes, { prefix: '/api/oauth2.1' });
 
   await app.ready();
 });
@@ -81,9 +81,9 @@ function expectResultEnvelope(body) {
 }
 
 describe('API 路由（真实驱动）', () => {
-  describe('验证模块 /verify/v1', () => {
+  describe('验证模块 /api/verify/v1', () => {
     it('generate-captcha：成功时返回真实 UUID key 与 base64 SVG；存储不可用时按契约降级为 503', async () => {
-      const res = await app.inject({ method: 'GET', url: '/verify/v1/generate-captcha' });
+      const res = await app.inject({ method: 'GET', url: '/api/verify/v1/generate-captcha' });
       const body = res.json();
       const ok = res.statusCode === 200;
 
@@ -117,12 +117,12 @@ describe('API 路由（真实驱动）', () => {
     });
 
     it('verify-captcha 缺少必填参数时被 schema 拦截（不进入 handler）', async () => {
-      const res = await app.inject({ method: 'POST', url: '/verify/v1/verify-captcha', payload: {} });
+      const res = await app.inject({ method: 'POST', url: '/api/verify/v1/verify-captcha', payload: {} });
       expect(res.statusCode).toBeGreaterThanOrEqual(400);
     });
 
     it('未知子路由返回 404 框架响应', async () => {
-      const res = await app.inject({ method: 'GET', url: '/verify/v1/not-exist' });
+      const res = await app.inject({ method: 'GET', url: '/api/verify/v1/not-exist' });
       expect(res.statusCode).toBe(404);
       expect(res.json()).toHaveProperty('statusCode', 404);
     });
@@ -130,12 +130,12 @@ describe('API 路由（真实驱动）', () => {
 
   describe('登录门槛（真实走 guard + reply.result.unauth）', () => {
     const protectedRoutes = [
-      { method: 'GET', url: '/user/v1/userinfo', label: 'userinfo' },
-      { method: 'GET', url: '/user/v1/permissions', label: 'permissions' },
-      { method: 'GET', url: '/user/v1/profile', label: 'profile' },
-      { method: 'GET', url: '/user/v1/sessions', label: 'sessions' },
-      { method: 'GET', url: '/user/v1/sessions/devices', label: 'devices' },
-      { method: 'GET', url: '/notice/v1/channels', label: 'notice channels' }
+      { method: 'GET', url: '/api/user/v1/userinfo', label: 'userinfo' },
+      { method: 'GET', url: '/api/user/v1/permissions', label: 'permissions' },
+      { method: 'GET', url: '/api/user/v1/profile', label: 'profile' },
+      { method: 'GET', url: '/api/user/v1/sessions', label: 'sessions' },
+      { method: 'GET', url: '/api/user/v1/sessions/devices', label: 'devices' },
+      { method: 'GET', url: '/api/notice/v1/channels', label: 'notice channels' }
     ];
 
     it.each(protectedRoutes)('$label 未登录返回 401 且符合统一契约', async ({ method, url }) => {
@@ -149,21 +149,21 @@ describe('API 路由（真实驱动）', () => {
     });
 
     it('未登录时不泄漏受保护数据字段', async () => {
-      const res = await app.inject({ method: 'GET', url: '/user/v1/sessions' });
+      const res = await app.inject({ method: 'GET', url: '/api/user/v1/sessions' });
       expect(res.body).not.toContain('sessions');
     });
   });
 
   describe('参数校验（真实 handler 分支）', () => {
     it('sessions/kick 缺 sessionId 时返回业务错误而非崩溃', async () => {
-      const res = await app.inject({ method: 'POST', url: '/user/v1/sessions/kick', payload: {} });
+      const res = await app.inject({ method: 'POST', url: '/api/user/v1/sessions/kick', payload: {} });
       // 未登录时应先被登录门槛拦下
       expect([400, 401]).toContain(res.statusCode);
       expectResultEnvelope(res.json());
     });
 
     it('oauth token 缺 grant_type 时被拦截', async () => {
-      const res = await app.inject({ method: 'POST', url: '/oauth2.1/v1/token', payload: {} });
+      const res = await app.inject({ method: 'POST', url: '/api/oauth2.1/v1/token', payload: {} });
       expect(res.statusCode).toBeGreaterThanOrEqual(400);
     });
   });
@@ -205,8 +205,8 @@ describe('API 路由（真实驱动）', () => {
      * 路由在、判据错，而它本来要防的是"路由被误删"。
      */
     it('kick-all / kick-device 真实注册（按 method+url 精确判定）', () => {
-      expect(app.hasRoute({ method: 'POST', url: '/user/v1/sessions/kick-all' })).toBe(true);
-      expect(app.hasRoute({ method: 'POST', url: '/user/v1/sessions/kick-device' })).toBe(true);
+      expect(app.hasRoute({ method: 'POST', url: '/api/user/v1/sessions/kick-all' })).toBe(true);
+      expect(app.hasRoute({ method: 'POST', url: '/api/user/v1/sessions/kick-device' })).toBe(true);
     });
 
     it('受保护路由的 HTTP 方法正确（防止被改成公开）', () => {
@@ -226,17 +226,17 @@ describe('API 路由（真实驱动）', () => {
 
 describe('风险豁免声明位（riskExempt）真实契约', () => {
   // 背景：豁免机制曾是 anomaly-detector 里的硬编码路径清单，腐烂出两条死路径
-  // （'/auth/v1/logout'、'/auth/v1/deactivation' 不存在）+ 漏豁免真实登出。
+  // （'/api/auth/v1/logout'、'/api/auth/v1/deactivation' 不存在）+ 漏豁免真实登出。
   // 现为路由声明制：本组用例用**真实注册的路由**钉住每个豁免端点都声明了标志位。
   const EXEMPT_URLS = [
-    '/auth/v1/bind-session', // iframe 换 sid
-    '/auth/v1/clear-cookie', // 临时退出
-    '/auth/v1/switch-account', // 切换账号
-    '/auth/v1/saved-accounts/revoke', // 撤销免切凭证
-    '/auth/v1/verify-challenge', // 人机验证自身
-    '/oauth2.1/logout', // 显式登出（旧清单漏豁免 → 退不出登录死锁）
-    '/user/v1/deactivation/apply', // 注销申请（旧清单前缀写错，从未生效）
-    '/user/v1/deactivation/revoke' // 撤销注销
+    '/api/auth/v1/bind-session', // iframe 换 sid
+    '/api/auth/v1/clear-cookie', // 临时退出
+    '/api/auth/v1/switch-account', // 切换账号
+    '/api/auth/v1/saved-accounts/revoke', // 撤销免切凭证
+    '/api/auth/v1/verify-challenge', // 人机验证自身
+    '/api/oauth2.1/logout', // 显式登出（旧清单漏豁免 → 退不出登录死锁）
+    '/api/user/v1/deactivation/apply', // 注销申请（旧清单前缀写错，从未生效）
+    '/api/user/v1/deactivation/revoke' // 撤销注销
   ];
 
   for (const url of EXEMPT_URLS) {

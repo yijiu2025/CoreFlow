@@ -124,6 +124,67 @@ function resetFilters() {
       </div>
     </div>
 
+    <!-- 桌面：视图切换与搜索/操作同一 toolbar 行，tab 是紧凑分段控件（改造前的形态） -->
+    <template v-if="device !== 'mobile'">
+      <div class="toolbar dept-bar">
+        <div class="tabbar" role="tablist" :aria-label="t('视图')">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'table'"
+            :class="['tab', { 'is-on': altView === 'table' }]"
+            @click="altView = 'table'"
+          >
+            {{ t('列表') }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'canvas'"
+            :class="['tab', { 'is-on': altView === 'canvas' }]"
+            @click="altView = 'canvas'"
+          >
+            {{ t('组织架构') }}
+          </button>
+        </div>
+        <template v-if="altView === 'table'">
+          <span class="input-wrap">
+            <Search :size="14" class="input-wrap__icon" />
+            <input v-model="query.keyword" class="input" style="width: 220px" :placeholder="t('部门名称 / 负责人 / 电话')" />
+          </span>
+          <select v-model="query.status" class="select" style="width: 118px">
+            <option value="">{{ t('全部状态') }}</option>
+            <option :value="1">{{ t('启用') }}</option>
+            <option :value="0">{{ t('停用') }}</option>
+          </select>
+          <button
+            v-if="query.keyword || query.status !== ''"
+            class="btn btn--ghost btn--sm"
+            type="button"
+            @click="
+              query.keyword = '';
+              query.status = '';
+            "
+          >
+            {{ t('清空') }}
+          </button>
+          <span class="toolbar__group">
+            <button class="btn btn--sm" type="button" @click="expandAll">{{ t('展开') }}</button>
+            <button class="btn btn--sm" type="button" @click="collapseAll">{{ t('收起') }}</button>
+          </span>
+          <span class="toolbar__spacer"></span>
+          <button class="btn btn--sm dept-refresh" type="button" :disabled="loading" @click="load">
+            <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> {{ t('刷新') }}
+          </button>
+          <button v-if="canCreate" class="btn btn--primary btn--sm" type="button" @click="openCreate()">
+            <Plus :size="15" /> {{ t('新建部门') }}
+          </button>
+        </template>
+      </div>
+    </template>
+
+    <!-- 手机：tab 独立成行、通栏横滑；搜索筛选单独一行，操作下沉到底栏 -->
+    <template v-else>
     <!--
       视图 tab 独立成行、通栏横滑，不再和搜索框挤在一起。
       必须始终渲染（组织架构视图也要靠它切回列表），所以不挂 v-if。
@@ -185,6 +246,7 @@ function resetFilters() {
         </button>
       </template>
     </div>
+    </template>
 
     <p v-if="errorMessage" class="tag tag--off">{{ errorMessage }}</p>
 
@@ -783,29 +845,28 @@ function resetFilters() {
   white-space: normal;
 }
 
-/*
- * 视图 tab 独立成行：通栏横滑胶囊，绝不收成 fit-content。
- * is-on 用主色淡底 + 主色描边（不是只靠颜色，文字也跟着变主色并加粗）。
- */
-.dept-tabs {
-  width: 100%;
-  margin-top: 12px;
-  margin-bottom: 8px;
-  overflow-x: auto;
-}
+/* 手机端 tab 才独立成行、通栏横滑；桌面恢复全局 .tabbar 紧凑形态，与搜索同排 */
+@media (max-width: 820px) {
+  .dept-tabs {
+    width: 100%;
+    margin-top: 12px;
+    margin-bottom: 8px;
+    overflow-x: auto;
+  }
 
-.dept-tabs .tab {
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-  border: 1px solid transparent;
-}
+  .dept-tabs .tab {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    border: 1px solid transparent;
+  }
 
-.dept-tabs .tab.is-on {
-  border-color: var(--mauth-primary);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
-  box-shadow: none;
+  .dept-tabs .tab.is-on {
+    border-color: var(--mauth-primary);
+    background: var(--mauth-primary-soft);
+    color: var(--mauth-primary);
+    box-shadow: none;
+  }
 }
 
 /* 搜索 / 筛选行：搜索框吃掉剩余宽度，写死的 220px 已移除 */

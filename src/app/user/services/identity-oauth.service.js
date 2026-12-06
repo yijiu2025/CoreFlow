@@ -96,7 +96,7 @@ function createPkcePair() {
  *
  * 路径取当前请求 URL 的最后两段（`<provider>/authorize` → `<provider>/callback`），
  * provider 段一律用入参重写：路由参数与请求路径的大小写/mock 场景下未必字面相同，
- * 而回调地址必须与真实端点完全一致。前缀（`/user/v1`）跟着请求走，换前缀不会静默失效。
+ * 而回调地址必须与真实端点完全一致。前缀（`/api/user/v1`）跟着请求走，换前缀不会静默失效。
  *
  * @param {object} request Fastify 请求
  * @param {string} provider provider 标识
@@ -106,7 +106,7 @@ function createPkcePair() {
 function buildRedirectUri(request, provider, publicBaseUrl) {
   const base = String(publicBaseUrl || '').replace(/\/+$/, '');
   const pathname = String(request?.url || '').split('?')[0];
-  const fallback = `/user/v1/identities/${provider}/${CALLBACK_SUFFIX}`;
+  const fallback = `/api/user/v1/identities/${provider}/${CALLBACK_SUFFIX}`;
   const callbackPath = /\/[^/]+\/authorize$/.test(pathname)
     ? pathname.replace(/\/[^/]+\/authorize$/, `/${provider}/${CALLBACK_SUFFIX}`)
     : fallback;

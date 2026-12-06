@@ -67,13 +67,34 @@ function checkManifest(raw) {
   if (typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > 64) {
     errors.push('INVALID_BUNDLE:manifest.name 必须是 1~64 字符的字符串');
   }
+  /*
+   * web 段（可选）：声明包内前端产物的挂载方式，安装后写入 src/app/<id>/manifest.json
+   * 供发现层与运维查看。真正的运行时挂载开关在 config.js 的 web（启动钩子读注册表）；
+   * 这里只做格式校验并透传，让 manifest 自描述"这个应用带前端、挂在哪"。
+   */
+  let web = null;
+  if (raw.web !== undefined && raw.web !== null) {
+    if (typeof raw.web !== 'object' || Array.isArray(raw.web)) {
+      errors.push('INVALID_BUNDLE:manifest.web 必须是对象');
+    } else {
+      const prefix = String(raw.web.prefix || '').trim();
+      if (prefix && !prefix.startsWith('/')) errors.push('INVALID_BUNDLE:manifest.web.prefix 必须以 / 开头');
+      web = {
+        enabled: raw.web.enabled === true,
+        prefix: prefix || `/${appId}`,
+        spa: raw.web.spa !== false,
+        injectBase: raw.web.injectBase !== false
+      };
+    }
+  }
   const manifest = {
     appId,
     name: typeof raw.name === 'string' ? raw.name.trim() : appId,
     builtin: false,
     version: version.value,
     dependsOn,
-    apiSystems
+    apiSystems,
+    ...(web ? { web } : {})
   };
   return { ok: errors.length === 0, errors, warnings, manifest };
 }
@@ -114,13 +135,15 @@ function parseRootFile(entries, name, errors) {
 function checkFiles(manifest, entries) {
   const errors = [];
   const warnings = [];
-  const files = { app: [], api: [], models: [], migrations: [] };
+  const files = { app: [], api: [], models: [], migrations: [], web: [] };
   const systems = new Set(manifest.apiSystems);
   const appId = String(manifest.appId);
   for (const entry of entries) {
     if (entry.kind === 'root') continue;
     const segments = entry.path.split('/');
-    if ((entry.kind === 'app' || entry.kind === 'models' || entry.kind === 'migrations') && segments[0] !== appId) {
+    const grouped =
+      entry.kind === 'app' || entry.kind === 'models' || entry.kind === 'migrations' || entry.kind === 'web';
+    if (grouped && segments[0] !== appId) {
       errors.push(`INVALID_BUNDLE:${entry.kind} 目录 ${segments[0]} 与 appId ${appId} 不一致`);
       continue;
     }
@@ -128,7 +151,7 @@ function checkFiles(manifest, entries) {
       errors.push(`INVALID_BUNDLE:api 系统 ${segments[0]} 未在 manifest.apiSystems 中声明`);
       continue;
     }
-    /* app/models/migrations 的相对路径剥掉 appId；api 保留 system/ 前缀以便分组 */
+    /* app/models/migrations/web 的相对路径剥掉 appId；api 保留 system/ 前缀以便分组 */
     const relative = entry.kind === 'api' ? entry.path : segments.slice(1).join('/');
     files[entry.kind].push(relative);
   }
@@ -150,7 +173,7 @@ function checkFiles(manifest, entries) {
 async function verifyBundle(buffer, options = {}) {
   const errors = [];
   const warnings = [];
-  const emptyFiles = { app: [], api: [], models: [], migrations: [] };
+  const emptyFiles = { app: [], api: [], models: [], migrations: [], web: [] };
   const report = {
     ok: false,
     errors,

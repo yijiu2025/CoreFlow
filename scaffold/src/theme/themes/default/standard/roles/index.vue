@@ -140,6 +140,102 @@ function resetFilters() {
       <ReadOnlyTag code="admin:role:update" scope="角色" />
     </div>
 
+    <!-- 桌面：视图切换与筛选/操作同一 filterbar 行，tab 是紧凑分段控件（改造前的形态） -->
+    <template v-if="device !== 'mobile'">
+      <div class="filterbar">
+        <div class="tabbar filterbar__views" role="tablist" aria-label="视图">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'table'"
+            :class="['tab', { 'is-on': altView === 'table' }]"
+            @click="altView = 'table'"
+          >
+            列表
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'matrix'"
+            :class="['tab', { 'is-on': altView === 'matrix' }]"
+            @click="altView = 'matrix'"
+          >
+            权限矩阵
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="altView === 'trace'"
+            :class="['tab', { 'is-on': altView === 'trace' }]"
+            @click="altView = 'trace'"
+          >
+            授权溯源
+          </button>
+        </div>
+        <template v-if="altView !== 'trace'">
+          <input
+            v-model="keyword"
+            class="input filterbar__kw"
+            placeholder="名称 / 编码"
+            aria-label="角色名称或编码"
+            @keyup.enter="load"
+          />
+          <select v-model="appFilter" class="select filterbar__app" aria-label="按应用筛选">
+            <option value="">全部应用（{{ rows.length }}）</option>
+            <option v-for="tab in appTabs" :key="tab.id" :value="tab.id">{{ tab.label }}（{{ tab.count }}）</option>
+          </select>
+          <template v-if="altView === 'matrix'">
+            <input
+              v-model="matrixKeyword"
+              class="input filterbar__kw"
+              placeholder="菜单名 / 权限码"
+              aria-label="菜单名或权限码"
+            />
+            <select
+              v-model="matrixType"
+              class="select filterbar__type"
+              aria-label="菜单类型（不选 = 全部）"
+              title="菜单类型（不选 = 全部）"
+            >
+              <option value="">类型</option>
+              <option value="dir">目录</option>
+              <option value="menu">页面</option>
+              <option value="btn">按钮</option>
+            </select>
+          </template>
+          <button
+            v-if="hasFilter"
+            class="btn btn--ghost btn--sm"
+            type="button"
+            @click="clearFilters"
+          >
+            清空
+          </button>
+        </template>
+        <div class="filterbar__actions">
+          <button
+            v-if="altView !== 'trace'"
+            class="btn btn--sm"
+            type="button"
+            :disabled="loading"
+            @click="load"
+          >
+            <RefreshCw :size="15" /> 刷新
+          </button>
+          <button
+            v-if="canCreate"
+            class="btn btn--primary btn--sm"
+            type="button"
+            @click="openCreate"
+          >
+            <Plus :size="15" /> 新建角色
+          </button>
+        </div>
+      </div>
+    </template>
+
+    <!-- 手机：tab 独立成行、通栏横滑；搜索筛选单独一行，操作下沉到底栏 -->
+    <template v-else>
     <!--
       视图 tab 独立成行、通栏横滑，不再和搜索/筛选挤在一起。
       必须始终渲染（矩阵 / 溯源视图也要靠它切回列表），所以不挂 v-if。
@@ -213,6 +309,7 @@ function resetFilters() {
         </button>
       </template>
     </div>
+    </template>
 
     <p v-if="errorMessage" class="tag tag--off">{{ errorMessage }}</p>
 
@@ -1050,29 +1147,28 @@ function resetFilters() {
 
 /* ── 视图 tab / 搜索筛选行（公共骨架在 components.css，这里只留本页规则） ── */
 
-/*
- * 视图 tab 独立成行：通栏横滑胶囊，绝不收成 fit-content。
- * is-on 用主色淡底 + 主色描边。
- */
-.roles-tabs {
-  width: 100%;
-  margin-top: 12px;
-  margin-bottom: 8px;
-  overflow-x: auto;
-}
+/* 手机端 tab 才独立成行、通栏横滑；桌面恢复全局 .tabbar 紧凑形态，与筛选同排 */
+@media (max-width: 820px) {
+  .roles-tabs {
+    width: 100%;
+    margin-top: 12px;
+    margin-bottom: 8px;
+    overflow-x: auto;
+  }
 
-.roles-tabs .tab {
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-  border: 1px solid transparent;
-}
+  .roles-tabs .tab {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    border: 1px solid transparent;
+  }
 
-.roles-tabs .tab.is-on {
-  border-color: var(--mauth-primary);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
-  box-shadow: none;
+  .roles-tabs .tab.is-on {
+    border-color: var(--mauth-primary);
+    background: var(--mauth-primary-soft);
+    color: var(--mauth-primary);
+    box-shadow: none;
+  }
 }
 
 /* 搜索 / 筛选行：搜索框吃掉剩余宽度，写死宽度已移除 */

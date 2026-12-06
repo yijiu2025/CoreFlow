@@ -22,6 +22,14 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_API_TARGET || 'http://127.0.0.1:3000';
 
   return {
+    /*
+     * 🔴 base 用相对路径（'./'）：产物里的资源引用是 `./assets/xxx`，
+     *    同一份 dist 才能挂到任意路径前缀（/admin/、/book/…）而不用重新 build。
+     *    代价是深链刷新时相对路径会错位（/admin/a/b → ./assets 指到 /admin/a/assets），
+     *    由后端在返回 index.html 时注入 `<base href="/{prefix}/">` 兜住 —— 见
+     *    framework/ingress/http/web-apps.js。base 的注入开关在 app 配置的 web.injectBase。
+     */
+    base: './',
     // 主题域扫描：扫 src/theme（VITE_THEME_DIR，缺省 src/theme）→ 虚拟模块 virtual:theme。
     // 零参调用：目录由插件用 Vite 自己加载的 env 解析，无 mode 传递与 cwd 陷阱。
     // 类型桥接：packages/theme-core 自带一份 vite（版本与宿主不同），其 Plugin 类型
@@ -66,31 +74,19 @@ export default defineConfig(({ mode }) => {
        */
       allowedHosts: ['.localhost'],
       proxy: {
-        // 后端同源代理：Cookie（sid/sid_r）随请求直达，不需要跨域配置
-        '/admin': { target: apiTarget, changeOrigin: true },
-        '/auth': { target: apiTarget, changeOrigin: true },
-        '/user': { target: apiTarget, changeOrigin: true },
-        // 通知中心（/notice/v1/*）：渠道配置、模板、事件订阅、个人偏好、发送记录。
-        // 不代理的后果不是 404 —— Vite 的 SPA fallback 会回 index.html 200，
-        // 前端拿到 HTML 当 JSON 解，表现为"接口没有 data"且控制台无网络报错。
-        '/notice': { target: apiTarget, changeOrigin: true },
         /*
-         * 基础验证（`/verify/v1/*`）：图形验证码 + 邮箱验证码。
-         * 改密码流程要用它（先过图形码再发邮箱码），没代理的后果同上 ——
-         * SPA fallback 把 index.html 当 JSON 返回，表现为"验证码图一片空白"。
+         * 🔴 后端 API 一律 /api/*（规则见 fullstack-rules）：所有前端请求统一走这一条代理。
+         *    不再按系统拆 /admin /auth /user /notice /verify —— 那些前缀现在归前端挂载
+         *    路径（/admin/、/auth/），拆开代理会和前端路由打架。无 rewrite：后端路由
+         *    本身已带 /api 前缀，去掉 rewrite 才能对上。
          */
-        '/verify': { target: apiTarget, changeOrigin: true },
-        // 人机挑战接口（/api/firewall/v1/challenge/*）：挑战页是独立入口，
-        // 必须能直接打到它；被防火墙挡住时唯一的自救通道就是这里。
-        '/api/firewall': { target: apiTarget, changeOrigin: true },
+        '/api': { target: apiTarget, changeOrigin: true },
         /*
-         * 上传的头像 URL 是 `/admin/u/<id>/avatar-xxx.png`（桶 = 应用标识），
-         * 已被上面 `/admin` 那条代理覆盖 —— 头像 URL 与 API 共用同一条代理。
-         *
-         * 🔴 历史教训：桶还叫 console 时这里单独代理过 `/console`；漏代理的后果不是
-         *    404 —— Vite 的 SPA fallback 会用 index.html 回 200，浏览器拿 HTML 当
-         *    图片解码失败 ⇒ 头像位置显示成裂图，控制台还看不到报错。
+         * 头像 URL `/admin/u/<id>/avatar-xxx.png` 是静态资源不是 API，仍在 /admin/u 下。
+         * 🔴 漏代理不会 404 —— Vite SPA fallback 用 index.html 回 200，浏览器拿 HTML
+         *    当图片解码失败 ⇒ 头像裂图，控制台还看不到报错。
          */
+        '/admin/u': { target: apiTarget, changeOrigin: true }
       }
     },
     build: {

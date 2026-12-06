@@ -279,7 +279,7 @@ export interface UserProfile {
 }
 
 /**
- * 用户的设备会话（GET /admin/user/v1/sessions/list）
+ * 用户的设备会话（GET /api/admin/user/v1/sessions/list）
  *
  * 一行 = 一台设备在某应用下的一条会话记录。后端按 `user_id + device_id + app_id`
  * 做 upsert，所以同一台设备在同一应用里只有一行，`last_active` 是它最后说话的时​间。
@@ -307,7 +307,7 @@ export interface UserSessionRow {
 }
 
 /**
- * 我的登录设备（用户自助视角，GET /user/v1/sessions/devices）
+ * 我的登录设备（用户自助视角，GET /api/user/v1/sessions/devices）
  *
  * 与 `UserSessionRow` 的区别：这是**本人**的设备视图，设备码已打码
  * （`maskDeviceId`），且多一个 `isCurrent`。踢下线按 `id` 走，不按设备码 ——

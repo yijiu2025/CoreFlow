@@ -326,8 +326,8 @@ async function switchAccount(request, reply, accountKey) {
  * 前端发 accountKey(=uid)，后端用 accountKeyForUid(uid) 派生 cookie 名 → 读 rt cookie
  * → revokeRememberMe + 清该凭证 cookie。下次该账号需重新输密码登录。
  *
- * **Cookie Path 问题**：k_* cookie 的 path 收窄到 `/auth/v1/switch-account`，
- * 浏览器不会向 `/auth/v1/saved-accounts/revoke` 端点发送该 cookie。
+ * **Cookie Path 问题**：k_* cookie 的 path 收窄到 `/api/auth/v1/switch-account`，
+ * 浏览器不会向 `/api/auth/v1/saved-accounts/revoke` 端点发送该 cookie。
  * 因此本函数采用双路径策略：
  * 1. 优先从 cookie 读 refreshToken（兼容将来 path 调整）
  * 2. Cookie 不可达时，走服务端安全索引兜底：uid → userId → userRefreshStore → revokeRememberMe

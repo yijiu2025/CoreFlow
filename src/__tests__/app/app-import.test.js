@@ -48,9 +48,10 @@ async function createBundle({
   dependsOn = [],
   apiSystems = ['demo'],
   extraEntries = [],
-  configSource = 'export const app_id = "demoapp";'
+  configSource = 'export const app_id = "demoapp";',
+  web
 } = {}) {
-  const manifest = { appId, name: 'Demo', builtin, version, apiSystems, dependsOn };
+  const manifest = { appId, name: 'Demo', builtin, version, apiSystems, dependsOn, ...(web ? { web } : {}) };
   const entries = [
     { name: 'manifest.json', data: JSON.stringify(manifest) },
     { name: `app/${appId}/config.js`, data: configSource },
@@ -136,7 +137,8 @@ beforeEach(() => {
     appsRoot: path.join(tmpRoot, 'src', 'app'),
     apiRoot: path.join(tmpRoot, 'src', 'api'),
     modelsRoot: path.join(tmpRoot, 'src', 'models'),
-    migrationsRoot: path.join(tmpRoot, 'migrations')
+    migrationsRoot: path.join(tmpRoot, 'migrations'),
+    webappsRoot: path.join(tmpRoot, 'webapps')
   };
 });
 
@@ -368,6 +370,91 @@ describe('导入编排', () => {
     expect(await storage.executed()).toEqual(['0001-init', '0002-marker']);
   });
 
+  it('applyImport 解包 web/<appId>/ 到 webapps/<appId>/，manifest.web 随包落盘', async () => {
+    const web = { enabled: true, prefix: '/demo', spa: true, injectBase: true };
+    const { zip } = await createBundle({
+      web,
+      extraEntries: [
+        { name: 'web/demoapp/index.html', data: '<html><head></head><body>demo</body></html>' },
+        { name: 'web/demoapp/assets/main-abcdef12.js', data: 'console.log(1);' }
+      ]
+    });
+    const result = await applyImport({
+      buffer: zip,
+      confirmAppId: 'demoapp',
+      actor: ACTOR,
+      options: {
+        roots,
+        publicKeys: PUBLIC_KEYS,
+        stateProvider: createStateProvider(),
+        sequelize: fakeDb,
+        storage: memoryStorage()
+      }
+    });
+    expect(result.steps.write.status).toBe('ok');
+    expect(fs.readFileSync(path.join(roots.webappsRoot, 'demoapp', 'index.html'), 'utf8')).toContain('demo');
+    expect(fs.existsSync(path.join(roots.webappsRoot, 'demoapp', 'assets', 'main-abcdef12.js'))).toBe(true);
+    const diskManifest = JSON.parse(fs.readFileSync(path.join(roots.appsRoot, 'demoapp', 'manifest.json'), 'utf8'));
+    expect(diskManifest.web).toMatchObject({ enabled: true, prefix: '/demo', spa: true, injectBase: true });
+  });
+
+  it('包内没有 web/ 时不建 webapps 目录，避免空组覆盖已有前端', async () => {
+    const { zip } = await createBundle();
+    await applyImport({
+      buffer: zip,
+      confirmAppId: 'demoapp',
+      actor: ACTOR,
+      options: {
+        roots,
+        publicKeys: PUBLIC_KEYS,
+        stateProvider: createStateProvider(),
+        sequelize: fakeDb,
+        storage: memoryStorage()
+      }
+    });
+    expect(fs.existsSync(path.join(roots.webappsRoot, 'demoapp'))).toBe(false);
+  });
+
+  it('迁移失败回滚时 web/ 产物也一并恢复', async () => {
+    const options = () => ({
+      roots,
+      publicKeys: PUBLIC_KEYS,
+      stateProvider: createStateProvider(),
+      sequelize: fakeDb,
+      storage: memoryStorage()
+    });
+    const webIndex = 'web/demoapp/index.html';
+    await applyImport({
+      buffer: (await createBundle({ extraEntries: [{ name: webIndex, data: 'v1' }] })).zip,
+      confirmAppId: 'demoapp',
+      actor: ACTOR,
+      options: options()
+    });
+
+    const failing = await createBundle({
+      version: 2,
+      extraEntries: [
+        { name: webIndex, data: 'v2' },
+        {
+          name: 'migrations/demoapp/0003-bad.js',
+          data: 'export async function up() { throw new Error("boom"); } export async function down() {}'
+        }
+      ]
+    });
+    const failure = await applyImport({
+      buffer: failing.zip,
+      confirmAppId: 'demoapp',
+      actor: ACTOR,
+      options: options()
+    }).then(
+      () => null,
+      err => err
+    );
+    expect(failure.code).toBe('MIGRATION_FAILED');
+    expect(failure.details.rollback).toMatchObject({ mode: 'full' });
+    expect(fs.readFileSync(path.join(roots.webappsRoot, 'demoapp', 'index.html'), 'utf8')).toBe('v1');
+  });
+
   it('迁移失败时 down 回滚并恢复旧源码', async () => {
     const stateProvider = createStateProvider();
     const storage = memoryStorage();
@@ -417,7 +504,13 @@ describe('导入编排', () => {
   it('卸载导入应用删源码但保留迁移目录', async () => {
     const stateProvider = createStateProvider();
     const options = { roots, publicKeys: PUBLIC_KEYS, stateProvider, sequelize: fakeDb, storage: memoryStorage() };
-    await applyImport({ buffer: (await createBundle()).zip, confirmAppId: 'demoapp', actor: ACTOR, options });
+    await applyImport({
+      buffer: (await createBundle({ extraEntries: [{ name: 'web/demoapp/index.html', data: '<html></html>' }] })).zip,
+      confirmAppId: 'demoapp',
+      actor: ACTOR,
+      options
+    });
+    expect(fs.existsSync(path.join(roots.webappsRoot, 'demoapp'))).toBe(true);
     const badConfirm = await uninstallImportedApp({
       appId: 'demoapp',
       confirmAppId: 'wrong-id',
@@ -435,6 +528,7 @@ describe('导入编排', () => {
     expect(fs.existsSync(path.join(roots.apiRoot, 'demo'))).toBe(false);
     expect(fs.existsSync(path.join(roots.modelsRoot, 'demoapp'))).toBe(false);
     expect(fs.existsSync(path.join(roots.migrationsRoot, 'demoapp', '0001-init.js'))).toBe(true);
+    expect(fs.existsSync(path.join(roots.webappsRoot, 'demoapp'))).toBe(false);
     expect(stateProvider.getAppState('demoapp').status).toBe('uninstalled');
   });
 

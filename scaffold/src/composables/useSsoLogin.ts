@@ -39,16 +39,29 @@ import { adoptDeviceId } from 'stable-deviceid';
 import { bindSession } from '@/api/session';
 import { ApiError, gotoChallengePage } from '@/api/http';
 
-/** SSO 服务地址（必须浏览器可直达；vite 代理只代理 API，iframe 是整页导航） */
-export const SSO_URL = import.meta.env.VITE_SSO_URL || 'http://localhost:5174';
+/**
+ * SSO 服务地址（必须浏览器可直达；vite 代理只代理 API，iframe 是整页导航）
+ *
+ * 🔴 同源部署（默认）：留空 ⇒ iframe 走当前 origin 的 `${SSO_PREFIX}/mini-login`，
+ *    与后端挂载前缀一致；postMessage 的 origin 校验用 `window.location.origin`。
+ *    产物挂在 /admin/、登录页挂在 /auth/ 时就是这种模式，无需任何域名配置。
+ *
+ * 独立部署（oauth21 单独跑 / 联调）：填完整地址如 `http://localhost:5174`，
+ *    此时 iframe 走 `${SSO_URL}/mini-login`，origin 校验用该地址的 origin。
+ */
+export const SSO_URL = import.meta.env.VITE_SSO_URL || '';
+
+/** 同源部署下登录页的挂载前缀（与后端 oauth21/config.js 的 web.prefix 一致） */
+const SSO_PREFIX = import.meta.env.VITE_SSO_PREFIX || '/auth';
 
 /** 登录页路径（mini 版，尺寸紧凑，适合嵌 854×484 卡片） */
 const SSO_LOGIN_PATH = '/mini-login';
 
-/** 只接受 SSO 域的 postMessage */
+/** 只接受 SSO 域的 postMessage；同源部署时就是当前 origin */
 const SSO_ORIGIN = (() => {
   try {
-    return new URL(SSO_URL).origin;
+    if (SSO_URL) return new URL(SSO_URL).origin;
+    return typeof window !== 'undefined' ? window.location.origin : '';
   } catch {
     return '';
   }
@@ -91,7 +104,10 @@ export function buildSsoLoginUrl(nonce: string = Math.random().toString()): stri
   if (view) params.set('th', view);
   if (color) params.set('th_color', color);
 
-  return `${SSO_URL}${SSO_LOGIN_PATH}?${params.toString()}`;
+  /* 同源部署用绝对路径前缀（/auth/...），带 <base href="/admin/"> 也不会被改写；
+     独立部署用完整 SSO_URL。两种模式都不依赖 vite dev proxy（iframe 是整页导航）。 */
+  const base = SSO_URL ? `${SSO_URL}${SSO_LOGIN_PATH}` : `${SSO_PREFIX}${SSO_LOGIN_PATH}`;
+  return `${base}?${params.toString()}`;
 }
 
 /**

@@ -21,7 +21,7 @@ beforeAll(async () => {
   await registerUserRoutes({});
 });
 
-describe('PUT /user/v1/update', () => {
+describe('PUT /api/user/v1/update', () => {
   beforeEach(() => {
     updateProfile.mockClear();
   });

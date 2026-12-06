@@ -11,7 +11,7 @@
 import { get, post, put } from './http';
 import type { NoticeCardAction } from './notice-center';
 
-const BASE = '/notice/v1/send';
+const BASE = '/api/notice/v1/send';
 
 /** 与后端 send 接口同形的发送配置（origin 由后端从请求推导） */
 export interface NoticeSendConfig {

@@ -5,10 +5,10 @@
  * `enableRateLimit=false` 不注册）。修好之后，一批「公开 + 消耗凭证/CPU」的端点仍
  * 没有声明限流，属于裸露的滥用面，本文件把补充的声明钉住：
  *
- *   /auth/v1/bind-token              30/min  groupId=bind-token
- *   /auth/v1/bind-session            30/min  groupId=bind-session
- *   /oauth2.1/token + /revoke        60/min  groupId=oauth-token（同一流程共桶）
- *   /oauth2.1/device_authorization、/device/token、/device、/device/authorize
+ *   /api/auth/v1/bind-token              30/min  groupId=bind-token
+ *   /api/auth/v1/bind-session            30/min  groupId=bind-session
+ *   /api/oauth2.1/token + /revoke        60/min  groupId=oauth-token（同一流程共桶）
+ *   /api/oauth2.1/device_authorization、/device/token、/device、/device/authorize
  *                                    20/min  groupId=oauth-device（同一流程共桶）
  *
  * 两类断言：

@@ -5,9 +5,11 @@
  * 在落盘之前就能被拒绝。name 一律取包内相对路径，绝不拼到宿主文件系统上。
  *
  * 约定：
- * - 顶层只允许 app/ api/ models/ migrations/ 与根目录 manifest.json / sig.json；
+ * - 顶层只允许 app/ api/ models/ migrations/ web/ 与根目录 manifest.json / sig.json；
+ *   web/ 是前端 build 产物，解包后挂到 webapps/<appId>/，放宽静态资源扩展名；
  * - 拒绝 ..、绝对路径、盘符、反斜杠、控制字符与符号链接条目；
- * - 只收 .js / .json；解压总大小、单文件大小、文件数都有硬上限。
+ * - app/api/models/migrations 只收 .js/.json；web/ 另收 html/css/图片/字体等静态资源；
+ *   解压总大小、单文件大小、文件数都有硬上限。
  *
  * @author yijiu2025
  * @since 2026-12-04
@@ -22,9 +24,13 @@ const DEFAULT_ZIP_LIMITS = Object.freeze({
   maxFileBytes: 10 * 1024 * 1024
 });
 
-const ALLOWED_TOP = new Set(['app', 'api', 'models', 'migrations']);
+const ALLOWED_TOP = new Set(['app', 'api', 'models', 'migrations', 'web']);
 const ROOT_FILES = new Set(['manifest.json', 'sig.json']);
 const ALLOWED_EXT = /\.(?:js|json)$/i;
+/* web/ 是前端产物（完整的 vite build 输出），放宽到静态资源类型；
+   其余目录仍只允许 .js/.json（安全面不扩大）。web/ 内容只作静态文件下发，
+   永不在服务端执行，风险可控。 */
+const WEB_ALLOWED_EXT = /\.(?:js|mjs|css|html|htm|json|svg|png|jpe?g|gif|webp|ico|woff2?|ttf|eot|map|txt)$/i;
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
@@ -66,7 +72,8 @@ function classifyEntry(name) {
   const top = parts[0];
   if (!ALLOWED_TOP.has(top)) return { kind: '', path: '', error: `顶层目录不在白名单: ${name}` };
   if (parts.length < 2) return { kind: '', path: '', error: `缺少应用/系统目录: ${name}` };
-  if (!ALLOWED_EXT.test(name)) return { kind: '', path: '', error: `文件类型不在白名单: ${name}` };
+  const extOk = top === 'web' ? WEB_ALLOWED_EXT.test(name) : ALLOWED_EXT.test(name);
+  if (!extOk) return { kind: '', path: '', error: `文件类型不在白名单: ${name}` };
   if (parts.some(part => !SAFE_SEGMENT.test(part))) {
     return { kind: '', path: '', error: `路径段含非法字符: ${name}` };
   }

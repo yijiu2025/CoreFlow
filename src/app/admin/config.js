@@ -27,6 +27,21 @@ const adminConfig = {
   description: '通用后台：用户 / 角色 / 菜单 / 部门 / 岗位 / 日志 / 应用 / 授权与注销',
 
   /**
+   * 前端产物挂载（同源路径前缀部署）
+   *
+   * 管理前端构建产物在 webapps/admin/，挂到 /admin/。
+   * 同源部署时会话靠 sid_<appId>（cookieScopedByApp=true）隔离，登录页在 /auth/。
+   * 改成 enabled:false 则不挂载，可自行用 nginx/CDN 单独部署前端。
+   */
+  web: {
+    enabled: true,
+    prefix: '/admin',
+    dir: 'admin',
+    spa: true,
+    injectBase: true
+  },
+
+  /**
    * 应用启动钩子
    *
    * 只做一件事：把「按钮授权」解析器注册给守卫（`api/guard.js`）。守卫是框架层、

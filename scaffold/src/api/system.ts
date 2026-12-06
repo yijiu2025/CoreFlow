@@ -1,7 +1,7 @@
 /**
  * 系统管理接口（用户 / 角色 / 菜单 / 部门 / 岗位 / 字典 / 参数）
  *
- * 路径前缀 `/admin/v1`；列表统一返回 `{ rows, total, pageNum, pageSize }`。
+ * 路径前缀 `/api/admin/v1`；列表统一返回 `{ rows, total, pageNum, pageSize }`。
  *
  * @author yijiu2025
  * @since 2026-11-09
@@ -30,7 +30,7 @@ import type {
   UserSessionRow
 } from './types';
 
-const BASE = '/admin/v1';
+const BASE = '/api/admin/v1';
 
 /* ── 用户 ─────────────────────────────────────────────────── */
 
@@ -288,15 +288,15 @@ export function permissionCatalog(): Promise<
 /**
  * 某用户的所有设备会话
  *
- * 🔴 路径**不走** `BASE`：会话管理挂在 user 域（`/admin/user/v1/sessions/*`），
- *    与后台的 `/admin/v1` 是两个前缀。拼错会 404，而 404 在这里
+ * 🔴 路径**不走** `BASE`：会话管理挂在 user 域（`/api/admin/user/v1/sessions/*`），
+ *    与后台的 `/api/admin/v1` 是两个前缀。拼错会 404，而 404 在这里
  *    很容易被当成"这个人没有设备"。
  *
  * @param query userId 为数字主键（后端明确拒绝 uid/UUID）
  * @returns 设备会话列表
  */
 export function listUserSessions(query: { userId: number; appId?: string }): Promise<UserSessionRow[]> {
-  return get('/admin/user/v1/sessions/list', query);
+  return get('/api/admin/user/v1/sessions/list', query);
 }
 
 /**
@@ -312,7 +312,7 @@ export function kickUserSession(body: {
   appId: string;
   deviceId: string;
 }): Promise<{ kicked: number; revoked: number; clearedRefresh: number }> {
-  return post('/admin/user/v1/sessions/kick-by-device', body);
+  return post('/api/admin/user/v1/sessions/kick-by-device', body);
 }
 
 /* ── 菜单 ─────────────────────────────────────────────────── */

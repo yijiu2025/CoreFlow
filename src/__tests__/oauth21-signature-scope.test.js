@@ -6,10 +6,10 @@
  * 实际签名校验从未发生（静默失效）。
  *
  * 本测试驱动真实的 `oauth21/config.js` init 与 `initOAuthMiddleware`，断言：
- * - init 之后 /oauth2.1 内声明 requireSignature 的路由真的开始校验签名
+ * - init 之后 /api/oauth2.1 内声明 requireSignature 的路由真的开始校验签名
  * - 未声明 requireSignature 的公开路由不受影响
- * - /oauth2.1 之外的请求完全不受影响（作用域不外溢，避免误伤其他前端）
- * - `/oauth2.10` 这类同前缀不被当成 oauth21
+ * - /api/oauth2.1 之外的请求完全不受影响（作用域不外溢，避免误伤其他前端）
+ * - `/api/oauth2.10` 这类同前缀不被当成 oauth21
  *
  * @author yijiu2025
  * @since 2026-10-30
@@ -55,10 +55,10 @@ beforeAll(async () => {
     }
   });
 
-  app.get('/oauth2.1/protected', { config: { requireSignature: true } }, async () => ({ ok: true }));
-  app.get('/oauth2.1/public', async () => ({ ok: true }));
+  app.get('/api/oauth2.1/protected', { config: { requireSignature: true } }, async () => ({ ok: true }));
+  app.get('/api/oauth2.1/public', async () => ({ ok: true }));
   app.get('/user/protected', { config: { requireSignature: true } }, async () => ({ ok: true }));
-  app.get('/oauth2.10/protected', { config: { requireSignature: true } }, async () => ({ ok: true }));
+  app.get('/api/oauth2.10/protected', { config: { requireSignature: true } }, async () => ({ ok: true }));
 
   await app.ready();
 });
@@ -71,12 +71,12 @@ afterAll(async () => {
 const H5_COOKIE = { _m_h5_tk: `${'a'.repeat(64)}_${Date.now() + 600_000}` };
 
 describe('作用域判定', () => {
-  it('只认 /oauth2.1 及其子路径', () => {
-    expect(isOAuth21Request('/oauth2.1')).toBe(true);
-    expect(isOAuth21Request('/oauth2.1/token')).toBe(true);
-    expect(isOAuth21Request('/oauth2.1x/token')).toBe(false);
-    expect(isOAuth21Request('/oauth2.10/token')).toBe(false);
-    expect(isOAuth21Request('/user/v1/userinfo')).toBe(false);
+  it('只认 /api/oauth2.1 及其子路径', () => {
+    expect(isOAuth21Request('/api/oauth2.1')).toBe(true);
+    expect(isOAuth21Request('/api/oauth2.1/token')).toBe(true);
+    expect(isOAuth21Request('/api/oauth2.1x/token')).toBe(false);
+    expect(isOAuth21Request('/api/oauth2.10/token')).toBe(false);
+    expect(isOAuth21Request('/api/user/v1/userinfo')).toBe(false);
   });
 });
 
@@ -84,7 +84,7 @@ describe('作用域内：requireSignature 真正生效', () => {
   it('已有 _m_h5_tk 但不带签名参数 → 403 signature_required', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/oauth2.1/protected',
+      url: '/api/oauth2.1/protected',
       cookies: H5_COOKIE
     });
 
@@ -95,7 +95,7 @@ describe('作用域内：requireSignature 真正生效', () => {
   it('时间戳超出窗口 → 403 request_expired', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/oauth2.1/protected',
+      url: '/api/oauth2.1/protected',
       cookies: H5_COOKIE,
       headers: { 'x-sign': 'a'.repeat(64), 'x-timestamp': String(Date.now() - 300_000), 'x-nonce': 'n-1' }
     });
@@ -105,7 +105,7 @@ describe('作用域内：requireSignature 真正生效', () => {
   });
 
   it('未登录首次访问（无 cookie）→ 200 放行，但不下发 h5 token（不落库）', async () => {
-    const res = await app.inject({ method: 'GET', url: '/oauth2.1/protected' });
+    const res = await app.inject({ method: 'GET', url: '/api/oauth2.1/protected' });
 
     expect(res.statusCode).toBe(200);
     expect(res.cookies.some(c => c.name === '_m_h5_tk')).toBe(false);
@@ -115,7 +115,7 @@ describe('作用域内：requireSignature 真正生效', () => {
   it('已登录首次访问（无 cookie）→ 引导下发 h5 token 并放行', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: '/oauth2.1/protected',
+      url: '/api/oauth2.1/protected',
       headers: { 'x-test-auth': '1', 'x-device-id': 'scope-device-1' }
     });
 
@@ -124,7 +124,7 @@ describe('作用域内：requireSignature 真正生效', () => {
   });
 
   it('未声明 requireSignature 的公开路由不受校验影响', async () => {
-    const res = await app.inject({ method: 'GET', url: '/oauth2.1/public', cookies: H5_COOKIE });
+    const res = await app.inject({ method: 'GET', url: '/api/oauth2.1/public', cookies: H5_COOKIE });
     expect(res.statusCode).toBe(200);
   });
 });
@@ -136,8 +136,8 @@ describe('作用域外：不被中间件波及', () => {
     expect(res.json()).toEqual({ ok: true });
   });
 
-  it('/oauth2.10 是不同前缀，不放行也不拦截', async () => {
-    const res = await app.inject({ method: 'GET', url: '/oauth2.10/protected', cookies: H5_COOKIE });
+  it('/api/oauth2.10 是不同前缀，不放行也不拦截', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/oauth2.10/protected', cookies: H5_COOKIE });
     expect(res.statusCode).toBe(200);
   });
 });

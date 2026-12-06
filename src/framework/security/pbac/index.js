@@ -4,7 +4,7 @@
  * 为什么住在 `framework/security/pbac/` 而不是 `utils/`（2026-11-09 迁入）：
  * 它是全仓唯一的**有状态**注册表 —— 各 app 在 import 时把角色与权限元数据压进来，
  * 再由 loader（`framework/lifecycle/loader/registry/10-apps.js`）与
- * `/admin/iam/v1/actions/dictionary` 读出去。`utils/` 里其余模块都是纯函数
+ * `/api/admin/iam/v1/actions/dictionary` 读出去。`utils/` 里其余模块都是纯函数
  * （可随意 import、可脱离进程单独驱动），而这里的行为依赖**模块加载顺序**，
  * 属于框架能力，不是工具箱。
  *

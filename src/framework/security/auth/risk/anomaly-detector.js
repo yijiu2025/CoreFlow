@@ -72,7 +72,7 @@ const DETECT_RESULT = {
  * registerRiskVerifyUrl() 回填（guard 解析 system.json.prefix + 组前缀 + url，
  * 前缀怎么改都不会失联）。此默认值仅供测试与注册前窗口兜底。
  */
-let riskVerifyEndpointUrl = '/auth/v1/verify-challenge';
+let riskVerifyEndpointUrl = '/api/auth/v1/verify-challenge';
 
 /**
  * 注册人机验证端点的真实 URL（由 api/auth/v1/verify-challenge.js 注册时调用）
@@ -468,8 +468,8 @@ async function confirmVerifyToken(token, identity = {}) {
  *
  * 🔴 单一事实源 = 路由声明位：各端点在 registerSecureRoute({ riskExempt: true })，
  *    本函数在 onRequest（路由匹配后）读 request.routeOptions.config.riskExempt 判定。
- *    不再做路径前缀匹配 —— 旧硬编码清单曾腐烂：'/auth/v1/logout'、'/auth/v1/deactivation'
- *    两条路径根本不存在（真实路由在 /oauth2.1、/user 下），而真实登出 /oauth2.1/v1/logout
+ *    不再做路径前缀匹配 —— 旧硬编码清单曾腐烂：'/api/auth/v1/logout'、'/api/auth/v1/deactivation'
+ *    两条路径根本不存在（真实路由在 /api/oauth2.1、/user 下），而真实登出 /api/oauth2.1/v1/logout
  *    反而漏豁免；system.json.prefix 一改全部失效且无任何报错。
  *
  * @param {import('fastify').FastifyRequest} request 请求对象

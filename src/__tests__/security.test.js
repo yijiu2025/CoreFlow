@@ -90,7 +90,7 @@ describe('Cookie 属性（真实 COOKIE_OPTIONS）', () => {
   it('多账号凭证 cookie 也是 HttpOnly，且 path 只到 switch-account', () => {
     expect(USER_COOKIE_OPTS).toMatchObject({
       httpOnly: true,
-      path: '/auth/v1/switch-account'
+      path: '/api/auth/v1/switch-account'
     });
   });
 
@@ -106,11 +106,11 @@ describe('CSRF 排除清单（真实 CSRF_EXCLUDE_PATHS）', () => {
 
   it('只有"不依赖浏览器 cookie"的端点被排除：token / revoke / crypto / 设备流', () => {
     for (const url of [
-      '/oauth2.1/token',
-      '/oauth2.1/revoke',
-      '/oauth2.1/crypto/public-key',
-      '/oauth2.1/device_authorization',
-      '/oauth2.1/device/token'
+      '/api/oauth2.1/token',
+      '/api/oauth2.1/revoke',
+      '/api/oauth2.1/crypto/public-key',
+      '/api/oauth2.1/device_authorization',
+      '/api/oauth2.1/device/token'
     ]) {
       expect({ url, excluded: excluded(url) }).toEqual({ url, excluded: true });
     }
@@ -118,27 +118,27 @@ describe('CSRF 排除清单（真实 CSRF_EXCLUDE_PATHS）', () => {
 
   it('🔴 登录 / 授权确认 / 扫码确认 / 登出 必须在保护范围内（登录 CSRF = 登录劫持）', () => {
     for (const url of [
-      '/oauth2.1/login',
-      '/oauth2.1/mini-login',
-      '/oauth2.1/login/consent/confirm',
-      '/oauth2.1/login/verify-email',
-      '/oauth2.1/authorize/consent',
-      '/oauth2.1/qr/confirm',
-      '/oauth2.1/logout'
+      '/api/oauth2.1/login',
+      '/api/oauth2.1/mini-login',
+      '/api/oauth2.1/login/consent/confirm',
+      '/api/oauth2.1/login/verify-email',
+      '/api/oauth2.1/authorize/consent',
+      '/api/oauth2.1/qr/confirm',
+      '/api/oauth2.1/logout'
     ]) {
       expect({ url, excluded: excluded(url) }).toEqual({ url, excluded: false });
     }
   });
 
-  it('排除项全部落在 /oauth2.1 内（作用域外的前缀没有意义，只会误导）', () => {
+  it('排除项全部落在 /api/oauth2.1 内（作用域外的前缀没有意义，只会误导）', () => {
     for (const path of CSRF_EXCLUDE_PATHS) {
-      expect({ path, inScope: path.startsWith('/oauth2.1/') }).toEqual({ path, inScope: true });
+      expect({ path, inScope: path.startsWith('/api/oauth2.1/') }).toEqual({ path, inScope: true });
     }
   });
 
-  it('豁免不能靠前缀把兄弟路径一起带进来（`/oauth2.1/device` 不吞 `/oauth2.1/device/authorize`）', () => {
-    expect(excluded('/oauth2.1/device/authorize')).toBe(false);
-    expect(excluded('/oauth2.1/device')).toBe(false);
+  it('豁免不能靠前缀把兄弟路径一起带进来（`/api/oauth2.1/device` 不吞 `/api/oauth2.1/device/authorize`）', () => {
+    expect(excluded('/api/oauth2.1/device/authorize')).toBe(false);
+    expect(excluded('/api/oauth2.1/device')).toBe(false);
   });
 });
 

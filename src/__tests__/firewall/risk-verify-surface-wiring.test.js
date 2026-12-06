@@ -1,12 +1,12 @@
 /**
- * 风险验证解套端点（`/auth/v1/verify-challenge`）的**可达性**契约
+ * 风险验证解套端点（`/api/auth/v1/verify-challenge`）的**可达性**契约
  *
  * 与 `challenge-surface-wiring.test.js` 分开：那边钉的是「签发/校验 PoW 载荷的接口」，
  * 这边钉的是「完成会话风险验证、更新设备基准的端点」。两者都需要无条件可达，
  * 但语义与守卫集合不同，混在一个文件里会让反查的允许文件集合失焦。
  *
  * 真实死锁（2026-12-04）：已登录用户被挑战 → issue 命中 `fingerprint_changed` 回 403
- * + `__risk__` → 客户端带 verifyToken 调 `/auth/v1/verify-challenge` 解套 → 该端点被
+ * + `__risk__` → 客户端带 verifyToken 调 `/api/auth/v1/verify-challenge` 解套 → 该端点被
  * 防火墙挑战态第一阶段回 428 → `fw_verified` 永远写不上 → issue 继续 403，
  * 挑战页"显示了但过不去"。本文件保证这个端点在任何状态下都可达。
  *
@@ -87,7 +87,7 @@ describe('行为：判据只认声明，URL 长得像不算', () => {
   });
 
   test('只有 URL、没有声明 → 不是（防退回"按路径猜"）', () => {
-    expect(isRiskVerifyApiUrl({ url: '/auth/v1/verify-challenge' })).toBe(false);
+    expect(isRiskVerifyApiUrl({ url: '/api/auth/v1/verify-challenge' })).toBe(false);
     expect(isRiskVerifyApiUrl({ routeOptions: { config: {} } })).toBe(false);
     expect(isRiskVerifyApiUrl({ routeOptions: undefined })).toBe(false);
     // 挑战接口的声明不能顶替风险验证的声明

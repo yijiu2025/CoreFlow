@@ -70,7 +70,7 @@ async function registerOpenRoutes(fastify) {
     method: 'POST',
     url: '/register',
     // 🔴 这里原本写 `requireSignature: true`，但从来没有执行者（2026-11-10 清理）：
-    //    verifySignature 只在 `/oauth2.1` 作用域由全局 preHandler 挂载，user 域没有任何代码
+    //    verifySignature 只在 `/api/oauth2.1` 作用域由全局 preHandler 挂载，user 域没有任何代码
     //    读这个字段；而 H5 token 现在只在登录后签发，未登录的注册请求**不可能**带签名。
     //    写成 true 只会让后来的人以为这层防护存在。实际防护 = 人机验证 + 邮箱验证码 + 限频。
     config: {
@@ -154,7 +154,7 @@ async function registerOpenRoutes(fastify) {
   });
 
   /**
-   * POST /user/v1/reset-password — 验证码方式重置密码
+   * POST /api/user/v1/reset-password — 验证码方式重置密码
    *
    * 仅 PASSWORD_RESET_MODE=code 时启用（link 模式下返回 403，防绕过前端调后端）
    * 校验邮箱码（绑 sessionId + 指纹 + 一次性）后，RSA 解密新密码 + 复杂度 + scrypt 更新。
@@ -198,7 +198,7 @@ async function registerOpenRoutes(fastify) {
   });
 
   /**
-   * POST /user/v1/send-reset-link — 发送密码重置链接到邮箱
+   * POST /api/user/v1/send-reset-link — 发送密码重置链接到邮箱
    *
    * 安全：
    * - 仅 PASSWORD_RESET_MODE=link 时启用（code 模式下返回 403）
@@ -275,7 +275,7 @@ async function registerOpenRoutes(fastify) {
   });
 
   /**
-   * POST /user/v1/reset-password-by-link — 通过链接 token 重置密码
+   * POST /api/user/v1/reset-password-by-link — 通过链接 token 重置密码
    *
    * 仅 PASSWORD_RESET_MODE=link 时启用（code 模式下返回 403）
    * 校验 reset token 有效性 + 指纹一致后，RSA 解密新密码 + 更新。

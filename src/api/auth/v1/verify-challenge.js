@@ -1,7 +1,7 @@
 /**
  * 风险验证 API
  *
- * POST /auth/v1/verify-challenge — 完成人机验证，确认 verify token
+ * POST /api/auth/v1/verify-challenge — 完成人机验证，确认 verify token
  *   header: x-verify-token: <风险响应里返回的 verifyToken>
  *   body:   { captchaKey?: string }  可选叠加图形验证码（更严格场景）
  *
@@ -95,7 +95,7 @@ async function registerVerifyChallengeRoutes(fastify) {
 
   // 🔴 把解析后的真实完整 URL（system.json.prefix + /v1 + /verify-challenge）回填给
   // 风险模块：detectSessionRisk 的 verify.url 兜底由此而来，前缀怎么改都不失联。
-  // 此前硬编码 '/auth/v1/verify-challenge'，system 前缀一变前端就会拿到 404 的验证地址。
+  // 此前硬编码 '/api/auth/v1/verify-challenge'，system 前缀一变前端就会拿到 404 的验证地址。
   registerRiskVerifyUrl(verifyRoute.fullUrl);
 }
 

@@ -192,7 +192,14 @@ export function gotoChallengePage(): 'redirected' | 'capped' {
     return 'capped';
   }
 
-  const target = new URL(`${import.meta.env.BASE_URL}${CHALLENGE_PAGE}`, window.location.origin);
+  /*
+   * 🔴 基准必须是 `document.baseURI` 而不是 `window.location.origin`：
+   *    产物 base 是 './'（同一份 dist 可挂任意前缀），后端会在 HTML 注入
+   *    `<base href="/admin/">`。深链 /admin/a/b 时 origin 拼 './challenge.html'
+   *    会得到根路径 /challenge.html（404），而 baseURI 拼得到 /admin/challenge.html。
+   *    dev 下 BASE_URL='/' 是绝对路径，两种基准结果一致，不受影响。
+   */
+  const target = new URL(`${import.meta.env.BASE_URL}${CHALLENGE_PAGE}`, document.baseURI);
   // 只带路径 + 查询 + hash：挑战页回来时用 `window.location.replace`，不能是外站地址
   target.searchParams.set('return', window.location.pathname + window.location.search + window.location.hash);
   window.location.replace(target.toString());
@@ -264,7 +271,7 @@ export async function verifyRisk(payload: RiskPayload): Promise<void> {
   const headers: Record<string, string> = {};
   headers[payload.verifyHeader || 'x-verify-token'] = payload.verifyToken;
   // 复用同一实例：设备头注入、Cookie、错误归一都不再手搓一份
-  await http.post(payload.verifyUrl || '/auth/v1/verify-challenge', {}, { headers });
+  await http.post(payload.verifyUrl || '/api/auth/v1/verify-challenge', {}, { headers });
 }
 
 /**
@@ -458,7 +465,7 @@ function unwrap<T>(response: AxiosResponse<Envelope<T>>): T {
 /**
  * GET 请求
  *
- * @param url 路径（如 `/admin/v1/users`）
+ * @param url 路径（如 `/api/admin/v1/users`）
  * @param params 查询参数
  * @returns 解包后的数据
  */

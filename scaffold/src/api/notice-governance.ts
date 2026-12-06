@@ -37,7 +37,7 @@ export interface NoticeRateRule {
 }
 
 export function listNoticeAudiences(): Promise<{ rows: NoticeAudience[] }> {
-  return get('/notice/v1/audiences');
+  return get('/api/notice/v1/audiences');
 }
 
 export function saveNoticeAudience(body: {
@@ -47,21 +47,21 @@ export function saveNoticeAudience(body: {
   filter: AudienceFilter;
 }): Promise<NoticeAudience> {
   return body.id
-    ? put(`/notice/v1/audiences/${body.id}`, body)
-    : post('/notice/v1/audiences', body);
+    ? put(`/api/notice/v1/audiences/${body.id}`, body)
+    : post('/api/notice/v1/audiences', body);
 }
 
 export function removeNoticeAudience(id: number): Promise<null> {
-  return del(`/notice/v1/audiences/${id}`);
+  return del(`/api/notice/v1/audiences/${id}`);
 }
 
 /** 按当前用户状态解析人群包，得到本次实际收件人（纯读，GET） */
 export function resolveNoticeAudience(id: number): Promise<{ userIds: number[]; total: number }> {
-  return get(`/notice/v1/audiences/${id}/resolve`);
+  return get(`/api/notice/v1/audiences/${id}/resolve`);
 }
 
 export function listNoticeRateRules(): Promise<{ rows: NoticeRateRule[] }> {
-  return get('/notice/v1/rate-rules');
+  return get('/api/notice/v1/rate-rules');
 }
 
 export function saveNoticeRateRule(body: {
@@ -69,9 +69,9 @@ export function saveNoticeRateRule(body: {
   maxPerDay: number;
   enabled?: boolean;
 }): Promise<NoticeRateRule> {
-  return post('/notice/v1/rate-rules', body);
+  return post('/api/notice/v1/rate-rules', body);
 }
 
 export function removeNoticeRateRule(eventCode: string): Promise<null> {
-  return del(`/notice/v1/rate-rules/${encodeURIComponent(eventCode)}`);
+  return del(`/api/notice/v1/rate-rules/${encodeURIComponent(eventCode)}`);
 }

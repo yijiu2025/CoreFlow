@@ -1,7 +1,7 @@
 /**
  * 通知中心接口封装
  *
- * 路径前缀 `/notice/v1`（`src/api/notice/system.json` 的 prefix + 各组 prefix）。
+ * 路径前缀 `/api/notice/v1`（`src/api/notice/system.json` 的 prefix + 各组 prefix）。
  * 渠道 / 事件清单**不在前端硬编码**：后端 `app/notice/constants.js` 是唯一来源，
  * 前端通过 `/channels`、`/events` 取回同一份数据，新增渠道时页面自动跟上。
  *
@@ -10,7 +10,7 @@
  */
 import { del, get, post, put } from './http';
 
-const BASE = '/notice/v1';
+const BASE = '/api/notice/v1';
 
 /** 渠道配置字段（驱动管理页动态表单） */
 export interface NoticeChannelField {

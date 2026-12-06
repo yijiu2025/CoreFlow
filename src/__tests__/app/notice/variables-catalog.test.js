@@ -29,7 +29,7 @@ async function fetchCatalog() {
   return payload;
 }
 
-describe('GET /notice/v1/variables', () => {
+describe('GET /api/notice/v1/variables', () => {
   it('返回用户资料类全局变量，全部标记为自动补齐', async () => {
     const payload = await fetchCatalog();
     expect(Array.isArray(payload.global)).toBe(true);

@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { REPO_ROOT } from '../../../framework/config/paths.js';
+import { REPO_ROOT, WEBAPPS_ROOT } from '../../../framework/config/paths.js';
 import { getAppState, updateAppState, requestRestart } from '../../../framework/config/app-lifecycle.js';
 import { readAppManifest, clearManifestCache, compareAppVersions } from '../../../framework/config/app-manifest.js';
 import { verifyBundle, publicReport, reportError } from '../../../framework/security/app-import/verify.js';
@@ -121,7 +121,9 @@ function resolveRoots(options = {}) {
     appsRoot: options.appsRoot || injected.appsRoot || path.join(srcRoot, 'app'),
     apiRoot: options.apiRoot || injected.apiRoot || path.join(srcRoot, 'api'),
     modelsRoot: options.modelsRoot || injected.modelsRoot || path.join(srcRoot, 'models'),
-    migrationsRoot: options.migrationsRoot || injected.migrationsRoot || path.join(repoRoot, 'migrations')
+    migrationsRoot: options.migrationsRoot || injected.migrationsRoot || path.join(repoRoot, 'migrations'),
+    /* 前端产物根（web/ 解包目标）：默认取权威 WEBAPPS_ROOT，测试可注入 */
+    webappsRoot: options.webappsRoot || injected.webappsRoot || WEBAPPS_ROOT
   };
 }
 
@@ -252,6 +254,20 @@ function buildGroups(report, roots) {
       files: report.files.migrations.map(rel => ({ rel, name: fullName(`migrations/${appId}`, rel) }))
     }
   ];
+
+  /* 前端产物组：只有包里真的带 web/<appId>/ 文件才解包，避免空组覆盖已有前端 */
+  if (report.files.web.length > 0) {
+    groups.push({
+      /*
+       * 前端产物：web/<appId>/… → webapps/<appId>/…
+       * 只做解包，不在服务端 build（产物由构建时生成、随包分发）。
+       * 启动钩子读 config.js 的 web 段决定挂到哪个前缀；web.enabled=false 则不挂载。
+       */
+      key: 'web',
+      target: path.join(roots.webappsRoot, appId),
+      files: report.files.web.map(rel => ({ rel, name: fullName(`web/${appId}`, rel) }))
+    });
+  }
   const systems = [...new Set(report.files.api.map(name => name.split('/')[0]))].sort();
   for (const system of systems) {
     groups.push({
@@ -574,7 +590,9 @@ async function uninstallImportedApp({
   const sources = [
     path.join(roots.appsRoot, id),
     path.join(roots.modelsRoot, id),
-    ...(manifest?.apiSystems || []).map(system => path.join(roots.apiRoot, system))
+    ...(manifest?.apiSystems || []).map(system => path.join(roots.apiRoot, system)),
+    /* 前端产物随包解到 webapps/<id>，卸载一并清理；内置应用禁止走此通道，不会误删 */
+    path.join(roots.webappsRoot, id)
   ];
   const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'app-import-uninstall-'));
   const backups = [];

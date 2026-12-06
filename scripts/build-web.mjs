@@ -11,13 +11,13 @@
  * === 用法 ===
  *   npm run build:web
  *
- * === 输出 ===
- *   dist-web/oauth21/    登录页（部署到 oauth.<域> 的根）
- *   dist-web/scaffold/   管理前端（部署到 admin.<域> 的根）
+ * === 产出 ===
+ *   webapps/oauth21/    登录页（启动钩子挂到 /auth/）
+ *   webapps/admin/      管理前端（启动钩子挂到 /admin/）
  *
- * 🔴 两个前端的 Vite base 都是 `/`，所以必须**分域名**部署，不能同域挂不同路径
- *    （同域路径会让两边的 /assets/* 互相覆盖）。本地开发用 *.localhost 分 host，
- *    生产同理用 oauth./admin. 两个子域。
+ * 🔴 两个前端的 Vite base 都是 `./`（相对路径），同一份产物可挂任意前缀。
+ *    深链刷新由后端注入 <base href="/{prefix}/"> 兜住（framework/ingress/http/web-apps.js）。
+ *    部署不再依赖 nginx 分域名：一个 Fastify 进程按路径前缀服务全部前端。
  *
  * @author yijiu2025
  * @since 2026-12-03
@@ -38,11 +38,13 @@ import { fileURLToPath } from 'node:url';
 process.env.CODEBUDDY_SAFE_DELETE_ENABLED = '0';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'dist-web');
+/** 前端产物统一落在 webapps/<appId>/ —— 与安装时 web/ 解包目标、启动钩子挂载根一致 */
+const OUT = join(ROOT, 'webapps');
 
 const WEB = [
+  /* id = appId（与 src/app/<id>/config.js 对齐），不是源码目录名 */
   { id: 'oauth21', label: 'oauth21 登录页', cwd: join(ROOT, 'oauth21'), dist: join(ROOT, 'oauth21', 'dist') },
-  { id: 'scaffold', label: '管理前端', cwd: join(ROOT, 'scaffold'), dist: join(ROOT, 'scaffold', 'dist') }
+  { id: 'admin', label: '管理前端', cwd: join(ROOT, 'scaffold'), dist: join(ROOT, 'scaffold', 'dist') }
 ];
 
 function runBuild(web) {
@@ -66,8 +68,9 @@ for (const web of WEB) {
   await runBuild(web);
   if (!existsSync(web.dist)) throw new Error(`${web.id} 构建成功但没有产物目录 ${web.dist}`);
   cpSync(web.dist, join(OUT, web.id), { recursive: true });
-  console.log(`✓ ${web.id} → dist-web/${web.id}/`);
+  console.log(`✓ ${web.id} → webapps/${web.id}/`);
 }
 
 console.log(`\n完成。两份产物在 ${OUT}`);
-console.log('部署：分别作为 oauth.<域> / admin.<域> 的站点根目录，nginx 片段见 deployment/nginx/full-stack.conf.example');
+console.log('部署：后端启动时自动按各应用 web 配置挂载到对应路径前缀（见 framework/ingress/http/web-apps.js）；');
+console.log('      web.enabled=false 的前端不挂载，可自行用 nginx/CDN 单独部署。');

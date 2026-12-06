@@ -38,6 +38,15 @@ const REPO_ROOT = path.resolve(__dirname, '../../..');
 const DATA_ROOT = path.join(REPO_ROOT, 'data');
 
 /**
+ * 前端产物根目录（webapps/<appId>/）
+ *
+ * 由 `npm run build:web` 构建产出、或应用安装时把 zip 里的 web/ 解到这里；
+ * 启动时 `framework/ingress/http/web-apps.js` 按各应用 web 配置挂载。
+ * 不进 git（见 .gitignore），是可重建的部署产物。
+ */
+const WEBAPPS_ROOT = path.join(REPO_ROOT, 'webapps');
+
+/**
  * 取运行期数据目录下的某个文件路径
  *
  * @param {string} name 文件名（如 `firewall_config.json`）
@@ -61,4 +70,4 @@ function ensureDataDir() {
   return DATA_ROOT;
 }
 
-export { REPO_ROOT, DATA_ROOT, dataFile, ensureDataDir };
+export { REPO_ROOT, DATA_ROOT, WEBAPPS_ROOT, dataFile, ensureDataDir };

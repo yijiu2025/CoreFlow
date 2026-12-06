@@ -87,11 +87,15 @@ describe('detectSessionRisk 分级判定', () => {
   });
 
   test('指纹变 → warn + 签发验证 token（存 Redis 供 verify-challenge 消费）', async () => {
-    const result = await detectSessionRisk({ ...BASE, fingerprint: 'fp-b', verifyUrl: '/auth/v1/verify-challenge' });
+    const result = await detectSessionRisk({
+      ...BASE,
+      fingerprint: 'fp-b',
+      verifyUrl: '/api/auth/v1/verify-challenge'
+    });
 
     expect(result.level).toBe('warn');
     expect(result.reasons).toContain('fingerprint_changed');
-    expect(result.verify.url).toBe('/auth/v1/verify-challenge');
+    expect(result.verify.url).toBe('/api/auth/v1/verify-challenge');
     expect(result.verify.header).toBe('x-verify-token');
     // token 已写入 store（vtoken: 前缀）
     expect([...storeMap.keys()].some(k => k.startsWith('vtoken:'))).toBe(true);
@@ -125,7 +129,7 @@ describe('detectSessionRisk：设备 ID 丢失/变更（与指纹变更同级）
 
     expect(result.level).toBe('warn');
     expect(result.reasons).toContain('device_id_missing');
-    expect(result.verify.url).toBe('/auth/v1/verify-challenge');
+    expect(result.verify.url).toBe('/api/auth/v1/verify-challenge');
     expect(result.verify.header).toBe('x-verify-token');
     expect([...storeMap.keys()].some(k => k.startsWith('vtoken:'))).toBe(true);
   });
@@ -219,13 +223,13 @@ describe('confirmVerifyToken 一次性消费', () => {
 
 describe('isHighRiskRequest 高风险判定', () => {
   test('GET / HEAD / OPTIONS 非写操作 → false', () => {
-    expect(isHighRiskRequest({ method: 'GET', url: '/user/v1/profile' })).toBe(false);
+    expect(isHighRiskRequest({ method: 'GET', url: '/api/user/v1/profile' })).toBe(false);
     expect(isHighRiskRequest({ method: 'HEAD', url: '/x' })).toBe(false);
     expect(isHighRiskRequest({ method: 'OPTIONS', url: '/x' })).toBe(false);
   });
 
   test('非 GET 写操作 → true', () => {
-    expect(isHighRiskRequest({ method: 'POST', url: '/user/v1/settings' })).toBe(true);
+    expect(isHighRiskRequest({ method: 'POST', url: '/api/user/v1/settings' })).toBe(true);
     expect(isHighRiskRequest({ method: 'DELETE', url: '/work/1' })).toBe(true);
   });
 
@@ -234,36 +238,36 @@ describe('isHighRiskRequest 高风险判定', () => {
     // 判定与 URL 前缀无关 —— 前缀改了、路由搬家都不影响
     const exempt = {
       method: 'POST',
-      url: '/any/prefix/auth/v1/verify-challenge',
+      url: '/any/prefix/api/auth/v1/verify-challenge',
       routeOptions: { config: { riskExempt: true } }
     };
     expect(isHighRiskRequest(exempt)).toBe(false);
     // query string / 子路径同样由标志位决定，不再依赖路径匹配
     const subPath = {
       method: 'DELETE',
-      url: '/auth/v1/saved-accounts/revoke?x=1',
+      url: '/api/auth/v1/saved-accounts/revoke?x=1',
       routeOptions: { config: { riskExempt: true } }
     };
     expect(isHighRiskRequest(subPath)).toBe(false);
   });
 
   test('未声明路由（含 404）写操作照拦（fail-closed）', () => {
-    // 曾硬编码 '/auth/v1/logout' 豁免 —— 该路径根本不存在（真实登出在 /oauth2.1），
+    // 曾硬编码 '/api/auth/v1/logout' 豁免 —— 该路径根本不存在（真实登出在 /api/oauth2.1），
     // 现在无声明 = 无豁免，杜绝"清单腐烂出死锁"整类问题
-    expect(isHighRiskRequest({ method: 'POST', url: '/oauth2.1/v1/logout' })).toBe(true);
-    expect(isHighRiskRequest({ method: 'POST', url: '/auth/v1/whatever' })).toBe(true);
+    expect(isHighRiskRequest({ method: 'POST', url: '/api/oauth2.1/v1/logout' })).toBe(true);
+    expect(isHighRiskRequest({ method: 'POST', url: '/api/auth/v1/whatever' })).toBe(true);
   });
 
   test('registerRiskVerifyUrl：验证端点注册时回填真实 URL 作为兜底', async () => {
-    registerRiskVerifyUrl('/oauth2.1/v1/verify-challenge');
+    registerRiskVerifyUrl('/api/oauth2.1/v1/verify-challenge');
     const result = await detectSessionRisk({ ...BASE, fingerprint: 'fp-b' }); // 不传 verifyUrl → 用回填值
-    expect(result.verify.url).toBe('/oauth2.1/v1/verify-challenge');
+    expect(result.verify.url).toBe('/api/oauth2.1/v1/verify-challenge');
     // 无效 URL 拒绝回填
     registerRiskVerifyUrl('not-a-url');
     const r2 = await detectSessionRisk({ ...BASE, fingerprint: 'fp-b' });
-    expect(r2.verify.url).toBe('/oauth2.1/v1/verify-challenge');
+    expect(r2.verify.url).toBe('/api/oauth2.1/v1/verify-challenge');
     // 恢复默认，避免污染其他用例
-    registerRiskVerifyUrl('/auth/v1/verify-challenge');
+    registerRiskVerifyUrl('/api/auth/v1/verify-challenge');
   });
 });
 

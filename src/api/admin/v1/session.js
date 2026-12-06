@@ -6,7 +6,7 @@
  * PUT  /admin/v1/session/password  —— 修改本人密码
  * POST /admin/v1/session/logout    —— 清除认证 Cookie
  *
- * 登录本身不在这里：走 oauth21 `/mini-login` iframe → `/auth/v1/bind-session` 换 Cookie，
+ * 登录本身不在这里：走 oauth21 `/mini-login` iframe → `/api/auth/v1/bind-session` 换 Cookie，
  * 本模块只消费已建立的会话（`request.state.user`）。
  *
  * @author yijiu2025

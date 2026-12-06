@@ -1,7 +1,7 @@
 {
   "name": "User",
   "alias": "User用户中心",
-  "prefix": "/user",
+  "prefix": "/api/user",
   "owner_app_id": "user",
   "description": "用户管理中心，负责用户信息管理。",
   "enabled": true,

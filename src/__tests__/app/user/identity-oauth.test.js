@@ -138,7 +138,7 @@ const TEST_CATALOG = {
 
 /** 发起授权用的假请求 */
 const fakeRequest = {
-  url: '/user/v1/identities/gh/authorize',
+  url: '/api/user/v1/identities/gh/authorize',
   protocol: 'https',
   headers: { host: 'api.test' }
 };
@@ -210,7 +210,7 @@ describe('发起授权', () => {
   test('回调地址按请求推导，且与路由前缀一致', async () => {
     const { authorizeUrl } = await oauth.authorize({ userId: 7, provider: 'gh', request: fakeRequest });
     expect(new URL(authorizeUrl).searchParams.get('redirect_uri')).toBe(
-      'https://api.test/user/v1/identities/gh/callback'
+      'https://api.test/api/user/v1/identities/gh/callback'
     );
   });
 
@@ -328,7 +328,7 @@ describe('授权回调', () => {
 
     const tokenBody = calls[0].body;
     expect(tokenBody.get('code_verifier')).toMatch(/^[\w-]{20,}$/);
-    expect(tokenBody.get('redirect_uri')).toBe('https://api.test/user/v1/identities/gg/callback');
+    expect(tokenBody.get('redirect_uri')).toBe('https://api.test/api/user/v1/identities/gg/callback');
   });
 
   test('不含 PKCE 的平台不传 code_verifier', async () => {

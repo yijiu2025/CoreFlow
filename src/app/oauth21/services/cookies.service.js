@@ -35,7 +35,7 @@ async function setAuthCookies(reply, { accessToken, refreshToken, user }, fastif
     httpOnly: true,
     secure: COOKIE_POLICY.secure,
     maxAge: config.tokens.refreshTokenTTL * 1000,
-    path: '/oauth2.1/token',
+    path: '/api/oauth2.1/token',
     sameSite: COOKIE_POLICY.refreshSameSite,
     ...(COOKIE_POLICY.domain ? { domain: COOKIE_POLICY.domain } : {})
   });
@@ -74,7 +74,7 @@ async function setAuthCookies(reply, { accessToken, refreshToken, user }, fastif
  */
 function clearAuthCookies(reply) {
   reply.clearCookie('access_token', { path: '/' });
-  reply.clearCookie('refresh_token', { path: '/oauth2.1/token' });
+  reply.clearCookie('refresh_token', { path: '/api/oauth2.1/token' });
   reply.clearCookie('tracknick', { path: '/' });
   reply.clearCookie('user_avatar', { path: '/' });
   reply.clearCookie('user_id', { path: '/' });
@@ -99,7 +99,7 @@ function buildTokenResponse(result, message = '登录成功') {
       scope: result.scope,
       user: result.user,
       // iframe SSO 场景：父窗口（firewall/posecraft）用此临时 token
-      // 调 /auth/v1/bind-session 在自身域上换取 sid/sid_r Cookie
+      // 调 /api/auth/v1/bind-session 在自身域上换取 sid/sid_r Cookie
       session_token: result.session_token
     }
   };

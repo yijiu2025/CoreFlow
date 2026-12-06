@@ -38,7 +38,7 @@ describe('遥测接收：计数器与环形明细', () => {
   test('startTelemetry 真的把 sink 接上了（引擎投递 → 计数增长）', () => {
     const before = store.getSummary();
     recordFirewallEvent({ url: '/v1/health', blocked: false });
-    recordFirewallEvent({ url: '/admin/v1/users', blocked: true, statusCode: 403 });
+    recordFirewallEvent({ url: '/api/admin/v1/users', blocked: true, statusCode: 403 });
 
     const after = store.getSummary();
     expect(after.totalRequests).toBe(before.totalRequests + 2);

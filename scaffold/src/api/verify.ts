@@ -1,7 +1,7 @@
 /**
  * 基础验证接口（图形验证码 / 邮箱验证码）
  *
- * 走 `/verify/v1/*`（后端 `api/verify/v1/verify.js`），与登录页、注册流程共用同一套
+ * 走 `/api/verify/v1/*`（后端 `api/verify/v1/verify.js`），与登录页、注册流程共用同一套
  * 实现 —— 这里不另写"改密专用验证码"，那会变成第二套 TTL / 频率 / 指纹规则。
  *
  * 两个端点的分工：
@@ -29,7 +29,7 @@ export interface Captcha {
  * @returns 验证码标识与图片
  */
 export function generateCaptcha(): Promise<Captcha> {
-  return get<Captcha>('/verify/v1/generate-captcha');
+  return get<Captcha>('/api/verify/v1/generate-captcha');
 }
 
 /**
@@ -43,5 +43,5 @@ export function verifyCaptcha(payload: {
   captchaValue: string;
   email?: string;
 }): Promise<{ emailSent: boolean }> {
-  return post<{ emailSent: boolean }>('/verify/v1/verify-captcha', payload);
+  return post<{ emailSent: boolean }>('/api/verify/v1/verify-captcha', payload);
 }

@@ -2,7 +2,7 @@
  * 会话与登录相关接口
  *
  * 登录不在这里：走 oauth21 `/mini-login` iframe（见 `composables/useSsoLogin`），
- * 拿到 `sessionToken` 后调 `/auth/v1/bind-session` 换 Cookie，再取 `/session/me`。
+ * 拿到 `sessionToken` 后调 `/api/auth/v1/bind-session` 换 Cookie，再取 `/session/me`。
  *
  * @author yijiu2025
  * @since 2026-11-09
@@ -12,12 +12,12 @@ import type { CurrentUser, MenuNode, MyDeviceRow } from './types';
 
 /** 当前用户信息（含角色与扁平权限码） */
 export function fetchMe(): Promise<CurrentUser> {
-  return get<CurrentUser>('/admin/v1/session/me');
+  return get<CurrentUser>('/api/admin/v1/session/me');
 }
 
 /** 当前用户可见菜单树 */
 export function fetchRoutes(): Promise<MenuNode[]> {
-  return get<MenuNode[]>('/admin/v1/session/routes');
+  return get<MenuNode[]>('/api/admin/v1/session/routes');
 }
 
 /**
@@ -34,7 +34,7 @@ export function changePassword(
   emailCode?: string,
   captchaKey?: string
 ): Promise<null> {
-  return put<null>('/admin/v1/session/password', { oldPassword, newPassword, emailCode, captchaKey });
+  return put<null>('/api/admin/v1/session/password', { oldPassword, newPassword, emailCode, captchaKey });
 }
 
 /**
@@ -57,7 +57,7 @@ export function savePreferences(payload: {
    */
   overrides?: Record<string, string>;
 }): Promise<Record<string, string>> {
-  return put<Record<string, string>>('/admin/v1/session/preferences', payload);
+  return put<Record<string, string>>('/api/admin/v1/session/preferences', payload);
 }
 
 /**
@@ -70,7 +70,7 @@ export function saveProfile(payload: {
   nickname?: string;
   avatar?: string;
 }): Promise<{ nickname: string; avatar: string }> {
-  return put<{ nickname: string; avatar: string }>('/admin/v1/session/profile', payload);
+  return put<{ nickname: string; avatar: string }>('/api/admin/v1/session/profile', payload);
 }
 
 /**
@@ -84,7 +84,7 @@ export function saveProfile(payload: {
  * @returns 服务端确认的最终账号名
  */
 export function updateUsername(username: string): Promise<{ username: string }> {
-  return put<{ username: string }>('/admin/v1/session/username', { username });
+  return put<{ username: string }>('/api/admin/v1/session/username', { username });
 }
 
 /**
@@ -98,7 +98,7 @@ export function updateUsername(username: string): Promise<{ username: string }> 
  * @param captchaKey 已通过校验的图形码标识
  */
 export function sendResetLink(email: string, captchaKey: string): Promise<null> {
-  return post<null>('/user/v1/send-reset-link', { email, captchaKey });
+  return post<null>('/api/user/v1/send-reset-link', { email, captchaKey });
 }
 
 /**
@@ -113,12 +113,12 @@ export function sendResetLink(email: string, captchaKey: string): Promise<null> 
 export function uploadAvatar(file: File): Promise<{ avatar: string }> {
   const form = new FormData();
   form.append('file', file);
-  return post<{ avatar: string }>('/admin/v1/session/avatar', form);
+  return post<{ avatar: string }>('/api/admin/v1/session/avatar', form);
 }
 
 /** 退出登录（清 Cookie） */
 export function logout(): Promise<null> {
-  return post<null>('/admin/v1/session/logout');
+  return post<null>('/api/admin/v1/session/logout');
 }
 
 /* ── 我的登录设备（自服务） ───────────────────────────────────
@@ -129,7 +129,7 @@ export function logout(): Promise<null> {
 
 /** 我的登录设备（含已失效的历史行） */
 export function myDevices(): Promise<{ devices: MyDeviceRow[]; total: number }> {
-  return get('/user/v1/sessions/devices');
+  return get('/api/user/v1/sessions/devices');
 }
 
 /**
@@ -141,12 +141,12 @@ export function myDevices(): Promise<{ devices: MyDeviceRow[]; total: number }> 
 export function kickMyDevice(
   id: number
 ): Promise<{ kicked: number; revoked: number; clearedRefresh: number; current: boolean }> {
-  return post('/user/v1/sessions/kick-device', { id });
+  return post('/api/user/v1/sessions/kick-device', { id });
 }
 
 /** 退出其他所有设备（保留当前会话） */
 export function kickOtherDevices(): Promise<{ kicked: number }> {
-  return post('/user/v1/sessions/kick-all');
+  return post('/api/user/v1/sessions/kick-all');
 }
 
 /**
@@ -158,7 +158,7 @@ export function kickOtherDevices(): Promise<{ kicked: number }> {
  * @returns 实际删除的记录数
  */
 export function pruneMyRevokedDevices(): Promise<{ removed: number }> {
-  return post('/user/v1/sessions/prune-revoked');
+  return post('/api/user/v1/sessions/prune-revoked');
 }
 
 /**
@@ -181,12 +181,12 @@ export function bindSession(sessionToken: string): Promise<{
   rememberMe?: boolean;
   user?: Partial<CurrentUser>;
 }> {
-  return post('/auth/v1/bind-session', { session_token: sessionToken });
+  return post('/api/auth/v1/bind-session', { session_token: sessionToken });
 }
 
 /* ── 我的操作日志（自助） ───────────────────────────────────────
  *
- * 与管理端的 `/admin/v1/oper-logs` 不是同一个接口：那条要 `admin:log:read` 且叠数据范围，
+ * 与管理端的 `/api/admin/v1/oper-logs` 不是同一个接口：那条要 `admin:log:read` 且叠数据范围，
  * 这条只认会话里的 userId —— 请求里带 `userId` 也不会生效。字段是后端
  * `normalizeOperRow` 的 snake_case 口径（`cost_ms` / `created_at` / `status`）。
  */
@@ -236,7 +236,7 @@ export function myLogs(params: MyLogQuery = {}): Promise<{
    * `Record<string, unknown>`，接口类型没有索引签名，直接传会被 TS 拒。
    * 顺带也把"能传哪些筛选项"钉在调用点上 —— 后端本来就只认这几个键。
    */
-  return get('/admin/v1/my-logs', {
+  return get('/api/admin/v1/my-logs', {
     pageNum: params.pageNum,
     pageSize: params.pageSize,
     keyword: params.keyword,

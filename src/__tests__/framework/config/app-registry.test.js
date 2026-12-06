@@ -34,7 +34,7 @@ describe('resolveAppByPath：路径 → 应用', () => {
   });
 
   it('未登记 / 空路径返回 null（= 共享系统，不参与归属校验）', () => {
-    expect(resolveAppByPath('/auth/v1/login')).toBeNull();
+    expect(resolveAppByPath('/api/auth/v1/login')).toBeNull();
     expect(resolveAppByPath('')).toBeNull();
   });
 
@@ -66,10 +66,10 @@ describe('resolveRequestApp：路径优先，Host 兜底', () => {
 
   it('路径判不出时用 Host', () => {
     registerAppConfig({ app_id: '__t_host_app', hosts: ['__t.localhost'] });
-    expect(resolveRequestApp({ pathname: '/auth/v1/login', host: '__t.localhost' })).toBe('__t_host_app');
+    expect(resolveRequestApp({ pathname: '/api/auth/v1/login', host: '__t.localhost' })).toBe('__t_host_app');
   });
 
   it('两者都判不出返回 null', () => {
-    expect(resolveRequestApp({ pathname: '/auth/v1/login', host: 'nothing.localhost' })).toBeNull();
+    expect(resolveRequestApp({ pathname: '/api/auth/v1/login', host: 'nothing.localhost' })).toBeNull();
   });
 });

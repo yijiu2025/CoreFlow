@@ -9,7 +9,7 @@ const { t: t } = useI18n();
  * 在哪些设备上登录着。
  *
  * 前四页来自单个聚合接口（`GET /users/:id/profile`）—— 职级可见性在后端判，
- * 前端不做第二套判断。设备页单独取（`/admin/user/v1/sessions/list`）：
+ * 前端不做第二套判断。设备页单独取（`/api/admin/user/v1/sessions/list`）：
  * 会话是高频变动数据，塞进聚合接口会让每次进这一页都为它多查一次。
  *
  * === 尺度 ===

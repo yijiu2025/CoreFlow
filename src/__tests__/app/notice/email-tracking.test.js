@@ -81,8 +81,8 @@ describe('邮件正文注入', () => {
       batchId: 2,
       origin: 'https://admin.example.com'
     });
-    expect(out).toContain('/notice/v1/track/open?t=');
-    expect(out).toContain('/notice/v1/track/click?t=');
+    expect(out).toContain('/api/notice/v1/track/open?t=');
+    expect(out).toContain('/api/notice/v1/track/click?t=');
     expect(out).not.toContain('href="https://example.com/act"');
   });
 
