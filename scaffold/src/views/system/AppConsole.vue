@@ -121,7 +121,7 @@ function loadErrorText(err: unknown): string {
 }
 
 /**
- * 「没有入口」的具体原因文案
+ * 「没有入口 / 进不去」的文案
  *
  * 服务端用 `console.reason` 把三种情况分开，因为它们对使用者是同一件事（进不去），
  * 对运维是三件完全不同的事：
@@ -130,48 +130,30 @@ function loadErrorText(err: unknown): string {
  *   · `no-mount`       产物在、但没挂上（前缀为空 / 与主挂载点同前缀 / 被别的应用抢占）
  *                      —— 配置冲突，启动日志里会有 `[WebApps] 挂载前缀冲突` 告警
  *
- * 统一文案会让运维只能靠猜，所以这里按 reason 分流。
- */
-function noEntryText(consoleInfo: AppConsoleInfo | null): string {
-  switch (consoleInfo?.reason) {
-    case 'missing-entry':
-      return t('该应用声明了管理控制台，但产物未随包部署');
-    case 'no-mount':
-      return t('该应用的管理控制台挂载失败，请检查前缀是否与其它应用冲突');
-    case 'not-declared':
-    default:
-      return t('该应用未提供管理控制台');
-  }
-}
-
-/**
- * 「进不去」的空态文案
+ * 统一成一句「该应用未提供管理控制台」会让运维只能靠猜，所以标题按 reason 分流，
+ * 副文案给下一步该做什么。
  *
- * 按服务端给的 `reason` 分流（后端 `assembleApp` 判定的 not-declared / missing-entry /
- * no-mount），让运维一眼看出是「没声明」还是「声明了没部署」还是「没挂上」——
- * 三种的处置动作完全不同，混成一句「该应用未提供管理控制台」等于让人去翻代码。
+ * 🔴 只用于文案：能不能进只认 `reachable`，不拿 reason / `prefix === ''` 反推。
  *
- * 🔴 只用于文案：能不能进仍然只认 `reachable`，这里不拿 reason 反推权限。
- *
- * @param reason 服务端的不可用原因
+ * @param consoleInfo 服务端的入口信息（null = 后端连 console 字段都没给）
  * @returns 标题 + 副文案
  */
-function noConsoleCopy(reason: string | undefined): { title: string; desc: string } {
-  switch (reason) {
+function noEntryCopy(consoleInfo: AppConsoleInfo | null): { title: string; desc: string } {
+  switch (consoleInfo?.reason) {
     case 'missing-entry':
       return {
-        title: t('该应用的控制台尚未部署'),
-        desc: t('应用已声明控制台入口，但前端产物缺失。请重新安装该应用，或检查安装包里是否带了 webapps 目录。')
+        title: t('该应用声明了管理控制台，但产物未随包部署'),
+        desc: t('请重新安装该应用，或检查安装包里是否带了 webapps 目录；产物补齐后入口会自动出现。')
       };
     case 'no-mount':
       return {
-        title: t('该应用的控制台未挂载'),
-        desc: t('控制台前缀没有进入挂载表（前缀为空、与主挂载点同前缀，或被其它应用占用）。请检查应用声明的 prefix。')
+        title: t('该应用的管理控制台挂载失败'),
+        desc: t('前缀为空、与主挂载点同前缀，或被其它应用占用。请检查应用声明的控制台前缀，启动日志里有挂载冲突告警。')
       };
     case 'not-declared':
       return {
         title: t('该应用未提供管理控制台'),
-        desc: t('该应用没有声明控制台入口（web.console.enabled）。')
+        desc: t('该应用没有声明控制台入口（web.console.enabled）。控制台由应用自己提供，需要时请找应用负责人。')
       };
     default:
       return {
@@ -217,13 +199,17 @@ async function boot(): Promise<void> {
   const consoleInfo = info.value;
   // 没有入口：不判权限、不发换签请求（发了也只会拿到 403）
   if (!consoleInfo || !consoleInfo.available || consoleInfo.mode === 'none') {
+    const copy = noEntryCopy(consoleInfo);
     phase.value = 'blocked';
-    blockedText.value = noEntryText(consoleInfo);
+    blockedText.value = copy.title;
+    blockedDesc.value = copy.desc;
     return;
   }
   if (!consoleInfo.reachable) {
     phase.value = 'blocked';
     blockedText.value = t('没有该应用控制台的访问权限');
+    // 产物是好的（available=true），进不去纯粹是权限 —— 别把用户往"部署有问题"上带
+    blockedDesc.value = t('控制台入口已就绪，但当前账号没有该应用的管理权限；请联系管理员授权。');
     return;
   }
 
@@ -336,7 +322,7 @@ onBeforeUnmount(() => {
 
     <div v-else-if="phase === 'blocked'" class="appconsole__state">
       <p class="appconsole__state-title">{{ blockedText }}</p>
-      <p class="appconsole__state-desc">{{ t('控制台由应用自己提供；没有入口或没有授权时请联系管理员。') }}</p>
+      <p v-if="blockedDesc" class="appconsole__state-desc">{{ blockedDesc }}</p>
       <button class="btn btn--sm" type="button" @click="goBack">{{ t('返回应用列表') }}</button>
     </div>
 
