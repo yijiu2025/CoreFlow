@@ -152,6 +152,32 @@ async function bindSessionToCookie(sessionToken, request, reply) {
       reply.setCookie('device_id', sessionData.deviceId, COOKIE_OPTIONS.DEVICE);
     }
   } catch (err) {
+    // 账号被封禁：createSession 首步 checkDisable 抛 ACCOUNT_BANNED（ban.js 的 banError，带 statusCode 403）。
+    // 不翻译的话会原样冒到全局处理器：文案里带内部服务维度名（login/access），
+    // 且 details（封禁等级 / 剩余秒数）被丢掉，前端只能干瞪眼。
+    // 与 grantAppSession 同口径（两条链路都会走到 createSession，别只修一半）。
+    if (err?.code === 'ACCOUNT_BANNED') {
+      const details = err.details && typeof err.details === 'object' ? err.details : {};
+      log.warn(
+        `🚫 [Session] 绑定会话被拒（账号封禁）: appId=${sessionData.appId}, userId=${sessionData.userId}, service=${details.service || '-'}`
+      );
+      return {
+        ok: false,
+        statusCode: 403,
+        body: {
+          code: 403,
+          message: '账号已被封禁，无法登录该应用',
+          data: {
+            reason: 'ACCOUNT_BANNED',
+            appId: sessionData.appId,
+            level: details.level ?? null,
+            banReason: details.reason ?? null,
+            expireAt: details.expireAt ?? null,
+            remaining: details.remaining ?? null
+          }
+        }
+      };
+    }
     // 并发会话超限：结构化 409，供前端引导用户踢掉旧设备
     if (err.code === 'MAX_SESSIONS_EXCEEDED') {
       return {
@@ -267,6 +293,32 @@ async function grantAppSession({ appId, actor, request, reply }) {
       reply
     });
   } catch (err) {
+    // 账号被封禁：createSession 首步 checkDisable 抛 ACCOUNT_BANNED（ban.js 的 banError，带 statusCode 403）。
+    // 不翻译的话会原样冒到全局处理器：文案里带内部服务维度名（login/access），
+    // 且 details（封禁等级 / 剩余秒数）被丢掉，前端只能干瞪眼。
+    if (err?.code === 'ACCOUNT_BANNED') {
+      const details = err.details && typeof err.details === 'object' ? err.details : {};
+      log.warn(
+        `🚫 [Session] 换签被拒（账号封禁）: appId=${targetAppId}, userId=${userId}, service=${details.service || '-'}`
+      );
+      return {
+        ok: false,
+        statusCode: 403,
+        body: {
+          code: 403,
+          message: '账号已被封禁，无法进入该应用控制台',
+          data: {
+            reason: 'ACCOUNT_BANNED',
+            appId: targetAppId,
+            level: details.level ?? null,
+            banReason: details.reason ?? null,
+            expireAt: details.expireAt ?? null,
+            remaining: details.remaining ?? null
+          }
+        }
+      };
+    }
+
     // 并发会话超限：翻译成 409（否则冒成 500，前端无从引导用户下线旧设备）
     if (err?.code === 'MAX_SESSIONS_EXCEEDED') {
       return {

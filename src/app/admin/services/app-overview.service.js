@@ -25,6 +25,7 @@ import {
 import { WEBAPPS_ROOT } from '../../../framework/config/paths.js';
 import { listAppManifests } from '../../../framework/config/app-manifest.js';
 import { getAppState, listAppStates } from '../../../framework/config/app-lifecycle.js';
+import { listWebMounts } from '../../../framework/ingress/http/web-apps.js';
 import { actionMetaRegistry } from '../../../framework/security/pbac/index.js';
 import appOverviewDao from '../dao/app-overview.dao.js';
 import { coversPermissionCode, isCodeDenied, isUnrestrictedGranter } from '../services/access-scope.service.js';
@@ -151,6 +152,22 @@ function buildActions(appId, actor, state, builtin) {
 /**
  * 控制台入口（服务端算，前端只负责显示/置灰）
  *
+ * 🔴 `prefix` 的唯一真相是**挂载表**（`listWebMounts()`），不是 `config.js` 里
+ * `web.console.prefix` 的原文。挂载表会做两件这里不能省的事：
+ *   ① 前缀归一（补前导 `/`、去尾 `/`）—— 配置写 `crm-console` 时，自己拼出来是
+ *      相对 URL `crm-console/`，iframe 会相对当前页解析成 404；
+ *   ② 前缀去重（同前缀只留排序后的第一个，其余告警丢弃）—— 被丢弃的应用若仍报
+ *      `reachable: true`，就是「按钮亮着、点进去 404」，用户无从判断原因。
+ * 因此这里只认挂载表里 `console === true && appId 匹配` 的那一条，找不到就没有前缀。
+ *
+ * `reason` 让「为什么不可用」可诊断，而不是静默消失：
+ *   - `''`              —— 可用（`reachable` 仍可能为 false，那是**没权限**，不是部署问题）
+ *   - `'not-declared'`  —— 应用没声明 `web.console.enabled`
+ *   - `'missing-entry'` —— 声明了但 `webapps/<dir>/index.html` 不存在
+ *   - `'no-mount'`      —— 声明了、入口文件也在，但挂载表里没有该控制台挂载点
+ *                          （前缀为空 / 与主挂载点同前缀 / 被别的应用抢占）
+ * 判定顺序：not-declared → missing-entry → no-mount → ''。
+ *
  * reachable 是唯一的放行判据：它同时要求「应用真的带控制台产物」与
  * 「当前操作者有该应用的管理码」。前端不得自行用 available 判断能否进入 ——
  * 前端只能决定按钮灰不灰，不能决定能不能发券。
@@ -159,9 +176,12 @@ function buildActions(appId, actor, state, builtin) {
  * @param {object|undefined} web 应用配置的 `web` 段
  * @param {object} state 生命周期状态
  * @param {object} actor 操作者
- * @returns {{available:boolean, mode:string, label:string, prefix:string, url:string, sections:object[], reachable:boolean}} 控制台入口
+ * @param {Array<{appId:string, prefix:string, dir:string, console?:boolean}>} [mounts]
+ *        挂载表（`listWebMounts()` 的结果）。批量装配时由调用方在循环外算一次传入，
+ *        避免每个应用重复扫描全部配置（O(n²)）；单次调用可省略，走默认值。
+ * @returns {{available:boolean, declared:boolean, reason:string, mode:string, label:string, prefix:string, url:string, sections:object[], reachable:boolean}} 控制台入口
  */
-function buildConsoleEntry(appId, web, state, actor) {
+function buildConsoleEntry(appId, web, state, actor, mounts = listWebMounts()) {
   const cfg = web && typeof web.console === 'object' && web.console ? web.console : null;
   /*
    * 三道「真的能用吗」缺一不可：
@@ -173,11 +193,15 @@ function buildConsoleEntry(appId, web, state, actor) {
    * 产物可能没随包解出来（老版本包 / 解包失败 / 目录名写错）。少了这一条，
    * 前端会渲染一个按钮，点进去是 404 —— 用户无从判断是没权限还是没部署。
    */
-  const dir = String(cfg?.dir || `${web?.dir || appId}/console`);
+  /* 控制台挂载点：prefix / dir 一律以挂载表为准（挂载表内部已归一前缀并去重） */
+  const consoleMount = (mounts || []).find(mount => mount.console === true && mount.appId === appId) || null;
+  const prefix = consoleMount ? consoleMount.prefix : '';
+  /* 挂载表用的就是 `consoleCfg.dir || `${dir}/console``，这里同源，避免两处各算一套 */
+  const dir = consoleMount ? consoleMount.dir : String(cfg?.dir || `${web?.dir || appId}/console`);
   const declared = Boolean(cfg && cfg.enabled === true && state?.status !== 'uninstalled');
   const entryFile = path.join(WEBAPPS_ROOT, dir, 'index.html');
   const available = declared && fs.existsSync(entryFile);
-  const prefix = available && typeof cfg.prefix === 'string' ? cfg.prefix.trim() : '';
+  const reason = !declared ? 'not-declared' : !available ? 'missing-entry' : !consoleMount ? 'no-mount' : '';
   const sections =
     available && Array.isArray(cfg.sections)
       ? cfg.sections
@@ -192,6 +216,8 @@ function buildConsoleEntry(appId, web, state, actor) {
     available,
     /* declared 但产物缺失：前端可据此给出「已声明未部署」的运维提示，而不是静默消失 */
     declared,
+    /* 不可用原因（见函数头 JSDoc）；'' = 可用 */
+    reason,
     mode: available ? (cfg.mode === 'redirect' ? 'redirect' : 'embed') : 'none',
     label: available && typeof cfg.label === 'string' && cfg.label.trim() ? cfg.label.trim() : '',
     prefix,
@@ -214,9 +240,10 @@ function buildConsoleEntry(appId, web, state, actor) {
  * @param {Map} params.codeCounts 权限码数
  * @param {Set} params.clientIds OAuth 客户端 id
  * @param {object} params.actor 操作者
+ * @param {Array} [params.mounts] 前端挂载表（`listWebMounts()`）；批量装配时由调用方在循环外算一次
  * @returns {object} 应用总览行
  */
-function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCounts, clientIds, actor }) {
+function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCounts, clientIds, actor, mounts }) {
   const appId = String(config?.app_id || manifest?.appId || state.appId);
   /* 覆盖只作用于展示字段；准入/角色仍由原始配置决定 */
   const effective = config ? getEffectiveAppConfig(appId) : null;
@@ -254,7 +281,7 @@ function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCoun
     hasManifest: Boolean(manifest),
     apiSystems: manifest?.apiSystems || [],
     /* 控制台入口：优先用叠加覆盖后的 config（含 web 段），无 config 时退化为「无控制台」 */
-    console: buildConsoleEntry(appId, effective?.web || config?.web, state, actor),
+    console: buildConsoleEntry(appId, effective?.web || config?.web, state, actor, mounts),
     dependsOn: manifest?.dependsOn || [],
     actions: buildActions(appId, actor, state, builtin)
   };
@@ -281,7 +308,9 @@ async function collect(actor) {
   const states = new Map(
     listAppStates([...configIds, ...manifests.map(manifest => manifest.appId)]).map(state => [state.appId, state])
   );
-  const shared = { roleCounts, menuCounts, codeCounts, clientIds, actor };
+  /* 挂载表只算一次：assembleApp 在下面两个循环里被逐个调用，逐次重算就是 O(n²) */
+  const mounts = listWebMounts();
+  const shared = { roleCounts, menuCounts, codeCounts, clientIds, actor, mounts };
 
   const apps = configs
     .filter(config => !hidden.has(String(config.app_id)))
@@ -336,6 +365,8 @@ async function listAppCandidates(actor) {
   const registered = new Set(listAppConfigs().map(config => String(config.app_id)));
   const manifests = listAppManifests();
   const states = new Map(listAppStates(manifests.map(manifest => manifest.appId)).map(state => [state.appId, state]));
+  /* 同上：循环外算一次挂载表，避免每个 manifest 都重扫一遍配置 */
+  const mounts = listWebMounts();
 
   return manifests
     .filter(manifest => !registered.has(manifest.appId) || states.get(manifest.appId)?.status === 'uninstalled')
@@ -350,7 +381,8 @@ async function listAppCandidates(actor) {
           menuCounts,
           codeCounts,
           clientIds,
-          actor
+          actor,
+          mounts
         }),
         installed: false
       };

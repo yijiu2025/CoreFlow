@@ -51,8 +51,10 @@ const phase = ref<Phase>('loading');
 const info = ref<AppConsoleInfo | null>(null);
 /** 应用显示名（入口信息里带，取不到时退回 appId） */
 const appName = ref('');
-/** 空态文案（无入口 / 无权限，两种都是"进不去"但原因不同） */
+/** 空态标题（无入口 / 无权限，两种都是"进不去"但原因不同） */
 const blockedText = ref('');
+/** 空态副文案：按 `console.reason` 给出可诊断的运维提示，而不是一句「不可用」 */
+const blockedDesc = ref('');
 /** 失败文案（换签失败必须说清原因，不能白屏） */
 const errorText = ref('');
 /** 换签成功后拿到的入口基址（带尾斜杠）；分区切换在它上面拼 */
@@ -119,6 +121,67 @@ function loadErrorText(err: unknown): string {
 }
 
 /**
+ * 「没有入口」的具体原因文案
+ *
+ * 服务端用 `console.reason` 把三种情况分开，因为它们对使用者是同一件事（进不去），
+ * 对运维是三件完全不同的事：
+ *   · `not-declared`   应用根本没打算带后台 —— 正常
+ *   · `missing-entry`  声明了但产物没随包部署 —— 发版 / 解包问题
+ *   · `no-mount`       产物在、但没挂上（前缀为空 / 与主挂载点同前缀 / 被别的应用抢占）
+ *                      —— 配置冲突，启动日志里会有 `[WebApps] 挂载前缀冲突` 告警
+ *
+ * 统一文案会让运维只能靠猜，所以这里按 reason 分流。
+ */
+function noEntryText(consoleInfo: AppConsoleInfo | null): string {
+  switch (consoleInfo?.reason) {
+    case 'missing-entry':
+      return t('该应用声明了管理控制台，但产物未随包部署');
+    case 'no-mount':
+      return t('该应用的管理控制台挂载失败，请检查前缀是否与其它应用冲突');
+    case 'not-declared':
+    default:
+      return t('该应用未提供管理控制台');
+  }
+}
+
+/**
+ * 「进不去」的空态文案
+ *
+ * 按服务端给的 `reason` 分流（后端 `assembleApp` 判定的 not-declared / missing-entry /
+ * no-mount），让运维一眼看出是「没声明」还是「声明了没部署」还是「没挂上」——
+ * 三种的处置动作完全不同，混成一句「该应用未提供管理控制台」等于让人去翻代码。
+ *
+ * 🔴 只用于文案：能不能进仍然只认 `reachable`，这里不拿 reason 反推权限。
+ *
+ * @param reason 服务端的不可用原因
+ * @returns 标题 + 副文案
+ */
+function noConsoleCopy(reason: string | undefined): { title: string; desc: string } {
+  switch (reason) {
+    case 'missing-entry':
+      return {
+        title: t('该应用的控制台尚未部署'),
+        desc: t('应用已声明控制台入口，但前端产物缺失。请重新安装该应用，或检查安装包里是否带了 webapps 目录。')
+      };
+    case 'no-mount':
+      return {
+        title: t('该应用的控制台未挂载'),
+        desc: t('控制台前缀没有进入挂载表（前缀为空、与主挂载点同前缀，或被其它应用占用）。请检查应用声明的 prefix。')
+      };
+    case 'not-declared':
+      return {
+        title: t('该应用未提供管理控制台'),
+        desc: t('该应用没有声明控制台入口（web.console.enabled）。')
+      };
+    default:
+      return {
+        title: t('该应用未提供管理控制台'),
+        desc: t('控制台由应用自己提供；没有入口时请联系应用负责人。')
+      };
+  }
+}
+
+/**
  * 进入流程：取入口 → 判 reachable → 换签 → 渲染 iframe 或整页跳转
  *
  * 任何一步失败都落到 `blocked` / `failed`，页面永远有话说，不会留白屏。
@@ -126,6 +189,7 @@ function loadErrorText(err: unknown): string {
 async function boot(): Promise<void> {
   phase.value = 'loading';
   blockedText.value = '';
+  blockedDesc.value = '';
   errorText.value = '';
   frameReady.value = false;
   height.value = 0;
@@ -154,7 +218,7 @@ async function boot(): Promise<void> {
   // 没有入口：不判权限、不发换签请求（发了也只会拿到 403）
   if (!consoleInfo || !consoleInfo.available || consoleInfo.mode === 'none') {
     phase.value = 'blocked';
-    blockedText.value = t('该应用未提供管理控制台');
+    blockedText.value = noEntryText(consoleInfo);
     return;
   }
   if (!consoleInfo.reachable) {

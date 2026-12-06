@@ -522,11 +522,13 @@ export interface AppActions {
 export interface AppConsoleInfo {
   /** 应用真的带了控制台产物且未卸载 */
   available: boolean;
+  /** 应用声明了 `web.console.enabled`（即便产物没解出来也为 true，用于区分「没声明」与「声明了没部署」） */
+  declared?: boolean;
   /** embed=同源 iframe 嵌入；redirect=换签后整页跳转；none=无入口 */
   mode: 'embed' | 'redirect' | 'none';
   /** 自定义入口文案，空则用「进入控制台」 */
   label: string;
-  /** 控制台挂载前缀（站内绝对路径，无尾斜杠） */
+  /** 控制台挂载前缀（站内绝对路径，无尾斜杠）；以服务端挂载表为准，不可用时为空串 */
   prefix: string;
   /** 控制台入口 URL（带尾斜杠）；available=false 时为空串 */
   url: string;
@@ -539,6 +541,15 @@ export interface AppConsoleInfo {
    * 不能决定能不能发券（换签端点在服务端会再判一次）。
    */
   reachable: boolean;
+  /**
+   * 不可用的原因（`reachable=false` 且无权限时为空串——那是没权限，不是部署问题）
+   *
+   * - `''` 可用
+   * - `'not-declared'` 应用没声明 `web.console.enabled`
+   * - `'missing-entry'` 声明了但 `webapps/<dir>/index.html` 不存在（包没带产物 / 解包失败）
+   * - `'no-mount'` 入口文件在，但挂载表里没有（前缀为空 / 与主挂载点同前缀 / 被别的应用抢占）
+   */
+  reason?: '' | 'not-declared' | 'missing-entry' | 'no-mount';
 }
 
 /** `GET /apps/:appId/console` 的返回：应用身份 + 入口信息 */

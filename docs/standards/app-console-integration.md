@@ -350,11 +350,13 @@ console?: {
 ```js
 web: {
   enabled: true, prefix: '/crm', dir: 'crm', spa: true, injectBase: true,
+  requireAuth: false,            // 主壳默认 false，见下方说明
   console: {
     enabled: true,
     mode: 'embed',
     prefix: '/crm-console',      // 必须独立于 web.prefix，理由见 9.5
     dir: 'crm/console',          // webapps/ 下的子目录
+    requireAuth: true,           // 控制台默认 true，见下方说明
     label: '客户管理后台',
     sections: [                  // 只用于前端导航与深链，不参与鉴权
       { id: 'features', label: '功能开关', path: '/console/features' },
@@ -363,6 +365,24 @@ web: {
   }
 }
 ```
+
+🔴 **`requireAuth` 两个默认值相反，不是笔误**：
+
+| 挂载点 | 默认 | 理由 |
+|---|---|---|
+| 主壳（`web.requireAuth`） | `false` | 主壳的未登录处理是「壳先起来 → SPA 调 API 拿到 401 → 自己跳登录」。把 HTML 拦成 403 会打断这条既有链路。`/auth` 更是**必须**未登录可访问，否则登录流程死锁。 |
+| 控制台（`web.console.requireAuth`） | `true` | 控制台按定义就是「先有会话才能看」。不拦的话，任何人不用登录就能打开应用后台的页面壳（菜单、路由表、页面结构全公开；数据靠 API 401 兜，但结构不该白给）。 |
+
+闸门**只拦 HTML 入口，不拦静态资源**（`.js` / `.css` / 图片 / 字体）。
+理由：产物里只有代码没有数据，拦资源会让 `<link>` / `<script>` 一起 403，
+页面上一片空白反而更难排查。
+
+🔴 **判断会话不能用 `request.state.user`**。它由 auth 插件按 `resolveRequestApp()`
+的**路径前缀**选 cookie，而 `/crm-console/...` 这种非 `/api/` 路径解析出的 appId 是
+`null` → 只读裸 `sid` → 登录后写的是 `sid_<appId>`，**裸 sid 根本不存在**，
+于是 `request.state.user` 恒为 null，用它判断会 100% 误杀。
+必须在 handler 里按挂载点的 appId 显式取：
+`getSession({ cookies: request.cookies || {}, reply, appId: mount.appId })`。
 
 🔴 **为什么不放进 `manifest.json`**：`normalizeManifest`（`app-manifest.js:85-95`）与
 `checkManifest`（`verify.js:90-98`）都是**字段白名单**，加字段要改两处并且要同步发版；
@@ -494,8 +514,8 @@ web: {
 
 | # | 文件 | 改动 |
 |---|---|---|
-| 1 | `src/framework/ingress/http/web-apps.js` | `listWebMounts` 追加 `web.console` 挂载；重复 prefix 告警跳过；HTML 响应补 `frame-ancestors` |
-| 2 | `src/app/admin/services/app-overview.service.js` | `assembleApp` 增 `console` 字段：`{ available, mode, label, url, sections, reachable }`，`reachable = canManageApp && available` |
+| 1 | `src/framework/ingress/http/web-apps.js` | `listWebMounts` 追加 `web.console` 挂载；重复 prefix 告警跳过；HTML 入口按 `requireAuth` 加会话闸门（**反框架头一律不加**，见 9.5 第 3 条） |
+| 2 | `src/app/admin/services/app-overview.service.js` | `assembleApp` 增 `console` 字段：`{ available, declared, mode, label, prefix, url, sections, reachable, reason }`；**`prefix` 只认 `listWebMounts()`**（不自己拼），`reachable = canManageApp && available && prefix` |
 | 3 | `src/api/admin/v1/apps.js` | 新增 `GET /apps/:appId/console`（读，`admin:app:read`）与 `POST /apps/:appId/console/session`（写，`canManageApp` + 换签） |
 | 4 | `src/framework/security/auth/session/session-api.service.js` | 新增 `grantAppSession({ appId, actor, request, reply })`：准入 → 重新加载权限 → `createSession` → 审计 |
 | 5 | `src/framework/security/app-import/verify.js` + `app-import.service.js` | 补 9.5 的四个校验（保留系统名 / prefix 冲突 / system.json 一致性 / 卸载依赖检查） |
@@ -536,15 +556,80 @@ B 应用的请求命中裸 sid → 被判 `SESSION_APP_MISMATCH`（fail-closed�
 
 **已记录（本次不改，但必须知道）**
 
-- `webapps/<appId>/` 的静态产物**零鉴权**：`registerWebApps` 没有任何会话判定，
-  页面壳谁都能直接打开。数据仍然靠 API 的 401 兜住，所以这是「壳公开、数据受控」的
-  常规 SPA 形态。若要求「未登录连壳都看不到」，得在 handler 里加会话判定 —— 但那样
-  `/auth` 的登录页也会被拦（它必须在未登录时可访问），需要按 mount 区分。
 - 业务 API（`/api/admin`、`/api/<sys>`）**零 CSRF 校验**，唯一防线是 `SameSite=Lax`
   （`csrf.middleware.js` 只覆盖 `/api/oauth2.1`）。同源 iframe 不受影响；
   一旦改成跨域（`SameSite=None`），这条防线立刻消失，必须给业务 API 补 double-submit。
-- `createSession` 首步 `checkDisable(userId, BAN_SERVICE_LOGIN)` 对已封禁账号会抛错，
-  换签端点未单独翻译该错误码，会以原样抛给上层错误处理（表现为 500 而非 403）。
+- `webapps/<appId>/` 的静态资源（`.js` / `.css` / 字体）**仍然零鉴权**。这是刻意的：
+  产物里只有代码没有数据。HTML 入口已按 `requireAuth` 加闸（见 9.9），资源层不加。
+
+---
+
+## 9.9 第二轮补丁：三处断链
+
+第一轮落地之后复查，发现三处「代码写对了但链路不通 / 语义不对」的问题。
+它们都不是新功能，是**已经写下的东西没对齐**。
+
+### 9.9.1 `reachable` 与挂载表脱节（前端亮着、点进去 404）
+
+`buildConsoleEntry` 原来自己拼前缀：`cfg.prefix.trim()`。而真正挂载用的
+`listWebMounts()` 走的是 `normalizePrefix()`，两者不一致时产生两个断链：
+
+| 场景 | 现象 |
+|---|---|
+| `config.js` 写 `prefix: 'crm-console'`（漏前导斜杠） | `url` = `crm-console/`，是**相对 URL**。iframe 相对当前页 `/system/app/x/console/` 解析成 `/system/app/x/console/crm-console/` → 404 |
+| 两个应用声明同一个 console prefix | `listWebMounts` 的 `ownerByPrefix` 丢弃后者（只 `emitWarning`），但被丢弃者仍算 `reachable: true` → 按钮亮着、点进去 404，用户分不清是没权限还是没部署 |
+
+**修法**：`prefix` 与 `dir` **只认挂载表**——
+`mounts.find(m => m.console === true && m.appId === appId)`。挂载表里没有 ⇒ `prefix=''` ⇒
+`reachable=false`。另外新增 `reason` 字段让"为什么不可用"可诊断：
+
+| `reason` | 含义 |
+|---|---|
+| `''` | 可用（`reachable` 仍可能为 false，那是**没权限**，不是部署问题） |
+| `'not-declared'` | 没声明 `web.console.enabled` |
+| `'missing-entry'` | 声明了但 `webapps/<dir>/index.html` 不存在 |
+| `'no-mount'` | 入口文件在，但挂载表里没有（前缀为空 / 与主挂载点同前缀 / 被别的应用抢占） |
+
+🔴 这条是「**两个真相源**」的典型症状。凡是「配置里能算出来、运行时也有权威来源」的东西，
+一律以运行时为准，配置只作声明。
+
+### 9.9.2 封禁账号的错误码没翻译
+
+`createSession` 首步 `checkDisable(userId, BAN_SERVICE_LOGIN)`（`session.js:128`）在账号被封禁时
+抛 `banError('ACCOUNT_BANNED', '账号已被封禁: login', details)`（`ban.js:236-242`）。
+
+**它带 `statusCode: 403`，所以不会变成 500** —— 全局错误处理器（`error-handler.js:28`）
+认 `error.statusCode`。但原样冒上去有两个问题：
+
+1. 文案把内部服务维度名（`login` / `access`）直接回显给用户；
+2. `data` 恒为 `null`（不是 `ApiException`），`details` 里的 `level` / `expireAt` / `remaining`
+   全丢，前端没法提示「还有 X 分钟解封」。
+
+**修法**：`grantAppSession` 的 catch 里把 `ACCOUNT_BANNED` 翻成结构化 403：
+`data: { reason:'ACCOUNT_BANNED', appId, level, banReason, expireAt, remaining }`。
+封禁原因用 `banReason` 而不是 `reason` —— `reason` 在本模块已被占用为拒绝原因枚举
+（`APP_ACCESS_DENIED` / `CONSOLE_DENIED`）。
+
+⚠️ 同类路径 `bindSessionToCookie`（跨域 `bind-session`）**已一并翻译**（同文件、同口径，
+文案改为「账号已被封禁，无法登录该应用」）。两条链路都会走到 `createSession` 的
+`checkDisable`，只修一条等于留个后门。
+
+### 9.9.3 静态壳零鉴权
+
+`registerWebApps` 原来对 HTML 入口没有任何会话判定，任何人不用登录就能打开应用后台的页面壳。
+
+**修法**：挂载点增加 `requireAuth`，**两个默认值相反**（理由见 9.2 表格）：
+主壳 `web.requireAuth === true`（默认 false），控制台 `console.requireAuth !== false`（默认 true）。
+
+三个实现细节，每个都踩过一次：
+
+1. **只拦 HTML，不拦资源**。拦资源会让 `<link>` / `<script>` 一起 403，页面全白，更难查。
+2. **不能用 `request.state.user`**。它由 auth 插件按路径前缀选 cookie，`/crm-console/...`
+   解析出的 appId 是 `null` → 只读裸 `sid` → 登录写的是 `sid_<appId>`，裸 sid 不存在
+   ⇒ `request.state.user` 恒为 null，用它判断 100% 误杀。必须
+   `getSession({ cookies, reply, appId: mount.appId })` 显式按挂载点取。
+3. **拦截页是极简 HTML，不是 JSON，也不带"去登录"链接**。JSON 在浏览器导航下是一坨花括号；
+   链接会把 iframe 导去登录页，外层容器就失去控制——跳转由 `AppConsole.vue` 负责。
 
 ---
 

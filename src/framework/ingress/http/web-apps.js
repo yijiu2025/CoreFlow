@@ -34,6 +34,28 @@
  *    就能抢平台前端），`listWebMounts` 会告警并丢弃后来者，不静默抢占。
  *
  * ════════════════════════════════════════════════════════════════════
+ * HTML 入口的会话闸门（`requireAuth`）
+ * ════════════════════════════════════════════════════════════════════
+ * 两个挂载点的 `requireAuth` **默认值刻意相反**：
+ *   - 主挂载点（`web.prefix`）默认 false：`/admin` 这类主壳必须"壳先起来，
+ *     SPA 自己调 API 拿到 401 再跳登录"，先拦成 403 会打断这条既有链路；
+ *     `/auth` 是 oauth21 的登录页，拦了登录流程直接死锁。想收紧的应用可显式
+ *     写 `web.requireAuth = true`。
+ *   - 控制台挂载点（`web.console.prefix`）默认 true：它本身就是"必须先有会话
+ *     才能看"的东西（平台同源 iframe 里的应用管理页），未登录时渲染出来也无
+ *     意义。需要放开时显式写 `web.console.requireAuth = false`。
+ *
+ * 🔴 只拦 HTML，不拦静态资源：产物里只有代码没有数据，拦 `.js`/`.css`/图片
+ *    会让 `<link>`/`<script>` 一起 403，页面一片空白反而更难排查；数据面由
+ *    各 API 的 401 兜底。
+ *
+ * 🔴 判定会话**不能**用 `request.state.user`：它由 auth 插件的 onRequest 按
+ *    `resolveRequestApp()` 的路径前缀选 cookie，`/crm-console/…` 这种非 `/api/`
+ *    路径解析出的 appId 是 null → 只读裸 `sid`，而登录写的是 `sid_<appId>`，
+ *    裸 sid 根本不存在 ⇒ 它恒为 null，用它判断会 100% 误杀。这里改为显式按
+ *    挂载点的 appId 调 `getSession({ appId })`。
+ *
+ * ════════════════════════════════════════════════════════════════════
  * 为什么不复用 @fastify/static
  * ════════════════════════════════════════════════════════════════════
  * @fastify/static 已经以 root=public/ prefix=/ 注册（上传文件直出），它占着
@@ -54,6 +76,8 @@ import path from 'node:path';
 
 import { WEBAPPS_ROOT } from '../../config/paths.js';
 import { listAppConfigs } from '../../config/app-registry.js';
+/* 会话判定走 auth 门面（本项目约定：跨模块 import 一律走门面，不直连 session/） */
+import { getSession } from '../../security/auth/index.js';
 
 /** 常见静态资源 MIME（够用即可；未知扩展名交回 octet-stream） */
 const MIME = Object.freeze({
@@ -85,7 +109,7 @@ const MIME = Object.freeze({
  *
  * 返回前按 prefix 去重：同前缀只保留排序后的第一个，其余告警丢弃（理由见下方注释）。
  *
- * @returns {Array<{appId:string, prefix:string, dir:string, spa:boolean, injectBase:boolean, console?:boolean}>}
+ * @returns {Array<{appId:string, prefix:string, dir:string, spa:boolean, injectBase:boolean, requireAuth:boolean, console?:boolean}>}
  */
 function listWebMounts() {
   const mounts = [];
@@ -102,7 +126,15 @@ function listWebMounts() {
       prefix,
       dir,
       spa: web.spa !== false,
-      injectBase: web.injectBase !== false
+      injectBase: web.injectBase !== false,
+      /*
+       * 主挂载点默认**不拦**（requireAuth=false）：
+       *   - `/auth`（oauth21 登录页）拦了 = 登录流程死锁；
+       *   - `/admin` 主壳的既有未登录处理是"壳先起来 → SPA 调 API 拿 401 → 跳登录"，
+       *     这里提前 403 会把这条链路打断。
+       * 确实需要"必须先有会话"的应用可显式写 `web.requireAuth = true`。
+       */
+      requireAuth: web.requireAuth === true
     });
 
     /* 控制台：同一份产物的第二个挂载点（为什么必须独立 prefix 见文件头注释） */
@@ -117,7 +149,14 @@ function listWebMounts() {
           dir: String(consoleCfg.dir || `${dir}/console`),
           spa: true,
           injectBase: true,
-          console: true
+          console: true,
+          /*
+           * 控制台默认**要拦**（requireAuth=true）：它是"必须先有会话才能看"的
+           * 东西（平台同源 iframe 里的应用管理页），未登录渲染出来没有意义。
+           * 与主挂载点默认值相反是刻意的：主壳需要先起来自己跳登录，控制台不需要。
+           * 需要放开时显式写 `web.console.requireAuth = false`。
+           */
+          requireAuth: consoleCfg.requireAuth !== false
         });
       }
     }
@@ -190,6 +229,27 @@ function injectBase(html, prefix) {
 }
 
 /**
+ * 未登录时返回的极简拦截页
+ *
+ * 为什么不是 JSON：这是浏览器直接导航（或被 iframe 嵌入）的 HTML 入口，
+ * 返回 JSON 用户看到的是一坨花括号。
+ * 为什么不带"去登录"链接：控制台可能被嵌在 iframe 里，链接会把 iframe 导去登录页，
+ * 外层容器就失去控制；跳转由外层容器（AppConsole.vue）负责。
+ *
+ * @returns {string} 拦截页 HTML
+ */
+function deniedHtml() {
+  return [
+    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<title>需要登录</title></head>',
+    '<body style="margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;',
+    'font:14px/1.6 system-ui,sans-serif;color:#444;background:#fafafa">',
+    '<p>未登录或会话已失效，请重新登录。</p></body></html>'
+  ].join('');
+}
+
+/**
  * 注册前端挂载路由
  *
  * 必须在 initLoader（app 配置已加载）之后调用。
@@ -228,6 +288,17 @@ function registerWebApps(app) {
           /* HTML 每次都读：需要注入 <base>；产物更新也不需要清缓存 */
           const html = fs.readFileSync(target, 'utf8');
           const body = mount.injectBase ? injectBase(html, prefix) : html;
+          /* 会话闸门（只拦 HTML 入口，静态资源不拦；理由见文件头注释） */
+          if (mount.requireAuth) {
+            const session = await getSession({ cookies: request.cookies || {}, reply, appId: mount.appId });
+            if (!session) {
+              return reply
+                .code(403)
+                .header('Cache-Control', 'no-store')
+                .type('text/html; charset=utf-8')
+                .send(deniedHtml());
+            }
+          }
           /*
            * 🔴 这里**不要**补 `X-Frame-Options` / `Content-Security-Policy: frame-ancestors`。
            *
@@ -257,6 +328,17 @@ function registerWebApps(app) {
         if (fs.existsSync(index)) {
           const html = fs.readFileSync(index, 'utf8');
           const body = mount.injectBase ? injectBase(html, prefix) : html;
+          /* 会话闸门（SPA 回退也是 HTML 入口，同 1. 分支的判定方式） */
+          if (mount.requireAuth) {
+            const session = await getSession({ cookies: request.cookies || {}, reply, appId: mount.appId });
+            if (!session) {
+              return reply
+                .code(403)
+                .header('Cache-Control', 'no-store')
+                .type('text/html; charset=utf-8')
+                .send(deniedHtml());
+            }
+          }
           /* 同 1. 分支：反框架策略交给全局 helmet，不在此覆盖 */
           return reply.type('text/html; charset=utf-8').send(body);
         }
