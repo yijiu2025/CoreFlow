@@ -9,7 +9,7 @@
  * POST   /admin/v1/apps/:appId/uninstall      —— 卸载（必须输入 confirmAppId）
  * PATCH  /admin/v1/apps/:appId                —— 改 name / description 覆盖
  * POST   /admin/v1/apps/restart               —— 落重启请求标记（不自动重启进程）
- * GET    /admin/v1/apps/:appId/console       —— 该应用的控制台入口（available / mode / url / sections）
+ * GET    /admin/v1/apps/:appId/console       —— 该应用的控制台入口（available / mode / url / sections / actions）
  * POST   /admin/v1/apps/:appId/console/session —— 进入控制台（换签开 sid_<appId> 会话，供同源 iframe 用）
  * GET    /admin/v1/apps/:appId/apis          —— 该应用的接口树（系统 / 模块 / 接口）
  * POST   /admin/v1/apps/:appId/apis/toggle   —— 切换某个节点的启用状态
