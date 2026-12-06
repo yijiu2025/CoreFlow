@@ -1141,18 +1141,36 @@ async function remove(row: RoleRow): Promise<void> {
   }
 }
 
-onMounted(() => {
+/**
+ * 还原 `?trace=` 溯源入口
+ *
+ * 菜单星图（`components/business/MenuStarMap.vue:542` / `:684`）点节点时会带着
+ * `?trace=role:12` 跳进来，要求直接切到溯源视图并聚焦那个节点。
+ *
+ * 🔴 必须抽成函数单独复用，不能只写在 `onMounted` 里：
+ *    页面被 `KeepAlive` 缓存后 `onMounted` 只跑第一次，第二次带着**新的** trace
+ *    跳进来只走 `onActivated` —— 还原逻辑留在 onMounted 里就会失效，
+ *    表现为「在星图上点了角色节点，跳到角色页却还停在矩阵视图」。
+ */
+function restoreTrace(): void {
   const incoming = route.query.trace;
   if (typeof incoming === 'string' && /^(user|role|menu):\d+$/.test(incoming)) {
     altView.value = 'trace';
     traceFocus.value = incoming;
   }
+}
+
+onMounted(() => {
+  restoreTrace();
   void load();
   // 应用清单只在进页面时取一次：它是「数据范围 → 应用」的候选项，不随筛选变化
   void loadAppCatalog();
 });
 /* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
-useActivatedRefresh(load);
+useActivatedRefresh(() => {
+  restoreTrace();
+  return load();
+});
 /** 矩阵与溯源（异步；版式经 ctx 拿，不自己 import 业务组件） */
 const matrix = PermissionMatrix;
 const trace = PermissionTrace;
