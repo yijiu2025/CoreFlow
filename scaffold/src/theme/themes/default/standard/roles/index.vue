@@ -1461,9 +1461,10 @@ function resetFilters() {
 }
 
 /* 菜单展开的这张卡要压过后面的卡：glass 皮肤的 .mcard 带 backdrop-filter，
-   本身就是层叠上下文，不提 z-index 的话菜单会被下一张卡盖掉。 */
+   本身就是层叠上下文，不提 z-index 的话菜单会被下一张卡盖掉。
+   取 30（与菜单自身同一档）而不是另造一个数字 —— 层级刻度里没有"卡片层"。 */
 .role-card:has(.roles-card-menu) {
-  z-index: 40;
+  z-index: 30;
 }
 
 .roles-card-menu__item {
