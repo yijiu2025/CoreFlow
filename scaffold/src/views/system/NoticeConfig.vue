@@ -16,7 +16,7 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-22
  */
-import { computed, nextTick, onMounted, reactive, ref, watch, type Component } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   AlertTriangle,
@@ -53,7 +53,6 @@ import {
 import AppSwitch from '@/components/ui/AppSwitch.vue';
 import ChannelConfig from '@/components/notice/ChannelConfig.vue';
 import TemplateManager from '@/components/notice/TemplateManager.vue';
-import NoticeTemplateEditor from '@/components/notice/NoticeTemplateEditor.vue';
 import { useToastStore } from '@/stores/toast';
 import { useAuthStore } from '@/stores/auth';
 import { renderNoticeMarkdown, renderNoticePlainText, substituteNoticeVariables, type NoticeVariableDef } from '@/utils/notice-markdown';
@@ -133,6 +132,18 @@ import type {
   NoticeTemplateInput,
   NoticeVariableCatalog
 } from '@/api/notice-center';
+
+/**
+ * 模板编辑器按需加载
+ *
+ * 这个组件拉进 CodeMirror 全家桶（`@codemirror/*` + `vue-codemirror`），
+ * 静态引入会把整包塞进本页首屏 chunk（实测 807KB / gzip 265KB），
+ * 而这个编辑器只有点开「新建 / 编辑模板」弹窗时才会渲染（`v-if`）。
+ * 改成异步组件后，本页首屏只付一个几十 KB 的壳。
+ */
+const NoticeTemplateEditor = defineAsyncComponent(
+  () => import('@/components/notice/NoticeTemplateEditor.vue')
+);
 
 type TabKey = 'overview' | 'create' | 'management' | 'templates' | 'settings';
 

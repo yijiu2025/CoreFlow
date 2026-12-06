@@ -2,20 +2,30 @@
 import { useI18n } from 'vue-i18n';
 const { t: t } = useI18n();
 
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
 import { FileText, Pencil, Plus, Search, Send, Trash2, X } from 'lucide-vue-next';
 import type { NoticeTemplate, NoticeTemplateFormat } from '@/api/notice-center';
 import { useNoticeConfig } from '@/composables/useNoticeConfig';
 import { useToastStore } from '@/stores/toast';
 import { useConfirmStore } from '@/stores/confirm';
 import { useAuthStore } from '@/stores/auth';
-import NoticeTemplateEditor from './NoticeTemplateEditor.vue';
 import {
   createNoticeTemplate,
   removeNoticeTemplate,
   updateNoticeTemplate,
   reviewNoticeTemplate
 } from '@/api/notice-center';
+
+/**
+ * 模板编辑器按需加载
+ *
+ * 它连带 CodeMirror 全家桶（`@codemirror/*` + `vue-codemirror`，gzip 约 260KB），
+ * 静态引入会沿 模板管理 → 通知中心 这条链把整包塞进本页首屏 chunk；
+ * 而编辑器只在 `模板弹窗（templateDialog）` 打开时渲染，首屏不该为它付费。
+ */
+const NoticeTemplateEditor = defineAsyncComponent(
+  () => import('./NoticeTemplateEditor.vue')
+);
 
 const toast = useToastStore();
 const confirm = useConfirmStore();
