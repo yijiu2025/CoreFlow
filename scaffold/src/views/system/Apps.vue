@@ -27,6 +27,7 @@ import {
   AlertTriangle,
   AppWindow,
   Bell,
+  BookOpen,
   Boxes,
   FolderOpen,
   KeyRound,
@@ -65,6 +66,9 @@ const actions = useAppActions();
  * 服务端仍以 `admin:app:lifecycle` + 手打 appId 为真正闸门，前端这里只是展示层。
  */
 const canImport = computed(() => auth.me?.roles?.includes('superadmin') === true && auth.hasPermission('admin:app:lifecycle'));
+
+/** 能看密钥管理 / 开发指南：读权限即可（生成、撤销等高危动作在页内再按 lifecycle 拦） */
+const canManageApps = computed(() => auth.hasPermission('admin:app:read'));
 
 /** 清单（接口不带分页：应用数量是个位数到十几个，前端过滤足够） */
 const apps = ref<AppOverview[]>([]);
@@ -217,6 +221,23 @@ function openImport(): void {
   importOpen.value = true;
 }
 
+/**
+ * 跳到密钥管理
+ *
+ * 🔴 先关弹窗再跳：弹窗挂在 body 上（Teleport），留着它会在新页面上方继续挡着，
+ *    用户以为页面没跳过去。
+ */
+function goAppKeys(): void {
+  importOpen.value = false;
+  void router.push({ name: 'system-app-keys' });
+}
+
+/** 跳到开发指南（打包 / 开发要求 / 工具包下载） */
+function goAppDevGuide(): void {
+  importOpen.value = false;
+  void router.push({ name: 'system-app-dev-guide' });
+}
+
 /** 导入成功：先本地落到"有待重启项"，再以后端清单刷新为准，避免 banner 闪一下又消失 */
 function onImportChanged(): void {
   listMeta.value.pendingRestartCount = Math.max(pendingCount.value, 1);
@@ -317,6 +338,17 @@ function goConsole(app: AppOverview): void {
         :aria-label="t('搜索应用')"
       />
       <div v-if="device !== 'mobile'" class="filterbar__actions">
+        <button
+          v-if="canManageApps"
+          class="btn btn--sm"
+          type="button"
+          @click="goAppKeys"
+        >
+          <KeyRound :size="15" aria-hidden="true" /> {{ t('密钥管理') }}
+        </button>
+        <button v-if="canManageApps" class="btn btn--sm" type="button" @click="goAppDevGuide">
+          <BookOpen :size="15" aria-hidden="true" /> {{ t('开发指南') }}
+        </button>
         <button
           class="btn btn--sm"
           type="button"
@@ -469,6 +501,8 @@ function goConsole(app: AppOverview): void {
       @close="importOpen = false"
       @changed="onImportChanged"
       @restart="onImportRestart"
+      @open-keys="goAppKeys"
+      @open-guide="goAppDevGuide"
     />
 
     <!-- 手机底部固定栏：主按钮「导入应用」常驻拇指区，刷新收进「···」（形态照 dept 样板页） -->
@@ -510,6 +544,22 @@ function goConsole(app: AppOverview): void {
                 @click="moreOpen = false; load()"
               >
                 <RefreshCw :size="15" :class="{ 'is-spinning': loading }" aria-hidden="true" /> {{ t('刷新') }}
+              </button>
+              <button
+                v-if="canManageApps"
+                class="btn apps-sheet__item"
+                type="button"
+                @click="moreOpen = false; goAppKeys()"
+              >
+                <KeyRound :size="15" aria-hidden="true" /> {{ t('密钥管理') }}
+              </button>
+              <button
+                v-if="canManageApps"
+                class="btn apps-sheet__item"
+                type="button"
+                @click="moreOpen = false; goAppDevGuide()"
+              >
+                <BookOpen :size="15" aria-hidden="true" /> {{ t('开发指南') }}
               </button>
             </div>
           </div>

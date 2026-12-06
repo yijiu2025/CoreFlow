@@ -117,6 +117,33 @@ const routes: RouteRecordRaw[] = [
       },
       {
         /*
+         * 应用签名密钥（验签密钥的生命周期管理）
+         *
+         * 🔴 与 `system/app/:appId/apis` 不冲突：那条是 3 段、这条是 2 段，
+         *    且 vue-router 静态段优先于动态段，`keys` 不会被当成 appId。
+         *
+         * 权限码用读权限：**看**公钥与状态是排障必需的（对不上指纹时总得能查），
+         * 而生成 / 轮换 / 撤销都在页内走 `admin:app:lifecycle` + 二次验证。
+         */
+        path: 'system/app/keys',
+        name: 'system-app-keys',
+        component: () => import('@/views/system/AppKeys.vue'),
+        meta: { title: '应用签名密钥', permission: 'admin:app:read', stack: true }
+      },
+      {
+        /*
+         * 应用开发指南（打包教程 / 开发要求 / 工具包下载）
+         *
+         * 独立成页而不是弹窗：内容有代码块与表格，还要能对着做。
+         * 弹窗里放长篇文档，滚到一半被 Esc 关掉是最容易被投诉的体验。
+         */
+        path: 'system/app/dev-guide',
+        name: 'system-app-dev-guide',
+        component: () => import('@/views/system/AppDevGuide.vue'),
+        meta: { title: '应用开发指南', permission: 'admin:app:read', stack: true }
+      },
+      {
+        /*
          * 应用接口开关（整页，不是抽屉）
          *
          * 为什么单独成页：一个应用可以有一百多个接口（管理后台 101 个），抽屉宽度

@@ -1,9 +1,19 @@
 # 签名压缩包导入应用 {#app-bundle}
 
-✅ 已落地。发布方把 app 代码打成 zip、用 Ed25519 私钥签名，平台用配置的公钥自动验签，
-校验通过后落盘到四类目录、自动执行迁移。入口在后台「系统 → 应用管理 → 导入应用」。
+✅ 已落地。发布方把 app 代码打成 zip、用 Ed25519 私钥签名，平台用**自己密钥库里的公钥**
+自动验签，校验通过后落盘到四类目录、自动执行迁移。入口在后台「系统 → 应用管理 → 导入应用」。
 
 完整规范见 [app-bundle-example/README.md](./app-bundle-example/README.md)（可直接改的最小包）。
+密钥生命周期（生成 / 一次性交付私钥 / 轮换 / 撤销 / 审计与全员超管通知）见
+[app-import-key-lifecycle.md](../standards/app-import-key-lifecycle.md)。
+
+::: tip 密钥只能由平台生成，没有手工配置这条路
+后台「系统 → 应用管理 → 应用签名密钥」（`/system/app/keys`）生成密钥对：
+私钥**只在那一次响应里出现**，由操作者自行保存；公钥自动写入平台验签表，无需改文件、无需重启。
+导入页不再显示当前公钥（展示公钥等于给攻击者一个"该用哪把钥匙"的提示）。
+
+🔴 手工放公钥那条路**已整条删除**，不是"仍可作兜底"。详见 §4.2。
+:::
 
 ## 一、角色与密钥归属 {#roles}
 
@@ -11,13 +21,15 @@
 
 | 角色 | 持有什么 | 做什么 | 绝不做什么 |
 | --- | --- | --- | --- |
-| 平台方 | `private.pem`（离线保管） + 公钥配置 | 生成密钥对；把公钥配进 `data/app-import/public-keys.json` | 不把私钥放进包、不提交私钥 |
-| app 开发者 | `private.pem`（平台信任的那一把） | 用私钥对 zip 签名，产出 `sig.json`；把公钥交给平台 | 不把私钥放进包、不自行改平台公钥 |
+| 平台方 | 私钥（**仅一次性下载**，离线保管） + 平台验签表里的公钥 | 在后台生成密钥对，把下载到的私钥交给打包者 | 不把私钥放进包、不留在服务器、不二次提供下载 |
+| app 开发者 | `private.pem`（平台信任的那一把） | 用私钥对 zip 签名，产出 `sig.json` | 不把私钥放进包 |
 | 上传包 | `manifest.json` + `sig.json` + 四类目录 | 作为唯一文件字段 `file` 上传 | 不含两把密钥 |
 
-- **私钥 = 签发权**：谁持有谁就能发布被平台信任的 app。
-- **公钥 = 验证权**：配在平台侧，验签时从平台配置读取，**不依赖包内任何声明**。
-- 因此包被篡改、或被塞入假公钥/假签名，平台仍用自己配置的公钥验，必然失配。
+- **私钥 = 签发权**：谁持有谁就能发布被平台信任的 app。所以它只交付一次，丢了只能重新生成
+  （重新生成即轮换：旧密钥转 `retired` 仍可验旧包，新包必须用新密钥签）。
+- **公钥 = 验证权**：落在平台侧，验签时从平台密钥库读取，**不依赖包内任何声明**，也**不再回显给导入者**。
+- 因此包被篡改、或被塞入假公钥/假签名，平台仍用自己保存的公钥验，必然失配。
+- 包里既不放私钥也不放公钥，只放签名的结果 `sig.json`。
 
 ## 二、包结构与校验约束 {#layout}
 
@@ -65,36 +77,56 @@ demoapp.zip
 `version` 是业务版本，与生命周期状态里的 CAS `version` 是两个概念；比较支持整数与语义化
 版本混比（`3` 等价于 `3.0.0`）。
 
-## 四、密钥与平台公钥配置 {#keys}
+## 四、密钥生成与平台配置 {#keys}
 
-生成密钥对（平台方初始化一次）：
+### 4.1 唯一方式：后台生成（一次点击，公钥自动配置） {#keys-ui}
 
-```bash
-node scripts/app-bundle-keygen.mjs --out ./app-import-keys
-```
+「系统 → 应用管理 → 应用签名密钥」，**超级管理员**操作，流程是两段式：
 
-输出 `public.pem` + `private.pem`，并打印 `keyId` 与配置片段。`keyId` = 公钥 DER 的
-SHA-256 前 16 位。
+1. 填「变更原因」（≥4 字，写进审计与通知邮件）→ 邮箱验证码二次验证；
+2. 票据消费成功后生成密钥对，页面弹出**唯一一次**私钥交付画面：
+   - 只能复制或下载 **这一次**；关掉（含点遮罩）后永久不再提供；
+   - 同时提供 `keyId`、公钥指纹、`sig.json` 模板；
+   - 点「我已保存」会写一条 `APP_IMPORT_KEY_CONFIRMED` 审计（这是操作者的**声明**，
+     服务端并没有验证过"确实存好了"）。
 
-平台公钥配置写入（热更，每次从磁盘读，改完不用重启）：
+生成时自动完成的事：
 
-```
-data/app-import/public-keys.json
-```
+| 动作 | 说明 |
+| --- | --- |
+| 公钥入库 | 写入 `data/app-import/keys.json`（**全平台就这一份**），验签链路每次请求现算，立刻生效、不用重启 |
+| 旧密钥轮换 | 原 `active` 自动转 `retired`（仍可验旧包，不能再签新包），不会静默删除 |
+| 审计 | `APP_IMPORT_KEY_GENERATED`（含 keyId / 指纹 / 原因 / 轮换掉谁） |
+| 通知 | **邮件直发 + 事件总线**双通道给**全部超管**（含操作者自己） |
 
-```json
-{
-  "keys": { "0696c01502d14e61": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----" },
-  "activeKeyId": "0696c01502d14e61"
-}
-```
+`keyId` = 公钥 SPKI DER 的 SHA-256 前 16 位。撤销（`revoke`）会让用它的包**立刻验不过**，
+所以撤销同样要二次验证 + 全员超管告警；重复撤销直接报 409，避免连点两下让所有人收到两封
+「私钥疑似泄露」。
 
-优先级：`data/app-import/public-keys.json` > `src/config/app-import-public-keys.json` > 内置空表。
-后者是逐字段覆盖（`keys` / `activeKeyId` 分别判断），不用 `||` 兜底，`false`/空串不会被吞。
+### 4.2 没有第二条路：不能手工放公钥 {#keys-manual}
 
-::: warning 当前是演示公钥
-仓库自带的 `src/config/app-import-public-keys.json` 私钥已丢弃，仅供接口联调。
-**生产必须**用你自己 `keygen` 生成的公钥覆盖，否则谁都没有私钥、一个包也导不进来。
+::: danger 手工放置公钥这条路已经删除
+`scripts/app-bundle-keygen.mjs` 已从仓库移除，`data/app-import/public-keys.json` 与
+`src/config/app-import-public-keys.json` 也都不再被读取。你自己用 openssl 生成的密钥对，
+平台**不认识**，签出来的包只会一直 `SIGNATURE_INVALID`。
+
+原因是这类公钥**永远无法轮换**：平台不掌握它的私钥，撤销它只会让线上旧包突然失效，
+而私钥还在外面继续流传——纯损失。所以干脆不留这条路，避免「后台看得见、却管不了」
+的密钥条目，也避免两处会各自漂移的真相。
+:::
+
+**默认状态是空库。** 全新部署的平台上 `data/app-import/keys.json` 根本不存在，
+`GET /apps/import/keys/status` 返回 `ready:false` / `reason:'no-key'`，
+导入页的上传区是灰的并给出「去生成密钥」的入口。没有任何兜底的演示公钥。
+
+所以初始化流程就是：**超管进「应用签名密钥」点一次生成，把私钥存好**。
+这一步不可跳过，也正是留下审计与全员通知的那一步。
+
+::: tip 换机器 / 灾备怎么办
+密钥记录在 `data/app-import/keys.json` 里，**备份这一个文件**即可。
+但私钥不在里面（平台从不保存），所以迁移后旧包的签名仍然有效、能继续验过，
+而**新包**必须用你本地保存的那份私钥签；私钥真的丢了就只能再生成一把
+（新包用新密钥签，旧包因为旧密钥转 `retired` 仍可验）。
 :::
 
 ## 五、打包与签名 {#sign}
@@ -181,25 +213,38 @@ node docs/development/app-bundle-example/build.mjs
 | 二次验证 | stepup 票据（绑定 `sha256` / `appId` / `version`，一次性）+ 手打 `appId` | 防越权与误操作 |
 
 限流：validate 20 次/分、apply 5 次/分、uninstall 10 次/分。
-`GET /apps/import/public-key` 只需登录 + `APP.READ`（公钥本身不是秘密）。
 
-实现位置：`src/framework/security/app-import/{zip,signature,public-keys,verify}.js`、
-`src/app/admin/services/app-import.service.js`、`src/api/admin/v1/apps.js`。
+导入页的「验签密钥是否就绪」提示读 `GET /apps/import/keys/status`（只需登录 + `APP.READ`），
+它只回 `ready` / `reason` / `activeKeyId` / `fingerprint`，**不回公钥本身**（原
+`GET /apps/import/public-key` 已删除）。密钥的生成 / 轮换 / 撤销走
+`/apps/import/keys/*`，全部要求 `APP.LIFECYCLE` + 超管 + stepup 票据，票据把
+「动作」与「目标 keyId」编码进 patch，换动作或换目标都验不过。
+
+实现位置：`src/framework/security/app-import/{zip,zip-writer,key-store,signature,verify}.js`、
+`src/app/admin/services/{app-import,app-key,app-devkit}.service.js`、`src/api/admin/v1/apps.js`。
 
 ## 七、后台导入操作 {#import}
 
 1. 仅**超级管理员**可见入口（非超管按钮禁用，提示「仅超级管理员可导入」）。
-2. 上传 zip → 看校验报告（验签结果、四类目录明细、升级差分、迁移列表、危险后果）。
-3. 手打 `appId` 确认（防手滑）→ 二次验证（邮箱验证码或密码）换票据。
-4. 执行导入：验签 → 落盘 → 迁移 → 完成四阶段播报；迁移失败自动 `down` 回滚。
-5. **冷重启**服务，新 app 才会被 loader 扫描进内存（当前需手动重启）。
+2. 打开导入弹窗第一眼是「验签密钥」状态行：未就绪会给出**去生成密钥**的入口，
+   并**禁用选包上传**（省得包传上去才发现白跑）。读状态失败不拦上传 —— 服务端验签才是权威。
+3. 上传 zip → 看校验报告（验签结果、四类目录明细、升级差分、迁移列表、危险后果）。
+4. 手打 `appId` 确认（防手滑）→ 二次验证（邮箱验证码或密码）换票据。
+5. 执行导入：验签 → 落盘 → 迁移 → 完成四阶段播报；迁移失败自动 `down` 回滚。
+6. **冷重启**服务，新 app 才会被 loader 扫描进内存（当前需手动重启）。
+
+要写 app 但手上没有打包脚本时，走「系统 → 应用管理 → 应用开发指南」：
+里面有打包四步、包结构、manifest 字段表、签名命令、开发要求与常见失败排查，
+并可一键下载**开发工具包**（zip，含与服务端逐字一致的签名 / 打包代码 + 最小示例包）。
 
 ## 八、错误码与排查 {#errors}
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| `NO_PUBLIC_KEY` (503) | 平台没配公钥 | 配 `data/app-import/public-keys.json` |
-| `SIGNATURE_INVALID` (403) | 摘要或签名不匹配、keyId 未配置、改过 manifest | 重新签名；确认平台有对应公钥 |
+| `NO_PUBLIC_KEY` (503) | 平台没有生效中的验签密钥（新部署默认就是空的） | 后台「应用签名密钥」生成一把（见 §4.2） |
+| 导入按钮点不动 / 上传区灰掉 | 前置检查读到 `ready:false`（一把都没有 / 没有 `active`） | 先解决密钥，再回来导入 |
+| `SIGNATURE_INVALID` (403) | 摘要或签名不匹配、keyId 不在验签表、改过 manifest | 重新签名；确认签名用的私钥对应当前 `active` 密钥 |
+| 自己 keygen 出的私钥签的包永远 `SIGNATURE_INVALID` | 平台只认自己生成的密钥，手工公钥那条路已删除 | 改用后台生成的密钥重签（见 §4.2） |
 | `VERSION_NOT_NEWER` (409) | 包内版本 ≤ 已装版本 | 提高 `manifest.version`（detail=`DETAIL_ALREADY_INSTALLED`） |
 | `DEPENDENCY_MISSING` (409) | `dependsOn` 未安装 | 先装依赖 app |
 | `MIGRATION_FAILED` (500) | 迁移执行失败 | 看 `rollback.mode`：`full` 已回滚、`partial` 需人工处理 |
@@ -211,5 +256,8 @@ node docs/development/app-bundle-example/build.mjs
 ## 九、示例包 {#example}
 
 [app-bundle-example/README.md](./app-bundle-example/README.md) 提供可直接改的最小包：
-`manifest.json` + 四类目录骨架 + `build.mjs` 零依赖打包脚本 + 已签名的
-`dist/demoapp.zip`。已用真实 `verifyBundle()` 验证通过（`ok: true`、验签有效）。
+`manifest.json` + 四类目录骨架 + `build.mjs` 零依赖打包脚本。
+
+它是**模板**，不带已签名的 zip，也不带任何密钥文件 —— 签名用的私钥只能来自
+§4.1 那次生成。`build.mjs` 打出来的包结构已用真实 `verifyBundle()` 验证过
+（四类目录、manifest、摘要口径都对），你补上自己的 `sig.json` 就能导入。

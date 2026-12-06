@@ -269,6 +269,72 @@ const NOTICE_EVENTS = [
     userConfigurable: true,
     personalChannelsAllowed: true,
     variables: []
+  },
+  {
+    /*
+     * 应用包签名密钥的生命周期事件（见 `docs/standards/app-import-key-lifecycle.md`）。
+     *
+     * 🔴 收件人是**全部超管**，不是触发人自己 —— 所以归「系统类」而不是「用户个人类」：
+     *    `userConfigurable: false` + `personalChannelsAllowed: false` 保证任何人
+     *    不能在个人偏好里把它关掉或改渠道（密钥是平台级信任根，漏看一次就可能
+     *    在不知情的情况下继续用旧密钥收包）。
+     *
+     * 🔴 `trigger: 'auto'`：由 `app-key.service.js` 的 `notifySuperAdmins()` 发出。
+     *    它同时走邮件直发 + 本事件总线两条路，本种子只负责让通知中心认得出这个码
+     *    （能配站内信、能在事件路由表里配渠道）。删掉种子不会让邮件消失，但会让
+     *    路由表那一路失效。
+     */
+    code: 'app_import.key.generated',
+    label: '应用签名密钥生成',
+    description: '超级管理员生成（或轮换）应用包签名密钥时通知全部超管',
+    trigger: 'auto',
+    category: '系统类',
+    tier: 'critical',
+    defaultChannels: ['email', 'inapp'],
+    userConfigurable: false,
+    personalChannelsAllowed: false,
+    variables: [
+      { key: 'action', label: '动作', description: '本次变更的中文动作名', example: '生成签名密钥' },
+      {
+        key: 'keyId',
+        label: '密钥标识',
+        description: '新密钥的 keyId（公钥指纹前 16 位）',
+        example: 'a1b2c3d4e5f60718'
+      },
+      {
+        key: 'fingerprint',
+        label: '公钥指纹',
+        description: '公钥的 SHA256 指纹，便于与本地私钥核对',
+        example: 'SHA256:abcd efgh ijkl'
+      },
+      { key: 'operator', label: '操作人', description: '执行本次操作的管理员用户名', example: 'admin' },
+      { key: 'reason', label: '变更原因', description: '操作人填写的原因', example: '例行轮换' },
+      { key: 'at', label: '时间', description: '操作发生的 ISO 时间', example: '2026-12-06T10:00:00.000Z' }
+    ]
+  },
+  {
+    code: 'app_import.key.revoked',
+    label: '应用签名密钥撤销',
+    description: '超级管理员撤销应用包签名密钥时通知全部超管（用该密钥签名的包立即失效）',
+    trigger: 'auto',
+    category: '系统类',
+    tier: 'critical',
+    defaultChannels: ['email', 'inapp'],
+    userConfigurable: false,
+    personalChannelsAllowed: false,
+    variables: [
+      { key: 'action', label: '动作', description: '本次变更的中文动作名', example: '撤销签名密钥' },
+      { key: 'keyId', label: '密钥标识', description: '被撤销密钥的 keyId', example: 'a1b2c3d4e5f60718' },
+      {
+        key: 'fingerprint',
+        label: '公钥指纹',
+        description: '被撤销公钥的 SHA256 指纹',
+        example: 'SHA256:abcd efgh ijkl'
+      },
+      { key: 'operator', label: '操作人', description: '执行撤销的管理员用户名', example: 'admin' },
+      { key: 'reason', label: '撤销原因', description: '操作人填写的原因', example: '私钥疑似泄露' },
+      { key: 'at', label: '时间', description: '操作发生的 ISO 时间', example: '2026-12-06T10:00:00.000Z' }
+    ]
   }
 ];
 

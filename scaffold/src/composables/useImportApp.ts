@@ -21,14 +21,14 @@ import { ApiError } from '@/api/http';
 import {
   AppImportError,
   applyAppImport,
-  getImportPublicKey,
+  getImportKeyStatus,
   requestImportStepup,
   validateAppImport,
   verifyImportStepup,
   type AppImportApplyResult,
   type AppImportDetail,
   type AppImportFailureData,
-  type AppImportPublicKey,
+  type AppImportKeyStatus,
   type AppImportReason,
   type AppImportValidateReport
 } from '@/api/system';
@@ -323,8 +323,9 @@ export function useImportApp() {
   const highest = ref<ImportStep>('upload');
   const file = shallowRef<File | null>(null);
   const pickError = ref('');
-  const publicKeyInfo = shallowRef<AppImportPublicKey | null>(null);
-  const publicKeyError = ref(false);
+  /** 验签密钥就绪状态（上传态的前置检查，null = 还没加载完） */
+  const keyStatus = shallowRef<AppImportKeyStatus | null>(null);
+  const keyStatusError = ref(false);
   const report = shallowRef<AppImportValidateReport | null>(null);
   const validateFailure = shallowRef<ImportFailure | null>(null);
   const applyFailure = shallowRef<ImportFailure | null>(null);
@@ -407,13 +408,19 @@ export function useImportApp() {
     stepupError.value = '';
   }
 
-  async function loadPublicKey(): Promise<void> {
+  /**
+   * 读取密钥就绪状态
+   *
+   * 🔴 读失败**不拦上传**：验签在服务端做，这个请求只是提前告知
+   *    「有可能会白跑一趟」。把它当成硬性闸门会让接口抖动直接变成功能不可用。
+   */
+  async function loadKeyStatus(): Promise<void> {
     try {
-      publicKeyInfo.value = await getImportPublicKey();
-      publicKeyError.value = false;
+      keyStatus.value = await getImportKeyStatus();
+      keyStatusError.value = false;
     } catch {
-      publicKeyInfo.value = null;
-      publicKeyError.value = true;
+      keyStatus.value = null;
+      keyStatusError.value = true;
     }
   }
 
@@ -617,8 +624,8 @@ export function useImportApp() {
     fileName,
     fileSize,
     pickError,
-    publicKeyInfo,
-    publicKeyError,
+    keyStatus,
+    keyStatusError,
     report,
     validateFailure,
     applyFailure,
@@ -640,7 +647,7 @@ export function useImportApp() {
     // 动作
     reset,
     chooseFile,
-    loadPublicKey,
+    loadKeyStatus,
     startValidate,
     backToUpload,
     continueToConfirm,

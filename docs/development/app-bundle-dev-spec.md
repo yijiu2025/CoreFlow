@@ -431,16 +431,20 @@ export async function down({ queryInterface }) {
 
 ## 10. 打包与签名（交付步骤） {#package-sign}
 
-签名工具在仓库根 `scripts/` 下，两个程序：
+签名工具是仓库根的 `scripts/app-bundle-sign.mjs`；打包脚本 `build.mjs` 见 §10.2。
 
-### 10.1 生成密钥对（平台方一次）
+### 10.1 拿到私钥（平台方一次，只有这一条路）
 
-```bash
-node scripts/app-bundle-keygen.mjs --out ./app-import-keys
-```
+密钥由**超级管理员在后台生成**：「系统 → 应用管理 → 应用签名密钥」→ 填变更原因 →
+邮箱验证码二次验证 → 生成。页面会**一次性**给出私钥与 `keyId`，之后服务端再也拿不出来，
+丢了只能重新生成。
 
-产出 `public.pem`（给平台配）与 `private.pem`（离线保管），并打印 `keyId` 和配置片段。
-把配置片段写进平台的 `data/app-import/public-keys.json`。
+公钥不用你操心 —— 平台自己写进 `data/app-import/keys.json` 就立刻生效（不用重启）。
+
+🔴 **没有「本地 keygen + 手工配公钥」这条路**（`scripts/app-bundle-keygen.mjs` 已删除，
+`data/app-import/public-keys.json` 与 `src/config/app-import-public-keys.json` 都不再被读取）。
+自己用 openssl 造一对密钥，平台不认识，签出来的包只会一直 `SIGNATURE_INVALID`：
+平台不掌握你的私钥 ⇒ 这把密钥永远无法轮换，所以干脆不接受外部公钥。
 
 ### 10.2 写包 + 打包 + 签名
 
@@ -492,8 +496,8 @@ node docs/development/app-bundle-example/build.mjs
 - [ ] export 全部收拢文件末尾；无 `src/app/<A>` import `src/app/<B>`
 - [ ] 所有文件 LF 行尾；只含 `.js` / `.json`；无符号链接 / `..` / 反斜杠
 - [ ] 体积 ≤ 500 文件 / 50MB / 10MB 单文件
-- [ ] 先用 `keygen` 生成密钥对并配好平台公钥，再用 `sign` 签名
-- [ ] `sig.json` 已打进 zip 根目录，且 `keyId` 与平台配置的公钥一致
+- [ ] 私钥来自后台「应用签名密钥」的一次性生成（不是自己 keygen 的）
+- [ ] `sig.json` 已打进 zip 根目录，且 `keyId` 与平台当前的 `active` 密钥一致
 - [ ] 已用真实 `verifyBundle()` 校验通过（`ok: true`、验签有效）
 
 ---
@@ -506,8 +510,8 @@ node docs/development/app-bundle-example/build.mjs
 | 现象 | 原因 | 处理 |
 | ---- | ---- | ---- |
 | `INVALID_BUNDLE` (400) | 结构 / manifest / 目录归属不合法 | 对照第 1、3 节修 |
-| `NO_PUBLIC_KEY` (503) | 平台没配公钥 | 配 `data/app-import/public-keys.json` |
-| `SIGNATURE_INVALID` (403) | 摘要 / 签名不匹配、keyId 未配置 | 重新签名；确认平台有对应公钥 |
+| `NO_PUBLIC_KEY` (503) | 平台还没有可用密钥（新部署默认即如此） | 让超管在后台「应用签名密钥」生成一把 |
+| `SIGNATURE_INVALID` (403) | 摘要 / 签名不匹配、keyId 不在验签表 | 重新签名；确认私钥对应当前 `active` 密钥 |
 | `VERSION_NOT_NEWER` (409) | 包内版本 ≤ 已装版本 | 提高 `manifest.version` |
 | `DEPENDENCY_MISSING` (409) | `dependsOn` 未装 | 先装依赖 app |
 | `MIGRATION_FAILED` (500) | 迁移失败 | 看 `rollback.mode`：`full` 已回滚、`partial` 需人工处理 |

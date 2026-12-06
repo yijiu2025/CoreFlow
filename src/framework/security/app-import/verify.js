@@ -11,7 +11,7 @@
  */
 import { readBundleEntries, computeBundleHash, DEFAULT_ZIP_LIMITS } from './zip.js';
 import { verifyBundleSignature } from './signature.js';
-import { getPublicKeyConfig } from './public-keys.js';
+import { getVerifierConfig } from './key-store.js';
 import { parseAppVersion, compareAppVersions } from '../../config/app-manifest.js';
 
 const APP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -39,12 +39,16 @@ const RESERVED_SYSTEMS = Object.freeze([
 /**
  * 归一化公钥入参：接受完整配置对象或 keyId → PEM 映射
  *
+ * 🔴 没有入参时从**密钥库**现算（`getVerifierConfig()`），不读任何配置文件：
+ *    公钥只有一个来源（`data/app-import/keys.json`），生成/退休/撤销立刻生效。
+ *    手工配置公钥那条路已经删除 —— 那种密钥平台无法轮换，留着只会让人以为能管。
+ *
  * @param {object|undefined} publicKeys 入参
  * @param {string} [repoRoot] 仓库根
  * @returns {{keys: Record<string,string>, activeKeyId: string|null, source: string}} 配置
  */
 function resolvePublicKeys(publicKeys, repoRoot) {
-  if (!publicKeys) return getPublicKeyConfig({ repoRoot });
+  if (!publicKeys) return { ...getVerifierConfig({ repoRoot }), source: 'keystore' };
   if (typeof publicKeys.keys === 'object' && publicKeys.keys !== null) {
     return {
       keys: publicKeys.keys,
@@ -297,7 +301,8 @@ async function verifyBundle(buffer, options = {}) {
 
   const keyConfig = resolvePublicKeys(options.publicKeys, options.repoRoot);
   if (Object.keys(keyConfig.keys).length === 0) {
-    errors.push('NO_PUBLIC_KEY:平台尚未配置验签公钥');
+    /* 提示要指向动作：默认状态就是「一把密钥都没有」，用户需要知道去哪儿补 */
+    errors.push('NO_PUBLIC_KEY:平台还没有可用的验签密钥，请先在「应用签名密钥」里生成');
     report.signature = { valid: false, keyId: null, reason: '没有可用公钥' };
   } else {
     report.signature = verifyBundleSignature(sig, {

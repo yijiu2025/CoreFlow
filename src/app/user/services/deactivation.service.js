@@ -17,6 +17,7 @@ import { getModel, sequelize } from '../../../framework/persistence/db/index.js'
 import { Op } from 'sequelize';
 import deactivationDao from '../dao/deactivation.js';
 import { DEACTIVATION_SCOPE, DEACTIVATION_STATUS } from '../dao/deactivation.js';
+import userDao from '../dao/user.js';
 import {
   markAppAccessRevoked,
   clearAppAccessRevoked,
@@ -129,10 +130,12 @@ class DeactivationService {
    */
   async readUsername(userId) {
     try {
-      const User = getModel('User');
-      if (!User) return '';
-      const row = await User.findByPk(Number(userId), { attributes: ['username'] });
-      return row?.username || '';
+      /*
+       * 🔴 走 `userDao.findUsername` 而不是自己 `getModel('User')`：
+       *    User 的查询在业务层是受控的（`__tests__/conventions/model-access-boundary.test.js`
+       *    「只减不增」）。注销通知只是要一个展示名，不值得为它开一条基线。
+       */
+      return await userDao.findUsername(userId);
     } catch (err) {
       log.warn('⚠️ [Deactivation] 读取用户名失败，注销通知将不带用户名', err);
       return '';

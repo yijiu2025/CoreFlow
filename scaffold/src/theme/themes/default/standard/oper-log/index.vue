@@ -256,13 +256,23 @@ const {
     </section>
 
     <div class="toolbar" style="margin-top: 14px">
-      <input
-        v-model="query.keyword"
-        class="input"
-        style="width: 190px"
-        :placeholder="t('操作者 / 事件 / IP / 路径 / 设备码')"
-        @keyup.enter="search"
-      />
+      <!--
+        190px 装不下「操作者 / 事件 / IP / 路径 / 设备码」，而原生 placeholder 在失焦时
+        只会被硬裁掉（CSS 没有办法让 placeholder 自己左右滚动）。所以提示文案另画一层：
+        输入框宽度照旧 190px，提示层压在它的内容盒上，鼠标悬停时整句横向滚一遍。
+      -->
+      <span class="kw-wrap">
+        <input
+          v-model="query.keyword"
+          class="input kw-input"
+          style="width: 190px"
+          :placeholder="t('操作者 / 事件 / IP / 路径 / 设备码')"
+          @keyup.enter="search"
+        />
+        <span class="kw-ph" aria-hidden="true">
+          <span class="kw-ph__text">{{ t('操作者 / 事件 / IP / 路径 / 设备码') }}</span>
+        </span>
+      </span>
       <select v-model.number="query.status" class="select" style="width: 100px">
         <option :value="null">{{ t('全部结果') }}</option>
         <option :value="1">{{ t('成功') }}</option>
@@ -687,6 +697,68 @@ const {
 .view-switch {
   display: inline-flex;
   gap: 6px;
+}
+
+/* ── 关键词输入：190px 装不下完整提示 ────────────────────────────
+   原生 placeholder 失焦时只会被硬裁掉，没有任何 CSS 能让它左右滚动，所以提示
+   文案由 `.kw-ph` 单独承载：用 inset 对齐 input 的内容盒（1px 边框 + 10px 内边距），
+   因此不需要知道输入框的具体宽度；宽度仍由 input 上的 190px 决定，不会被拉宽。 */
+.kw-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto; /* 工具栏是 flex-wrap，别让提示层把输入框挤窄 */
+}
+
+/* 原生 placeholder 只保留两个职责：`:placeholder-shown` 空值判定、读屏朗读。
+   视觉上交给下面那层可滚动的 `.kw-ph`。 */
+.kw-input::placeholder {
+  color: transparent;
+}
+
+.kw-ph {
+  position: absolute;
+  inset: 1px 11px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  pointer-events: none; /* 提示层不挡点击，聚焦与选词都落在 input 上 */
+  container-type: inline-size; /* 子元素的 100cqw = 可视宽度，滚动量跟着宽度自动走 */
+  color: var(--mauth-text-faint);
+}
+
+/* 聚焦或有值时让位。聚焦也必须收起来：原生 placeholder 是画在光标下面的，
+   而这一层是绝对定位、必然盖在光标上面 —— 不收就会挡住闪烁的插入符。 */
+.kw-input:focus ~ .kw-ph,
+.kw-input:not(:placeholder-shown) ~ .kw-ph {
+  display: none;
+}
+
+.kw-ph__text {
+  flex: 0 0 auto; /* 不能被 flex 压窄，否则 translateX(-100%) 的基准就不是文字宽度 */
+  white-space: nowrap;
+}
+
+/* 悬停滚一遍：0 → 末尾 → 回到 0（两次 alternate），读完就停，不做无限跑马灯。
+   `min(0px, …)` 是兜底：万一提示短到装得下，位移取 0，不会往右滚出空白。 */
+.kw-wrap:hover .kw-ph__text {
+  animation: kw-ph-scroll 3.2s ease-in-out 0.15s 2 alternate both;
+}
+
+@keyframes kw-ph-scroll {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(min(0px, calc(100cqw - 100%)));
+  }
+}
+
+/* 系统开了「减少动态效果」就不滚，保持静态裁切 */
+@media (prefers-reduced-motion: reduce) {
+  .kw-wrap:hover .kw-ph__text {
+    animation: none;
+  }
 }
 
 /* 筛选行：与主工具栏同宽分段，用一条上边框把它和"查询/刷新/导出"分开 */

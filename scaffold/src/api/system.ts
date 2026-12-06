@@ -943,12 +943,72 @@ export interface AppImportApplyResult {
   rollback?: AppImportRollback;
 }
 
-export interface AppImportPublicKey {
-  /** 当前 active 公钥的 PEM 全文（没有 active 时取第一把）；展示时 mono 单行省略 + title */
-  publicKey: string | null;
-  activeKeyId?: string;
-  keys?: Array<{ keyId: string; pem: string; active: boolean }>;
-  source?: string;
+/**
+ * 验签密钥就绪状态（超管点「导入应用」时的前置检查）
+ *
+ * 🔴 前端**不做二次推断**：`ready` 与 `reason` 都由服务端算好下发。
+ *    判据在 `src/framework/security/app-import/key-store.js` 的 `getKeyStatus()`，
+ *    前端只负责把三种 reason 翻译成人话。
+ */
+export interface AppImportKeyStatus {
+  ready: boolean;
+  /** no-key = 一把都没有；no-active = 有密钥但没有当前生效的那把 */
+  reason: 'no-key' | 'no-active' | null;
+  activeKeyId: string | null;
+  fingerprint: string | null;
+  createdAt: string | null;
+  /** 操作者是否点过「我已保存私钥」；只影响提示，不影响 ready */
+  privateKeyConfirmed: boolean;
+  total: number;
+  warnings: Array<'private-key-unconfirmed'>;
+}
+
+/** 一把验签密钥（管理页列表行） */
+export interface AppImportKeyItem {
+  keyId: string;
+  algorithm: string;
+  publicKeyPem: string;
+  fingerprint: string;
+  /** active 生效 / retired 已轮换（旧包仍可验）/ revoked 已撤销（旧包验不过） */
+  status: 'active' | 'retired' | 'revoked';
+  createdAt: string | null;
+  createdBy: { userId?: number | null; username?: string; email?: string } | null;
+  deliveredAt: string | null;
+  confirmedAt: string | null;
+  retiredAt: string | null;
+  revokedAt: string | null;
+  note: string;
+}
+
+/** 密钥管理页数据 */
+export interface AppImportKeyList {
+  activeKeyId: string | null;
+  keys: AppImportKeyItem[];
+  status: AppImportKeyStatus;
+}
+
+/** 需要二次验证的密钥动作 */
+export type AppImportKeyAction = 'generate' | 'retire' | 'revoke';
+
+/**
+ * 生成密钥的响应
+ *
+ * 🔴 `privateKeyPem` 是**全系统唯一一次**出现私钥的地方：服务端不落盘、不再提供
+ *    任何查询接口。前端拿到后必须立刻让用户存下来，关闭弹窗即永久丢失。
+ */
+export interface AppImportKeyIssued {
+  key: {
+    keyId: string;
+    algorithm: string;
+    publicKeyPem: string;
+    fingerprint: string;
+    status: string;
+    createdAt: string;
+  };
+  privateKeyPem: string;
+  /** 本次轮换掉的旧密钥（首次生成时为 null） */
+  retiredKeyId: string | null;
+  notified: { mailed: number; total: number };
 }
 
 /**
@@ -1088,7 +1148,76 @@ export function verifyImportStepup(body: StepUpPayload): Promise<{ ticket: strin
   return post(`${BASE}/apps/import/stepup/verify`, body);
 }
 
-/** 上传态展示的验签公钥（信息用途，不参与前端判定） */
-export function getImportPublicKey(): Promise<AppImportPublicKey> {
-  return get(`${BASE}/apps/import/public-key`);
+/* ── 验签密钥生命周期 ─────────────────────────────────────
+ *
+ * 模型：平台生成密钥对，公钥自动生效，私钥只在生成响应里出现一次。
+ * 所以这里**没有**「读取当前公钥给导入者看」的接口 —— 导入者只需要知道
+ * 「就绪 / 未就绪」，公钥全文只出现在密钥管理页（供核对与外部系统对接）。
+ */
+
+/** 导入前置检查：密钥是否已就绪（ready=false 时前端应拦住上传） */
+export function getImportKeyStatus(): Promise<AppImportKeyStatus> {
+  return get(`${BASE}/apps/import/keys/status`);
+}
+
+/** 密钥管理页：全部密钥 + 当前状态 */
+export function listImportKeys(): Promise<AppImportKeyList> {
+  return get(`${BASE}/apps/import/keys`);
+}
+
+/**
+ * 密钥高危动作：领二次验证挑战
+ *
+ * 三种动作共用一个入口，用 `action` 分流；票据与「动作 + 目标 keyId」绑定，
+ * 所以生成时不用带 keyId，退休/撤销必须带。
+ */
+export function requestImportKeyStepup(body: {
+  action: AppImportKeyAction;
+  keyId?: string;
+  reason: string;
+  method: 'email' | 'password';
+}): Promise<StepUpChallenge> {
+  return post(`${BASE}/apps/import/keys/stepup/challenge`, body);
+}
+
+/** 密钥高危动作：核验验证码 / 密码，换一次性 ticket */
+export function verifyImportKeyStepup(body: StepUpPayload): Promise<{ ticket: string; expiresIn: number; method: string }> {
+  return post(`${BASE}/apps/import/keys/stepup/verify`, body);
+}
+
+/** 生成（或轮换）密钥对；响应里的 privateKeyPem 只此一次 */
+export function generateImportKey(body: { ticket: string; reason: string; note?: string }): Promise<AppImportKeyIssued> {
+  return post(`${BASE}/apps/import/keys/generate`, body);
+}
+
+/** 确认已保存私钥（只记一次时间戳，不含任何校验含义） */
+export function ackImportKey(keyId: string): Promise<{ keyId: string; confirmedAt: string }> {
+  return post(`${BASE}/apps/import/keys/${encodeURIComponent(keyId)}/ack`, {});
+}
+
+/** 退休密钥：新包不能用它签，旧包仍可验 */
+export function retireImportKey(
+  keyId: string,
+  body: { ticket: string; reason: string }
+): Promise<{ keyId: string; status: string; retiredAt: string }> {
+  return post(`${BASE}/apps/import/keys/${encodeURIComponent(keyId)}/retire`, body);
+}
+
+/** 撤销密钥：用该密钥签名的包立刻验不过 */
+export function revokeImportKey(
+  keyId: string,
+  body: { ticket: string; reason: string }
+): Promise<{ keyId: string; status: string; revokedAt: string }> {
+  return post(`${BASE}/apps/import/keys/${encodeURIComponent(keyId)}/revoke`, body);
+}
+
+/**
+ * 下载应用开发工具包（zip）
+ *
+ * 文件名由服务端 Content-Disposition 给，但这里也起一个同名兜底
+ * —— 浏览器对 blob 下载不读响应头里的文件名。
+ */
+export function downloadAppDevKit(): Promise<void> {
+  const stamp = new Date().toISOString().slice(0, 10);
+  return download(`${BASE}/apps/import/dev-kit`, `app-dev-kit-${stamp}.zip`, undefined, 'application/zip');
 }

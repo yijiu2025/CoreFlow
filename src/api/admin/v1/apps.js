@@ -69,7 +69,15 @@ import { getApiSwitchPolicy, setApiSwitchPolicy } from '../../../app/guard/servi
 import { isSuperAdmin } from '../../../app/guard/services/authority.js';
 import { withFail } from '../../../app/admin/utils/respond.js';
 import { validateImport, applyImport, uninstallImportedApp } from '../../../app/admin/services/app-import.service.js';
-import { getPublicKeyConfig, listPublicKeys } from '../../../framework/security/app-import/public-keys.js';
+import {
+  getImportKeyStatus,
+  listKeys as listImportKeys,
+  generate as generateImportKey,
+  confirm as confirmImportKey,
+  retire as retireImportKey,
+  revoke as revokeImportKey
+} from '../../../app/admin/services/app-key.service.js';
+import { buildDevKit } from '../../../app/admin/services/app-devkit.service.js';
 import { grantAppSession } from '../../../framework/security/auth/index.js';
 
 /**
@@ -137,6 +145,26 @@ function importStepupPatch({ sha256 = '', appId = '', version = '', action = 'im
     requireLogin: true,
     allowIps: [String(sha256).toLowerCase()],
     allowRoles: [String(appId), String(version || action)]
+  };
+}
+
+/**
+ * 密钥操作的二次验证票据载荷
+ *
+ * 与 `importStepupPatch` 同一个理由：既有 stepup 的 hashPatch 只挑
+ * `enabled / requireLogin / allowIps / allowRoles` 四个字段，其余会被丢掉。
+ * 所以把「动作」与「目标 keyId」编码进这两个数组，票据才会与**这一次具体操作**绑定 ——
+ * 否则一张批准「生成」的票可以拿去「撤销」，或批准撤销 A 的票拿去撤销 B。
+ *
+ * @param {{action?: string, keyId?: string}} info 操作要素
+ * @returns {object} stepup patch
+ */
+function keyStepupPatch({ action = 'generate', keyId = '' } = {}) {
+  return {
+    enabled: action !== 'revoke',
+    requireLogin: true,
+    allowIps: [String(keyId || '-')],
+    allowRoles: [String(action)]
   };
 }
 
@@ -766,24 +794,305 @@ async function registerAppRoutes(fastify) {
     })
   });
 
+  /*
+   * ══════════════════════════════════════════════════════════════════
+   * 验签密钥（生成 / 交付确认 / 轮换 / 撤销）
+   * ══════════════════════════════════════════════════════════════════
+   * 模型：平台生成密钥对，公钥自动生效，**私钥只在生成响应里出现一次**，
+   * 此后服务端也拿不出来 —— 所以「只能下载一次」不是限流，是物理上只有那一瞬。
+   * 设计依据：`docs/standards/app-import-key-lifecycle.md`
+   *
+   * 🔴 这里**不再提供**「把当前公钥展示给导入者」的接口（原 `/apps/import/public-key`）：
+   *    导入者不需要看见密钥，他只需要知道「就绪 / 未就绪」。公钥全文只给密钥管理页。
+   */
+
   registerSecureRoute(fastify, {
-    name: 'adminAppImportPublicKey',
-    alias: '应用验签公钥',
+    name: 'adminAppImportKeyStatus',
+    alias: '导入前检查验签密钥',
     method: 'GET',
-    url: '/apps/import/public-key',
+    url: '/apps/import/keys/status',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.READ,
+    handler: withFail(async (request, reply) => {
+      return reply.result.success('获取成功', getImportKeyStatus());
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportKeyList',
+    alias: '验签密钥列表',
+    method: 'GET',
+    url: '/apps/import/keys',
     requireLogin: true,
     requirePermission: ADMIN_PERMISSIONS.APP.READ,
     critical: true,
     handler: withFail(async (request, reply) => {
-      const config = getPublicKeyConfig();
-      const activePem = config.keys?.[config.activeKeyId] || Object.values(config.keys || {})[0] || null;
-      return reply.result.success('获取成功', {
-        /* 兼容前端单公钥展示：PEM 全文；keys 数组用于多密钥轮换场景 */
-        publicKey: activePem,
-        keys: listPublicKeys(config),
-        activeKeyId: config.activeKeyId,
-        source: config.source
+      return reply.result.success('获取成功', listImportKeys());
+    })
+  });
+
+  /*
+   * 二次认证：与导入包共用既有 stepup 机制（challenge → verify → consume）。
+   * 三种高危动作（生成 / 退休 / 撤销）共用一个发码入口，用 `action` 分流，
+   * 票据通过 `keyStepupPatch` 与「动作 + 目标 keyId」绑定。
+   */
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportKeyStepupChallenge',
+    alias: '密钥操作二次认证',
+    method: 'POST',
+    url: '/apps/import/keys/stepup/challenge',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    config: { rateLimit: { max: 10, timeWindow: '1 minute', groupId: 'adminAppImportKeyStepup' } },
+    schema: {
+      body: {
+        type: 'object',
+        required: ['action', 'reason', 'method'],
+        properties: {
+          action: { type: 'string', enum: ['generate', 'retire', 'revoke'] },
+          keyId: { type: 'string', maxLength: 64 },
+          reason: { type: 'string', minLength: 4, maxLength: 200 },
+          method: { type: 'string', enum: ['email', 'password'] }
+        },
+        additionalProperties: false
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const body = request.body;
+      /*
+       * 只有「生成」可以不带 keyId —— 其它两种动作必须指明目标。
+       * 少了这道判断，retire/revoke 会拿到 `-` 作为目标，票据校验通过后
+       * 才发现没有对象可操作，报错位置离真因很远。
+       */
+      if (body.action !== 'generate' && !body.keyId) throw new Error('INVALID_PARAM:请指定要操作的密钥');
+
+      const res = await stepupService.createChallenge({
+        system: 'admin',
+        group: 'apps',
+        apiKey: 'import-key',
+        patch: keyStepupPatch({ action: body.action, keyId: body.keyId }),
+        reason: body.reason,
+        method: body.method,
+        request
       });
+      if (!res.ok) {
+        return reply
+          .code(res.statusCode || 400)
+          .send({ code: res.statusCode || 400, message: res.message, data: null });
+      }
+      return reply.result.success('认证已发起', {
+        challengeId: res.challengeId,
+        method: res.method,
+        maskedTarget: res.maskedTarget,
+        expiresIn: res.expiresIn
+      });
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportKeyStepupVerify',
+    alias: '核验密钥操作二次认证',
+    method: 'POST',
+    url: '/apps/import/keys/stepup/verify',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    config: { rateLimit: { max: 20, timeWindow: '1 minute', groupId: 'adminAppImportKeyStepup' } },
+    schema: {
+      body: {
+        type: 'object',
+        required: ['challengeId'],
+        properties: {
+          challengeId: { type: 'string', minLength: 1, maxLength: 128 },
+          code: { type: 'string', maxLength: 32 },
+          password: { type: 'string', maxLength: 128 }
+        },
+        additionalProperties: false
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const res = await stepupService.verifyChallenge({
+        challengeId: request.body.challengeId,
+        code: request.body.code,
+        password: request.body.password,
+        request
+      });
+      if (!res.ok) {
+        return reply
+          .code(res.statusCode || 400)
+          .send({ code: res.statusCode || 400, message: res.message, data: null });
+      }
+      return reply.result.success('认证通过', { ticket: res.ticket, expiresIn: res.expiresIn, method: res.method });
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportKeyGenerate',
+    alias: '生成应用验签密钥',
+    method: 'POST',
+    url: '/apps/import/keys/generate',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    config: { rateLimit: { max: 5, timeWindow: '1 minute', groupId: 'adminAppImportKeyStepup' } },
+    schema: {
+      body: {
+        type: 'object',
+        required: ['ticket', 'reason'],
+        properties: {
+          ticket: { type: 'string', minLength: 16, maxLength: 256 },
+          reason: { type: 'string', minLength: 4, maxLength: 200 },
+          note: { type: 'string', maxLength: 200 }
+        },
+        additionalProperties: false
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const consumed = await stepupService.consumeTicket({
+        token: request.body.ticket,
+        system: 'admin',
+        group: 'apps',
+        apiKey: 'import-key',
+        patch: keyStepupPatch({ action: 'generate' }),
+        request
+      });
+      if (!consumed.ok) {
+        return reply
+          .code(consumed.statusCode || 428)
+          .send({ code: consumed.statusCode || 428, message: consumed.message, data: null });
+      }
+
+      const result = await generateImportKey({
+        request,
+        reason: request.body.reason,
+        note: request.body.note || ''
+      });
+      return reply.result.success('密钥已生成，请立即保存私钥', result);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportKeyAck',
+    alias: '确认已保存私钥',
+    method: 'POST',
+    url: '/apps/import/keys/:keyId/ack',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    schema: {
+      params: { type: 'object', required: ['keyId'], properties: { keyId: { type: 'string', maxLength: 64 } } }
+    },
+    handler: withFail(async (request, reply) => {
+      const result = await confirmImportKey({ keyId: request.params.keyId, request });
+      return reply.result.success('已记录', result);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportKeyRetire',
+    alias: '退休应用验签密钥',
+    method: 'POST',
+    url: '/apps/import/keys/:keyId/retire',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    schema: {
+      params: { type: 'object', required: ['keyId'], properties: { keyId: { type: 'string', maxLength: 64 } } },
+      body: {
+        type: 'object',
+        required: ['ticket', 'reason'],
+        properties: {
+          ticket: { type: 'string', minLength: 16, maxLength: 256 },
+          reason: { type: 'string', minLength: 4, maxLength: 200 }
+        },
+        additionalProperties: false
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const keyId = request.params.keyId;
+      const consumed = await stepupService.consumeTicket({
+        token: request.body.ticket,
+        system: 'admin',
+        group: 'apps',
+        apiKey: 'import-key',
+        patch: keyStepupPatch({ action: 'retire', keyId }),
+        request
+      });
+      if (!consumed.ok) {
+        return reply
+          .code(consumed.statusCode || 428)
+          .send({ code: consumed.statusCode || 428, message: consumed.message, data: null });
+      }
+      const result = await retireImportKey({ keyId, reason: request.body.reason, request });
+      return reply.result.success('密钥已退休，旧包仍可验签', result);
+    })
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportKeyRevoke',
+    alias: '撤销应用验签密钥',
+    method: 'POST',
+    url: '/apps/import/keys/:keyId/revoke',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.LIFECYCLE,
+    critical: true,
+    schema: {
+      params: { type: 'object', required: ['keyId'], properties: { keyId: { type: 'string', maxLength: 64 } } },
+      body: {
+        type: 'object',
+        required: ['ticket', 'reason'],
+        properties: {
+          ticket: { type: 'string', minLength: 16, maxLength: 256 },
+          reason: { type: 'string', minLength: 4, maxLength: 200 }
+        },
+        additionalProperties: false
+      }
+    },
+    handler: withFail(async (request, reply) => {
+      assertImportSuperAdmin(request.state.user);
+      const keyId = request.params.keyId;
+      const consumed = await stepupService.consumeTicket({
+        token: request.body.ticket,
+        system: 'admin',
+        group: 'apps',
+        apiKey: 'import-key',
+        patch: keyStepupPatch({ action: 'revoke', keyId }),
+        request
+      });
+      if (!consumed.ok) {
+        return reply
+          .code(consumed.statusCode || 428)
+          .send({ code: consumed.statusCode || 428, message: consumed.message, data: null });
+      }
+      const result = await revokeImportKey({ keyId, reason: request.body.reason, request });
+      return reply.result.success('密钥已撤销，用该密钥签名的包将无法再导入', result);
+    })
+  });
+
+  /*
+   * 应用开发工具包：打包教程 + 开发要求 + 与服务端同源的签名脚本 + 最小示例应用。
+   * 走二进制直出（`reply.send(buffer)`），不套 `{code,message,data}` 信封 ——
+   * 信封是给 JSON 用的，套在 zip 上会让浏览器收到一个损坏的压缩包。
+   */
+  registerSecureRoute(fastify, {
+    name: 'adminAppImportDevKit',
+    alias: '下载应用开发工具包',
+    method: 'GET',
+    url: '/apps/import/dev-kit',
+    requireLogin: true,
+    requirePermission: ADMIN_PERMISSIONS.APP.READ,
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    handler: withFail(async (request, reply) => {
+      const kit = buildDevKit();
+      reply.header('Content-Type', 'application/zip');
+      // 文件名固定英文 + 日期：中文文件名在某些代理链上会被二次编码成乱码
+      reply.header('Content-Disposition', `attachment; filename="${kit.filename}"`);
+      reply.header('Content-Length', String(kit.buffer.length));
+      return reply.send(kit.buffer);
     })
   });
 

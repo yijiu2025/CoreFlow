@@ -29,8 +29,20 @@ import { Loader2, MailCheck } from 'lucide-vue-next';
 import { requestStepUpChallenge, stepUpFactors } from '@/api/system';
 import type { StepUpChallenge, StepUpFactors, StepUpPayload } from '@/api/types';
 
-/** 与后端 `stepup.service` 的 ACTIONS 一一对应 */
-type Action = 'user.delete' | 'user.app-deactivate' | 'user.temp-password' | 'user.import' | 'log.purge';
+/**
+ * 与后端 `stepup.service` 的 ACTIONS 一一对应
+ *
+ * `app.import-key` 不用默认端点（它需要把「动作 + 目标 keyId」编进票据），
+ * 由调用方通过 `issue` 注入 `/apps/import/keys/stepup/challenge`；
+ * 这里收录是为了让 `action` 保持非空、并让输入框 id 稳定。
+ */
+type Action =
+  | 'user.delete'
+  | 'user.app-deactivate'
+  | 'user.temp-password'
+  | 'user.import'
+  | 'log.purge'
+  | 'app.import-key';
 
 const props = withDefaults(
   defineProps<{

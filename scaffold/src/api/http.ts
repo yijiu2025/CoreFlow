@@ -520,16 +520,22 @@ export async function del<T>(url: string): Promise<T> {
 }
 
 /**
- * 下载文件（CSV 导出）
+ * 下载文件（CSV 导出 / zip 工具包）
  *
  * @param url 路径
  * @param filename 保存文件名
  * @param params 查询参数
+ * @param mime blob 类型（默认按 CSV 处理，二进制附件需显式传入）
  */
-export async function download(url: string, filename: string, params?: Record<string, unknown>): Promise<void> {
+export async function download(
+  url: string,
+  filename: string,
+  params?: Record<string, unknown>,
+  mime = 'text/csv;charset=utf-8'
+): Promise<void> {
   const config: AxiosRequestConfig = { params, responseType: 'blob' };
   const response = await http.get<Blob>(url, config);
-  const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([response.data], { type: mime });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = filename;

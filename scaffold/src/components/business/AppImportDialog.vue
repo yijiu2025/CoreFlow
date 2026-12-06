@@ -27,6 +27,7 @@ import {
   Database,
   FileArchive,
   FileCode2,
+  KeyRound,
   LoaderCircle,
   RefreshCw,
   RotateCw,
@@ -46,7 +47,8 @@ import {
   formatBytes,
   isDestructiveMigration,
   migrationLabel,
-  publicKeyOf,
+  KEY_READINESS_TEXT,
+  keyReadinessOf,
   versionDelta
 } from '@/utils/appImportMeta';
 
@@ -59,6 +61,15 @@ const emit = defineEmits<{
   changed: [];
   /** 复用父页 doRestart() 的同一套二次确认 */
   restart: [];
+  /**
+   * 密钥未就绪时「去生成 / 管理密钥」
+   *
+   * 🔴 弹窗不自己 `router.push`：它要能脱离路由单测，且"跳走前先关自己"
+   *    这件事属于父页（父页才知道关弹窗后要不要刷新清单）。
+   */
+  'open-keys': [];
+  /** 上传态旁路入口：打包 / 开发文档 */
+  'open-guide': [];
 }>();
 
 const { t } = useI18n();
@@ -71,8 +82,8 @@ const {
   fileName,
   fileSize,
   pickError,
-  publicKeyInfo,
-  publicKeyError,
+  keyStatus,
+  keyStatusError,
   report,
   validateFailure,
   applyFailure,
@@ -91,7 +102,7 @@ const {
   STEP_ORDER,
   reset,
   chooseFile,
-  loadPublicKey,
+  loadKeyStatus,
   startValidate,
   backToUpload,
   continueToConfirm,
@@ -119,7 +130,7 @@ watch(
     expanded.value = {};
     opsHint.value = false;
     dragging.value = false;
-    void loadPublicKey();
+    void loadKeyStatus();
     await nextTick();
     panel.value?.focus({ preventScroll: true });
   }
@@ -156,7 +167,7 @@ function onPick(event: Event): void {
 
 function onDrop(event: DragEvent): void {
   dragging.value = false;
-  if (busy.value) return;
+  if (busy.value || !canUpload.value) return;
   chooseFile(event.dataTransfer?.files ?? null);
 }
 
@@ -194,8 +205,16 @@ const migrations = computed(() => report.value?.migrations ?? []);
 const versionDeltaValue = computed(() =>
   upgrade.value ? versionDelta(upgrade.value.current, upgrade.value.target) : null
 );
-const keyInfo = computed(() => publicKeyOf(publicKeyInfo.value));
-const rollbackNone = computed(() => applyFailure.value?.rollback === 'none');
+const keyReady = computed(() => keyReadinessOf(keyStatus.value, keyStatusError.value));
+
+/**
+ * 能否选包上传
+ *
+ * 只拦「确定的坏状态」（一把密钥都没有 / 没有生效的那把）。
+ * 状态读取失败（`unknown`）**不拦** —— 那可能只是这个请求抖了一下，
+ * 而服务端验签才是权威；因为读不到状态就禁用功能，等于把接口抖动放大成故障。
+ */
+const canUpload = computed(() => keyReady.value.tone !== 'bad');const rollbackNone = computed(() => applyFailure.value?.rollback === 'none');
 const rollbackFull = computed(() => applyFailure.value?.rollback === 'full');
 const rollbackPartial = computed(() => applyFailure.value?.rollback === 'partial');
 const versionConflict = computed(() => applyFailure.value?.reason === 'VERSION_CONFLICT');
@@ -339,8 +358,9 @@ async function confirmImport(): Promise<void> {
           <div v-if="step === 'upload'" key="upload" class="ai-phase">
             <div
               class="ai-drop"
-              :class="{ 'is-dragging': dragging }"
-              @dragover.prevent="dragging = true"
+              :class="{ 'is-dragging': dragging, 'is-blocked': !canUpload }"
+              :aria-disabled="!canUpload"
+              @dragover.prevent="canUpload && (dragging = true)"
               @dragleave.prevent="dragging = false"
               @drop.prevent="onDrop"
             >
@@ -352,11 +372,11 @@ async function confirmImport(): Promise<void> {
                 class="ai-drop__input"
                 type="file"
                 accept=".zip,application/zip"
-                :disabled="busy"
+                :disabled="busy || !canUpload"
                 :aria-label="t('选择 zip 安装包')"
                 @change="onPick"
               />
-              <button class="btn" type="button" :disabled="busy" @click="fileInput?.click()">
+              <button class="btn" type="button" :disabled="busy || !canUpload" @click="fileInput?.click()">
                 <FileArchive :size="14" aria-hidden="true" />
                 {{ t('选择 zip 安装包') }}
               </button>
@@ -369,11 +389,26 @@ async function confirmImport(): Promise<void> {
               <span class="mono ai-picked__size">{{ formatBytes(fileSize) }}</span>
             </div>
 
-            <div class="ai-key">
-              <ShieldCheck :size="14" aria-hidden="true" />
-              <span class="ai-key__label">{{ t('当前验签公钥') }}</span>
-              <code v-if="keyInfo.short" class="mono ai-key__value" :title="keyInfo.full">{{ keyInfo.short }}</code>
-              <span v-else class="ai-hint">{{ publicKeyError ? t('公钥信息暂不可用，验签仍由服务端完成') : t('正在读取公钥…') }}</span>
+            <div class="ai-key" :class="`is-${keyReady.tone}`">
+              <KeyRound :size="14" aria-hidden="true" />
+              <span class="ai-key__label">{{ t('验签密钥') }}</span>
+              <span class="ai-key__value">
+                {{ keyReady.tone === 'loading' ? t('正在检查…') : t(KEY_READINESS_TEXT[keyReady.code]) }}
+                <code v-if="keyReady.keyIdShort" class="mono ai-key__id" :title="t('当前生效密钥')">
+                  {{ keyReady.keyIdShort }}
+                </code>
+              </span>
+              <button
+                v-if="keyReady.tone !== 'loading'"
+                class="btn btn--sm ai-key__act"
+                type="button"
+                @click="emit('open-keys')"
+              >
+                {{ keyReady.tone === 'bad' ? t('去生成密钥') : t('管理密钥') }}
+              </button>
+              <button class="btn btn--sm ai-key__act" type="button" @click="emit('open-guide')">
+                {{ t('打包教程') }}
+              </button>
             </div>
 
             <p class="ai-notice">
@@ -1015,33 +1050,88 @@ async function confirmImport(): Promise<void> {
   color: var(--mauth-text-soft);
 }
 
+/*
+ * 密钥就绪条
+ *
+ * 四种色调对应 keyReadinessOf 的 tone：ok / warn / bad / loading。
+ * 🔴 用 `--tone` 变量驱动而不是给每个 tone 复制一套规则 —— 否则改一处间距要改四处，
+ *    迟早漏掉某一种（这类"只有异常态才看得出来"的样式最容易漏）。
+ */
 .ai-key {
+  --tone: var(--mauth-text-soft);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
   font-size: 12px;
   color: var(--mauth-text-soft);
 }
 
 .ai-key svg {
   flex: none;
-  color: var(--mauth-success);
+  color: var(--tone);
+}
+
+.ai-key.is-ok {
+  --tone: var(--mauth-success);
+}
+
+.ai-key.is-warn {
+  --tone: var(--mauth-warning, #b8860b);
+  border-color: color-mix(in srgb, var(--tone) 24%, transparent);
+  background: color-mix(in srgb, var(--tone) 7%, transparent);
+}
+
+.ai-key.is-bad {
+  --tone: var(--mauth-danger);
+  border-color: color-mix(in srgb, var(--tone) 26%, transparent);
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
 }
 
 .ai-key__label {
   flex: none;
+  font-weight: 600;
+  color: var(--tone);
 }
 
 .ai-key__value {
   display: block;
-  max-width: 100%;
+  flex: 1 1 220px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
   color: var(--mauth-text);
+}
+
+.ai-key__id {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--mauth-text) 8%, transparent);
+  font-size: 11px;
+  color: var(--mauth-text-soft);
+}
+
+.ai-key__act {
+  flex: none;
+  margin-left: auto;
+}
+
+/* 两个动作按钮并排时，只有第一个吃 margin-left:auto 推开 */
+.ai-key__act + .ai-key__act {
+  margin-left: 0;
+}
+
+/* 密钥未就绪：上传区视觉上明确不可用，别让人先拖进来再被拒 */
+.ai-drop.is-blocked {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* ── 验签横幅 ───────────────────────────────────────────────── */
@@ -1587,8 +1677,19 @@ async function confirmImport(): Promise<void> {
     grid-column: 1 / -1;
   }
 
+  /* 窄容器：就绪条改成两行（说明一行，动作一行），别把按钮挤成竖排单字 */
   .ai-key__value {
-    font-size: 16px;
+    flex-basis: 100%;
+    order: 3;
+    font-size: 12px;
+  }
+
+  .ai-key__act {
+    margin-left: 0;
+  }
+
+  .ai-key__act:first-of-type {
+    margin-left: 0;
   }
 }
 </style>

@@ -86,7 +86,25 @@ jest.unstable_mockModule('../../framework/config/app-lifecycle.js', () => ({
 
 /** 审计 */
 const logAuditEvent = jest.fn(async () => undefined);
-jest.unstable_mockModule('../../framework/security/auth/index.js', () => ({ logAuditEvent }));
+/*
+ * 🔴 这个 mock 是**整模块替换**，缺一个具名导出，整条 import 链就当场 SyntaxError
+ *    （"does not provide an export named 'xxx'"），表现为"套件加载失败、0 个用例"，
+ *    看起来像源码坏了，实际只是替身没跟上。
+ *
+ *    清单来源：`apps.js` → `listWebMounts`（`framework/ingress/http/web-apps.js`）
+ *    → 该文件 import 了 `getSession`（控制台壳的按挂载点取会话）。
+ *    ⇒ 以后 apps.js 的依赖链再多吃一个 auth 具名导出，这里要同步补。
+ */
+jest.unstable_mockModule('../../framework/security/auth/index.js', () => ({
+  logAuditEvent,
+  getSession: jest.fn(async () => null),
+  // 控制台换签：本套件只测生命周期，走到这里说明用例本身跑偏了
+  grantAppSession: jest.fn(async () => ({
+    ok: false,
+    statusCode: 500,
+    body: { code: 500, message: 'mock', data: null }
+  }))
+}));
 
 /** DAO 与守卫域依赖：本测试不连库 */
 jest.unstable_mockModule('../../app/admin/dao/app-overview.dao.js', () => ({

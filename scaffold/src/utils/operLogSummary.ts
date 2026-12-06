@@ -409,6 +409,36 @@ export function summarizeOperEvent(row: OperSummaryInput): string {
       return `批量导入用户：共 ${total} 条，成功 ${created} 条${failed !== '0' ? `，失败 ${failed} 条` : ''}`;
     }
 
+    /* ── 应用签名密钥（供应链高危动作，摘要必须带"哪一把 + 为什么"） ──
+     *
+     * 🔴 这四个事件码与后端 `app/admin/services/app-key.service.js` 的 `KEY_EVENTS`
+     *    逐字一致。改了那边不改这里，日志里就只剩一行 `APP_IMPORT_KEY_GENERATED（未附带详情）` —
+     *    恰好是最需要看清的那几条。
+     */
+    case 'APP_IMPORT_KEY_GENERATED': {
+      const keyId = pick(details, ['keyId']);
+      const retired = pick(details, ['retiredKeyId']);
+      const reason = pick(details, ['reason']);
+      const bits = [`生成应用验签密钥 ${keyId || ''}`.trim()];
+      if (retired) bits.push(`旧密钥 ${retired} 已转为退休（旧包仍可验签）`);
+      if (reason) bits.push(`原因：${reason}`);
+      return bits.join('，');
+    }
+    case 'APP_IMPORT_KEY_CONFIRMED': {
+      const keyId = pick(details, ['keyId']);
+      return `确认已保存私钥 ${keyId || ''}（仅是操作者声明，服务端不保存私钥）`.trim();
+    }
+    case 'APP_IMPORT_KEY_RETIRED': {
+      const keyId = pick(details, ['keyId']);
+      const reason = pick(details, ['reason']);
+      return `退休验签密钥 ${keyId || ''}：不能再用它签新包，旧包仍可验${reason ? `。原因：${reason}` : ''}`.trim();
+    }
+    case 'APP_IMPORT_KEY_REVOKED': {
+      const keyId = pick(details, ['keyId']);
+      const reason = pick(details, ['reason']);
+      return `撤销验签密钥 ${keyId || ''}：用它的包立刻验不过${reason ? `。原因：${reason}` : ''}`.trim();
+    }
+
     /* ── 注销申请 ── */
     case 'user.delete.request':
     case 'USER_DELETE_REQUEST': {

@@ -13,7 +13,7 @@
  * @author yijiu2025
  * @since 2026-12-05
  */
-import type { AppImportFileGroups, AppImportMigration, AppImportPublicKey } from '@/api/system';
+import type { AppImportFileGroups, AppImportKeyStatus, AppImportMigration } from '@/api/system';
 
 /** 前端预检上限：超过直接提示，不发请求（与服务端阈值独立展示，不暴露后端数字） */
 export const IMPORT_MAX_BYTES = 200 * 1024 * 1024;
@@ -50,12 +50,70 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** 公钥摘要：优先用服务端给的 activeKeyId，没有才退到公钥串前缀；全文留给 title */
-export function publicKeyOf(info: AppImportPublicKey | null): { short: string; full: string } {
-  if (!info) return { short: '', full: '' };
-  const full = info.publicKey || '';
-  const short = info.activeKeyId || full.replace(/\s+/g, ' ').trim().slice(0, 32);
-  return { short, full: full || short };
+/** 密钥就绪状态的展示口径（`code` 是稳定标识，具体文案由调用方翻译） */
+export interface KeyReadiness {
+  tone: 'ok' | 'warn' | 'bad' | 'loading';
+  /**
+   * ready        就绪，可以导包
+   * unconfirmed  就绪，但操作者没点过「已保存私钥」（可能是丢私钥，也可能是忘了点）
+   * no-key       一把密钥都没有（**默认状态**：平台初始化后就是这样）
+   * no-active    有密钥，但没有当前生效的那把
+   * unknown      状态读取失败（**不拦截**：验签仍在服务端进行）
+   */
+  code: 'ready' | 'unconfirmed' | 'no-key' | 'no-active' | 'unknown';
+  /** 当前生效密钥的短标识（列表里对眼睛友好，不展示全指纹） */
+  keyIdShort: string;
+}
+
+/**
+ * 就绪状态的一句话结论（中文串同时是 i18n key，`t(KEY_READINESS_TEXT[code])`）
+ *
+ * 🔴 收在这里而不是写在两个组件里：导入弹窗与密钥管理页都会显示同一件事，
+ *    两处各写一份，改文案时必然漏一处，然后同一状态在两个页面说法不一样。
+ */
+export const KEY_READINESS_TEXT: Record<KeyReadiness['code'], string> = {
+  ready: '已就绪',
+  unconfirmed: '已就绪，但私钥未确认保存',
+  'no-key': '尚未生成，无法导入安装包',
+  'no-active': '没有生效的密钥，无法导入安装包',
+  unknown: '状态读取失败，导入时以服务端校验为准'
+};
+
+/** 每种异常状态「该怎么办」（就绪时为空串） */
+export const KEY_READINESS_HINT: Record<KeyReadiness['code'], string> = {
+  ready: '',
+  unconfirmed: '私钥只在生成时出现一次。当时没保存就只能重新生成 —— 新密钥会接管，已发布的旧包仍可验。',
+  'no-key': '导入前必须有一把生效的验签密钥：由超管在这里生成，公钥自动配置到服务器，私钥只下发一次。',
+  'no-active': '当前没有生效的密钥（都已被撤销，或生效指向了不存在的密钥）。生成一把新密钥即可恢复导入。',
+  unknown: '状态读不到不等于密钥有问题：验签仍由服务端完成，可以直接试着导入。'
+};
+
+/**
+ * 密钥就绪状态 → 展示口径
+ *
+ * 🔴 `ready:false` 才拦上传。`warnings` 只是提示：
+ *    它说明「私钥有没有真的存好」存疑，而**服务端验签不受影响**，
+ *    拦下来会让「私钥还在别人机器上、只是忘了点确认」这种正常情况导不进包。
+ *
+ * @param status 服务端下发的状态（未加载完为 null）
+ * @param failed 加载是否失败
+ * @returns 展示口径
+ */
+export function keyReadinessOf(status: AppImportKeyStatus | null, failed = false): KeyReadiness {
+  if (failed) return { tone: 'warn', code: 'unknown', keyIdShort: '' };
+  if (!status) return { tone: 'loading', code: 'unknown', keyIdShort: '' };
+
+  const keyIdShort = (status.activeKeyId || '').slice(0, 8);
+  if (!status.ready) {
+    return {
+      tone: 'bad',
+      code: status.reason === 'no-active' ? 'no-active' : 'no-key',
+      keyIdShort
+    };
+  }
+  const warnings = status.warnings || [];
+  if (warnings.includes('private-key-unconfirmed')) return { tone: 'warn', code: 'unconfirmed', keyIdShort };
+  return { tone: 'ok', code: 'ready', keyIdShort };
 }
 
 /** 破坏性迁移：删表 / 删列 / 改类型，按名字与后端显式标记双通道判 */

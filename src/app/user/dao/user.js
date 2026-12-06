@@ -307,6 +307,25 @@ class UserDao {
   }
 
   /**
+   * 按数字主键只取用户名
+   *
+   * 用途：注销通知等「只要一个展示名」的场景。`findAuthById` 也能拿到 username，
+   * 但它连 email / avatar / status 一起取 —— 那些列在这种路径上没有意义，
+   * 且它的注释明确写着「供认证用」，语义被复用到别处会让后来的人不敢动它。
+   *
+   * @param {number} id 用户数字主键
+   * @returns {Promise<string>} 用户名，用户不存在返回空串
+   */
+  async findUsername(id) {
+    const userId = Number(id);
+    if (!Number.isInteger(userId) || userId <= 0) return '';
+    const User = getModel('User');
+    if (!User) return '';
+    const user = await User.findByPk(userId, { attributes: ['username'] });
+    return user?.username || '';
+  }
+
+  /**
    * 生成唯一的 personal_id（格式 pose_craft_ + 8位字母数字）
    *
    * 碰撞时递归重试，最多 10 次，极端情况用时间戳后缀兜底。

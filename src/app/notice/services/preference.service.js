@@ -174,9 +174,15 @@ async function listForUser(userId) {
   /*
    * 锁定事件单独给一段只读说明：不进 rows（没有格子可点），但页面要告诉用户
    * "这些通知你关不掉、也不用关"，否则用户会以为漏了一行配置。
+   *
+   * 🔴 只收「用户个人类」：这个页面回答的是"**我自己**会收到什么"。
+   *    管理员侧的安全事件（如 `app_import.key.*`，收件人是全部超管）同样是
+   *    `userConfigurable:false`，但那是治理动作的通知，摆进个人偏好只会让人困惑
+   *    —— 一个普通超管看到"应用签名密钥生成 你关不掉"，既改不了也不明白为什么要管。
+   *    这类事件在通知中心的「事件治理」里配置，不走个人偏好。
    */
   const lockedEvents = listVisibleEvents()
-    .filter(event => isEventLocked(event))
+    .filter(event => isEventLocked(event) && event.category === '用户个人类')
     .map(event => {
       const channelLabels = (event.defaultChannels || []).map(id => getChannel(id)?.label || id);
       return {
