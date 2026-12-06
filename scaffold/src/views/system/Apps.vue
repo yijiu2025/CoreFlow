@@ -64,7 +64,7 @@ import AppEditDialog from '@/components/business/AppEditDialog.vue';
 /** 导入弹窗只在超管点击时加载，不进应用列表首屏 chunk */
 const AppImportDialog = defineAsyncComponent(() => import('@/components/business/AppImportDialog.vue'));
 import { useAppActions, pendingCountOf } from '@/composables/useAppActions';
-import { apisOf, appStatusOf, statsOf } from '@/utils/appMeta';
+import { apisOf, appStatusOf, metricsOf } from '@/utils/appMeta';
 
 const device = useRenderDevice();
 const router = useRouter();
@@ -128,6 +128,17 @@ function appVisual(appId: string): { icon: Component; toneVar: string } {
   return { icon: known?.icon ?? APP_ICONS[hash % APP_ICONS.length], toneVar: TONE_VAR[tone] };
 }
 
+/**
+ * 模板用的四格指标
+ *
+ * `metricsOf` 要 `t` 才能给出中文标签；模板里 `t` 同时是 vue-i18n 注入的 `$t`，
+ * 直接在表达式里传 `t` 语义含混（而且 TS 会按模板上下文推断成别的重载），
+ * 所以在脚本层包一层把翻译绑死。
+ */
+function appMetrics(app: AppOverview) {
+  return metricsOf(app, t);
+}
+
 /** 后端算好的冷重启口径（权威）；后端未返回时前端从每项 pendingRestart 兜底 */
 const listMeta = ref<{ pendingRestartCount?: number; restartRequested?: boolean }>({});
 const pendingCount = computed(() => listMeta.value.pendingRestartCount ?? pendingCountOf(apps.value));
@@ -153,27 +164,49 @@ const filtered = computed(() => {
 });
 
 /**
- * 按「业务应用 / 平台内置」分组
+ * 应用分组：平台核心 / 业务应用 / 平台能力
  *
- * 守卫 / 通知 / 用户中心 / 授权中心 的 `app_id` 是权限命名空间、接口是基础设施入口，
- * 和"可以授权给业务用户的应用"不是一类东西。分组后业务应用在前，内置项收在后面并标明不可授权。
+ * 判据是「**能不能授权给业务用户**」，而不是"是不是内置的" —— 分两层时
+ * `admin`（后台自身）被塞进"平台内置"里和认证、通知排在一起，读起来像
+ * "后台也是一个可选装的基础设施"，但它其实是**这一层后台的宿主**：不可停用、
+ * 不可卸载，也和其他应用不构成同类。所以先把它单列出来当"当前所在系统"。
+ *
+ * - 平台核心：`appId === 'admin'`。唯一，且一定存在（没有它就没有这个页面）。
+ * - 业务应用：非内置。可授权给业务用户、有独立角色与菜单 —— 这是管理员真正要打理的
+ *   一类，**空组也保留**并给出导入入口：否则新部署上这个组整段消失，用户会以为
+ *   平台不支持自建应用，而不会意识到"只是还没导入过"。
+ * - 平台能力：内置但非 admin。认证 / 通知 / 守卫 / 防火墙。它们不是可选装应用，
+ *   却是管理入口（防火墙、通知都有自己的控制台），所以 note 里点明"有控制台的从这里进"。
  */
+const CORE_APP_ID = 'admin';
+
 const appGroups = computed(() => {
+  const searching = keyword.value.trim().length > 0;
   const groups = [
+    {
+      key: 'core' as const,
+      label: t('平台核心'),
+      note: t('后台自身，不可停用 / 卸载'),
+      apps: filtered.value.filter(app => app.appId === CORE_APP_ID),
+      keepEmpty: false
+    },
     {
       key: 'business' as const,
       label: t('业务应用'),
-      note: t('可授权给用户、有独立角色与菜单的应用'),
-      apps: filtered.value.filter(app => !app.builtin)
+      note: t('可授权给用户、有独立角色与菜单'),
+      apps: filtered.value.filter(app => app.appId !== CORE_APP_ID && !app.builtin),
+      // 搜索时不保留空组：否则每组都挂一条"暂无"，把真实命中结果挤到屏幕外
+      keepEmpty: !searching
     },
     {
-      key: 'builtin' as const,
-      label: t('平台内置'),
-      note: t('认证 / 通知 / 守卫等基础设施，不作为可授权应用；仅接口开关可管'),
-      apps: filtered.value.filter(app => app.builtin)
+      key: 'capability' as const,
+      label: t('平台能力'),
+      note: t('认证 / 通知 / 守卫等基础设施，不作为可授权应用；有控制台的可从这里进'),
+      apps: filtered.value.filter(app => app.appId !== CORE_APP_ID && app.builtin),
+      keepEmpty: false
     }
   ];
-  return groups.filter(group => group.apps.length > 0);
+  return groups.filter(group => group.apps.length > 0 || group.keepEmpty);
 });
 
 /** 计数文案：没有筛选时只给总数，有筛选时给 `命中 / 总数` */
@@ -474,7 +507,7 @@ function runAction(app: AppOverview, action: AppConsoleAction): void {
             <span class="apps__group-n mono">{{ group.apps.length }}</span>
             <span class="apps__group-note">{{ group.note }}</span>
           </header>
-          <div class="apps__grid">
+          <div v-if="group.apps.length > 0" class="apps__grid">
             <article
               v-for="app in group.apps"
               :key="app.appId"
@@ -515,28 +548,35 @@ function runAction(app: AppOverview, action: AppConsoleAction): void {
                 </span>
               </div>
 
-              <!-- 排障高频信息就地保留：命名空间 / 授权数据 / 接口开关。默认角色与完整接口列表在详情弹窗 -->
-              <dl class="appcard__info">
-                <div class="appcard__row">
+              <!--
+                排障高频信息就地保留，分两段：
+                ① `appcard__facts` 是**标识**（权限命名空间 / 默认角色），一行一对；
+                ② `appcard__stats` 是**量**（角色 / 菜单 / 权限码 / 客户端），数值在上、标签在下。
+                原来把四个数字写成 `1/2/35/0` 再跟一行图例，窄卡上要先把数字拆开、再回头
+                对一遍图例才读得懂；成对渲染后每个数字自带标签，0 值也不会看着像没加载出来。
+                完整接口列表、准入策略在详情弹窗。
+              -->
+              <dl class="appcard__facts">
+                <div class="appcard__fact">
                   <dt>{{ t('权限命名空间') }}</dt>
                   <dd class="mono">{{ app.permissionAppId }}</dd>
                 </div>
-                <div class="appcard__row">
-                  <dt>{{ t('授权数据') }}</dt>
-                  <dd>
-                    <span class="mono"
-                      >{{ statsOf(app).roles }}/{{ statsOf(app).menus }}/{{ statsOf(app).codes }}/{{ statsOf(app).clients }}</span
-                    >
-                    <small class="appcard__legend">
-                      {{ t('角色') }}/{{ t('菜单') }}/{{ t('权限码') }}/{{ t('客户端') }}
-                    </small>
-                  </dd>
-                </div>
-                <div v-if="device !== 'mobile'" class="appcard__row">
+                <div v-if="device !== 'mobile'" class="appcard__fact">
                   <dt>{{ t('默认角色') }}</dt>
                   <dd class="mono">{{ app.builtin ? '—' : app.defaultRole || '—' }}</dd>
                 </div>
               </dl>
+              <ul class="appcard__stats">
+                <li
+                  v-for="metric in appMetrics(app)"
+                  :key="metric.key"
+                  class="appcard__stat"
+                  :class="{ 'is-zero': metric.value === 0 }"
+                >
+                  <span class="appcard__stat-n mono">{{ metric.value }}</span>
+                  <span class="appcard__stat-k">{{ metric.label }}</span>
+                </li>
+              </ul>
               <div class="appcard__links">
                 <button class="appcard__apis" type="button" @click="goApis(app)">
                   <SlidersHorizontal :size="13" aria-hidden="true" /> {{ apisOf(app).total }} {{ t('接口') }}
@@ -614,6 +654,19 @@ function runAction(app: AppOverview, action: AppConsoleAction): void {
                 </button>
               </div>
             </article>
+          </div>
+
+          <!--
+            「业务应用」空组：不整段隐藏，而是给一句"这里还没有东西" + 导入入口。
+            直接隐藏的结局是管理员在页面上找不到「自建应用」的落点，只会以为平台不支持。
+          -->
+          <div v-else class="apps__groupempty">
+            <p class="apps__groupempty-text">
+              {{ t('还没有业务应用。导入后即可在这里配置角色、菜单，并授权给用户。') }}
+            </p>
+            <button v-if="canImport" class="btn btn--sm" type="button" @click="openImport">
+              <UploadCloud :size="14" aria-hidden="true" /> {{ t('导入应用') }}
+            </button>
           </div>
         </section>
       </div>
@@ -893,24 +946,30 @@ function runAction(app: AppOverview, action: AppConsoleAction): void {
   margin-left: auto;
 }
 
-.appcard__info {
+/* ── 卡片信息：标识行 + 指标格 ───────────────────────────────── */
+
+/* 标识行（权限命名空间 / 默认角色）：标签定宽，两行数值左边缘才对得齐 */
+.appcard__facts {
   display: grid;
-  gap: 6px;
+  gap: 3px;
   margin: 0;
 }
 
-.appcard__row {
-  display: grid;
-  gap: 2px;
+.appcard__fact {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
 }
 
-.appcard__row dt {
+.appcard__fact dt {
+  flex: none;
+  width: 5.6em;
   color: var(--mauth-text-faint);
   font-size: 10.5px;
 }
 
-.appcard__row dd {
+.appcard__fact dd {
   margin: 0;
   min-width: 0;
   overflow: hidden;
@@ -919,11 +978,77 @@ function runAction(app: AppOverview, action: AppConsoleAction): void {
   font-size: 12px;
 }
 
-.appcard__legend {
-  display: block;
-  margin-top: 2px;
+/*
+ * 四类授权数据的数量：数值在上、标签在下，等宽四列
+ *
+ * 上下各一条细线把它夹成独立一段 —— 卡片里其实是三类信息：上面是**标识**
+ * （命名空间 / 默认角色），这里是**量**，下面是**入口**（接口 / 控制台 / 应用动作、
+ * 带虚线的那行）。夹线让"量"这一段不跟入口混在一起。
+ */
+.appcard__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0;
+  padding: 7px 0;
+  border-block: 1px solid var(--mauth-border);
+  list-style: none;
+}
+
+.appcard__stat {
+  display: grid;
+  gap: 1px;
+  justify-items: center;
+  min-width: 0;
+}
+
+.appcard__stat-n {
+  color: var(--mauth-text);
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 1.15;
+}
+
+.appcard__stat-k {
+  max-width: 100%;
+  overflow: hidden;
   color: var(--mauth-text-faint);
   font-size: 10px;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 计数为 0 只降一档色，不隐藏：0 本身是排障信息（"这个应用还没建角色"） */
+.appcard__stat.is-zero .appcard__stat-n {
+  color: var(--mauth-text-faint);
+  font-weight: 500;
+}
+
+/* 手机 2 列宫格下卡片只有 ~150px，四格挤不下「权限码 / 客户端」 ⇒ 换 2×2 */
+.apps__cards--mobile .appcard__stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 2px;
+}
+
+/* ── 分组空态（仅「业务应用」组会用到） ───────────────────────── */
+.apps__groupempty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 14px;
+  border: 1px dashed var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface-2);
+}
+
+.apps__groupempty-text {
+  flex: 1 1 220px;
+  margin: 0;
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 /* 卡片底部入口行：接口开关 + 控制台（控制台可缺，缺了这行只剩一个链接） */

@@ -47,6 +47,29 @@ export function statsOf(app: AppOverview): { roles: number; menus: number; codes
   };
 }
 
+/**
+ * 授权数据四项指标，按「数值 + 标签」成对给出
+ *
+ * 清单卡与详情弹窗共用同一顺序、同一套文案。原来卡片上是 `1/2/35/0` 这样一串斜杠
+ * 数字，再加一行图例才读得懂 —— 窄卡上眼睛要把四个数字拆开、再回头对一遍图例；
+ * 成对渲染后每个数字自带标签，扫读成本低得多，也让 0 值不会被误当成"没加载出来"。
+ */
+export interface AppMetric {
+  key: 'roles' | 'menus' | 'codes' | 'clients';
+  label: string;
+  value: number;
+}
+
+export function metricsOf(app: AppOverview, t: Translator): AppMetric[] {
+  const s = statsOf(app);
+  return [
+    { key: 'roles', label: t('角色'), value: s.roles },
+    { key: 'menus', label: t('菜单'), value: s.menus },
+    { key: 'codes', label: t('权限码'), value: s.codes },
+    { key: 'clients', label: t('客户端'), value: s.clients }
+  ];
+}
+
 /** 接口开关规模（兼容旧数据） */
 export function apisOf(app: AppOverview): { total: number; disabled: number } {
   return { total: app.apis?.total ?? 0, disabled: app.apis?.disabled ?? 0 };
