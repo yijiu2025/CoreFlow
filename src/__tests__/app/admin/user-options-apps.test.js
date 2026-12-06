@@ -98,9 +98,22 @@ jest.unstable_mockModule('../../../app/admin/services/user-danger.service.js', (
 }));
 jest.unstable_mockModule('../../../app/admin/services/stepup.service.js', () => ({ default: {} }));
 
-jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => ({
-  getModel: () => ({ findByPk: async () => null, findAll: async () => [] })
-}));
+jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => {
+  // unstable_mockModule 替换整个模块：必须给全量导出面，否则依赖图里任何
+  // `import { sequelize }` / `import sequelize from` 的模块都会炸「does not provide export」。
+  const sequelize = { query: async () => [], models: {}, Sequelize: { Op: {} } };
+  return {
+    getModel: () => ({
+      findByPk: async () => null,
+      findAll: async () => [],
+      sequelize: { Sequelize: { Op: {} } }
+    }),
+    sequelize,
+    Sequelize: sequelize.Sequelize,
+    getPoolStats: () => ({}),
+    default: sequelize
+  };
+});
 jest.unstable_mockModule('../../../framework/security/auth/index.js', () => ({
   logAuditEvent: async () => undefined
 }));

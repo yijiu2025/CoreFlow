@@ -108,13 +108,27 @@ jest.unstable_mockModule('../../../app/admin/services/stepup.service.js', () => 
 /** 模型桩：User / Role */
 const userFindByPk = jest.fn();
 const roleFindAll = jest.fn();
-jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => ({
-  getModel: name => {
-    if (name === 'User') return { findByPk: userFindByPk };
-    if (name === 'Role') return { findAll: roleFindAll };
-    return undefined;
-  }
-}));
+jest.unstable_mockModule('../../../framework/persistence/db/index.js', () => {
+  // 同 user-options-apps.test.js：mock 必须覆盖 db/index.js 的全量导出面。
+  const sequelize = { query: async () => [], models: {}, Sequelize: { Op: {} } };
+  return {
+    getModel: name => {
+      // 模型桩必须带 sequelize.Sequelize.Op：logDao.lastLoginByUsers 会读它拼 Op.in
+      const model = {
+        findAll: async () => [],
+        findByPk: async () => null,
+        sequelize: { Sequelize: { Op: {} } }
+      };
+      if (name === 'User') return { ...model, findByPk: userFindByPk };
+      if (name === 'Role') return { ...model, findAll: roleFindAll };
+      return model;
+    },
+    sequelize,
+    Sequelize: sequelize.Sequelize,
+    getPoolStats: () => ({}),
+    default: sequelize
+  };
+});
 
 jest.unstable_mockModule('../../../framework/security/auth/index.js', () => ({
   logAuditEvent: async event => {
@@ -381,7 +395,6 @@ describe('导出用户', () => {
     });
 
     const reply = await call('adminUserExport', makeRequest({ query: { keyword: '张', status: 1 } }));
-
     expect(reply.sent).toBeTruthy(); // CSV 已下发
     expect(auditCalls).toHaveLength(1);
     expect(auditCalls[0]).toMatchObject({

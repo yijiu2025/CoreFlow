@@ -11,7 +11,9 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 
 let scoped = false;
 jest.unstable_mockModule('../../../../framework/security/auth/session/session-config.js', () => ({
-  authSessionConfig: () => ({ session: { cookieScopedByApp: scoped } })
+  // authSessionConfig() 返回的是 session 分组本身（session-config.js 里 runtime.get().session），
+  // 不是 { session: ... } 的外层信封 —— 这里必须逐字对齐真实返回形状，否则开关永远读到 undefined。
+  authSessionConfig: () => ({ cookieScopedByApp: scoped })
 }));
 
 const { sidCookieName, sidCookieCandidates } = await import('../../../../framework/security/auth/context/cookie.js');
