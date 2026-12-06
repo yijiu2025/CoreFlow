@@ -1147,6 +1147,20 @@ function resetFilters() {
 
 /* ── 视图 tab / 搜索筛选行（公共骨架在 components.css，这里只留本页规则） ── */
 
+/* 桌面筛选条宽度：与改造前一致，避免 .select 全局 width:100% 把下拉撑成整行而换行。
+   手机分支不走这些类，仍用 .roles-bar / 筛选抽屉。 */
+.filterbar__kw,
+.filterbar__app {
+  flex: 0 1 138px;
+  min-width: 108px;
+}
+
+/* .select 全局是 width:100%，塞进工具栏会被拉成整行 —— 这里钉死上限。
+   文案用「类型」而不是「全部类型」：后者在 90px 里会被原生箭头挤成「全部类」。 */
+.filterbar__type {
+  flex: 0 0 82px;
+}
+
 /* 手机端 tab 才独立成行、通栏横滑；桌面恢复全局 .tabbar 紧凑形态，与筛选同排 */
 @media (max-width: 820px) {
   .roles-tabs {

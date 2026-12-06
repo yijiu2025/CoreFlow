@@ -738,6 +738,13 @@ function resetFilters() {
 </template>
 
 <style scoped>
+/* 筛选条骨架在 components.css（`.filterbar`），这里只钉应用下拉的宽度：
+   最长的应用名是「RetroWeb 逆合成工作台」，200px 才不截断。
+   手机分支不走这个类，仍用 .menus-bar / 筛选抽屉。 */
+.filterbar__app {
+  flex: 0 0 200px;
+}
+
 /* 手机端 tab 才独立成行、通栏横滑；桌面恢复全局 .tabbar 紧凑形态，与筛选同排 */
 @media (max-width: 820px) {
   .menus-tabs {
