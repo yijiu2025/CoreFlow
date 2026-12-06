@@ -634,3 +634,136 @@
   font-size: var(--wx-fs-sub);
   color: var(--mauth-text-soft);
 }
+
+/* ── 个人设置二级页（微信 cell 语言）──────────────────────────
+ * 这些页是独立组件、不走 ThemeView；.panel/.table 的微信化由 surfaces.css
+ * 全局负责。这里只收拾各页**专有**的结构（分段 tab / 卡片网格 / 表单矩阵 /
+ * 自写行），让它们和「我」「个人资料」页的 wxcell 节奏一致。
+ * 🔴 全部锁在 .wx[data-page] 下：pocket 版式只挂 mobile，桌面不加载本文件。
+ */
+
+/* 分段 tab（账号与安全的页签 / 改密方式）：微信分段控件 */
+.wx[data-page='settings-center'] .tabbar,
+.wx[data-page='settings-center'] .pwd-mode {
+  min-height: var(--wx-tap);
+  border-radius: var(--wx-radius);
+  background: var(--mauth-surface);
+}
+
+/* 访问令牌 / 操作记录表：表头不抢色，行高贴合微信节奏（保持横滑，不改卡片化） */
+.wx[data-page='settings-center'] .token-table th,
+.wx[data-page='settings-logs'] .log-table th {
+  white-space: nowrap;
+  background: var(--mauth-surface-2);
+}
+
+.wx[data-page='settings-center'] .token-table td,
+.wx[data-page='settings-logs'] .log-table td {
+  min-height: var(--wx-row);
+  vertical-align: middle;
+}
+
+/* 改密表单：两列在手机上拆成一列，标签与输入之间留呼吸 */
+.wx[data-page='settings-center'] .pwd-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+/* 免打扰时段：整块已是 panel，只把内部行对齐到微信行高 */
+.wx[data-page='settings-notice'] .prefs-quiet__body {
+  padding-top: var(--wx-pad);
+}
+
+/* 接收方式卡片网格：手机一列，卡片去阴影走发丝线分块 */
+.wx[data-page='settings-notice'] .channel-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--wx-gap);
+}
+
+.wx[data-page='settings-notice'] .channel-card {
+  border: 0;
+  border-radius: var(--wx-radius);
+  background: var(--mauth-surface);
+  box-shadow: none;
+}
+
+.wx[data-page='settings-notice'] .channel-card__title {
+  font-size: var(--wx-fs-row);
+  font-weight: 500;
+}
+
+.wx[data-page='settings-notice'] .channel-card__desc,
+.wx[data-page='settings-notice'] .channel-card__foot {
+  font-size: var(--wx-fs-note);
+  color: var(--mauth-text-soft);
+}
+
+/* 事件开关行：每行至少微信行高，左右内边距对齐 */
+.wx[data-page='settings-notice'] .event-row {
+  min-height: var(--wx-row);
+  padding: 8px var(--wx-pad);
+}
+
+/* 消息中心：工具栏与列表项统一节奏 */
+.wx[data-page='settings-messages'] .msg-toolbar {
+  padding: var(--wx-pad);
+  background: var(--mauth-surface);
+}
+
+.wx[data-page='settings-messages'] .msg-list > .msg {
+  min-height: var(--wx-row);
+  padding: 10px var(--wx-pad);
+  border-bottom: var(--wx-hairline);
+}
+
+.wx[data-page='settings-messages'] .msg-list > .msg:last-child {
+  border-bottom: 0;
+}
+
+/* 操作记录筛选条：搜索框铺满一行 */
+.wx[data-page='settings-logs'] .filters {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wx[data-page='settings-logs'] .filters__search {
+  flex: 1 1 100%;
+}
+
+/* 数据管理 / 隐私 / 帮助 / 关于：ios-row 统一行高与发丝线 */
+.wx[data-page='settings-data'] .ios-row,
+.wx[data-page='settings-privacy'] .ios-row,
+.wx[data-page='settings-help'] .ios-row,
+.wx[data-page='settings-about'] .ios-row {
+  min-height: var(--wx-row);
+  padding: 8px var(--wx-pad);
+  border-bottom: var(--wx-hairline);
+}
+
+.wx[data-page='settings-data'] .ios-row:last-child,
+.wx[data-page='settings-privacy'] .ios-row:last-child,
+.wx[data-page='settings-help'] .ios-row:last-child,
+.wx[data-page='settings-about'] .ios-row:last-child {
+  border-bottom: 0;
+}
+
+/* 外观与主题：折叠行统一行高，副标走注释色 */
+.wx[data-page='settings-theme'] .lrow {
+  min-height: var(--wx-tap);
+  padding: 10px var(--wx-pad);
+}
+
+.wx[data-page='settings-theme'] .lrow__body {
+  padding: 0 var(--wx-pad) var(--wx-pad);
+}
+
+/* 登录设备管理：自有 dev 行对齐微信列表节奏 */
+.wx[data-page='settings-devices'] .dev__row {
+  min-height: var(--wx-row);
+  padding: 10px var(--wx-pad);
+  border-bottom: var(--wx-hairline);
+}
+
+.wx[data-page='settings-devices'] .dev__row:last-child {
+  border-bottom: 0;
+}
