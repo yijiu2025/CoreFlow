@@ -1,7 +1,7 @@
 /**
  * 通知域事件订阅：把事件编码挂到投递动作
  *
- * 业务侧（注册 / OAuth 授权）只管 `emit(code, payload)`，本模块按编码接住并投递；
+ * 业务侧（注册 / OAuth 授权 / 注销申请）只管 `emit(code, payload)`，本模块按编码接住并投递；
  * 两边互不 import —— 这是替代跨应用"触发桥"的关键（app-isolation 约定下
  * oauth21 不能 import notice，API 层也不该知道模板和投递细节）。
  *
@@ -56,6 +56,28 @@ const NOTICE_AUTO_HANDLERS = {
       payload: { appId, app: app || appId },
       source: 'auto'
     });
+  },
+
+  /**
+   * 账号停用 / 注销：告知本人留档
+   *
+   * 🔴 唯一可靠的发信时机是「提交注销申请」那一刻，不是执行注销之后：
+   *    `executeAllDeactivation` 会把 username 改成「已注销用户#id」、
+   *    email/phone/avatar 清空（deactivation.service.js:502-508），
+   *    执行完之后这个账号已经没有收件地址，邮件根本投不出去。
+   *    所以触发点放在 `DeactivationService.applyDeactivation`（scope=all）。
+   */
+  async userDeactivated({ userId, username, reason }) {
+    if (!userId) return;
+    if (!(await noticeCenterDao.hasDeliverableRoute('user.deactivated'))) return;
+    const { send } = await import('./delivery.service.js');
+    await send({
+      eventCode: 'user.deactivated',
+      userIds: [Number(userId)],
+      // 变量契约见 constants.js：username / reason
+      payload: { username: username || '', reason: reason || '账号状态变更' },
+      source: 'auto'
+    });
   }
 };
 
@@ -63,6 +85,7 @@ const NOTICE_AUTO_HANDLERS = {
 function registerNoticeEventHandlers() {
   on('user.created', NOTICE_AUTO_HANDLERS.userCreated);
   on('user.app_authorized', NOTICE_AUTO_HANDLERS.userAppAuthorized);
+  on('user.deactivated', NOTICE_AUTO_HANDLERS.userDeactivated);
 }
 
 export { registerNoticeEventHandlers, NOTICE_AUTO_HANDLERS };

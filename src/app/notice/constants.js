@@ -210,7 +210,13 @@ const NOTICE_EVENTS = [
   {
     code: 'user.deactivated',
     label: '账号停用/注销',
-    description: '账号被停用或注销后通知本人留档',
+    /*
+     * 🔴 触发点是「提交账号级注销申请」那一刻，不是「执行注销之后」。
+     *    执行注销会把 username 改成「已注销用户#id」、email/phone/avatar 清空，
+     *    之后这个账号已经没有收件地址，邮件根本投不出去。
+     *    见 `app/user/services/deactivation.service.js` 的 `applyDeactivation`。
+     */
+    description: '提交账号注销申请后通知本人留档（执行注销时邮箱已清空，无法再送达）',
     trigger: 'auto',
     category: '用户个人类',
     tier: 'critical',

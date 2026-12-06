@@ -23,6 +23,7 @@ import {
   invalidateSessionUserCache
 } from '../../../framework/security/auth/index.js';
 import { createLogger } from '../../../framework/support/log/index.js';
+import { emit } from '../../../framework/support/events/index.js';
 
 const log = createLogger('app.user.services.deactivation.service');
 
@@ -83,13 +84,59 @@ class DeactivationService {
       await markAppAccessRevoked(Number(user.id), app_id);
     }
 
-    return deactivationDao.createRequest({
+    const created = await deactivationDao.createRequest({
       user_id: user.id,
       uid: user.uid,
       scope,
       app_id: scope === DEACTIVATION_SCOPE.APP ? app_id : null,
       reason
     });
+
+    /*
+     * 账号级注销申请提交后给本人发一封留档邮件（事件码 `user.deactivated`）。
+     *
+     * 🔴 触发点必须在这里，不能等「执行注销」时再发：
+     *    `executeAllDeactivation` 会把 username 改成「已注销用户#id」、
+     *    email / phone / avatar 清空（见本文件 executeAllDeactivation 内的注释），
+     *    执行完之后这个账号已经没有收件地址，邮件根本投不出去。
+     *    提交申请这一步 PII 还在，是唯一能送达的时机。
+     *
+     * scope=app 不发：那是「注销某个应用」，账号本身仍然正常，
+     * 与事件名「账号停用/注销」不是一回事。
+     *
+     * `void` 不等待：通知失败绝不能影响注销申请本身（事件总线内部也只记 warn）。
+     */
+    if (scope === DEACTIVATION_SCOPE.ALL) {
+      const username = await this.readUsername(user.id);
+      void emit('user.deactivated', {
+        userId: Number(user.id),
+        username,
+        reason: reason || '用户主动申请注销'
+      });
+    }
+
+    return created;
+  }
+
+  /**
+   * 读用户名
+   *
+   * 注销申请只带 id/uid，而邮件模板的变量契约是 username / reason。
+   * 读不到就返回空串 —— 模板里渲染成空，不能让一次查询失败把注销申请带崩。
+   *
+   * @param {number|string} userId 用户 id
+   * @returns {Promise<string>} 用户名，失败为空串
+   */
+  async readUsername(userId) {
+    try {
+      const User = getModel('User');
+      if (!User) return '';
+      const row = await User.findByPk(Number(userId), { attributes: ['username'] });
+      return row?.username || '';
+    } catch (err) {
+      log.warn('⚠️ [Deactivation] 读取用户名失败，注销通知将不带用户名', err);
+      return '';
+    }
   }
 
   /**
