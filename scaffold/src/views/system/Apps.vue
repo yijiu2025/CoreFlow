@@ -469,7 +469,7 @@ function goApis(app: AppOverview): void {
 
     <Teleport to="body">
       <Transition name="apps-sheet">
-        <div v-if="device === 'mobile' && moreOpen" class="apps-sheet-mask" @click="moreOpen = false">
+        <div v-if="device === 'mobile' && moreOpen" class="apps-sheet-mask" v-mask-close="() => (moreOpen = false)">
           <div class="apps-sheet" role="dialog" aria-modal="true" :aria-label="t('更多操作')" @click.stop>
             <header class="apps-sheet__head">
               <h3>{{ t('更多操作') }}</h3>

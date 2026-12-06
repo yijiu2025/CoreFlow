@@ -2443,7 +2443,13 @@ watch(
      🔴 手机端不再把每条记录做成独立玻璃卡（会与外层 .panel 形成双背景），
      改为面板内的行式时间线：行间一条淡分隔线区分事件。 */
   .flat-list .table tbody tr {
+    /* 全局 ≤820px 会把每行变成"带描边圆角的白卡"（components.css 的 .table tbody tr），
+       这里要的是面板内的行式时间线 —— 必须把表面、圆角、四边框一并还原掉，
+       只留一条下边线。只改 border-bottom 是不够的（会剩下一张三边线的白卡）。 */
     padding: 12px 14px;
+    border-color: transparent;
+    border-radius: 0;
+    background: transparent;
     border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 78%, transparent);
   }
 

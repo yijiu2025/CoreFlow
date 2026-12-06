@@ -639,7 +639,7 @@ function resetFilters() {
     <!-- 手机「···」：折叠全部 / 刷新 / 筛选，底部 action sheet -->
     <Teleport to="body">
       <Transition name="menus-sheet">
-        <div v-if="device === 'mobile' && moreOpen" class="menus-sheet-mask" @click="moreOpen = false">
+        <div v-if="device === 'mobile' && moreOpen" class="menus-sheet-mask" v-mask-close="() => (moreOpen = false)">
           <div class="menus-sheet" role="dialog" aria-modal="true" :aria-label="t('更多操作')" @click.stop>
             <header class="menus-sheet__head">
               <h3>{{ t('更多操作') }}</h3>
@@ -677,7 +677,7 @@ function resetFilters() {
           v-if="filterOpen"
           class="menus-sheet-mask"
           :class="{ 'menus-sheet-mask--center': device !== 'mobile' }"
-          @click="filterOpen = false"
+          v-mask-close="() => (filterOpen = false)"
         >
           <div
             class="menus-sheet"

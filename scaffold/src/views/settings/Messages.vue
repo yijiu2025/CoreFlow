@@ -764,7 +764,7 @@ watch(unread, value => messagesStore.setUnread(value));
     <!-- 手机端筛选抽屉：分类 / 事件 / 未读 / 收藏 / 日期都收进这里 -->
     <Teleport to="body">
       <Transition name="msg-sheet">
-        <div v-if="device === 'mobile' && filterOpen" class="msg-sheet-mask" @click="filterOpen = false">
+        <div v-if="device === 'mobile' && filterOpen" class="msg-sheet-mask" v-mask-close="() => (filterOpen = false)">
           <div class="msg-sheet" role="dialog" aria-modal="true" :aria-label="t('筛选条件')" @click.stop>
             <header class="msg-sheet__head">
               <span class="msg-sheet__grip" aria-hidden="true"></span>

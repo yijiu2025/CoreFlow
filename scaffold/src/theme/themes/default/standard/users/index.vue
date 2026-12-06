@@ -162,7 +162,7 @@ function onlineText(row: UserRow): string {
     <!-- 筛选抽屉（手机端）：遮罩 + 底部面板，点遮罩 / 关闭按钮收起 -->
     <Teleport to="body">
       <Transition name="filter-sheet">
-        <div v-if="device === 'mobile' && filterOpen" class="filter-sheet-mask" @click="filterOpen = false">
+        <div v-if="device === 'mobile' && filterOpen" class="filter-sheet-mask" v-mask-close="() => (filterOpen = false)">
           <div class="filter-sheet" role="dialog" :aria-label="t('筛选条件')" @click.stop>
             <header class="filter-sheet__head">
               <span class="filter-sheet__grip"></span>
