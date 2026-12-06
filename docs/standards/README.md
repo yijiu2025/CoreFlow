@@ -12,6 +12,7 @@
 | --- | --- |
 | [git-release-rules.md](./git-release-rules.md) | **Git 提交 / 版本号 / 分支 / 发版统一规则**（`npm run` 脚本、tag 与 Release 的判定依据） |
 | [auth-integration.md](./auth-integration.md) | 认证集成：`/oauth2.1` 作用域、CSRF 与签名契约、接口清单、限频阈值（前后端共同遵守的线协议） |
+| [app-console-integration.md](./app-console-integration.md) | **业务应用自带管理后台如何接进现有后台**：三种接入形态、`web.console` 字段、`sid_<appId>` 会话换签、跨域白名单、分期落地 |
 
 ## 前端（scaffold）
 
