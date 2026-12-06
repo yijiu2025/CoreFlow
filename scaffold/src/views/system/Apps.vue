@@ -532,15 +532,17 @@ function runAction(app: AppOverview, action: AppConsoleAction): void {
                   </span>
                 </button>
                 <span class="appcard__id">
+                  <!-- 名称与 appId 都会被 ellipsis 截断（220px 卡里名称区只有约 100px），截断必须给 title -->
                   <button
                     class="apps__name-btn"
                     type="button"
+                    :title="app.name"
                     :aria-label="t('查看') + ' ' + app.name + ' ' + t('应用详情')"
                     @click="openDetail(app)"
                   >
                     {{ app.name }}
                   </button>
-                  <span class="appcard__appid mono">{{ app.appId }}</span>
+                  <span class="appcard__appid mono" :title="app.appId">{{ app.appId }}</span>
                 </span>
                 <span class="appcard__tags">
                   <AppStateTag :state="appStatusOf(app)" :pending="!!app.pendingRestart" :size="12" />
