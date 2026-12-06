@@ -131,6 +131,49 @@ class NoticeCenterDao {
   }
 
   /**
+   * 某事件是否存在「可自动投递」的路由
+   *
+   * 用途：业务侧 emit 之后的预检 —— 一条可投递路由都没有就别进 `send()`，
+   * 否则会白建一个批次账本（`ensureBatch`）和一堆 skipped 日志。
+   *
+   * 🔴 判据必须是**路由**，不能是某个固定渠道。
+   *    路由表的一行是「事件 × 一组渠道 × 一组语言」，管理员完全可能只配站内信、不配邮件。
+   *    早先 handler 里用 `findForEvent(code, 'email')` 当预检，于是"只配了站内信"的事件
+   *    会被判成"没有模板"直接 return —— 连站内信也不发，且不报错。
+   *
+   * 与 `findEnabledTemplate` 的区别：那个是「某事件在某渠道下的那一封模板」，
+   * 这个是「该事件有没有任何一条能自动发的路由」，只回布尔，用于开关判断。
+   *
+   * @param {string} eventCode 事件 code
+   * @returns {Promise<boolean>} 至少有一条 enabled + autoExecute + 已发布模板的路由
+   */
+  async hasDeliverableRoute(eventCode) {
+    const Subscription = getModel('notice.NoticeEventSubscription');
+    const NoticeTemplate = getModel('notice.NoticeTemplate');
+    if (!Subscription || !NoticeTemplate) return false;
+
+    const routes = await Subscription.findAll({
+      where: { eventCode: String(eventCode), enabled: true, autoExecute: true },
+      attributes: ['templateId']
+    });
+    // 只控制开关、没绑模板的路由（templateId=null）不构成"能发"，必须排除
+    const templateIds = [
+      ...new Set(
+        routes
+          .map(row => Number(typeof row.get === 'function' ? row.get('templateId') : row.templateId))
+          .filter(id => Number.isInteger(id) && id > 0)
+      )
+    ];
+    if (templateIds.length === 0) return false;
+
+    // 草稿 / 待审 / 驳回 / 停用的模板都不参与投递，口径与 findEnabledTemplate 一致
+    const deliverable = await NoticeTemplate.count({
+      where: { id: { [Op.in]: templateIds }, status: 'published', enabled: true }
+    });
+    return deliverable > 0;
+  }
+
+  /**
    * 新建模板
    *
    * @param {object} payload 已校验的字段

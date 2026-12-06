@@ -4,7 +4,11 @@
  * 钉住按编码挂钩子的投递口径：
  * - user.created 只按 userId 发系统欢迎，payload 不带 app；
  * - user.app_authorized 在通知域内把 uid 解析为数字 userId，并显式带上 app/appId；
- * - 没有已发布路由模板时静默不发。
+ * - 没有可自动投递的路由时静默不发。
+ *
+ * 🔴 预检看的是「路由」而不是某个固定渠道：路由表一行是「事件 × 一组渠道 × 一组语言」，
+ *    管理员可能只配站内信不配邮件。所以这里 mock 的是 DAO 的 `hasDeliverableRoute`，
+ *    不再是 `template.service.findForEvent(code, 'email')`（2026-12-06 修）。
  *
  * @author yijiu2025
  * @since 2026-11-25
@@ -15,9 +19,10 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 
 const state = {
   subscriptions: new Map(),
-  template: null,
+  /** 该事件是否存在可自动投递的路由（enabled + autoExecute + 已发布模板） */
+  deliverable: false,
   resolvedUserId: 42,
-  findForEvent: jest.fn(async () => state.template),
+  hasDeliverableRoute: jest.fn(async () => state.deliverable),
   send: jest.fn(async () => ({})),
   findUserIdByUid: jest.fn(async () => state.resolvedUserId)
 };
@@ -30,11 +35,10 @@ jest.unstable_mockModule('../../../framework/support/events/index.js', () => ({
 }));
 
 jest.unstable_mockModule('../../../app/notice/dao/notice-center.dao.js', () => ({
-  default: { findUserIdByUid: (...args) => state.findUserIdByUid(...args) }
-}));
-
-jest.unstable_mockModule('../../../app/notice/services/template.service.js', () => ({
-  findForEvent: (...args) => state.findForEvent(...args)
+  default: {
+    hasDeliverableRoute: (...args) => state.hasDeliverableRoute(...args),
+    findUserIdByUid: (...args) => state.findUserIdByUid(...args)
+  }
 }));
 
 jest.unstable_mockModule('../../../app/notice/services/delivery.service.js', () => ({
@@ -46,9 +50,9 @@ const { registerNoticeEventHandlers, NOTICE_AUTO_HANDLERS } =
 
 beforeEach(() => {
   state.subscriptions.clear();
-  state.template = null;
+  state.deliverable = false;
   state.resolvedUserId = 42;
-  state.findForEvent.mockClear();
+  state.hasDeliverableRoute.mockClear();
   state.send.mockClear();
   state.findUserIdByUid.mockClear();
   registerNoticeEventHandlers();
@@ -62,19 +66,19 @@ describe('订阅注册', () => {
 });
 
 describe('user.created 系统欢迎', () => {
-  it('缺 userId 时直接返回，不查模板', async () => {
+  it('缺 userId 时直接返回，不查路由', async () => {
     await state.subscriptions.get('user.created')({});
-    expect(state.findForEvent).not.toHaveBeenCalled();
+    expect(state.hasDeliverableRoute).not.toHaveBeenCalled();
   });
 
-  it('没有模板时不发送', async () => {
+  it('没有可投递路由时不发送', async () => {
     await state.subscriptions.get('user.created')({ userId: 9 });
-    expect(state.findForEvent).toHaveBeenCalledWith('user.created', 'email');
+    expect(state.hasDeliverableRoute).toHaveBeenCalledWith('user.created');
     expect(state.send).not.toHaveBeenCalled();
   });
 
-  it('有模板时按 userId 投递，payload 为空', async () => {
-    state.template = { id: 5 };
+  it('有可投递路由时按 userId 投递，payload 为空', async () => {
+    state.deliverable = true;
     await state.subscriptions.get('user.created')({ userId: 9, uid: 'u-9' });
     expect(state.send).toHaveBeenCalledWith({
       eventCode: 'user.created',
@@ -86,19 +90,20 @@ describe('user.created 系统欢迎', () => {
 });
 
 describe('user.app_authorized 应用欢迎', () => {
-  it('缺 appId 时不查模板', async () => {
+  it('缺 appId 时不查路由', async () => {
     await state.subscriptions.get('user.app_authorized')({ uid: 'u-1' });
-    expect(state.findForEvent).not.toHaveBeenCalled();
+    expect(state.hasDeliverableRoute).not.toHaveBeenCalled();
   });
 
-  it('没有模板时不反查用户、不发送', async () => {
+  it('没有可投递路由时不反查用户、不发送', async () => {
     await state.subscriptions.get('user.app_authorized')({ uid: 'u-1', appId: 'admin' });
+    expect(state.hasDeliverableRoute).toHaveBeenCalledWith('user.app_authorized');
     expect(state.findUserIdByUid).not.toHaveBeenCalled();
     expect(state.send).not.toHaveBeenCalled();
   });
 
   it('只有 uid 时在通知域解析数字 userId，并显式携带 app/appId', async () => {
-    state.template = { id: 6 };
+    state.deliverable = true;
     await state.subscriptions.get('user.app_authorized')({
       uid: 'u-1',
       appId: 'admin',
@@ -114,7 +119,7 @@ describe('user.app_authorized 应用欢迎', () => {
   });
 
   it('已有 userId 时不重复查用户；未传展示名时回落 client_id', async () => {
-    state.template = { id: 6 };
+    state.deliverable = true;
     await state.subscriptions.get('user.app_authorized')({
       uid: 'u-1',
       userId: 7,
@@ -130,7 +135,7 @@ describe('user.app_authorized 应用欢迎', () => {
   });
 
   it('uid 解析不到用户时静默不发', async () => {
-    state.template = { id: 6 };
+    state.deliverable = true;
     state.resolvedUserId = null;
     await state.subscriptions.get('user.app_authorized')({ uid: 'nope', appId: 'admin' });
     expect(state.send).not.toHaveBeenCalled();
