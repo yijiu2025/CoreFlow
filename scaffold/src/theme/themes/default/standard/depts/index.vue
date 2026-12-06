@@ -880,25 +880,23 @@ function resetFilters() {
 
 /* 手机端 tab 才独立成行、通栏横滑；桌面恢复全局 .tabbar 紧凑形态，与搜索同排 */
 @media (max-width: 820px) {
+  /* 🔴 这里**只管排版，不管配色** —— 与 roles-tabs 同一口径。
+     早先给 `.is-on` 写了 `primary-soft` 底 + `primary` 描边，把 pocket 的
+     「文字 + 2px 下划线」强行套成蓝底蓝框的小方块（看着像输入框），
+     default / glass 也被多套一层框；而且这几条权重与主题 kit 打平（都是四个类），
+     靠"后注入"才赢下来，随时可能随打包顺序反转，所以整段删掉。
+     `overflow-x: auto` 改成 `visible`：auto 会裁掉胶囊的圆角与阴影。 */
   .dept-tabs {
     width: 100%;
     margin-top: 12px;
     margin-bottom: 8px;
-    overflow-x: auto;
+    overflow: visible;
   }
 
   .dept-tabs .tab {
     flex: 1 1 0;
     justify-content: center;
     min-width: 0;
-    border: 1px solid transparent;
-  }
-
-  .dept-tabs .tab.is-on {
-    border-color: var(--mauth-primary);
-    background: var(--mauth-primary-soft);
-    color: var(--mauth-primary);
-    box-shadow: none;
   }
 }
 

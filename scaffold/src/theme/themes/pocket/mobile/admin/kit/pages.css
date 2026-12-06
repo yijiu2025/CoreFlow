@@ -65,6 +65,32 @@
   box-shadow: none;
 }
 
+/*
+ * 页脚主动作必须吃掉剩余宽度。
+ * 🔴 pocket 的 `.wx .wxbody .btn { flex: none }` 是 (0,3,0)，而各页写的是
+ *    `.dept-actions__main { flex: 1 }` 这类 (0,2,0) —— 压不过 ⇒「新建部门」缩成
+ *    一个小胶囊、右边空一大片（roles 页当初也踩过）。这里用 (0,4,0) 一次收口
+ *    四个页脚，页面里就不用各自再写一遍 `> .btn.X-actions__main` 了。
+ */
+.wx .wxbody footer[class$='-actions'] > .btn--primary {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+/* 页脚里的「···」也是裸按钮：它是文字级入口，铺一层 surface 白底就变成
+   灰底栏上的一个白方块（同 `.btn--bare` 的语义，见 components.css）。 */
+.wx .wxbody footer[class$='-actions'] > .btn:where(:not(.btn--primary)) {
+  flex: none;
+  align-self: stretch;
+  width: var(--control-h);
+  min-width: var(--control-h);
+  height: auto;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--mauth-text-soft);
+}
+
 /* ── 工作台（/dashboard）─────────────────────────────────────
    🔴 default 手机版式改用 `.gd-*` 独立类名 + 全局 `.ag-*` 玻璃材质后，
    原先针对 `.dash__*` / `.side__*` / `.bars__*` 的规则已全部失效。
