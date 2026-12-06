@@ -26,7 +26,10 @@
 
 /* 手机端列表页：外层 panel 不再铺一层白底，内层 .mlist 是唯一表面；桌面表格 panel 不命中 */
 @media (max-width: 820px) {
-  .wx .wxbody .panel:has(> .mlist) {
+  /* 第二组 `:has(> .table-wrap)`：没有 panel__body 包一层时（NoticeApprovals / NoticeConfig 路由表） */
+  .wx .wxbody .panel:has(> .mlist),
+  .wx .wxbody .panel:has(> .panel__body > .table-wrap),
+  .wx .wxbody .panel:has(> .table-wrap) {
     background: transparent;
   }
 }
@@ -152,18 +155,16 @@
 
 /* ── 表格（桌面遗迹）──────────────────────────────────────── */
 /*
- * 手机端不该出现"列很多的表"。已经做成 mlist 的页面不会命中这里；
- * 仍用 table 的地方（导入预览、权限矩阵）只做两件事：给白块 + 允许横向滚动，
- * 不做"每行变卡片"——那需要改 DOM，属于页面级改造，不在 CSS 层假装做到。
+ * 🔴 表格在 ≤820px 已被全局转成卡片（components.css 的 `.table tbody tr`），
+ *    pocket 从来没有把 `.table { display: block }` / `thead { display: none }` 改回去，
+ *    所以内容永远不横向溢出、那条"允许横滑"的声明是**死规则**；
+ *    原来那句"保持横滑、不改卡片化"的注释与真实渲染相反，已删。
+ *    这里只留外框间距，不再铺第二层白底（卡片自己带表面）。
  */
 .wx .wxbody .table-wrap {
   margin: 0 0 var(--wx-gap);
   border: 0;
-  border-radius: var(--wx-radius);
-  background: var(--mauth-surface);
   box-shadow: none;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
 }
 
 .wx .wxbody .table th {
@@ -174,8 +175,9 @@
   background: var(--mauth-surface-2);
 }
 
+/* 对齐全局卡片态的单元格内边距（components.css 的 .table tbody td 是 6px 12px）：11px 会让每个字段行高 ~39px，一屏少放两条 */
 .wx .wxbody .table td {
-  padding: 11px 12px;
+  padding: 6px 12px;
   font-size: var(--wx-fs-body);
   border-bottom: var(--wx-hairline);
 }
@@ -184,10 +186,8 @@
   border-bottom: 0;
 }
 
-/* 悬停抬升在触摸设备上是"卡住的脏点"，只保留按下态 */
-.wx .wxbody .table tbody tr:hover {
-  background: transparent;
-}
+/* 卡片态的 hover 与全局同色（components.css 的 `.table tbody tr:hover` 也是 --mauth-surface），
+   不再单独覆盖成透明 —— 那会在 hover 的瞬间把卡片白底抹掉、露出页面灰底。 */
 
 .wx .wxbody .table tbody tr:active {
   background: var(--wx-press);

@@ -20,8 +20,9 @@
   overflow: hidden;
 }
 
+/* 与全局 .mcard 的密度收紧（10px 14px）保持一致：这条 0,3,0 的覆盖原先把 b53b8333 的收紧整条盖掉了 */
 .wx .wxbody .mcard {
-  padding: 13px var(--wx-pad);
+  padding: 10px var(--wx-pad);
   border-bottom: var(--wx-hairline);
   background: transparent;
 }

@@ -1040,6 +1040,31 @@
     background: var(--mauth-surface);
   }
 
+  /*
+   * 表格已经变成"一行一张卡"（见上面 .table tbody tr），外层 panel 不能再铺自己的表面，
+   * 否则就是白卡里再套一圈描边白卡 —— 设置页的操作日志 / 令牌表 / 已绑定账号都中招。
+   *
+   * 🔴 判据必须是**孙子层**：真实结构是
+   *   .panel > .panel__body > .table-wrap > .table
+   * 早先补丁只写了 `:has(> .mlist)`（.mlist 是 panel 的直接子元素），表格永远不命中，
+   * 所以"去双底"这件事在表格上一直是假修。
+   *
+   * 第二组 `:has(> .table-wrap)` 覆盖"没有 panel__body 直接包一层"的写法：
+   * NoticeApprovals.vue:445 / NoticeConfig.vue:3046 就是 `.panel > .table-wrap`，
+   * 只判孙子层的话这两页仍然双底。
+   */
+  .panel:has(> .panel__body > .table-wrap),
+  .panel:has(> .table-wrap) {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .panel:has(> .panel__body > .table-wrap) > .panel__head,
+  .panel:has(> .table-wrap) > .panel__head {
+    background: transparent;
+  }
+
   .table tbody tr:last-child {
     margin-bottom: 0;
   }

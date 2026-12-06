@@ -95,28 +95,25 @@
 .wx .wxbody .textarea {
   height: 36px;
   padding: 0 12px;
-  border: 0;
+  /* 🔴 原来是 border: 0：white 配色下 --mauth-surface 与 .panel/.modal 的底都是纯白，
+     白底上的无边框白输入框 = 完全看不见（用户两次反馈"输入框都看不清"）。 */
+  border: 1px solid var(--mauth-border-strong);
   border-radius: var(--mauth-radius-sm);
   background: var(--mauth-surface);
   font-size: var(--wx-fs-body);
   box-shadow: none;
 }
 
-/* 白块内的输入框要靠"浅一档的底"才看得出边界（白压白会消失） */
-.wx .wxbody .panel .input,
-.wx .wxbody .panel .select,
-.wx .wxbody .bento .input,
-.wx .wxbody .modal .input,
-.wx .wxbody .modal .select {
-  background: var(--mauth-surface-2);
-}
+/* 上面已改成实描边，不再需要靠"浅一档的底"找边界（--mauth-surface-2 与纯白的
+   对比度只有 1.03:1，本来就看不出，还漏了 textarea 与抽屉/工具栏里的输入框）。 */
 
 .wx .wxbody .input:focus,
 .wx .wxbody .select:focus,
 .wx .wxbody .textarea:focus {
   outline: 2px solid var(--mauth-focus);
   outline-offset: -1px;
-  border: 0;
+  /* 焦点态保留描边宽度（改成 border: 0 会掉 2px 高度、输入框在按下的瞬间抖一下） */
+  border-color: var(--mauth-focus);
 }
 
 .wx .wxbody .field__label {
