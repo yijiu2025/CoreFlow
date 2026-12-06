@@ -12,7 +12,20 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-15
  */
-import { ChevronRight, History, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
+import {
+  Check,
+  ChevronRight,
+  Filter,
+  History,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X
+} from 'lucide-vue-next';
 import UserPicker from '@/components/ui/UserPicker.vue';
 import DeptHistoryDialog from '@/components/business/DeptHistoryDialog.vue';
 import ReadOnlyTag from '@/components/ui/ReadOnlyTag.vue';
@@ -65,6 +78,24 @@ const {
   submit,
   remove
 } = props.ctx;
+
+/*
+ * 版式自己的瞬时 UI 状态：筛选抽屉 / 「···」动作面板 / 手机卡片内的小菜单。
+ * 这些不进 ctx —— 它们只描述"此刻面板开没开"，不属于容器算出来的业务数据。
+ */
+const filterOpen = ref(false);
+const moreOpen = ref(false);
+const cardMenuId = ref<number | null>(null);
+
+/** 抽屉里生效的条件数（状态是唯一收进抽屉的条件；关键词仍走搜索框即时过滤） */
+const activeFilterCount = computed(() => (query.value.status === '' || query.value.status == null ? 0 : 1));
+
+/** 空态与抽屉共用的重置入口：关键词和状态一起清，避免"清了却还有条件" */
+function resetFilters() {
+  query.value.keyword = '';
+  query.value.status = '';
+  cardMenuId.value = null;
+}
 </script>
 
 <template>
@@ -75,100 +106,81 @@ const {
     </div>
 
     <!--
-      读数：先给整棵树的概况，再让人往下看细节。
-      组织架构视图不显示这一排 —— 画布吃满剩余高度，而"部门读数"面板里已经有同口径的数字；
-      两条信息重复，还各占一行高度。
+      读数：4 张卡压成 2 张主卡。「最大层级 / 停用部门」不再是独立卡片，
+      而是并入「部门总数」的副行 —— 它们是同一棵树的注脚，不值得各占一格。
+      组织架构视图不显示这一排 —— 画布右上角的"部门读数"面板已经是同口径数字。
     -->
     <div v-if="altView === 'table'" class="stats dept-stats">
       <div class="stat">
         <div class="stat__label">{{ t('部门总数') }}</div>
         <div class="stat__value">{{ summary.count }}</div>
-        <div class="stat__hint">{{ summary.roots }}{{ t('个顶级') }}</div>
+        <div class="stat__hint">
+          {{ summary.roots }}{{ t('个顶级') }} · {{ t('最大层级') }} {{ summary.depth }} · {{ t('停用') }} {{ summary.disabled }}
+        </div>
       </div>
       <div class="stat">
         <div class="stat__label">{{ t('成员合计') }}</div>
         <div class="stat__value">{{ summary.members }}</div>
-
-      </div>
-      <div class="stat">
-        <div class="stat__label">{{ t('最大层级') }}</div>
-        <div class="stat__value">{{ summary.depth }}</div>
-
-      </div>
-      <div class="stat">
-        <div class="stat__label">{{ t('停用部门') }}</div>
-        <div class="stat__value">{{ summary.disabled }}</div>
-
       </div>
     </div>
 
     <!--
-      视图切换与筛选/操作放在同一行：分两行时一行只有一个分段控件、一行只有搜索框，
-      中间还各带一段下边距，占的高度比内容还多。
-      分段控件必须始终渲染（组织架构视图也要靠它切回来），所以只对其它控件用 v-if。
+      视图 tab 独立成行、通栏横滑，不再和搜索框挤在一起。
+      必须始终渲染（组织架构视图也要靠它切回列表），所以不挂 v-if。
     -->
-    <div class="toolbar dept-bar">
-      <div class="tabbar" role="tablist" :aria-label="t('视图')">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="altView === 'table'"
-          :class="['tab', { 'is-on': altView === 'table' }]"
-          @click="altView = 'table'"
-        >
-          {{ t('列表') }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="altView === 'canvas'"
-          :class="['tab', { 'is-on': altView === 'canvas' }]"
-          @click="altView = 'canvas'"
-        >
-          {{ t('组织架构') }}
-        </button>
-      </div>
-      <template v-if="altView === 'table'">
-        <span class="input-wrap">
-          <Search :size="14" class="input-wrap__icon" />
-          <input v-model="query.keyword" class="input" style="width: 220px" :placeholder="t('部门名称 / 负责人 / 电话')" />
-        </span>
-        <select v-model="query.status" class="select" style="width: 118px">
-          <option value="">{{ t('全部状态') }}</option>
-          <option :value="1">{{ t('启用') }}</option>
-          <option :value="0">{{ t('停用') }}</option>
-        </select>
-        <button
-          v-if="query.keyword || query.status !== ''"
-          class="btn btn--ghost btn--sm"
-          type="button"
-          @click="
-            query.keyword = '';
-            query.status = '';
-          "
-        >
-          {{ t('清空') }}
-        </button>
-        <!--
-          展开 / 收起放在**左侧控件区**（与「列表 / 组织架构」同侧），不进右侧动作组：
-          它们改的是"这棵树怎么显示"，跟视图切换是一类；右侧只留刷新、新建部门这种
-          会打接口 / 改数据的动作。与菜单页的「展开全部」同一套位置与边框。
-        -->
+    <div class="tabbar dept-tabs" role="tablist" :aria-label="t('视图')">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="altView === 'table'"
+        :class="['tab', { 'is-on': altView === 'table' }]"
+        @click="altView = 'table'"
+      >
+        {{ t('列表') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="altView === 'canvas'"
+        :class="['tab', { 'is-on': altView === 'canvas' }]"
+        @click="altView = 'canvas'"
+      >
+        {{ t('组织架构') }}
+      </button>
+    </div>
+
+    <!--
+      搜索 + 筛选单独一行：搜索框吃掉剩余宽度，状态收进筛选抽屉。
+      展开 / 收起 / 刷新 / 新建：手机下沉到「···」与底部固定栏，桌面仍留在这行右侧。
+    -->
+    <div v-if="altView === 'table'" class="toolbar dept-bar">
+      <span class="input-wrap dept-search">
+        <Search :size="14" class="input-wrap__icon" />
+        <input v-model="query.keyword" class="input" :placeholder="t('部门名称 / 负责人 / 电话')" />
+      </span>
+      <button
+        class="btn btn--sm dept-filter-btn"
+        :class="{ 'btn--primary': activeFilterCount > 0 }"
+        type="button"
+        :aria-expanded="filterOpen"
+        :aria-label="t('筛选')"
+        @click="filterOpen = true"
+      >
+        <Filter :size="15" aria-hidden="true" />
+        <span>{{ t('筛选') }}</span>
+        <span v-if="activeFilterCount" class="dept-filter-badge">{{ activeFilterCount }}</span>
+      </button>
+      <template v-if="device !== 'mobile'">
+        <span class="toolbar__spacer"></span>
         <span class="toolbar__group">
           <button class="btn btn--sm" type="button" @click="expandAll">{{ t('展开') }}</button>
           <button class="btn btn--sm" type="button" @click="collapseAll">{{ t('收起') }}</button>
         </span>
-        <span class="toolbar__spacer"></span>
-        <!-- 刷新：实边框 + 图标文字，与其它页同一形态（纯图标只留给行内小操作） -->
+        <!-- 刷新：桌面保留实边框 + 图标文字，与其它页同一形态 -->
         <button class="btn btn--sm dept-refresh" type="button" :disabled="loading" @click="load">
           <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> {{ t('刷新') }}
         </button>
-        <button
-          v-if="canCreate"
-          class="btn btn--primary btn--sm"
-          type="button"
-          @click="openCreate()"
-        >
+        <button v-if="canCreate" class="btn btn--primary btn--sm" type="button" @click="openCreate()">
           <Plus :size="15" /> {{ t('新建部门') }}
         </button>
       </template>
@@ -176,7 +188,11 @@ const {
 
     <p v-if="errorMessage" class="tag tag--off">{{ errorMessage }}</p>
 
-    <section v-if="altView === 'table'" class="panel">
+    <section
+      v-if="altView === 'table'"
+      class="panel"
+      :class="{ 'dept-list--pad': device === 'mobile' }"
+    >
       <div v-if="device !== 'mobile'" class="table-wrap">
         <table class="table dept-table">
           <thead>
@@ -277,7 +293,17 @@ const {
             </tr>
             <tr v-if="!loading && rows.length === 0">
               <td colspan="4">
-                <div class="empty">{{ filtering ? '没有匹配的部门' : '暂无部门' }}</div>
+                <div class="empty dept-empty">
+                  <span>{{ filtering ? '没有匹配的部门' : '暂无部门' }}</span>
+                  <button
+                    v-if="filtering"
+                    class="btn btn--sm dept-empty__reset"
+                    type="button"
+                    @click="resetFilters"
+                  >
+                    {{ t('清空筛选') }}
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -287,7 +313,7 @@ const {
       <!--
         手机端：一行一张"缩进卡片"。
         层级仍靠缩进表达（每层 12px），展开箭头留在名字左边，
-        成员数与状态压进标题行，操作单独一行 —— 4 个按钮在 390px 上排得下。
+        成员数与状态压进标题行；操作收敛为「编辑 + ···」，少数次级动作不再常驻。
       -->
       <ul v-else class="mlist">
         <li v-for="item in rows" :key="item.node.id" class="mcard">
@@ -321,15 +347,11 @@ const {
               </span>
             </div>
           </div>
+          <!--
+            手机卡片操作收敛：默认只外显「编辑」，其余（下级 / 历史 / 删除）进卡片内「···」。
+            删除仍是 danger 色，但不再以红按钮抢整卡的注意力；桌面表格的操作列保持原样。
+          -->
           <div class="mcard__acts">
-            <button
-              v-if="canCreate"
-              class="btn btn--sm"
-              type="button"
-              @click="openCreate(item.node)"
-            >
-              <Plus :size="13" /> 下级
-            </button>
             <button
               v-if="canUpdate"
               class="btn btn--sm"
@@ -338,21 +360,66 @@ const {
             >
               <Pencil :size="13" /> 编辑
             </button>
-            <button class="btn btn--sm" type="button" @click="historyTarget = item.node">
-              <History :size="13" /> 历史
-            </button>
-            <button
-              v-if="canDelete"
-              class="btn btn--danger btn--sm"
-              type="button"
-              @click="remove(item.node)"
-            >
-              <Trash2 :size="13" /> 删除
-            </button>
+            <div class="dept-card-more">
+              <button
+                class="btn btn--sm btn--icon dept-card-more__btn"
+                type="button"
+                :aria-expanded="cardMenuId === item.node.id"
+                :aria-label="t('更多操作')"
+                @click="cardMenuId = cardMenuId === item.node.id ? null : item.node.id"
+              >
+                <MoreHorizontal :size="15" />
+              </button>
+              <div v-if="cardMenuId === item.node.id" class="dept-card-menu" role="menu">
+                <button
+                  v-if="canCreate"
+                  class="btn btn--sm dept-card-menu__item"
+                  type="button"
+                  role="menuitem"
+                  @click="
+                    cardMenuId = null;
+                    openCreate(item.node);
+                  "
+                >
+                  <Plus :size="13" /> {{ t('下级') }}
+                </button>
+                <button
+                  class="btn btn--sm dept-card-menu__item"
+                  type="button"
+                  role="menuitem"
+                  @click="
+                    cardMenuId = null;
+                    historyTarget = item.node;
+                  "
+                >
+                  <History :size="13" /> {{ t('历史') }}
+                </button>
+                <button
+                  v-if="canDelete"
+                  class="btn btn--sm btn--danger dept-card-menu__item"
+                  type="button"
+                  role="menuitem"
+                  @click="
+                    cardMenuId = null;
+                    remove(item.node);
+                  "
+                >
+                  <Trash2 :size="13" /> {{ t('删除') }}
+                </button>
+              </div>
+            </div>
           </div>
         </li>
-        <li v-if="!loading && rows.length === 0" class="mlist__hint">
-          {{ filtering ? '没有匹配的部门' : '暂无部门' }}
+        <li v-if="!loading && rows.length === 0" class="mlist__hint dept-empty">
+          <span>{{ filtering ? '没有匹配的部门' : '暂无部门' }}</span>
+          <button
+            v-if="filtering"
+            class="btn btn--sm dept-empty__reset"
+            type="button"
+            @click="resetFilters"
+          >
+            {{ t('清空筛选') }}
+          </button>
         </li>
       </ul>
     </section>
@@ -558,6 +625,115 @@ const {
       @close="historyTarget = null"
     />
 
+    <!--
+      手机底部固定操作栏：主动作（新建）常驻拇指区，次级动作收进右侧「···」。
+      形态照 UserProfileDrawer 的 .page-actions；桌面端不渲染，动作回到工具栏右侧。
+    -->
+    <footer v-if="device === 'mobile' && altView === 'table'" class="dept-actions">
+      <button
+        v-if="canCreate"
+        class="btn btn--primary dept-actions__main"
+        type="button"
+        @click="openCreate()"
+      >
+        <Plus :size="16" /> {{ t('新建部门') }}
+      </button>
+      <button
+        class="btn dept-actions__more"
+        type="button"
+        :aria-expanded="moreOpen"
+        :aria-label="t('更多操作')"
+        @click="moreOpen = true"
+      >
+        <MoreHorizontal :size="18" />
+      </button>
+    </footer>
+
+    <!-- 手机「···」：展开 / 收起 / 刷新 / 筛选，底部 action sheet -->
+    <Teleport to="body">
+      <Transition name="dept-sheet">
+        <div v-if="device === 'mobile' && moreOpen" class="dept-sheet-mask" @click="moreOpen = false">
+          <div class="dept-sheet" role="dialog" aria-modal="true" :aria-label="t('更多操作')" @click.stop>
+            <header class="dept-sheet__head">
+              <h3>{{ t('更多操作') }}</h3>
+              <button class="dept-sheet__close" type="button" :aria-label="t('关闭')" @click="moreOpen = false">
+                <X :size="18" aria-hidden="true" />
+              </button>
+            </header>
+            <div class="dept-sheet__body">
+              <button class="btn dept-sheet__item" type="button" @click="moreOpen = false; expandAll()">
+                {{ t('展开全部') }}
+              </button>
+              <button class="btn dept-sheet__item" type="button" @click="moreOpen = false; collapseAll()">
+                {{ t('收起全部') }}
+              </button>
+              <button class="btn dept-sheet__item" type="button" :disabled="loading" @click="moreOpen = false; load()">
+                <RefreshCw :size="15" :class="{ 'is-spinning': loading }" :aria-hidden="true" /> {{ t('刷新') }}
+              </button>
+              <button class="btn dept-sheet__item" type="button" @click="moreOpen = false; filterOpen = true">
+                <Filter :size="15" aria-hidden="true" /> {{ t('筛选') }}
+                <span v-if="activeFilterCount" class="dept-filter-badge">{{ activeFilterCount }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- 筛选抽屉：状态从工具栏搬到这里；手机贴底 sheet，桌面居中 modal -->
+    <Teleport to="body">
+      <Transition name="dept-sheet">
+        <div
+          v-if="filterOpen"
+          class="dept-sheet-mask"
+          :class="{ 'dept-sheet-mask--center': device !== 'mobile' }"
+          @click="filterOpen = false"
+        >
+          <div
+            class="dept-sheet"
+            :class="{ 'dept-sheet--modal': device !== 'mobile' }"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="t('筛选条件')"
+            @click.stop
+          >
+            <header class="dept-sheet__head">
+              <h3>{{ t('筛选条件') }}</h3>
+              <button class="dept-sheet__close" type="button" :aria-label="t('关闭')" @click="filterOpen = false">
+                <X :size="18" aria-hidden="true" />
+              </button>
+            </header>
+            <div class="dept-sheet__meta">
+              <span>{{ t('已选') }} {{ activeFilterCount }} {{ t('项') }}</span>
+              <button
+                v-if="activeFilterCount"
+                class="btn btn--sm dept-sheet__reset"
+                type="button"
+                @click="resetFilters"
+              >
+                {{ t('重置') }}
+              </button>
+            </div>
+            <div class="dept-sheet__body">
+              <label class="dept-sheet__field">
+                <span>{{ t('状态') }}</span>
+                <select v-model="query.status" class="select">
+                  <option value="">{{ t('全部状态') }}</option>
+                  <option :value="1">{{ t('启用') }}</option>
+                  <option :value="0">{{ t('停用') }}</option>
+                </select>
+              </label>
+            </div>
+            <footer class="dept-sheet__foot">
+              <button class="btn btn--primary dept-sheet__done" type="button" @click="filterOpen = false">
+                <Check :size="16" aria-hidden="true" /> {{ t('完成') }}
+              </button>
+            </footer>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
   </div>
 </template>
 
@@ -595,20 +771,283 @@ const {
   color: var(--mauth-text-faint);
 }
 
+/* 2 张主卡通栏等分；被并进副行的「最大层级 / 停用」允许换行，不把卡撑高 */
 .dept-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   margin-bottom: 2px;
 }
 
+.dept-stats .stat__hint {
+  line-height: 1.4;
+  white-space: normal;
+}
+
 /*
- * 视图切换 + 筛选/操作同一行。
- * 上边距比默认工具条更大：这一行紧贴读数卡，贴太近会让人以为筛选属于卡片的一部分。
+ * 视图 tab 独立成行：通栏横滑胶囊，绝不收成 fit-content。
+ * is-on 用主色淡底 + 主色描边（不是只靠颜色，文字也跟着变主色并加粗）。
  */
+.dept-tabs {
+  width: 100%;
+  margin-top: 12px;
+  margin-bottom: 8px;
+  overflow-x: auto;
+}
+
+.dept-tabs .tab {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  border: 1px solid transparent;
+}
+
+.dept-tabs .tab.is-on {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-primary);
+  box-shadow: none;
+}
+
+/* 搜索 / 筛选行：搜索框吃掉剩余宽度，写死的 220px 已移除 */
 .dept-bar {
-  margin-top: 18px;
+  align-items: center;
   row-gap: 8px;
 }
 
-/* 工具条按钮高度由全局 `.toolbar .btn--sm` 统一到 `--control-h`，这里不再单钉 */
+.dept-search {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.dept-search .input {
+  width: 100%;
+}
+
+.dept-filter-btn {
+  flex: none;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.dept-filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* 按钮自身已高亮时，角标反色，避免主色底上叠主色角标 */
+.btn--primary .dept-filter-badge {
+  background: var(--mauth-surface);
+  color: var(--mauth-primary);
+}
+
+/* 手机底部固定栏占位：列表区/表格区都要给，避免最后一行被操作栏盖住 */
+.dept-list--pad {
+  padding-bottom: calc(var(--control-h) + 40px + env(safe-area-inset-bottom));
+}
+
+/* 空态：文案 + 清空筛选入口，两态共用 */
+.dept-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px;
+}
+
+.dept-empty__reset {
+  min-height: var(--control-h);
+}
+
+/* ── 手机底部固定栏（形态照 UserProfileDrawer .page-actions） ────── */
+.dept-actions {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: var(--mauth-surface);
+  border-top: 1px solid var(--mauth-border);
+  box-shadow: var(--e1);
+}
+
+.dept-actions__main {
+  flex: 1;
+  min-height: var(--control-h);
+}
+
+.dept-actions__more {
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0;
+  justify-content: center;
+}
+
+/* ── 手机卡片内「···」小菜单 ────────────────────────────────────── */
+.dept-card-more {
+  position: relative;
+  margin-left: auto;
+}
+
+.dept-card-more__btn {
+  width: var(--control-h);
+  height: var(--control-h);
+  justify-content: center;
+}
+
+.dept-card-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  padding: 6px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+}
+
+.dept-card-menu__item {
+  justify-content: flex-start;
+  min-height: var(--control-h);
+}
+
+/* ── 筛选抽屉 / 更多面板（手机贴底 sheet，桌面居中 modal） ────────── */
+.dept-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-end;
+  background: color-mix(in srgb, var(--mauth-text) 34%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.dept-sheet-mask--center {
+  align-items: center;
+  justify-content: center;
+}
+
+.dept-sheet {
+  width: 100%;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+}
+
+.dept-sheet--modal {
+  width: min(420px, calc(100% - 32px));
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg);
+}
+
+.dept-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 8px;
+}
+
+.dept-sheet__head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--mauth-text);
+}
+
+.dept-sheet__close {
+  display: grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mauth-radius-sm);
+  background: none;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+}
+
+.dept-sheet__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 8px;
+  font-size: 12px;
+  color: var(--mauth-text-faint);
+}
+
+.dept-sheet__reset {
+  color: var(--mauth-primary);
+}
+
+.dept-sheet__body {
+  display: grid;
+  gap: 12px;
+  padding: 8px 16px 16px;
+}
+
+.dept-sheet__field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mauth-text-mid);
+}
+
+.dept-sheet__field .select {
+  width: 100%;
+}
+
+.dept-sheet__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-h);
+}
+
+.dept-sheet__foot {
+  display: flex;
+  padding: 0 16px 16px;
+}
+
+.dept-sheet__done {
+  flex: 1;
+  min-height: var(--control-h);
+}
+
+.dept-sheet-enter-active,
+.dept-sheet-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.dept-sheet-enter-from,
+.dept-sheet-leave-to {
+  opacity: 0;
+}
 
 /*
  * 刷新中的旋转：点击之后图标必须动起来，否则"点了没反应"与"正在加载"分不清。
