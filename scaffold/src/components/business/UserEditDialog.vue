@@ -1349,6 +1349,9 @@ async function submit(): Promise<void> {
   position: relative;
   /* 身份带吸顶高度：子组件 RolePicker 分组头据此错开，变量沿 DOM 继承 */
   --uec-ident-h: 50px;
+  /* 弹窗内部层级刻度：身份带 3 > 分组头 2 > 底栏 1，不动全局 z 轴 */
+  --z-uec-ident: 3;
+  --z-uec-foot: 1;
 }
 
 /* 标题 + 账号副标题：编辑时要能一眼确认"我正在改谁" */
@@ -1387,14 +1390,14 @@ async function submit(): Promise<void> {
 .uec-ident {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: var(--z-uec-ident);
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 18px;
   border-bottom: 1px solid var(--mauth-border);
   background: var(--mauth-surface);
-  box-shadow: 0 4px 10px -6px color-mix(in srgb, var(--mauth-text) 22%, transparent);
+  box-shadow: var(--e1-lift);
 }
 
 .uec-ident__avatar {
@@ -2009,7 +2012,7 @@ async function submit(): Promise<void> {
 .uec-foot {
   position: sticky;
   bottom: 0;
-  z-index: 1;
+  z-index: var(--z-uec-foot);
   flex-wrap: wrap;
 }
 
