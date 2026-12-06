@@ -933,65 +933,70 @@ onMounted(loadTokens);
       <!--
         图形验证码弹窗：发码前的一次性人机闸门。
         放弹窗而不是表单格子 —— 它只在"要点发送"那一刻需要，且大图才看得清笔画。
+        🔴 必须 Teleport 到 body：本节点原本是 section.panel 的子元素，而 .panel 有
+        overflow: hidden，glass 主题的 .panel 还带 backdrop-filter（会给 position: fixed
+        的后代创建包含块）。不传送出去，弹窗会被锚定在面板框内、四角被圆角裁掉。
       -->
-      <div v-if="captchaOpen" class="modal-mask" @mousedown="captchaMask.mousedown" @click="captchaMask.click">
-        <div class="modal modal--sm pwd-captcha-modal" role="dialog" aria-modal="true" aria-label="安全验证" @click.stop>
-          <header class="modal__head">
-            <span class="modal__title">安全验证</span>
-            <button class="btn btn--ghost btn--sm" type="button" aria-label="关闭" @click="closeCaptcha">
-              <X :size="16" />
-            </button>
-          </header>
-          <div class="modal__body">
-            <p class="pwd-captcha-modal__hint">
-              确认是本人操作后才会{{ captchaAction === 'send-code' ? '发送邮箱验证码' : '发送恢复链接' }}
-            </p>
-            <div class="pwd-captcha">
-              <input
-                v-model="captchaValue"
-                class="input pwd-captcha__input"
-                inputmode="text"
-                maxlength="6"
-                autocomplete="off"
-                placeholder="输入图中字符"
-                aria-label="图形验证码"
-                @keyup.enter="confirmCaptcha"
-              />
-              <button
-                class="pwd-captcha__img"
-                type="button"
-                :disabled="captchaLoading"
-                :title="captcha ? '看不清？点一下换一张' : '点击加载验证码'"
-                aria-label="换一张验证码"
-                @click="loadCaptcha"
-              >
-                <img v-if="captcha" :src="captcha.captchaImage" alt="图形验证码" />
-                <span v-else>{{ captchaLoading ? '加载中…' : '点此加载' }}</span>
+      <Teleport to="body">
+        <div v-if="captchaOpen" class="modal-mask" @mousedown="captchaMask.mousedown" @click="captchaMask.click">
+          <div class="modal modal--sm pwd-captcha-modal" role="dialog" aria-modal="true" aria-label="安全验证" @click.stop>
+            <header class="modal__head">
+              <span class="modal__title">安全验证</span>
+              <button class="btn btn--ghost btn--sm" type="button" aria-label="关闭" @click="closeCaptcha">
+                <X :size="16" />
               </button>
+            </header>
+            <div class="modal__body">
+              <p class="pwd-captcha-modal__hint">
+                确认是本人操作后才会{{ captchaAction === 'send-code' ? '发送邮箱验证码' : '发送恢复链接' }}
+              </p>
+              <div class="pwd-captcha">
+                <input
+                  v-model="captchaValue"
+                  class="input pwd-captcha__input"
+                  inputmode="text"
+                  maxlength="6"
+                  autocomplete="off"
+                  placeholder="输入图中字符"
+                  aria-label="图形验证码"
+                  @keyup.enter="confirmCaptcha"
+                />
+                <button
+                  class="pwd-captcha__img"
+                  type="button"
+                  :disabled="captchaLoading"
+                  :title="captcha ? '看不清？点一下换一张' : '点击加载验证码'"
+                  aria-label="换一张验证码"
+                  @click="loadCaptcha"
+                >
+                  <img v-if="captcha" :src="captcha.captchaImage" alt="图形验证码" />
+                  <span v-else>{{ captchaLoading ? '加载中…' : '点此加载' }}</span>
+                </button>
+              </div>
+              <p v-if="captchaError" class="field__error">{{ captchaError }}</p>
             </div>
-            <p v-if="captchaError" class="field__error">{{ captchaError }}</p>
+            <footer class="modal__foot">
+              <button class="btn btn--sm" type="button" @click="closeCaptcha">取消</button>
+              <button
+                class="btn btn--primary btn--sm"
+                type="button"
+                :disabled="captchaLoading || emailSending || linkSending || !captcha"
+                @click="confirmCaptcha"
+              >
+                {{
+                  captchaAction === 'send-code'
+                    ? emailSending
+                      ? '发送中…'
+                      : '验证并发送验证码'
+                    : linkSending
+                      ? '发送中…'
+                      : '验证并发送链接'
+                }}
+              </button>
+            </footer>
           </div>
-          <footer class="modal__foot">
-            <button class="btn btn--sm" type="button" @click="closeCaptcha">取消</button>
-            <button
-              class="btn btn--primary btn--sm"
-              type="button"
-              :disabled="captchaLoading || emailSending || linkSending || !captcha"
-              @click="confirmCaptcha"
-            >
-              {{
-                captchaAction === 'send-code'
-                  ? emailSending
-                    ? '发送中…'
-                    : '验证并发送验证码'
-                  : linkSending
-                    ? '发送中…'
-                    : '验证并发送链接'
-              }}
-            </button>
-          </footer>
         </div>
-      </div>
+      </Teleport>
     </section>
 
     <!-- ── 第三方账号 ───────────────────────────────────────── -->

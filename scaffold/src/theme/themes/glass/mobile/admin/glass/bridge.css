@@ -135,11 +135,19 @@ body[data-glass='1'] {
 }
 
 /* ── 手机端列表页：外层 panel 让位给内层卡片，避免两层玻璃叠在一起 ──
-   🔴 只在 ≤820px 且 panel 的直接子元素是 .mlist 时剥离外层表面；
-   桌面 .panel > .table-wrap 不命中，基础层 .panel 的表格白底保持不变。 */
+   🔴 只在 ≤820px 且 panel 里装的是列表 / 表格卡时剥离外层表面；
+   桌面 .panel > .table-wrap 不命中，基础层 .panel 的表格白底保持不变。
+   🔴 判据必须覆盖**直接子元素**和**孙子层**两种真实结构：
+     ① `.panel > .mlist` / `.panel > .table-wrap`（已绑定账号、用户详情→应用）；
+     ② `.panel > .panel__body > .table-wrap > .table`（我的操作日志 / 令牌表）。
+   早先只写了 `:has(> .mlist)`，表格页从来没命中过，一直是「双层玻璃套行卡」。 */
 @media (max-width: 820px) {
   .gl-stage .gl-body .panel:has(> .mlist),
-  .dark .gl-stage .gl-body .panel:has(> .mlist) {
+  .gl-stage .gl-body .panel:has(> .table-wrap),
+  .gl-stage .gl-body .panel:has(> .panel__body > .table-wrap),
+  .dark .gl-stage .gl-body .panel:has(> .mlist),
+  .dark .gl-stage .gl-body .panel:has(> .table-wrap),
+  .dark .gl-stage .gl-body .panel:has(> .panel__body > .table-wrap) {
     border: 0;
     background: transparent;
     -webkit-backdrop-filter: none;
@@ -148,7 +156,12 @@ body[data-glass='1'] {
   }
 
   /* 基础层 .panel__head 有渐变底，这里一并透明，列表页只剩 .mcard 一层玻璃 */
-  .gl-stage .gl-body .panel:has(> .mlist) .panel__head {
+  .gl-stage .gl-body .panel:has(> .mlist) .panel__head,
+  .gl-stage .gl-body .panel:has(> .table-wrap) .panel__head,
+  .gl-stage .gl-body .panel:has(> .panel__body > .table-wrap) .panel__head,
+  .dark .gl-stage .gl-body .panel:has(> .mlist) .panel__head,
+  .dark .gl-stage .gl-body .panel:has(> .table-wrap) .panel__head,
+  .dark .gl-stage .gl-body .panel:has(> .panel__body > .table-wrap) .panel__head {
     background: transparent;
   }
 }
@@ -362,11 +375,16 @@ body[data-glass='1'] {
   background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
 }
 
-/* 弹窗 / 贴底抽屉内的表单控件：上面的玻璃化半透明描边在浮层实底上会融掉、看不清输入框，
-   这里单独恢复可辨识边框与实底（仅作用于浮层内，不改变页面普通输入控件的玻璃观感） */
+/* 弹窗 / 贴底抽屉 / 面板内的表单控件：上面的玻璃化半透明描边在玻璃底上会融掉、看不清输入框，
+   这里单独恢复可辨识边框与实底（仅作用于浮层内，不改变页面普通输入控件的玻璃观感）。
+   （.panel__body 是后补的：账号与安全的改密表单就住在 section.panel 里，
+   62% 白的底 + 72% 白的描边在 .panel 的玻璃底上等于看不见） */
 .gl-stage .gl-body .modal__body .input,
 .gl-stage .gl-body .modal__body .select,
 .gl-stage .gl-body .modal__body .textarea,
+.gl-stage .gl-body .panel__body .input,
+.gl-stage .gl-body .panel__body .select,
+.gl-stage .gl-body .panel__body .textarea,
 .gl-stage .gl-body .menus-sheet .input,
 .gl-stage .gl-body .menus-sheet .select,
 .gl-stage .gl-body .menus-sheet .textarea,
