@@ -60,7 +60,7 @@ function on(code, handler) {
  * - 没有单码取消语义，取消就是调用返回的函数。
  *
  * 顺序：所有精确订阅者跑完后才跑通配订阅者。万一某个码既有精确订阅又有通配订阅，
- * 通配方必须自己按编码判重（通知域用 PRECISE_EVENT_CODES 做这件事）。
+ * 通配方必须自己按编码判重（否则同一个事件会被处理两遍）。
  *
  * @param {(payload: object, code: string) => void|Promise<void>} handler 处理函数
  * @returns {() => void} 取消订阅函数（重复调用安全）

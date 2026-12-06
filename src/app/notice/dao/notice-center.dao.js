@@ -150,15 +150,32 @@ class NoticeCenterDao {
    * 唯一真正的前置条件：有一行启用且自动执行的路由，并且它至少配了一个渠道。
    * 空渠道数组（`[]`）是"什么都不发"，必须排除。
    *
+   * 🔴 还要求**事件定义没被管理员删掉**。
+   *    `eventDefDao.disable()` 只是把 `notice_event_defs.enabled` 置 false，
+   *    **不会级联删路由行** —— 所以光看路由表的话，后台删了事件、路由还留着，
+   *    业务侧一 emit 仍然会发出去，看起来像"删了没生效"。
+   *    判定用「有库行且 enabled=false ⇒ 删了」：内置事件默认不落库，
+   *    没有库行 = 从未被删过，必须放行（不能把"没记录"当成"已删除"）。
+   *
    * @param {string} eventCode 事件 code
-   * @returns {Promise<boolean>} 至少有一条 enabled + autoExecute + 非空渠道的路由
+   * @returns {Promise<boolean>} 至少有一条 enabled + autoExecute + 非空渠道的路由，且事件未被删除
    */
   async hasDeliverableRoute(eventCode) {
     const Subscription = getModel('notice.NoticeEventSubscription');
     if (!Subscription) return false;
 
+    const code = String(eventCode);
+    const NoticeEventDef = getModel('notice.NoticeEventDef');
+    if (NoticeEventDef) {
+      const def = await NoticeEventDef.findOne({ where: { code }, attributes: ['enabled'] });
+      if (def) {
+        const enabled = typeof def.get === 'function' ? def.get('enabled') : def.enabled;
+        if (enabled === false) return false;
+      }
+    }
+
     const routes = await Subscription.findAll({
-      where: { eventCode: String(eventCode), enabled: true, autoExecute: true },
+      where: { eventCode: code, enabled: true, autoExecute: true },
       attributes: ['channel']
     });
     return routes.some(row => {
