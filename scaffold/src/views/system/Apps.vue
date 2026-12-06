@@ -22,8 +22,24 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-21
  */
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue';
-import { AlertTriangle, LayoutGrid, RefreshCw, RotateCw, SlidersHorizontal, UploadCloud } from 'lucide-vue-next';
+import { computed, defineAsyncComponent, onMounted, ref, type Component } from 'vue';
+import {
+  AlertTriangle,
+  AppWindow,
+  Bell,
+  Boxes,
+  FolderOpen,
+  KeyRound,
+  LayoutGrid,
+  MoreHorizontal,
+  RefreshCw,
+  RotateCw,
+  Shield,
+  SlidersHorizontal,
+  UploadCloud,
+  Users,
+  X
+} from 'lucide-vue-next';
 import { listApps, type AppOverview } from '@/api/system';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useRouter } from 'vue-router';
@@ -36,7 +52,7 @@ import AppEditDialog from '@/components/business/AppEditDialog.vue';
 /** 导入弹窗只在超管点击时加载，不进应用列表首屏 chunk */
 const AppImportDialog = defineAsyncComponent(() => import('@/components/business/AppImportDialog.vue'));
 import { useAppActions, pendingCountOf } from '@/composables/useAppActions';
-import { accessSummary, appStatusOf, statsOf } from '@/utils/appMeta';
+import { apisOf, appStatusOf, statsOf } from '@/utils/appMeta';
 
 const device = useRenderDevice();
 const router = useRouter();
@@ -58,6 +74,44 @@ const loading = ref(false);
 const error = ref('');
 /** 搜索词：命中 appId / 名称 */
 const keyword = ref('');
+/** 手机「···」动作面板：只描述面板开没开，不属于业务数据 */
+const moreOpen = ref(false);
+
+/**
+ * 应用图标 / 语义色的稳定映射
+ *
+ * 同一 appId 每次渲染必须拿到同一图标、同一颜色 —— 否则刷新一次颜色就跳，
+ * 用户会以为换了个应用。已知应用固定表优先，其余按 appId 哈希落到候选池。
+ * 纯函数、无随机源，可单测。
+ */
+type AppTone = 'primary' | 'success' | 'warning' | 'danger';
+const TONE_VAR: Record<AppTone, string> = {
+  primary: 'var(--mauth-primary)',
+  success: 'var(--mauth-success)',
+  warning: 'var(--mauth-warning)',
+  danger: 'var(--mauth-danger)'
+};
+const KNOWN_APP_VISUAL: Record<string, { icon: Component; tone: AppTone }> = {
+  admin: { icon: LayoutGrid, tone: 'primary' },
+  firewall: { icon: Shield, tone: 'danger' },
+  notice: { icon: Bell, tone: 'warning' },
+  notification: { icon: Bell, tone: 'warning' },
+  user: { icon: Users, tone: 'success' },
+  'user-center': { icon: Users, tone: 'success' },
+  auth: { icon: KeyRound, tone: 'primary' },
+  authz: { icon: KeyRound, tone: 'primary' }
+};
+const APP_ICONS: Component[] = [LayoutGrid, Shield, Bell, Users, KeyRound, FolderOpen, Boxes, AppWindow];
+const APP_TONES: AppTone[] = ['primary', 'success', 'warning', 'danger'];
+
+/** 取某应用的图标与语义色令牌 */
+function appVisual(appId: string): { icon: Component; toneVar: string } {
+  const known = KNOWN_APP_VISUAL[appId];
+  let hash = 0;
+  for (let i = 0; i < appId.length; i++) hash = (hash * 31 + appId.charCodeAt(i)) >>> 0;
+  const tone = known?.tone ?? APP_TONES[hash % APP_TONES.length];
+  return { icon: known?.icon ?? APP_ICONS[hash % APP_ICONS.length], toneVar: TONE_VAR[tone] };
+}
 
 /** 后端算好的冷重启口径（权威）；后端未返回时前端从每项 pendingRestart 兜底 */
 const listMeta = ref<{ pendingRestartCount?: number; restartRequested?: boolean }>({});
@@ -257,7 +311,7 @@ function goApis(app: AppOverview): void {
         :placeholder="t('搜索应用标识或名称')"
         :aria-label="t('搜索应用')"
       />
-      <div class="filterbar__actions">
+      <div v-if="device !== 'mobile'" class="filterbar__actions">
         <button
           class="btn btn--sm"
           type="button"
@@ -287,26 +341,44 @@ function goApis(app: AppOverview): void {
       <div v-else-if="filtered.length === 0" class="apps__state">
         <LayoutGrid :size="22" class="apps__state-ico" />
         <p class="apps__state-desc">{{ apps.length === 0 ? t('还没有登记任何应用') : t('没有匹配的应用') }}</p>
+        <button v-if="keyword.trim()" class="btn btn--sm" type="button" @click="keyword = ''">
+          {{ t('清空搜索') }}
+        </button>
       </div>
 
-      <!-- 窄屏卡片：卡头状态胶囊第一位，名称是可进详情的链接式按钮 -->
-      <div v-else-if="device === 'mobile'" class="apps__mobile">
-        <div v-for="group in appGroups" :key="group.key" class="apps__mgroup">
-          <div class="apps__mgroup-head">
+      <!-- 图标信息卡：手机 2 列 / 桌面 auto-fill，共用一套卡模板，分组结构不变 -->
+      <div v-else class="apps__cards" :class="{ 'apps__cards--mobile': device === 'mobile' }">
+        <section v-for="group in appGroups" :key="group.key" class="apps__groupsec">
+          <header class="apps__grouphead">
             <span class="apps__group-label">{{ group.label }}</span>
             <span class="apps__group-n mono">{{ group.apps.length }}</span>
             <span class="apps__group-note">{{ group.note }}</span>
-          </div>
-          <div class="mlist">
+          </header>
+          <div class="apps__grid">
             <article
               v-for="app in group.apps"
               :key="app.appId"
-              class="mcard"
-              :class="{ 'is-builtin': app.builtin, 'is-disabled': appStatusOf(app) === 'disabled' }"
+              class="appcard"
+              :class="{ 'is-disabled': appStatusOf(app) === 'disabled' }"
             >
-              <div class="mcard__head">
-                <div class="mcard__headline">
-                  <AppStateTag :state="appStatusOf(app)" :pending="!!app.pendingRestart" :size="14" />
+              <!-- 卡头：图标 / 名称点进详情 → 状态胶囊 → 内置胶囊 -->
+              <div class="appcard__head">
+                <button
+                  class="appcard__hit"
+                  type="button"
+                  :aria-label="t('查看') + ' ' + app.name + ' ' + t('应用详情')"
+                  @click="openDetail(app)"
+                >
+                  <span
+                    class="appicon"
+                    :class="{ 'is-off': appStatusOf(app) === 'disabled' }"
+                    :style="{ '--app-tone': appVisual(app.appId).toneVar }"
+                    aria-hidden="true"
+                  >
+                    <component :is="appVisual(app.appId).icon" :size="20" />
+                  </span>
+                </button>
+                <span class="appcard__id">
                   <button
                     class="apps__name-btn"
                     type="button"
@@ -315,128 +387,42 @@ function goApis(app: AppOverview): void {
                   >
                     {{ app.name }}
                   </button>
-                  <AppStateTag v-if="app.builtin" state="builtin" :size="14" />
-                </div>
-                <span class="mcard__sub mono">{{ app.appId }}</span>
+                  <span class="appcard__appid mono">{{ app.appId }}</span>
+                </span>
+                <span class="appcard__tags">
+                  <AppStateTag :state="appStatusOf(app)" :pending="!!app.pendingRestart" :size="12" />
+                  <AppStateTag v-if="app.builtin" state="builtin" :size="12" />
+                </span>
               </div>
-              <dl class="mcard__kv">
-                <div><dt>{{ t('权限命名空间') }}</dt><dd class="mono">{{ app.permissionAppId }}</dd></div>
-                <div><dt>{{ t('默认角色') }}</dt><dd class="mono">{{ app.builtin ? '—' : app.defaultRole || '—' }}</dd></div>
-                <div>
+
+              <!-- 排障高频信息就地保留：命名空间 / 授权数据 / 接口开关。默认角色与完整接口列表在详情弹窗 -->
+              <dl class="appcard__info">
+                <div class="appcard__row">
+                  <dt>{{ t('权限命名空间') }}</dt>
+                  <dd class="mono">{{ app.permissionAppId }}</dd>
+                </div>
+                <div class="appcard__row">
                   <dt>{{ t('授权数据') }}</dt>
-                  <dd class="mono">{{ statsOf(app).roles }}/{{ statsOf(app).menus }}/{{ statsOf(app).codes }}/{{ statsOf(app).clients }}</dd>
+                  <dd>
+                    <span class="mono"
+                      >{{ statsOf(app).roles }}/{{ statsOf(app).menus }}/{{ statsOf(app).codes }}/{{ statsOf(app).clients }}</span
+                    >
+                    <small class="appcard__legend">
+                      {{ t('角色') }}/{{ t('菜单') }}/{{ t('权限码') }}/{{ t('客户端') }}
+                    </small>
+                  </dd>
+                </div>
+                <div v-if="device !== 'mobile'" class="appcard__row">
+                  <dt>{{ t('默认角色') }}</dt>
+                  <dd class="mono">{{ app.builtin ? '—' : app.defaultRole || '—' }}</dd>
                 </div>
               </dl>
-              <div class="mcard__foot">
-                <span class="mcard__meta mono">{{ app.apis?.total ?? 0 }} {{ t('接口') }}</span>
-                <button class="btn btn--ghost btn--sm" type="button" @click="goApis(app)">
-                  <SlidersHorizontal :size="14" /> {{ t('接口开关') }}
-                </button>
-              </div>
+              <button class="appcard__apis" type="button" @click="goApis(app)">
+                <SlidersHorizontal :size="13" aria-hidden="true" /> {{ apisOf(app).total }} {{ t('接口') }}
+              </button>
             </article>
           </div>
-        </div>
-      </div>
-
-      <!-- 宽屏表格：方案 A —— 不新增列，colgroup / colspan 保持 6 -->
-      <div v-else class="table-wrap">
-        <table class="table">
-          <colgroup>
-            <col style="width: 26%" />
-            <col style="width: 14%" />
-            <col style="width: 14%" />
-            <col style="width: 26%" />
-            <col style="width: 12%" />
-            <col style="width: 8%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>{{ t('应用') }}</th>
-              <th>{{ t('权限命名空间') }}</th>
-              <th>{{ t('登录准入') }}</th>
-              <th :title="t('角色 / 菜单 / 权限码 / 客户端')">{{ t('授权数据') }}</th>
-              <th>{{ t('默认角色') }}</th>
-              <th class="col-actions">{{ t('操作') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-for="group in appGroups" :key="group.key">
-              <tr class="apps__group">
-                <td colspan="6">
-                  <span class="apps__group-label">{{ group.label }}</span>
-                  <span class="apps__group-n mono">{{ group.apps.length }}</span>
-                  <span class="apps__group-note">{{ group.note }}</span>
-                </td>
-              </tr>
-              <tr
-                v-for="app in group.apps"
-                :key="app.appId"
-                :class="{ 'is-builtin': app.builtin, 'is-disabled': appStatusOf(app) === 'disabled' }"
-              >
-                <td>
-                  <!-- 顺序：名称 → 状态 → 内置 → 域名；状态胶囊与内置标签解耦，可同时出现 -->
-                  <span class="apps__name-wrap">
-                    <button
-                      class="apps__name-btn"
-                      type="button"
-                      :aria-label="t('查看') + ' ' + app.name + ' ' + t('应用详情')"
-                      @click="openDetail(app)"
-                    >
-                      {{ app.name }}
-                    </button>
-                    <span class="mono apps__id">{{ app.appId }}</span>
-                  </span>
-                  <span class="apps__state-slot">
-                    <AppStateTag :state="appStatusOf(app)" :pending="!!app.pendingRestart" :size="14" />
-                  </span>
-                  <AppStateTag v-if="app.builtin" state="builtin" :size="14" />
-                  <span v-if="app.hosts.length > 0" class="tag" :title="app.hosts.join('\n')">
-                    {{ app.hosts.length }}{{ t('域名') }}
-                  </span>
-                </td>
-                <td class="mono">{{ app.permissionAppId }}</td>
-                <td>
-                  <span v-if="app.builtin" class="apps__na" :title="t('内置应用不是登录入口，不走会话准入')">—</span>
-                  <span
-                    v-else
-                    :class="['tag', app.access ? 'tag--info' : '']"
-                    :title="app.access ? accessSummary(app, t) : t('任何已注册账号都能登录')"
-                  >
-                    {{ app.access ? t('受限') : t('不限') }}
-                  </span>
-                </td>
-                <td>
-                  <span
-                    class="apps__stats"
-                    :title="`${t('角色')} ${statsOf(app).roles} · ${t('菜单')} ${statsOf(app).menus} · ${t('权限码')} ${statsOf(app).codes} · ${t('客户端')} ${statsOf(app).clients}`"
-                  >
-                    <span class="mono">{{ statsOf(app).roles }}</span
-                    ><i>{{ t('角色') }}</i> <span class="mono">{{ statsOf(app).menus }}</span
-                    ><i>{{ t('菜单') }}</i> <span class="mono">{{ statsOf(app).codes }}</span
-                    ><i>{{ t('权限码') }}</i> <span class="mono">{{ statsOf(app).clients }}</span
-                    ><i>{{ t('客户端') }}</i>
-                  </span>
-                </td>
-                <td class="mono">
-                  <span v-if="app.builtin" class="apps__na" :title="t('内置应用没有默认角色')">—</span>
-                  <template v-else>{{ app.defaultRole || '—' }}</template>
-                </td>
-                <td class="col-actions">
-                  <!-- 操作列只放接口开关；详情/编辑入口在应用名上，不放这里 -->
-                  <button
-                    class="btn btn--ghost btn--sm btn--icon"
-                    type="button"
-                    :title="`${t('打开')} ${app.name} ${t('的接口开关')}（${app.apis?.total ?? 0} ${t('个接口')}）`"
-                    :aria-label="`${t('打开')} ${app.name} ${t('的接口开关')}`"
-                    @click="goApis(app)"
-                  >
-                    <SlidersHorizontal :size="15" />
-                  </button>
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
+        </section>
       </div>
     </section>
 
@@ -460,14 +446,62 @@ function goApis(app: AppOverview): void {
       @restart="onImportRestart"
     />
 
+    <!-- 手机底部固定栏：主按钮「导入应用」常驻拇指区，刷新收进「···」（形态照 dept 样板页） -->
+    <footer v-if="device === 'mobile'" class="apps__actions">
+      <button
+        v-if="canImport"
+        class="btn btn--primary apps__actions__main"
+        type="button"
+        @click="openImport"
+      >
+        <UploadCloud :size="16" aria-hidden="true" /> {{ t('导入应用') }}
+      </button>
+      <button
+        class="btn apps__actions__more"
+        type="button"
+        :aria-expanded="moreOpen"
+        :aria-label="t('更多操作')"
+        @click="moreOpen = true"
+      >
+        <MoreHorizontal :size="18" aria-hidden="true" />
+      </button>
+    </footer>
+
+    <Teleport to="body">
+      <Transition name="apps-sheet">
+        <div v-if="device === 'mobile' && moreOpen" class="apps-sheet-mask" @click="moreOpen = false">
+          <div class="apps-sheet" role="dialog" aria-modal="true" :aria-label="t('更多操作')" @click.stop>
+            <header class="apps-sheet__head">
+              <h3>{{ t('更多操作') }}</h3>
+              <button class="apps-sheet__close" type="button" :aria-label="t('关闭')" @click="moreOpen = false">
+                <X :size="18" aria-hidden="true" />
+              </button>
+            </header>
+            <div class="apps-sheet__body">
+              <button
+                class="btn apps-sheet__item"
+                type="button"
+                :disabled="loading"
+                @click="moreOpen = false; load()"
+              >
+                <RefreshCw :size="15" :class="{ 'is-spinning': loading }" aria-hidden="true" /> {{ t('刷新') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
     <p class="sr-only" aria-live="polite">{{ liveMessage }}</p>
   </div>
 </template>
 
 <style scoped>
-/* 搜索框：本框架的工具条里统一用 `.input`，宽度单独给 */
+/* 搜索框：本框架的工具条里统一用 `.input`，吃掉剩余宽度 */
 .apps__search {
-  width: 240px;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
 }
 
 /* ── 冷重启 banner ──────────────────────────────────────────── */
@@ -504,17 +538,7 @@ function goApis(app: AppOverview): void {
   margin-left: auto;
 }
 
-/* ── 分组行 ─────────────────────────────────────────────────── */
-.apps__group > td {
-  padding: 8px 14px;
-  border-top: 1px solid var(--mauth-border);
-  background: color-mix(in srgb, var(--mauth-surface-2) 55%, var(--mauth-surface));
-}
-
-.apps__group:first-child > td {
-  border-top: 0;
-}
-
+/* ── 分组标题（两种视图共用） ─────────────────────────────────── */
 .apps__group-label {
   color: var(--mauth-text);
   font-size: 12px;
@@ -533,18 +557,7 @@ function goApis(app: AppOverview): void {
   font-size: 11.5px;
 }
 
-.apps__na {
-  color: var(--mauth-text-faint);
-}
-
 /* 应用名：链接式按钮，点击进详情 */
-.apps__name-wrap {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .apps__name-btn {
   padding: 0;
   border: 0;
@@ -552,6 +565,7 @@ function goApis(app: AppOverview): void {
   color: var(--mauth-primary);
   font: inherit;
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
 }
 
@@ -559,41 +573,170 @@ function goApis(app: AppOverview): void {
   text-decoration: underline;
 }
 
-.apps__id {
-  color: var(--mauth-text-faint);
-  font-size: 11.5px;
+/* ── 图标信息卡宫格 ──────────────────────────────────────────── */
+.apps__cards {
+  display: grid;
+  gap: 18px;
+  padding: 12px;
 }
 
-.apps__state-slot {
-  display: inline-flex;
+/* 手机底部固定操作栏，留白避免最后一张卡被盖住 */
+.apps__cards--mobile {
+  padding-bottom: calc(var(--control-h) + 40px + env(safe-area-inset-bottom));
+}
+
+.apps__groupsec {
+  display: grid;
+  gap: 10px;
+}
+
+.apps__grouphead {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  margin-left: 8px;
-  vertical-align: middle;
+  gap: 6px;
 }
 
-/* 禁用态：只把行内文字降一档，胶囊自身有独立颜色声明不受继承影响；不做整体 opacity */
-.is-disabled > td {
-  color: var(--mauth-text-soft);
+.apps__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.is-disabled .apps__name-btn {
-  color: var(--mauth-text-soft);
+/* 桌面：按最小宽度自动铺满，替代原表格 */
+.apps__cards:not(.apps__cards--mobile) .apps__grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
 }
 
-/* 授权数据：一行四项 */
-.apps__stats {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  font-size: 12px;
-  color: inherit;
+.appcard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface);
 }
 
-.apps__stats i {
-  margin-right: 14px;
+.appcard__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.appcard__hit {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/*
+ * 语义色图标盒：底色 = 语义色 12% 混入表面色，图标本身用该语义色。
+ * 禁用态只把图标盒降到 faint，绝不给整卡加 opacity（会连带弱化文字）。
+ */
+.appicon {
+  --app-tone: var(--mauth-primary);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--mauth-radius-md);
+  background: color-mix(in srgb, var(--app-tone) 12%, var(--mauth-surface));
+  color: var(--app-tone);
+}
+
+.appicon.is-off {
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-faint);
+}
+
+.appcard__id {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.appcard__id .apps__name-btn,
+.appcard__appid {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.appcard__appid {
   color: var(--mauth-text-faint);
   font-size: 11px;
-  font-style: normal;
+}
+
+.appcard__tags {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.appcard__info {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.appcard__row {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.appcard__row dt {
+  color: var(--mauth-text-faint);
+  font-size: 10.5px;
+}
+
+.appcard__row dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.appcard__legend {
+  display: block;
+  margin-top: 2px;
+  color: var(--mauth-text-faint);
+  font-size: 10px;
+}
+
+.appcard__apis {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mauth-primary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.appcard__apis:hover {
+  text-decoration: underline;
+}
+
+/* 禁用态：文字降一档，状态胶囊自身颜色不受继承影响；不做整体 opacity */
+.appcard.is-disabled .apps__name-btn,
+.appcard.is-disabled .appcard__appid {
+  color: var(--mauth-text-soft);
 }
 
 /* 四态：加载 / 失败 / 空 */
@@ -632,43 +775,112 @@ function goApis(app: AppOverview): void {
   }
 }
 
-/* ── 窄屏卡片 ───────────────────────────────────────────────── */
-.apps__mobile {
-  display: grid;
-  gap: 14px;
-  padding: 12px;
-}
-
-.apps__mgroup {
-  display: grid;
+/* ── 手机底部固定栏（形态照 dept 样板页） ────────────────────── */
+.apps__actions {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
   gap: 8px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: var(--mauth-surface);
+  border-top: 1px solid var(--mauth-border);
+  box-shadow: var(--e1);
 }
 
-.apps__mgroup-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+.apps__actions__main {
+  flex: 1;
+  min-height: var(--control-h);
 }
 
-/* 卡头第一行：状态胶囊 → 应用名 → 内置标签 */
-.mcard__headline {
+.apps__actions__more {
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0;
+  justify-content: center;
+}
+
+/* ── 手机「···」动作面板 ─────────────────────────────────────── */
+.apps-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-end;
+  background: color-mix(in srgb, var(--mauth-text) 34%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.apps-sheet {
+  width: 100%;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+}
+
+.apps-sheet__head {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 8px;
+}
+
+.apps-sheet__head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--mauth-text);
+}
+
+.apps-sheet__close {
+  display: grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mauth-radius-sm);
+  background: none;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+}
+
+.apps-sheet__body {
+  display: grid;
+  gap: 12px;
+  padding: 8px 16px 16px;
+}
+
+.apps-sheet__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-h);
+}
+
+.apps-sheet-enter-active,
+.apps-sheet-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.apps-sheet-enter-from,
+.apps-sheet-leave-to {
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .is-spinning {
     animation: none;
-  }
-}
-
-@media (max-width: 760px) {
-  .apps__search {
-    width: 100%;
   }
 }
 
