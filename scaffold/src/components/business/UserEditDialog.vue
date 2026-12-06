@@ -1003,7 +1003,7 @@ async function submit(): Promise<void> {
           <span class="uec-ident__avatar" aria-hidden="true">{{ initial }}</span>
           <div class="uec-ident__text">
             <span class="uec-ident__name mono">{{ form.username || '—' }}</span>
-            <span class="uec-ident__meta">{{ t('部门') }}{{ deptName }}{{ t(' · 职级') }}{{ form.rankLevel }}{{ t(' · 角色') }}{{ form.roleIds.length }}{{ t(' · 岗位') }}{{ form.postIds.length }}
+            <span class="uec-ident__meta" :title="`${t('部门')}${deptName}${t(' · 职级')}${form.rankLevel}${t(' · 角色')}${form.roleIds.length}${t(' · 岗位')}${form.postIds.length}`">{{ t('部门') }}{{ deptName }}{{ t(' · 职级') }}{{ form.rankLevel }}{{ t(' · 角色') }}{{ form.roleIds.length }}{{ t(' · 岗位') }}{{ form.postIds.length }}
             </span>
           </div>
         </div>
@@ -1347,6 +1347,8 @@ async function submit(): Promise<void> {
 .user-modal {
   /* 定位锚点：.sr-only 用的是 absolute，没有它就会被当成相对视口定位 */
   position: relative;
+  /* 身份带吸顶高度：子组件 RolePicker 分组头据此错开，变量沿 DOM 继承 */
+  --uec-ident-h: 50px;
 }
 
 /* 标题 + 账号副标题：编辑时要能一眼确认"我正在改谁" */
@@ -1385,12 +1387,14 @@ async function submit(): Promise<void> {
 .uec-ident {
   position: sticky;
   top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 18px;
   border-bottom: 1px solid var(--mauth-border);
   background: var(--mauth-surface);
+  box-shadow: 0 4px 10px -6px color-mix(in srgb, var(--mauth-text) 22%, transparent);
 }
 
 .uec-ident__avatar {
@@ -2005,6 +2009,7 @@ async function submit(): Promise<void> {
 .uec-foot {
   position: sticky;
   bottom: 0;
+  z-index: 1;
   flex-wrap: wrap;
 }
 
