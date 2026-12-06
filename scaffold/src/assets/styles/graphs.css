@@ -388,6 +388,25 @@
   .matrix {
     --mx-label-w: 180px;
     --mx-col-w: 88px;
+    /* 防止矩阵被列宽 min-width 撑破父容器：撑破后 .mx-scroll 宽度=内容宽，
+       不会出现滚动条，右侧应用列就永远滑不进视野 */
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* 手机端表格必须能手动左右滑：显式双向滚动 + 触摸滚动手势 + 可见滚动条提示 */
+  .mx-scroll {
+    overflow-x: auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+    scrollbar-width: thin;
+    scrollbar-color: var(--mauth-border-strong) transparent;
+  }
+
+  /* 内容宽由列宽决定，确保真的溢出容器而不是被压成 100% */
+  .mx-grid {
+    width: max-content;
   }
 
   .mx-type {
