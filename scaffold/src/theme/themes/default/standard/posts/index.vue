@@ -15,7 +15,18 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-15
  */
-import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
+import {
+  Check,
+  Filter,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X
+} from 'lucide-vue-next';
 import ReadOnlyTag from '@/components/ui/ReadOnlyTag.vue';
 import type { PostsViewContext } from '@/theme/views/posts';
 
@@ -44,6 +55,28 @@ const {
   submit,
   remove
 } = props.ctx;
+
+/*
+ * 版式自己的瞬时 UI 状态：筛选抽屉 / 「···」动作面板 / 手机卡片内的小菜单。
+ * 这些不进 ctx —— 它们只描述"此刻面板开没开"，不属于容器算出来的业务数据。
+ */
+const filterOpen = ref(false);
+const moreOpen = ref(false);
+const cardMenuId = ref<number | null>(null);
+
+/** 抽屉里生效的条件数（状态是唯一收进抽屉的条件；关键词仍走搜索框） */
+const activeFilterCount = computed(() => (list.query.status === '' || list.query.status == null ? 0 : 1));
+
+/** 空态判定：关键词或状态任一生效即视为筛选中 */
+const filtering = computed(() => !!(list.query.keyword || (list.query.status !== '' && list.query.status != null)));
+
+/** 空态与抽屉共用的重置入口：关键词和状态一起清，避免"清了却还有条件" */
+function resetFilters() {
+  list.query.keyword = '';
+  list.query.status = '';
+  cardMenuId.value = null;
+  list.search();
+}
 </script>
 
 <template>
@@ -55,51 +88,70 @@ const {
     </div>
 
     <!--
-      视图切换与筛选/操作同一行：拆两行时，第一行只有两个分段按钮，
-      第二行才是搜索与操作，中间还各带一段下边距，占的高度比内容多。
-      分段控件必须始终渲染（阶梯视图也要靠它切回来），所以只对其它控件用 v-if。
+      视图 tab 独立成行、通栏横滑，不再和搜索框挤在一起。
+      必须始终渲染（岗位阶梯视图也要靠它切回列表），所以不挂 v-if。
     -->
-    <div class="toolbar posts-bar">
-      <div class="tabbar" role="tablist" :aria-label="t('视图')">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="altView === 'table'"
-          :class="['tab', { 'is-on': altView === 'table' }]"
-          @click="altView = 'table'"
-        >
-          {{ t('列表') }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="altView === 'ladder'"
-          :class="['tab', { 'is-on': altView === 'ladder' }]"
-          @click="altView = 'ladder'"
-        >
-          {{ t('岗位阶梯') }}
-        </button>
-      </div>
-      <template v-if="altView === 'table'">
+    <div class="tabbar posts-tabs" role="tablist" :aria-label="t('视图')">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="altView === 'table'"
+        :class="['tab', { 'is-on': altView === 'table' }]"
+        @click="altView = 'table'"
+      >
+        {{ t('列表') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="altView === 'ladder'"
+        :class="['tab', { 'is-on': altView === 'ladder' }]"
+        @click="altView = 'ladder'"
+      >
+        {{ t('岗位阶梯') }}
+      </button>
+    </div>
+
+    <!--
+      搜索 + 筛选单独一行：搜索框吃掉剩余宽度，状态收进筛选抽屉。
+      查询并入搜索框右侧图标按钮；刷新 / 新建手机下沉，桌面仍留在这行右侧。
+    -->
+    <div v-if="altView === 'table'" class="toolbar posts-bar">
+      <span class="input-wrap posts-search">
+        <Search :size="14" class="input-wrap__icon" />
         <input
           v-model="list.query.keyword"
           class="input"
-          style="width: 200px"
           :placeholder="t('编码 / 名称')"
           @keyup.enter="list.search"
         />
-        <button class="btn btn--sm" type="button" @click="list.search">{{ t('查询') }}</button>
-        <span class="toolbar__spacer"></span>
-        <!-- 刷新与新建同属动作组、靠右：筛选项在左，动作在右，全站一套 -->
-        <button class="btn btn--sm" type="button" :disabled="list.loading.value" @click="list.load">
-          <RefreshCw :size="15" /> {{ t('刷新') }}
-        </button>
         <button
-          v-if="canCreate"
-          class="btn btn--primary btn--sm"
+          class="posts-search__go"
           type="button"
-          @click="openCreate"
+          :aria-label="t('查询')"
+          @click="list.search"
         >
+          <Search :size="14" />
+        </button>
+      </span>
+      <button
+        class="btn btn--sm posts-filter-btn"
+        :class="{ 'btn--primary': activeFilterCount > 0 }"
+        type="button"
+        :aria-expanded="filterOpen"
+        :aria-label="t('筛选')"
+        @click="filterOpen = true"
+      >
+        <Filter :size="15" aria-hidden="true" />
+        <span>{{ t('筛选') }}</span>
+        <span v-if="activeFilterCount" class="posts-filter-badge">{{ activeFilterCount }}</span>
+      </button>
+      <template v-if="device !== 'mobile'">
+        <span class="toolbar__spacer"></span>
+        <button class="btn btn--sm posts-refresh" type="button" :disabled="list.loading.value" @click="list.load">
+          <RefreshCw :size="15" :class="{ 'is-spinning': list.loading.value }" /> {{ t('刷新') }}
+        </button>
+        <button v-if="canCreate" class="btn btn--primary btn--sm" type="button" @click="openCreate">
           <Plus :size="15" /> {{ t('新建岗位') }}
         </button>
       </template>
@@ -107,7 +159,11 @@ const {
 
     <p v-if="list.errorMessage.value" class="tag tag--off">{{ list.errorMessage.value }}</p>
 
-    <section v-if="altView === 'table'" class="panel">
+    <section
+      v-if="altView === 'table'"
+      class="panel"
+      :class="{ 'posts-list--pad': device === 'mobile' }"
+    >
       <div v-if="device !== 'mobile'" class="table-wrap">
         <table class="table">
           <colgroup>
@@ -162,7 +218,19 @@ const {
               </td>
             </tr>
             <tr v-if="!list.loading.value && list.rows.value.length === 0">
-              <td colspan="7"><div class="empty">暂无岗位</div></td>
+              <td colspan="7">
+                <div class="empty posts-empty">
+                  <span>{{ filtering ? '没有匹配的岗位' : '暂无岗位' }}</span>
+                  <button
+                    v-if="filtering"
+                    class="btn btn--sm posts-empty__reset"
+                    type="button"
+                    @click="resetFilters"
+                  >
+                    {{ t('清空筛选') }}
+                  </button>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -190,6 +258,10 @@ const {
             </span>
           </div>
           <span v-if="row.remark" class="mcard__sub">{{ row.remark }}</span>
+          <!--
+            手机卡片操作收敛：默认只外显「编辑」，删除进卡片内「···」。
+            删除仍是 danger 色，但不再以红按钮抢整卡的注意力；桌面表格操作列保持原样。
+          -->
           <div v-if="canUpdate || canDelete" class="mcard__acts">
             <button
               v-if="canUpdate"
@@ -199,17 +271,44 @@ const {
             >
               <Pencil :size="13" /> 编辑
             </button>
-            <button
-              v-if="canDelete"
-              class="btn btn--danger btn--sm"
-              type="button"
-              @click="remove(row)"
-            >
-              <Trash2 :size="13" /> 删除
-            </button>
+            <div class="posts-card-more">
+              <button
+                class="btn btn--sm btn--icon posts-card-more__btn"
+                type="button"
+                :aria-expanded="cardMenuId === row.id"
+                :aria-label="t('更多操作')"
+                @click="cardMenuId = cardMenuId === row.id ? null : row.id"
+              >
+                <MoreHorizontal :size="15" />
+              </button>
+              <div v-if="cardMenuId === row.id" class="posts-card-menu" role="menu">
+                <button
+                  v-if="canDelete"
+                  class="btn btn--sm btn--danger posts-card-menu__item"
+                  type="button"
+                  role="menuitem"
+                  @click="
+                    cardMenuId = null;
+                    remove(row);
+                  "
+                >
+                  <Trash2 :size="13" /> {{ t('删除') }}
+                </button>
+              </div>
+            </div>
           </div>
         </li>
-        <li v-if="!list.loading.value && list.rows.value.length === 0" class="mlist__hint">暂无岗位</li>
+        <li v-if="!list.loading.value && list.rows.value.length === 0" class="mlist__hint posts-empty">
+          <span>{{ filtering ? '没有匹配的岗位' : '暂无岗位' }}</span>
+          <button
+            v-if="filtering"
+            class="btn btn--sm posts-empty__reset"
+            type="button"
+            @click="resetFilters"
+          >
+            {{ t('清空筛选') }}
+          </button>
+        </li>
       </ul>
 
       <div class="pager">
@@ -287,6 +386,109 @@ const {
       </div>
     </div>
 
+    <!--
+      手机底部固定操作栏：主动作（新建）常驻拇指区，次级动作收进右侧「···」。
+      桌面端不渲染，动作回到工具栏右侧。
+    -->
+    <footer v-if="device === 'mobile' && altView === 'table'" class="posts-actions">
+      <button
+        v-if="canCreate"
+        class="btn btn--primary posts-actions__main"
+        type="button"
+        @click="openCreate"
+      >
+        <Plus :size="16" /> {{ t('新建岗位') }}
+      </button>
+      <button
+        class="btn posts-actions__more"
+        type="button"
+        :aria-expanded="moreOpen"
+        :aria-label="t('更多操作')"
+        @click="moreOpen = true"
+      >
+        <MoreHorizontal :size="18" />
+      </button>
+    </footer>
+
+    <!-- 手机「···」：刷新 / 筛选，底部 action sheet -->
+    <Teleport to="body">
+      <Transition name="posts-sheet">
+        <div v-if="device === 'mobile' && moreOpen" class="posts-sheet-mask" @click="moreOpen = false">
+          <div class="posts-sheet" role="dialog" aria-modal="true" :aria-label="t('更多操作')" @click.stop>
+            <header class="posts-sheet__head">
+              <h3>{{ t('更多操作') }}</h3>
+              <button class="posts-sheet__close" type="button" :aria-label="t('关闭')" @click="moreOpen = false">
+                <X :size="18" aria-hidden="true" />
+              </button>
+            </header>
+            <div class="posts-sheet__body">
+              <button class="btn posts-sheet__item" type="button" :disabled="list.loading.value" @click="moreOpen = false; list.load()">
+                <RefreshCw :size="15" :class="{ 'is-spinning': list.loading.value }" :aria-hidden="true" /> {{ t('刷新') }}
+              </button>
+              <button class="btn posts-sheet__item" type="button" @click="moreOpen = false; filterOpen = true">
+                <Filter :size="15" aria-hidden="true" /> {{ t('筛选') }}
+                <span v-if="activeFilterCount" class="posts-filter-badge">{{ activeFilterCount }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- 筛选抽屉：状态从工具栏搬到这里；手机贴底 sheet，桌面居中 modal -->
+    <Teleport to="body">
+      <Transition name="posts-sheet">
+        <div
+          v-if="filterOpen"
+          class="posts-sheet-mask"
+          :class="{ 'posts-sheet-mask--center': device !== 'mobile' }"
+          @click="filterOpen = false"
+        >
+          <div
+            class="posts-sheet"
+            :class="{ 'posts-sheet--modal': device !== 'mobile' }"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="t('筛选条件')"
+            @click.stop
+          >
+            <header class="posts-sheet__head">
+              <h3>{{ t('筛选条件') }}</h3>
+              <button class="posts-sheet__close" type="button" :aria-label="t('关闭')" @click="filterOpen = false">
+                <X :size="18" aria-hidden="true" />
+              </button>
+            </header>
+            <div class="posts-sheet__meta">
+              <span>{{ t('已选') }} {{ activeFilterCount }} {{ t('项') }}</span>
+              <button
+                v-if="activeFilterCount"
+                class="btn btn--sm posts-sheet__reset"
+                type="button"
+                @click="resetFilters"
+              >
+                {{ t('重置') }}
+              </button>
+            </div>
+            <div class="posts-sheet__body">
+              <label class="posts-sheet__field">
+                <span>{{ t('状态') }}</span>
+                <select v-model="list.query.status" class="select" @change="list.search">
+                  <option value="">{{ t('全部状态') }}</option>
+                  <option :value="1">{{ t('启用') }}</option>
+                  <option :value="0">{{ t('停用') }}</option>
+                </select>
+              </label>
+            </div>
+            <footer class="posts-sheet__foot">
+              <button class="btn btn--primary posts-sheet__done" type="button" @click="filterOpen = false">
+                <Check :size="16" aria-hidden="true" /> {{ t('完成') }}
+              </button>
+            </footer>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
   </div>
 </template>
 
@@ -300,5 +502,311 @@ const {
   border-top: 1px solid var(--mauth-border);
   color: var(--mauth-text-soft);
   font-size: 12px;
+}
+
+/*
+ * 视图 tab 独立成行：通栏横滑胶囊，绝不收成 fit-content。
+ * is-on 用主色淡底 + 主色描边。
+ */
+.posts-tabs {
+  width: 100%;
+  margin-top: 12px;
+  margin-bottom: 8px;
+  overflow-x: auto;
+}
+
+.posts-tabs .tab {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  border: 1px solid transparent;
+}
+
+.posts-tabs .tab.is-on {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-primary);
+  box-shadow: none;
+}
+
+/* 搜索 / 筛选行：搜索框吃掉剩余宽度 */
+.posts-bar {
+  align-items: center;
+  row-gap: 8px;
+}
+
+.posts-search {
+  position: relative;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.posts-search .input {
+  width: 100%;
+  padding-right: calc(var(--control-h) - 2px);
+}
+
+/* 查询并入搜索框右侧：不再单独占工具栏 */
+.posts-search__go {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: calc(var(--control-h) - 8px);
+  height: calc(var(--control-h) - 8px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mauth-radius-sm);
+  background: none;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+}
+
+.posts-search__go:hover {
+  background: var(--mauth-hover);
+  color: var(--mauth-primary);
+}
+
+.posts-filter-btn {
+  flex: none;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.posts-filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.btn--primary .posts-filter-badge {
+  background: var(--mauth-surface);
+  color: var(--mauth-primary);
+}
+
+/* 手机底部固定栏占位，避免最后一行被盖住 */
+.posts-list--pad {
+  padding-bottom: calc(var(--control-h) + 40px + env(safe-area-inset-bottom));
+}
+
+.posts-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px;
+}
+
+.posts-empty__reset {
+  min-height: var(--control-h);
+}
+
+/* ── 手机底部固定栏 ─────────────────────────────── */
+.posts-actions {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: var(--mauth-surface);
+  border-top: 1px solid var(--mauth-border);
+  box-shadow: var(--e1);
+}
+
+.posts-actions__main {
+  flex: 1;
+  min-height: var(--control-h);
+}
+
+.posts-actions__more {
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0;
+  justify-content: center;
+}
+
+/* ── 手机卡片内「···」小菜单 ─────────────────────── */
+.posts-card-more {
+  position: relative;
+  margin-left: auto;
+}
+
+.posts-card-more__btn {
+  width: var(--control-h);
+  height: var(--control-h);
+  justify-content: center;
+}
+
+.posts-card-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  padding: 6px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+}
+
+.posts-card-menu__item {
+  justify-content: flex-start;
+  min-height: var(--control-h);
+}
+
+/* ── 筛选抽屉 / 更多面板（手机贴底 sheet，桌面居中 modal） ────────── */
+.posts-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-end;
+  background: color-mix(in srgb, var(--mauth-text) 34%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.posts-sheet-mask--center {
+  align-items: center;
+  justify-content: center;
+}
+
+.posts-sheet {
+  width: 100%;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+}
+
+.posts-sheet--modal {
+  width: min(420px, calc(100% - 32px));
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg);
+}
+
+.posts-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 8px;
+}
+
+.posts-sheet__head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--mauth-text);
+}
+
+.posts-sheet__close {
+  display: grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mauth-radius-sm);
+  background: none;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+}
+
+.posts-sheet__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 8px;
+  font-size: 12px;
+  color: var(--mauth-text-faint);
+}
+
+.posts-sheet__reset {
+  color: var(--mauth-primary);
+}
+
+.posts-sheet__body {
+  display: grid;
+  gap: 12px;
+  padding: 8px 16px 16px;
+}
+
+.posts-sheet__field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mauth-text-mid);
+}
+
+.posts-sheet__field .select {
+  width: 100%;
+}
+
+.posts-sheet__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-h);
+}
+
+.posts-sheet__foot {
+  display: flex;
+  padding: 0 16px 16px;
+}
+
+.posts-sheet__done {
+  flex: 1;
+  min-height: var(--control-h);
+}
+
+.posts-sheet-enter-active,
+.posts-sheet-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.posts-sheet-enter-from,
+.posts-sheet-leave-to {
+  opacity: 0;
+}
+
+/* 刷新中的旋转：点击之后图标必须动起来 */
+.posts-refresh .is-spinning {
+  animation: posts-spin 0.9s linear infinite;
+}
+
+@keyframes posts-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .posts-refresh .is-spinning {
+    animation: none;
+  }
 }
 </style>

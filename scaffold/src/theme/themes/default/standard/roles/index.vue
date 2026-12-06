@@ -12,7 +12,22 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-15
  */
-import { ChevronRight, KeyRound, LockKeyhole, Pencil, Plus, RefreshCw, SearchX, Trash2 } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
+import {
+  Check,
+  ChevronRight,
+  Filter,
+  KeyRound,
+  LockKeyhole,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  SearchX,
+  Trash2,
+  X
+} from 'lucide-vue-next';
 import ReadOnlyTag from '@/components/ui/ReadOnlyTag.vue';
 import type { RolesViewContext } from '@/theme/views/roles';
 
@@ -91,6 +106,28 @@ const {
   submitForm,
   appLabelOf
 } = props.ctx;
+
+/*
+ * 版式自己的瞬时 UI 状态：筛选抽屉 / 「···」动作面板 / 手机卡片内的小菜单。
+ * 这些不进 ctx —— 它们只描述"此刻面板开没开"，不属于容器算出来的业务数据。
+ */
+const filterOpen = ref(false);
+const moreOpen = ref(false);
+const cardMenuId = ref<number | null>(null);
+
+/** 抽屉里生效的条件数（应用 + 矩阵视图下的类型；关键词仍走搜索框） */
+const activeFilterCount = computed(() => {
+  let n = 0;
+  if (appFilter.value) n++;
+  if (altView.value === 'matrix' && matrixType.value) n++;
+  return n;
+});
+
+/** 空态与抽屉共用的重置入口：复用 ctx 的 clearFilters，关键词变了会重新拉数据 */
+function resetFilters() {
+  clearFilters();
+  cardMenuId.value = null;
+}
 </script>
 
 <template>
@@ -104,122 +141,86 @@ const {
     </div>
 
     <!--
-      筛选条：视图切换 + 关键词 + 应用分档 + 矩阵筛选，压在同一行。
-      应用分档原来是 8 个 chip（占一整行、还会换行），改成下拉后与其它控件同排；
-      窄屏靠 flex-wrap 自动换行，不硬撑成横向滚动条。
+      视图 tab 独立成行、通栏横滑，不再和搜索/筛选挤在一起。
+      必须始终渲染（矩阵 / 溯源视图也要靠它切回列表），所以不挂 v-if。
     -->
-    <div class="filterbar">
-      <div class="tabbar filterbar__views" role="tablist" aria-label="视图">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="altView === 'table'"
-          :class="['tab', { 'is-on': altView === 'table' }]"
-          @click="altView = 'table'"
-        >
-          列表
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="altView === 'matrix'"
-          :class="['tab', { 'is-on': altView === 'matrix' }]"
-          @click="altView = 'matrix'"
-        >
-          权限矩阵
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="altView === 'trace'"
-          :class="['tab', { 'is-on': altView === 'trace' }]"
-          @click="altView = 'trace'"
-        >
-          授权溯源
-        </button>
-      </div>
+    <div class="tabbar roles-tabs" role="tablist" :aria-label="t('视图')">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="altView === 'table'"
+        :class="['tab', { 'is-on': altView === 'table' }]"
+        @click="altView = 'table'"
+      >
+        列表
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="altView === 'matrix'"
+        :class="['tab', { 'is-on': altView === 'matrix' }]"
+        @click="altView = 'matrix'"
+      >
+        权限矩阵
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="altView === 'trace'"
+        :class="['tab', { 'is-on': altView === 'trace' }]"
+        @click="altView = 'trace'"
+      >
+        授权溯源
+      </button>
+    </div>
 
-      <!--
-        筛选控件只在列表/矩阵出现 —— **视图切换本身必须始终可见**。
-        （曾经把整条筛选条 v-show 掉，切到「授权溯源」后连切回来的按钮一起消失。）
-      -->
+    <!--
+      搜索 + 筛选单独一行：搜索框吃掉剩余宽度，应用分档 / 矩阵类型收进筛选抽屉。
+      刷新 / 新建：手机下沉到「···」与底部固定栏，桌面仍留在这行右侧。
+    -->
+    <div class="toolbar roles-bar">
       <template v-if="altView !== 'trace'">
-        <!-- 搜索/刷新对列表和矩阵都生效（矩阵列就是角色） -->
-        <input
-          v-model="keyword"
-          class="input filterbar__kw"
-          placeholder="名称 / 编码"
-          aria-label="角色名称或编码"
-          @keyup.enter="load"
-        />
-
-        <select v-model="appFilter" class="select filterbar__app" aria-label="按应用筛选">
-          <option value="">全部应用（{{ rows.length }}）</option>
-          <option v-for="tab in appTabs" :key="tab.id" :value="tab.id">{{ tab.label }}（{{ tab.count }}）</option>
-        </select>
-
-        <!-- 矩阵专属：菜单行太多时先筛再勾 -->
-        <template v-if="altView === 'matrix'">
+        <span class="input-wrap roles-search">
+          <Search :size="14" class="input-wrap__icon" />
           <input
-            v-model="matrixKeyword"
-            class="input filterbar__kw"
-            placeholder="菜单名 / 权限码"
-            aria-label="菜单名或权限码"
+            v-model="keyword"
+            class="input"
+            placeholder="名称 / 编码"
+            aria-label="角色名称或编码"
+            @keyup.enter="load"
           />
-          <select
-            v-model="matrixType"
-            class="select filterbar__type"
-            aria-label="菜单类型（不选 = 全部）"
-            title="菜单类型（不选 = 全部）"
-          >
-            <option value="">类型</option>
-            <option value="dir">目录</option>
-            <option value="menu">页面</option>
-            <option value="btn">按钮</option>
-          </select>
-        </template>
-
+        </span>
         <button
-          v-if="hasFilter"
-          class="btn btn--ghost btn--sm"
+          class="btn btn--sm roles-filter-btn"
+          :class="{ 'btn--primary': activeFilterCount > 0 }"
           type="button"
-          @click="clearFilters"
+          :aria-expanded="filterOpen"
+          :aria-label="t('筛选')"
+          @click="filterOpen = true"
         >
-          清空
+          <Filter :size="15" aria-hidden="true" />
+          <span>{{ t('筛选') }}</span>
+          <span v-if="activeFilterCount" class="roles-filter-badge">{{ activeFilterCount }}</span>
         </button>
       </template>
-
-      <!--
-        「刷新 + 新建角色」**同一行、同一组、靠右**，且放在筛选条上（不是页头）。
-        曾经刷新单独挂在这里、新建在页头：筛选条一换行，刷新就掉到新建正下方，
-        右边竖着堆两个按钮，看着像被挤坏的残次品。
-        这一组在「授权溯源」档也要留着 —— 新建角色与视图无关，别跟着筛选项一起消失。
-        刷新统一成「图标 + 文字」：全站七处刷新按钮一个形态，纯图标只留行内小操作。
-      -->
-      <div class="filterbar__actions">
-        <button
-          v-if="altView !== 'trace'"
-          class="btn btn--sm"
-          type="button"
-          :disabled="loading"
-          @click="load"
-        >
-          <RefreshCw :size="15" /> 刷新
+      <template v-if="device !== 'mobile'">
+        <span class="toolbar__spacer"></span>
+        <button v-if="altView !== 'trace'" class="btn btn--sm roles-refresh" type="button" :disabled="loading" @click="load">
+          <RefreshCw :size="15" :class="{ 'is-spinning': loading }" /> 刷新
         </button>
-        <button
-          v-if="canCreate"
-          class="btn btn--primary btn--sm"
-          type="button"
-          @click="openCreate"
-        >
+        <button v-if="canCreate" class="btn btn--primary btn--sm" type="button" @click="openCreate">
           <Plus :size="15" /> 新建角色
         </button>
-      </div>
+      </template>
     </div>
 
     <p v-if="errorMessage" class="tag tag--off">{{ errorMessage }}</p>
 
-    <section v-if="altView === 'table'" class="panel">
+    <section
+      v-if="altView === 'table'"
+      class="panel"
+      :class="{ 'roles-list--pad': device === 'mobile' }"
+    >
       <div v-if="device !== 'mobile'" class="table-wrap">
         <table class="table">
           <colgroup>
@@ -335,7 +336,19 @@ const {
               </template>
             </template>
             <tr v-if="!loading && rows.length === 0">
-              <td colspan="7"><div class="empty">暂无角色</div></td>
+              <td colspan="7">
+                <div class="empty roles-empty">
+                  <span>{{ hasFilter ? '没有匹配的角色' : '暂无角色' }}</span>
+                  <button
+                    v-if="hasFilter"
+                    class="btn btn--sm roles-empty__reset"
+                    type="button"
+                    @click="resetFilters"
+                  >
+                    {{ t('清空筛选') }}
+                  </button>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -380,6 +393,10 @@ const {
                   </span>
                 </div>
               </div>
+              <!--
+                手机卡片操作收敛：默认只外显「编辑」，菜单授权 / 删除进卡片内「···」。
+                删除仍是 danger 色，但不再以红按钮抢整卡注意力；桌面表格操作列保持原样。
+              -->
               <div class="mcard__acts">
                 <button
                   v-if="canEdit"
@@ -391,30 +408,61 @@ const {
                 >
                   <Pencil :size="13" /> 编辑
                 </button>
-                <button
-                  v-if="canEdit"
-                  class="btn btn--sm"
-                  type="button"
-                  :disabled="row.manageable === false || row.menuLocked"
-                  :title="row.menuLocked ? '超级管理员的菜单固定为全部，不可修改' : '菜单授权'"
-                  @click="openMenus(row)"
-                >
-                  <KeyRound :size="13" /> 菜单
-                </button>
-                <button
-                  v-if="!row.builtin && canDelete"
-                  class="btn btn--danger btn--sm"
-                  type="button"
-                  :disabled="row.manageable === false"
-                  @click="remove(row)"
-                >
-                  <Trash2 :size="13" /> 删除
-                </button>
+                <div class="roles-card-more">
+                  <button
+                    class="btn btn--sm btn--icon roles-card-more__btn"
+                    type="button"
+                    :aria-expanded="cardMenuId === row.id"
+                    :aria-label="t('更多操作')"
+                    @click="cardMenuId = cardMenuId === row.id ? null : row.id"
+                  >
+                    <MoreHorizontal :size="15" />
+                  </button>
+                  <div v-if="cardMenuId === row.id" class="roles-card-menu" role="menu">
+                    <button
+                      v-if="canEdit"
+                      class="btn btn--sm roles-card-menu__item"
+                      type="button"
+                      role="menuitem"
+                      :disabled="row.manageable === false || row.menuLocked"
+                      :title="row.menuLocked ? '超级管理员的菜单固定为全部，不可修改' : '菜单授权'"
+                      @click="
+                        cardMenuId = null;
+                        openMenus(row);
+                      "
+                    >
+                      <KeyRound :size="13" /> 菜单授权
+                    </button>
+                    <button
+                      v-if="!row.builtin && canDelete"
+                      class="btn btn--sm btn--danger roles-card-menu__item"
+                      type="button"
+                      role="menuitem"
+                      :disabled="row.manageable === false"
+                      @click="
+                        cardMenuId = null;
+                        remove(row);
+                      "
+                    >
+                      <Trash2 :size="13" /> 删除
+                    </button>
+                  </div>
+                </div>
               </div>
             </li>
           </template>
         </template>
-        <li v-if="!loading && rows.length === 0" class="mlist__hint">暂无角色</li>
+        <li v-if="!loading && rows.length === 0" class="mlist__hint roles-empty">
+          <span>{{ hasFilter ? '没有匹配的角色' : '暂无角色' }}</span>
+          <button
+            v-if="hasFilter"
+            class="btn btn--sm roles-empty__reset"
+            type="button"
+            @click="resetFilters"
+          >
+            {{ t('清空筛选') }}
+          </button>
+        </li>
       </ul>
     </section>
 
@@ -716,6 +764,124 @@ const {
       </div>
     </div>
 
+    <!--
+      手机底部固定操作栏：主动作（新建）常驻拇指区，次级动作收进右侧「···」。
+      新建角色与视图无关，三档视图都渲染；桌面端不渲染，动作回到工具栏右侧。
+    -->
+    <footer v-if="device === 'mobile'" class="roles-actions">
+      <button
+        v-if="canCreate"
+        class="btn btn--primary roles-actions__main"
+        type="button"
+        @click="openCreate"
+      >
+        <Plus :size="16" /> 新建角色
+      </button>
+      <button
+        v-if="altView !== 'trace'"
+        class="btn roles-actions__more"
+        type="button"
+        :aria-expanded="moreOpen"
+        :aria-label="t('更多操作')"
+        @click="moreOpen = true"
+      >
+        <MoreHorizontal :size="18" />
+      </button>
+    </footer>
+
+    <!-- 手机「···」：刷新 / 筛选，底部 action sheet -->
+    <Teleport to="body">
+      <Transition name="roles-sheet">
+        <div v-if="device === 'mobile' && moreOpen" class="roles-sheet-mask" @click="moreOpen = false">
+          <div class="roles-sheet" role="dialog" aria-modal="true" :aria-label="t('更多操作')" @click.stop>
+            <header class="roles-sheet__head">
+              <h3>{{ t('更多操作') }}</h3>
+              <button class="roles-sheet__close" type="button" :aria-label="t('关闭')" @click="moreOpen = false">
+                <X :size="18" aria-hidden="true" />
+              </button>
+            </header>
+            <div class="roles-sheet__body">
+              <button class="btn roles-sheet__item" type="button" :disabled="loading" @click="moreOpen = false; load()">
+                <RefreshCw :size="15" :class="{ 'is-spinning': loading }" :aria-hidden="true" /> 刷新
+              </button>
+              <button class="btn roles-sheet__item" type="button" @click="moreOpen = false; filterOpen = true">
+                <Filter :size="15" aria-hidden="true" /> {{ t('筛选') }}
+                <span v-if="activeFilterCount" class="roles-filter-badge">{{ activeFilterCount }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- 筛选抽屉：应用分档 / 矩阵类型搬到这里；手机贴底 sheet，桌面居中 modal -->
+    <Teleport to="body">
+      <Transition name="roles-sheet">
+        <div
+          v-if="filterOpen"
+          class="roles-sheet-mask"
+          :class="{ 'roles-sheet-mask--center': device !== 'mobile' }"
+          @click="filterOpen = false"
+        >
+          <div
+            class="roles-sheet"
+            :class="{ 'roles-sheet--modal': device !== 'mobile' }"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="t('筛选条件')"
+            @click.stop
+          >
+            <header class="roles-sheet__head">
+              <h3>{{ t('筛选条件') }}</h3>
+              <button class="roles-sheet__close" type="button" :aria-label="t('关闭')" @click="filterOpen = false">
+                <X :size="18" aria-hidden="true" />
+              </button>
+            </header>
+            <div class="roles-sheet__meta">
+              <span>{{ t('已选') }} {{ activeFilterCount }} {{ t('项') }}</span>
+              <button
+                v-if="activeFilterCount"
+                class="btn btn--sm roles-sheet__reset"
+                type="button"
+                @click="resetFilters"
+              >
+                {{ t('重置') }}
+              </button>
+            </div>
+            <div class="roles-sheet__body">
+              <label class="roles-sheet__field">
+                <span>所属应用</span>
+                <select v-model="appFilter" class="select" aria-label="按应用筛选">
+                  <option value="">全部应用（{{ rows.length }}）</option>
+                  <option v-for="tab in appTabs" :key="tab.id" :value="tab.id">{{ tab.label }}（{{ tab.count }}）</option>
+                </select>
+              </label>
+              <template v-if="altView === 'matrix'">
+                <label class="roles-sheet__field">
+                  <span>菜单名 / 权限码</span>
+                  <input v-model="matrixKeyword" class="input" placeholder="菜单名 / 权限码" aria-label="菜单名或权限码" />
+                </label>
+                <label class="roles-sheet__field">
+                  <span>菜单类型</span>
+                  <select v-model="matrixType" class="select" aria-label="菜单类型（不选 = 全部）">
+                    <option value="">全部类型</option>
+                    <option value="dir">目录</option>
+                    <option value="menu">页面</option>
+                    <option value="btn">按钮</option>
+                  </select>
+                </label>
+              </template>
+            </div>
+            <footer class="roles-sheet__foot">
+              <button class="btn btn--primary roles-sheet__done" type="button" @click="filterOpen = false">
+                <Check :size="16" aria-hidden="true" /> {{ t('完成') }}
+              </button>
+            </footer>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
   </div>
 </template>
 
@@ -882,25 +1048,289 @@ const {
   color: var(--mauth-text-faint);
 }
 
-/* ── 筛选条（公共骨架在 components.css，这里只留本页宽度）───────── */
+/* ── 视图 tab / 搜索筛选行（公共骨架在 components.css，这里只留本页规则） ── */
 
 /*
- * 输入/下拉都给一个可收缩的基准宽度而不是死宽：窗口窄的时候一起变瘦，
- * 实在放不下才整体换行（flex-wrap），不会把最后一个控件孤零零甩到第二行。
+ * 视图 tab 独立成行：通栏横滑胶囊，绝不收成 fit-content。
+ * is-on 用主色淡底 + 主色描边。
  */
-.filterbar__kw,
-.filterbar__app {
-  flex: 0 1 138px;
-  min-width: 108px;
+.roles-tabs {
+  width: 100%;
+  margin-top: 12px;
+  margin-bottom: 8px;
+  overflow-x: auto;
 }
 
-/* .select 全局是 width:100%，塞进工具栏会被拉成整行 —— 这里钉死上限。
-   文案用「类型」而不是「全部类型」：后者在 90px 里会被原生箭头挤成「全部类」。 */
-.filterbar__type {
-  flex: 0 0 82px;
+.roles-tabs .tab {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  border: 1px solid transparent;
 }
 
-/* 页头不再放按钮：刷新与新建都在筛选条的动作组里（见模板注释） */
+.roles-tabs .tab.is-on {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-primary);
+  box-shadow: none;
+}
+
+/* 搜索 / 筛选行：搜索框吃掉剩余宽度，写死宽度已移除 */
+.roles-bar {
+  align-items: center;
+  row-gap: 8px;
+}
+
+.roles-search {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.roles-search .input {
+  width: 100%;
+}
+
+.roles-filter-btn {
+  flex: none;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.roles-filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.btn--primary .roles-filter-badge {
+  background: var(--mauth-surface);
+  color: var(--mauth-primary);
+}
+
+/* 手机底部固定栏占位，避免最后一行被盖住 */
+.roles-list--pad {
+  padding-bottom: calc(var(--control-h) + 40px + env(safe-area-inset-bottom));
+}
+
+.roles-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px;
+}
+
+.roles-empty__reset {
+  min-height: var(--control-h);
+}
+
+/* ── 手机底部固定栏 ─────────────────────────────── */
+.roles-actions {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: var(--mauth-surface);
+  border-top: 1px solid var(--mauth-border);
+  box-shadow: var(--e1);
+}
+
+.roles-actions__main {
+  flex: 1;
+  min-height: var(--control-h);
+}
+
+.roles-actions__more {
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0;
+  justify-content: center;
+}
+
+/* ── 手机卡片内「···」小菜单 ─────────────────────── */
+.roles-card-more {
+  position: relative;
+  margin-left: auto;
+}
+
+.roles-card-more__btn {
+  width: var(--control-h);
+  height: var(--control-h);
+  justify-content: center;
+}
+
+.roles-card-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  padding: 6px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+}
+
+.roles-card-menu__item {
+  justify-content: flex-start;
+  min-height: var(--control-h);
+}
+
+/* ── 筛选抽屉 / 更多面板（手机贴底 sheet，桌面居中 modal） ────────── */
+.roles-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-end;
+  background: color-mix(in srgb, var(--mauth-text) 34%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.roles-sheet-mask--center {
+  align-items: center;
+  justify-content: center;
+}
+
+.roles-sheet {
+  width: 100%;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+}
+
+.roles-sheet--modal {
+  width: min(420px, calc(100% - 32px));
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-lg);
+}
+
+.roles-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 8px;
+}
+
+.roles-sheet__head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--mauth-text);
+}
+
+.roles-sheet__close {
+  display: grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mauth-radius-sm);
+  background: none;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+}
+
+.roles-sheet__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 8px;
+  font-size: 12px;
+  color: var(--mauth-text-faint);
+}
+
+.roles-sheet__reset {
+  color: var(--mauth-primary);
+}
+
+.roles-sheet__body {
+  display: grid;
+  gap: 12px;
+  padding: 8px 16px 16px;
+}
+
+.roles-sheet__field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mauth-text-mid);
+}
+
+.roles-sheet__field .select,
+.roles-sheet__field .input {
+  width: 100%;
+}
+
+.roles-sheet__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-h);
+}
+
+.roles-sheet__foot {
+  display: flex;
+  padding: 0 16px 16px;
+}
+
+.roles-sheet__done {
+  flex: 1;
+  min-height: var(--control-h);
+}
+
+.roles-sheet-enter-active,
+.roles-sheet-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.roles-sheet-enter-from,
+.roles-sheet-leave-to {
+  opacity: 0;
+}
+
+/* 刷新中的旋转：点击之后图标必须动起来 */
+.roles-refresh .is-spinning {
+  animation: roles-spin 0.9s linear infinite;
+}
+
+@keyframes roles-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roles-refresh .is-spinning {
+    animation: none;
+  }
+}
 
 /* ── 分组标题行 ────────────────────────────────────────────────
    应用分组是这张表的骨架，不是一条彩色分隔带：
