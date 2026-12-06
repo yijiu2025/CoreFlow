@@ -1120,7 +1120,8 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
+  /* 6px = chevron 命中区 ::before inset:-3px 的两侧净空，保证命中区不侵入滚动视口 */
+  gap: 6px;
   min-width: 0;
   /* 与搜索框、已选摘要行拉开距离，避免紧贴造成视觉粘连 */
   margin-block: 8px;
@@ -1128,7 +1129,8 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
 /*
  * 两端渐隐：只在对应方向确实还有内容时亮起（has-prev / has-next 由 canScroll 绑定）。
- * 20px 只覆盖视口最边缘，chips 的数字角标不会被整片削掉；pointer-events:none 保证点击穿透。
+ * 16px 只覆盖视口最边缘；末端上限 90% surface，不做实色以免把角标整片吃掉；
+ * pointer-events:none 保证点击与横滑都能穿透。
  */
 .rp-apps-wrap::before,
 .rp-apps-wrap::after {
@@ -1137,7 +1139,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   top: 0;
   bottom: 0;
   z-index: var(--z-rp-fade);
-  width: 20px;
+  width: 16px;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.16s var(--ease);
@@ -1145,12 +1147,12 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
 .rp-apps-wrap::before {
   left: 0;
-  background: linear-gradient(to right, var(--mauth-surface), transparent);
+  background: linear-gradient(to right, color-mix(in srgb, var(--mauth-surface) 90%, transparent), transparent);
 }
 
 .rp-apps-wrap::after {
   right: 0;
-  background: linear-gradient(to left, var(--mauth-surface), transparent);
+  background: linear-gradient(to left, color-mix(in srgb, var(--mauth-surface) 90%, transparent), transparent);
 }
 
 .rp-apps-wrap.has-prev::before,
@@ -1165,7 +1167,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   gap: 6px;
   min-width: 0;
   overflow-x: auto;
-  padding: 0 8px 2px;
+  padding-bottom: 2px;
   scrollbar-width: none;
   /* 横向过滚不外串到浏览器前进后退手势 */
   overscroll-behavior-x: contain;
@@ -1176,20 +1178,19 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 }
 
 /*
- * chevron 浮在滚动视口之上（absolute，不占 flex 宽度，不挤窄可滑区）。
- * 命中区 28×28 满足 WCAG 2.2 目标尺寸，14px 图标居中；半透明底 + 轻阴影，
- * 被盖住的 chip 仍可辨认（计数角标不会被实心块吃掉）。
- * 渐隐层在 chevron 之下：z-index 走上面的局部令牌。
+ * chevron 保持 wrap 内的 flex 兄弟节点 —— 命中区天然落在滚动视口之外，不抢 chip 点击。
+ * 可见钮 26×26 满足 WCAG 2.2 目标尺寸；::before inset:-3px 把命中区扩到 32×32，
+ * wrap 的 6px gap 正好给两侧各留 3px 净空。半透明底 + 轻阴影让底下的 chip 仍可辨认。
  * 隐藏靠 opacity+visibility+disabled：既看不见也不可聚焦。
  */
 .rp-apps__nav {
-  position: absolute;
-  top: 50%;
+  position: relative;
   z-index: var(--z-rp-nav);
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  flex: none;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: var(--mauth-radius-xs);
@@ -1200,16 +1201,20 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   cursor: pointer;
   opacity: 1;
   visibility: visible;
-  transform: translateY(-50%);
-  transition: opacity 0.16s var(--ease), visibility 0.16s var(--ease);
+  transition:
+    color 0.16s var(--ease),
+    opacity 0.16s var(--ease),
+    visibility 0.16s var(--ease);
 }
 
-.rp-apps__nav--prev {
-  left: 0;
+.rp-apps__nav::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
 }
 
-.rp-apps__nav--next {
-  right: 0;
+.rp-apps__nav:hover {
+  color: var(--mauth-primary);
 }
 
 .rp-apps__nav:disabled {
@@ -1225,7 +1230,8 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   align-items: center;
   gap: 5px;
   height: 26px;
-  padding: 0 10px;
+  /* 右侧 14px：让 10.5px 的计数角标外移，避免停在 16px 渐隐带里被吃掉 */
+  padding: 0 14px 0 10px;
   border: 1px solid color-mix(in srgb, var(--mauth-text) 50%, var(--mauth-surface));
   border-radius: 999px;
   background: var(--mauth-surface);
@@ -1273,7 +1279,8 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
 .rp-app__count {
   font-size: 10.5px;
-  color: var(--mauth-text-faint);
+  /* soft 在浅色三档仅 3.53–3.63:1，未达 4.5:1；实测后取 mid（浅 5.34–7.46，深 6.97–8.13） */
+  color: var(--mauth-text-mid);
 }
 
 /* 有已选时计数转主色：一眼看出"这个应用里我选了几个" */
@@ -1759,6 +1766,12 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 .rp-empty__clear:focus-visible {
   outline: 2px solid var(--mauth-primary);
   outline-offset: -2px;
+}
+
+/* chevron 命中区已由 ::before 外扩 3px，焦点环改外扩 2px 才不与图标重叠（wrap 无 overflow:hidden） */
+.rp-apps__nav:focus-visible {
+  outline: 2px solid var(--mauth-primary);
+  outline-offset: 2px;
 }
 
 /* 容器窄于 480 时单列：280px 的两列在 440 里会挤出省略号 */
