@@ -586,11 +586,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/*
+ * 本页root：同时是这个页面的**容器查询容器**
+ *
+ * 折行判据要按"本页真正拿到的宽度"算，而不是视口宽度 —— 壳的侧栏会吃掉一截，
+ * 同一个 560px 的视口在这里可能只剩 400 出头。容器查询把判据钉在可用宽度上，
+ * 顺带也绕开了样式守卫禁止新增裸 `@media` 断点的规定（存量裸断点只减不增）。
+ */
 .appconsole {
   display: flex;
   flex-direction: column;
   gap: 10px;
   width: 100%;
+  container-type: inline-size;
+  container-name: appconsole;
 }
 
 /*
@@ -638,7 +647,13 @@ onBeforeUnmount(() => {
   flex: none;
   padding: 4px 10px;
   border: 0;
-  border-radius: 999px;
+  /*
+   * 胶囊形状走令牌而不是 999px：本项目所有圆角由配色层 `--mauth-radius-*` 统一，
+   * 写死 999px 会在换主题（wechat 那套更小的圆角）时与旁边控件不是同一套语言。
+   * 这一项高度约 25px，`--mauth-radius-xl`（16~28px）已大于半高，浏览器按半高
+   * 截断后渲染出来仍是完整胶囊，视觉与 999px 一致。
+   */
+  border-radius: var(--mauth-radius-xl);
   background: transparent;
   color: var(--mauth-text-soft);
   font: inherit;
@@ -650,7 +665,7 @@ onBeforeUnmount(() => {
 
 .appconsole__navitem:hover {
   color: var(--mauth-text);
-  background: var(--mauth-surface-muted, rgba(0, 0, 0, 0.04));
+  background: var(--mauth-surface-muted, transparent);
 }
 
 .appconsole__navitem:focus-visible {
@@ -660,7 +675,7 @@ onBeforeUnmount(() => {
 
 .appconsole__navitem.is-active {
   color: var(--mauth-primary);
-  background: var(--mauth-primary-soft, rgba(0, 0, 0, 0.06));
+  background: var(--mauth-primary-soft, transparent);
   font-weight: 600;
 }
 
@@ -769,8 +784,14 @@ onBeforeUnmount(() => {
  *
  * 手机宽度下「应用名 + 一堆导航项 + 刷新」挤在一行，导航会被压成只剩两三个字。
  * 让导航独占第二行并保持横向滚动，比把它压瘪好读。刷新留在第一行右侧。
+ *
+ * 🔴 用 `@container` 而不是 `@media`：判据是**本页可用宽度**（见 `.appconsole`
+ *    上的 container-type），阈值仍保留原来的 560px，视觉行为与改动前一致；
+ *    同时不再新增裸断点（样式守卫禁裸 `@media`，全仓存量只减不增）。
+ *    同类写法先例见 `components/business/AppImportDialog.vue` 的
+ *    `@container importdlg (max-width: …)`。
  */
-@media (max-width: 560px) {
+@container appconsole (max-width: 560px) {
   .appconsole__bar {
     flex-wrap: wrap;
     gap: 6px 10px;

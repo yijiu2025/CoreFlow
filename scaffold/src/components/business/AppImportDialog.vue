@@ -1065,7 +1065,7 @@ async function confirmImport(): Promise<void> {
   gap: 8px;
   min-width: 0;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--mauth-radius-xs);
   border: 1px solid transparent;
   font-size: 12px;
   color: var(--mauth-text-soft);
@@ -1112,7 +1112,7 @@ async function confirmImport(): Promise<void> {
 .ai-key__id {
   margin-left: 6px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--mauth-radius-xs);
   background: color-mix(in srgb, var(--mauth-text) 8%, transparent);
   font-size: 11px;
   color: var(--mauth-text-soft);

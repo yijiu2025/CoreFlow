@@ -1117,7 +1117,8 @@ function runAction(app: AppOverview, action: AppConsoleAction): void {
   max-width: 100%;
   padding: 3px 8px;
   border: 1px solid var(--mauth-border);
-  border-radius: 999px;
+  /* 胶囊走令牌（同 AppConsole 导航项）：高度约 21px，xl 已大于半高，截断后仍是完整胶囊 */
+  border-radius: var(--mauth-radius-xl);
   background: transparent;
   color: var(--mauth-text-soft);
   font: inherit;
@@ -1184,7 +1185,7 @@ function runAction(app: AppOverview, action: AppConsoleAction): void {
 }
 
 .appcard__menuitem:hover {
-  background: var(--mauth-primary-soft, var(--mauth-surface-muted, rgba(0, 0, 0, 0.04)));
+  background: var(--mauth-primary-soft, var(--mauth-surface-muted, transparent));
   color: var(--mauth-text);
 }
 

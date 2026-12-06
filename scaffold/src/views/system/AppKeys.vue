@@ -764,7 +764,7 @@ onMounted(() => {
 .appkeys__notice-id {
   margin-left: 8px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--mauth-radius-xs);
   background: color-mix(in srgb, var(--mauth-text) 8%, transparent);
   font-size: 11px;
   color: var(--mauth-text-soft);
@@ -851,7 +851,8 @@ onMounted(() => {
 
 .appkeys__warn {
   font-size: 12px;
-  color: var(--mauth-warning, #b8860b);
+  /* 与上面 `.appkeys__ok` 同一套写法：警告色由配色层给，不在组件里留色值兜底 */
+  color: var(--mauth-warning);
 }
 
 .appkeys__row-acts {
