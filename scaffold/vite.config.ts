@@ -20,6 +20,16 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const port = Number(env.VITE_PORT) || 5175;
   const apiTarget = env.VITE_API_TARGET || 'http://127.0.0.1:3000';
+  /*
+   * 逗号分隔的额外控制台前缀（`VITE_CONSOLE_PREFIXES=/a-console,/b-admin`）
+   *
+   * 约定前缀 `/<应用>-console` 由下面的正则兜住；这里是给不按约定命名的应用留的
+   * 逃生口。值填**带前导斜杠**的完整挂载前缀，尾斜杠会被去掉（代理键自己补）。
+   */
+  const extraConsolePrefixes = String(env.VITE_CONSOLE_PREFIXES || '')
+    .split(',')
+    .map(item => item.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
 
   return {
     /*
@@ -86,7 +96,31 @@ export default defineConfig(({ mode }) => {
          * 🔴 漏代理不会 404 —— Vite SPA fallback 用 index.html 回 200，浏览器拿 HTML
          *    当图片解码失败 ⇒ 头像裂图，控制台还看不到报错。
          */
-        '/admin/u': { target: apiTarget, changeOrigin: true }
+        '/admin/u': { target: apiTarget, changeOrigin: true },
+        /*
+         * 🔴 应用控制台的挂载前缀必须代理 —— 与上一条同一个坑，但后果更难看。
+         *
+         * 控制台地址形如 `/firewall-console/`（应用自己声明的 `web.console.prefix`），
+         * 既不是 API 也不在 `/admin/` 下，所以漏代理就走 Vite 的 SPA fallback：
+         * 以 **200** 把平台自己的 `index.html` 发回来。iframe 里于是跑起平台 SPA，
+         * 路由匹配不到该前缀就渲染平台 404 版式 —— 而那张页上的「返回工作台」
+         * 会把整个平台塞进控制台 iframe（套娃）。排查时尤其容易误判成
+         * "后端挂载没配对"或"没权限"，因为看到的是一张长得完全正常的平台页面。
+         * 生产环境由 `framework/ingress/http/web-apps.js` 直接发控制台产物，
+         * 只有 dev 需要这条代理。
+         *
+         * 两个键都要：`/firewall-console/`（iframe 用的是带尾斜杠的形式）与
+         * `/firewall-console`（手工敲地址，后端 302 补斜杠后才进代理）。
+         */
+        '^/[A-Za-z0-9_-]+-console/': { target: apiTarget, changeOrigin: true },
+        '^/[A-Za-z0-9_-]+-console$': { target: apiTarget, changeOrigin: true },
+        /* 不按约定命名的前缀（`VITE_CONSOLE_PREFIXES` 显式追加） */
+        ...Object.fromEntries(
+          extraConsolePrefixes.flatMap(prefix => [
+            [`^${prefix}/`, { target: apiTarget, changeOrigin: true }],
+            [`^${prefix}$`, { target: apiTarget, changeOrigin: true }]
+          ])
+        )
       }
     },
     build: {

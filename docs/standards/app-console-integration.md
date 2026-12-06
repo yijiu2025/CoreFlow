@@ -879,11 +879,43 @@ sections: [
 | 无 cookie `GET /firewall-console/` | **403**，页面标题「无法访问」 |
 | 无 cookie `GET /firewall-console/probe.json` | **200**（不拦资源，设计如此） |
 | 对照 `GET /admin/` | **200**（主壳行为未变） |
+| dev server（5175）`GET /firewall-console/` | 补代理前 **200 + 平台 `index.html`**；补后 **403**（说明请求已落到后端） |
+| dev server `GET /firewall-console/probe.json` | **200 `application/json`**（代理穿透到真实产物，见 §9.10.6） |
+| dev server `GET /firewall-console`（无尾斜杠） | **302**（后端补斜杠） |
 
 冒烟覆盖的边界（都是上文的真实故障点）：`access` 未声明/声明、通配命中、显式 deny 压过通配、
 地板码缺失、分组塌陷、超两层截断、分组无权但子项有权降级为标题、重复 id、`javascript:` 外链、
 非法 icon、卡片位降级、`reachable=false` 时不下发 sections/actions、已卸载 → `not-declared`、
 无挂载 → `no-mount`。
+
+---
+
+### 9.10.6 dev 环境必须代理控制台前缀（否则 iframe 里是平台自己的 404）
+
+**症状**：应用管理页点「进入控制台」，外层控制条（应用名 + 二级导航 + 刷新）是对的，**iframe 里却是
+平台自己的 404 版式**（「页面不存在」+「返回工作台」）。点那个「返回工作台」，平台就被嵌进了控制台
+iframe —— 正是 §9.10.1 要消灭的套娃。极易误判成「后端没挂上」或「没给权限」，因为看到的是一张
+长得完全正常的平台页面。
+
+**根因**：控制台地址是**站内绝对路径**（`/firewall-console/`），既不是 `/api/*` 也不在 `/admin/` 下。
+`scaffold/vite.config.ts` 原来只代理 `/api` 与 `/admin/u`，于是 dev server 按 SPA fallback 以 **200**
+把平台自己的 `index.html` 发回来 —— iframe 里跑的其实是平台 SPA，路由匹配不到该前缀就渲染 404。
+**漏代理不会 404**：这一条与 `/admin/u` 头像裂图是同一类坑，只是这次错的是整个文档。
+
+**修复**（`vite.config.ts` 的 `server.proxy`）：
+
+- `^/[A-Za-z0-9_-]+-console/` 与 `^/[A-Za-z0-9_-]+-console$` 两条正则键覆盖约定前缀
+  （`/<应用>-console`），**新增应用不必改配置**；
+- 不按约定命名的用 `VITE_CONSOLE_PREFIXES=/a-console,/b-admin` 追加；
+- 两个键都要：带尾斜杠的是 iframe 实际用的形式，不带的是手敲地址（后端 302 补斜杠后才进代理）。
+
+**为什么只影响 dev**：生产由 `web-apps.js` 的 `/:prefix/*` 直接发产物（HTML 过闸门、静态资源不拦），
+根本不经过 Vite。
+
+**第二层防线**（`AppConsole.vue`）：`load` 之后核对 `contentWindow.location.pathname` 是否落在
+`console.url` 的前缀下，不在就把 iframe 整个撤掉并给出诊断文案。
+分工是：服务端 `missingHtml` 管「挂载点存在但没产物」，这里管「产物在，但当前服务没把它发出来」。
+🔴 顺序上必须**先核对再撤遮罩**，否则会留一帧「平台 404 完整可见且可点」的窗口。
 
 ---
 

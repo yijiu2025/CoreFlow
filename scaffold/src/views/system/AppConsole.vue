@@ -282,8 +282,67 @@ function onMessage(event: MessageEvent): void {
 
 /** iframe 首次加载完成：撤掉遮罩提示 */
 function onFrameLoad(): void {
+  /*
+   * 🔴 先核对文档，再撤遮罩。顺序反了就有一帧「平台 404 完整可见且可点」的窗口，
+   *    而那张页上的「返回工作台」正好会把整个平台嵌套进控制台 iframe。
+   */
+  const stray = frameDocumentMismatch();
+  if (stray) {
+    phase.value = 'failed';
+    errorText.value =
+      t('控制台没有加载成功：当前服务把这个前缀交给了平台前端，iframe 里实际是') +
+      ` ${stray}。` +
+      t('开发环境请在 vite 配置里代理该前缀；生产环境请检查应用的 web.console 挂载。');
+    return;
+  }
   frameReady.value = true;
   refreshing.value = false;
+}
+
+/**
+ * 控制台应处的路径前缀（用于核对 iframe 里到底是哪一个文档）
+ *
+ * 用 `baseUrl` 算而不是拿字符串直接比，是为了兼容不同部署形态（同源绝对路径 /
+ * 带 origin 的绝对 URL）；`baseUrl` 恒带尾斜杠，`pathname` 也就带尾斜杠。
+ */
+const expectedPath = computed(() => {
+  if (!baseUrl.value) return '';
+  try {
+    return new URL(baseUrl.value, window.location.origin).pathname;
+  } catch {
+    return '';
+  }
+});
+
+/**
+ * 核对 iframe 里装的是不是控制台本身
+ *
+ * 🔴 为什么需要这一步：控制台地址是**站内绝对路径**（`/firewall-console/`），既不是
+ *    API 也不在 `/admin/` 下。dev server 若没为它配代理，就按 SPA fallback 以 200
+ *    发回**平台自己的 index.html** —— iframe 里跑起平台 SPA，路由匹配不到该前缀就
+ *    渲染平台 404 版式。那张页上带「返回工作台」按钮，点一下就是把整个平台塞进
+ *    控制台 iframe；而本页存在的全部意义就是避免这种套娃。
+ *    所以宁可直接把 iframe 撤掉、自己把原因说清楚，也不留一张"看起来正常"的平台页。
+ *    服务端那一层（`web-apps.js` 的 `missingHtml`）管的是"挂载点存在但没产物"，
+ *    这里管的是"产物在，但当前服务根本没把它发出来"—— 两件事，两层各自兜住。
+ *
+ * @returns 装错时返回 iframe 的实际路径（拼进诊断文案）；正常 / 无从判定返回空串
+ */
+function frameDocumentMismatch(): string {
+  const frame = frameRef.value;
+  const expected = expectedPath.value;
+  if (!frame || !expected) return '';
+  let actual = '';
+  try {
+    actual = frame.contentWindow?.location.pathname || '';
+  } catch {
+    /* 跨源（`mode: 'embed'` 本就是同源；真跨源时无从判定）—— 交给浏览器自己报 */
+    return '';
+  }
+  if (!actual) return '';
+  /* 深链（`/firewall-console/policy/rules`）是正常情况，前缀命中即可 */
+  if (actual === expected.replace(/\/+$/, '') || actual.startsWith(expected)) return '';
+  return actual;
 }
 
 /**
