@@ -14,6 +14,11 @@
  * === 产出 ===
  *   webapps/oauth21/    登录页（启动钩子挂到 /auth/）
  *   webapps/admin/      管理前端（启动钩子挂到 /admin/）
+ *   webapps/<id>/console/  手写验证载体（可选，源自 scripts/fixtures/<id>/）
+ *
+ * 🔴 webapps/ 每次构建都会整个清空重建。没有前端工程的「手写产物」
+ *    （例如 scripts/fixtures/firewall/）必须由本脚本回填，
+ *    放到 fixtures 之外或手动拷进 webapps/ 都会在下一次构建时被删掉。
  *
  * 🔴 两个前端的 Vite base 都是 `./`（相对路径），同一份产物可挂任意前缀。
  *    深链刷新由后端注入 <base href="/{prefix}/"> 兜住（framework/ingress/http/web-apps.js）。
@@ -26,6 +31,8 @@ import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { syncFixtures } from './sync-fixtures.mjs';
 
 /**
  * 🔴 构建产物目录的清理必须放行：
@@ -71,6 +78,16 @@ for (const web of WEB) {
   console.log(`✓ ${web.id} → webapps/${web.id}/`);
 }
 
-console.log(`\n完成。两份产物在 ${OUT}`);
+/**
+ * 🔴 手写产物回填 —— 必须在 rmSync(OUT) 之后执行。
+ * `scripts/fixtures/<appId>/` 下是**版本化**的验证载体（仓库里没有对应的前端工程，
+ * 无法由 npm run build 产出），上面的 rmSync 会把 webapps/ 整个清空。
+ * 不回填的话，任何一次前端构建都会静默删掉 firewall 控制台，表现为
+ * `reason='missing-entry'` —— 看起来像部署漏了，实际是被构建删了。
+ * 逻辑与 `npm run sync:fixtures` 共用一份（scripts/sync-fixtures.mjs）。
+ */
+syncFixtures(OUT, msg => console.log(msg));
+
+console.log(`\n完成。产物在 ${OUT}`);
 console.log('部署：后端启动时自动按各应用 web 配置挂载到对应路径前缀（见 framework/ingress/http/web-apps.js）；');
 console.log('      web.enabled=false 的前端不挂载，可自行用 nginx/CDN 单独部署。');

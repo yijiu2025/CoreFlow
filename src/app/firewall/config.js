@@ -36,7 +36,33 @@ const firewallConfig = {
    * 防火墙权限沿用 admin 域的 `admin:firewall:*`（见 permission/index.js），
    * 不能因为装了这个 app 就给每个授权者开能关闭防护的高危权限。
    */
-  default_role: null
+  default_role: null,
+
+  /**
+   * 前端产物挂载：**只挂控制台，没有用户端前端**。
+   *
+   * 防火墙没有面向终端用户的页面（防护核心在 framework 无条件启动），所以这里
+   * 只声明 `web.console`：平台「应用管理 → 防火墙 → 进入控制台」会用同源 iframe
+   * 嵌入 `webapps/firewall/console/`。
+   *
+   * 🔴 不写 `web.enabled` / `web.prefix`：`listWebMounts` 的两个开关是独立的
+   *    （主挂载点看 `web.enabled`，控制台看 `web.console.enabled`）。为了挂个控制台
+   *    去编一个空的 `/firewall` 主挂载点，只会凭空造一个 404 的入口。
+   *
+   * 🔴 `console.prefix` 必须与任何主挂载点不同，且初始化时归一（`normalizePrefix`）。
+   * 🔴 控制台默认 `requireAuth=true`：没有 `sid_firewall` 的请求拿到 403，
+   *    页面壳不对未登录者开放。
+   */
+  web: {
+    console: {
+      enabled: true,
+      mode: 'embed',
+      prefix: '/firewall-console',
+      dir: 'firewall/console',
+      label: '防火墙控制台',
+      sections: [{ id: 'overview', label: '防护概览', path: '/overview' }]
+    }
+  }
 };
 
 export default firewallConfig;

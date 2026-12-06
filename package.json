@@ -9,12 +9,13 @@
     "!packages/theme-core"
   ],
   "scripts": {
-    "dev": "chcp 65001 >nul 2>&1 && nodemon --env-file=.env index.js",
+    "dev": "chcp 65001 >nul 2>&1 && node scripts/sync-fixtures.mjs && nodemon --env-file=.env index.js",
     "dev:all": "node scripts/dev-all.mjs up",
     "dev:all:down": "node scripts/dev-all.mjs down",
     "dev:all:status": "node scripts/dev-all.mjs status",
     "start": "node --env-file=.env.production index.js",
     "build:web": "node scripts/build-web.mjs",
+    "sync:fixtures": "node scripts/sync-fixtures.mjs",
     "migrate": "node --env-file=.env src/framework/persistence/db/migrate.js",
     "canvas:scan": "node scripts/canvas/scan.mjs",
     "setup:admin": "node --env-file=.env scripts/setup-superadmin.js",

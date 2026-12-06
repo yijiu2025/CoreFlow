@@ -115,27 +115,41 @@ function listWebMounts() {
   const mounts = [];
   for (const config of listAppConfigs()) {
     const web = config?.web;
-    if (!web || web.enabled !== true) continue;
+    /*
+     * 主挂载点与控制台是**两个独立开关**。
+     *
+     * 早先这里是 `if (!web || web.enabled !== true) continue;` —— 一个应用只要没开
+     * 用户端前端，控制台就一起挂不上。但「平台型应用」本来就可能只有后台没有前端
+     * （firewall / notice / guard 都没有面向终端用户的页面），要求它们为了挂个控制台
+     * 再声明一个空的 `web.prefix` 等于凭空造一个 404 的挂载点。
+     *
+     * 现在的判据：`web.enabled === true` 才挂主挂载点；`web.console.enabled === true`
+     * 就挂控制台，两者互不依赖。
+     */
+    if (!web) continue;
     const appId = String(config.app_id || '');
-    const prefix = normalizePrefix(web.prefix);
-    if (!appId || !prefix) continue;
+    if (!appId) continue;
+
     /* index.html 所在子目录：默认 = appId，可显式覆盖 */
     const dir = String(web.dir || appId);
-    mounts.push({
-      appId,
-      prefix,
-      dir,
-      spa: web.spa !== false,
-      injectBase: web.injectBase !== false,
-      /*
-       * 主挂载点默认**不拦**（requireAuth=false）：
-       *   - `/auth`（oauth21 登录页）拦了 = 登录流程死锁；
-       *   - `/admin` 主壳的既有未登录处理是"壳先起来 → SPA 调 API 拿 401 → 跳登录"，
-       *     这里提前 403 会把这条链路打断。
-       * 确实需要"必须先有会话"的应用可显式写 `web.requireAuth = true`。
-       */
-      requireAuth: web.requireAuth === true
-    });
+    const prefix = web.enabled === true ? normalizePrefix(web.prefix) : '';
+    if (prefix) {
+      mounts.push({
+        appId,
+        prefix,
+        dir,
+        spa: web.spa !== false,
+        injectBase: web.injectBase !== false,
+        /*
+         * 主挂载点默认**不拦**（requireAuth=false）：
+         *   - `/auth`（oauth21 登录页）拦了 = 登录流程死锁；
+         *   - `/admin` 主壳的既有未登录处理是"壳先起来 → SPA 调 API 拿 401 → 跳登录"，
+         *     这里提前 403 会把这条链路打断。
+         * 确实需要"必须先有会话"的应用可显式写 `web.requireAuth = true`。
+         */
+        requireAuth: web.requireAuth === true
+      });
+    }
 
     /* 控制台：同一份产物的第二个挂载点（为什么必须独立 prefix 见文件头注释） */
     const consoleCfg = web.console;

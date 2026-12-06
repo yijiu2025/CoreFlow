@@ -564,10 +564,13 @@ B 应用的请求命中裸 sid → 被判 `SESSION_APP_MISMATCH`（fail-closed�
 
 ---
 
-## 9.9 第二轮补丁：三处断链
+## 9.9 第二轮补丁：三处断链 + 一处解耦 + 一个载体
 
-第一轮落地之后复查，发现三处「代码写对了但链路不通 / 语义不对」的问题。
+第一轮落地之后复查，发现三处「代码写对了但链路不通 / 语义不对」的问题（9.9.1 ~ 9.9.3）。
 它们都不是新功能，是**已经写下的东西没对齐**。
+
+9.9.4 是让整条链在「平台型应用」上真的能挂起来的前提；9.9.5 是把这条链**真正跑过一遍**
+的参考实现与验证载体。
 
 ### 9.9.1 `reachable` 与挂载表脱节（前端亮着、点进去 404）
 
@@ -630,6 +633,68 @@ B 应用的请求命中裸 sid → 被判 `SESSION_APP_MISMATCH`（fail-closed�
    `getSession({ cookies, reply, appId: mount.appId })` 显式按挂载点取。
 3. **拦截页是极简 HTML，不是 JSON，也不带"去登录"链接**。JSON 在浏览器导航下是一坨花括号；
    链接会把 iframe 导去登录页，外层容器就失去控制——跳转由 `AppConsole.vue` 负责。
+
+---
+
+### 9.9.4 主挂载点与控制台解耦（平台型应用挂不上控制台）
+
+原 `listWebMounts` 首行是 `if (!web || web.enabled !== true) continue;` —— 一个应用只要没开
+用户端前端，控制台就一起挂不上。但 **firewall / notice / guard 这类平台型应用本来就只有后台、
+没有面向终端用户的页面**，要求它们为了挂控制台再声明一个空的 `web.prefix`，等于凭空造一个
+404 的挂载点。
+
+**修法**：两个独立开关，互不依赖 ——
+
+| 挂载点 | 判据 |
+|---|---|
+| 主挂载点 | `web.enabled === true`（且 `web.prefix` 归一后非空） |
+| 控制台挂载点 | `web.console.enabled === true`（且 `console.prefix` 归一后非空、且 ≠ 主前缀） |
+
+firewall 的 `config.js` 就是最小样本：**只有 `web.console`，没有 `web.enabled` / `web.prefix`**。
+
+### 9.9.5 参考实现与验证载体：firewall 最小控制台
+
+`reason` 的四个值、闸门的两个默认值、换签链路，光看文档无法判断是否真的通。
+因此把 firewall 做成**最小可跑的参考实现**（`src/app/firewall/config.js` 的 `web.console` +
+`src/api/firewall/system.json` 的 `app_id: 'firewall'`）。
+
+🔴 **载体是手写 HTML，不是构建产物**，只能版本化到 `scripts/fixtures/firewall/`
+（`index.html` + `probe.json`），由 `npm run sync:fixtures`（`scripts/sync-fixtures.mjs`）
+回填到 `webapps/firewall/console/`：
+
+- `webapps/` 是 gitignore 的产物目录，且 `scripts/build-web.mjs` 开头是
+  `rmSync(webapps/, {recursive:true})` —— **放在这里的手写文件每次构建都会被删掉**；
+- 不回填的症状不是报错，而是入口 `reason='missing-entry'`，看起来像部署漏了；
+- 约定：**fixtures 目录名 = appId**，落位到 `webapps/<appId>/console/`，与
+  `web.console.dir` 对齐。新增载体只需建目录，无需改脚本。
+- `npm run dev` 会先跑一次回填，`npm run build:web` 在 `rmSync` 之后调用同一函数。
+
+载体本身是**自证式**的：它只会在 `mount.requireAuth === true` 分支被发出，而闸门用
+`getSession({ appId:'firewall' })` 判会话 ⇒ **能渲染出来，就说明 `sid_firewall` 已写入且被读到**。
+页面同时显示「是否在 iframe 内 / `document.referrer` / `document.baseURI` / 相对资源解析结果 /
+高度上报」六项事实。
+
+⚠️ 载体源码里**不允许出现字面量 base 标签（包括注释里）**：一旦有，"注入是否生效"这个检查就
+变成自证（注入失败也照样有 base）。判据是 `grep -c '<base href'` 响应 = 1。
+
+实测结论（`node --env-file=.env index.js` + 真实超管会话）：
+
+| 请求 | 结果 |
+|---|---|
+| 无 cookie `GET /firewall-console/` | **403** 极简拦截页 |
+| 无 cookie 深链 `/firewall-console/overview` | **403**（SPA 回退分支同样有闸门） |
+| 无 cookie `/firewall-console/probe.json` | **200**（不拦资源，设计如此） |
+| 对照无 cookie `/admin/` | **200**（主壳默认不拦，行为未变） |
+| `POST /api/admin/v1/apps/firewall/console/session` | **200** + `Set-Cookie: sid_firewall=…` |
+| 只带 `sid_firewall` GET 控制台 | **200**，`<title>防火墙控制台</title>`，base 恰 1 个 |
+| `./probe.json` 相对路径 | **200**（证明 base 注入真的生效，不是碰巧） |
+| **只带** `sid_admin` GET 控制台 | **403**（换签单向，不共享会话） |
+| **只带** `sid_firewall` GET `/api/admin/v1/apps` | **401**（没造出万能凭据） |
+| `resolveAppByPath('/firewall-console/')` | **`null`**（实证闸门必须显式传 appId） |
+
+⚠️ 控制台目录缺失时返回 **404**（`callNotFound`），不是 403 —— 磁盘上没有 index.html 就
+没有可服务的东西。副作用是可从状态码区分「没部署」与「没登录」，可接受；
+前端要靠 `reason` 区分，不要靠状态码猜。
 
 ---
 

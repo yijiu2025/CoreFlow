@@ -1,0 +1,4 @@
+{
+  "ok": true,
+  "note": "本文件用于验证 <base href=\"/firewall-console/\"> 注入生效：页面用 ./probe.json 相对路径请求，能取到就说明相对路径解析落在控制台目录下，而不是当前深链路径下。"
+}

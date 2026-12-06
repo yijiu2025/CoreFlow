@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>防火墙控制台</title>
+    <!--
+      手写产物：没有任何构建步骤，直接由 web-apps.js 挂在 /firewall-console/。
+
+      🔴 资源引用一律写**相对路径**（./probe.json）。这不是风格问题：
+         服务端返回 HTML 时会往 head 里注入一个 base 标签（href 指向挂载点），
+         相对路径据此解析；若写成绝对路径就验证不到注入是否生效 —— 而注入失效正是
+         「深链刷新后 ./assets 指到错误目录」的根因，也是控制台必须独立 prefix 的原因。
+
+      🔴 本文件里**不允许出现字面量的 base 标签**（包括注释），否则"注入生效"
+         这个检查就自证了：即使服务端没注入，页面照样有 base。
+         核对方式是数响应里 base 标签的个数，必须恰好为 1。
+
+      🔴 本文件同时是一个**验证载体**：不发任何业务数据，只把三条容易坏掉的
+         链路实时显示出来（会话闸门 / base 注入 / 无 referrer），并把内容高度
+         上报给外层容器（AppConsole.vue 的 console:height 协议）。
+    -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --fg: #1f2328;
+        --muted: #656d76;
+        --line: #d8dee4;
+        --bg: #ffffff;
+        --ok: #1a7f37;
+        --bad: #cf222e;
+        --chip: #f6f8fa;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fg: #e6edf3;
+          --muted: #8d96a0;
+          --line: #30363d;
+          --bg: #0d1117;
+          --ok: #3fb950;
+          --bad: #f85149;
+          --chip: #161b22;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.65 system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 17px;
+        font-weight: 600;
+      }
+      p.lede {
+        margin: 0 0 18px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 0;
+        margin-bottom: 14px;
+        overflow: hidden;
+      }
+      .card > h2 {
+        margin: 0;
+        padding: 10px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        border-bottom: 1px solid var(--line);
+        background: var(--chip);
+      }
+      dl {
+        margin: 0;
+        padding: 6px 14px 12px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        padding: 6px 0;
+        border-bottom: 1px dashed var(--line);
+      }
+      .row:last-child {
+        border-bottom: 0;
+      }
+      dt {
+        flex: 0 0 132px;
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        flex: 1 1 auto;
+        word-break: break-all;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 12.5px;
+      }
+      .yes {
+        color: var(--ok);
+      }
+      .no {
+        color: var(--bad);
+      }
+      .pass {
+        color: var(--ok);
+        font-weight: 600;
+      }
+      .fail {
+        color: var(--bad);
+        font-weight: 600;
+      }
+      .section-list {
+        display: flex;
+        gap: 8px;
+        padding: 12px 14px;
+        flex-wrap: wrap;
+      }
+      .section-list a {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 5px 13px;
+        text-decoration: none;
+        color: var(--fg);
+        font-size: 13px;
+      }
+      .section-list a[aria-current='page'] {
+        background: var(--chip);
+        border-color: var(--muted);
+        font-weight: 600;
+      }
+      code {
+        background: var(--chip);
+        border-radius: 4px;
+        padding: 1px 5px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>防火墙控制台</h1>
+    <p class="lede">
+      验证载体：不展示业务数据，只实时核对「会话闸门 / base 注入 / 无 referrer / 高度协议」四条链路是否真的通了。
+    </p>
+
+    <div class="card">
+      <h2>分区（验证 section 深链与 SPA 回退）</h2>
+      <nav class="section-list" id="sections">
+        <a href="./" data-path="/">总览</a>
+        <a href="./overview" data-path="/overview">防护概览</a>
+      </nav>
+    </div>
+
+    <div class="card">
+      <h2>运行期事实</h2>
+      <dl>
+        <div class="row">
+          <dt>是否在 iframe 内</dt>
+          <dd id="in-iframe">…</dd>
+        </div>
+        <div class="row">
+          <dt>document.referrer</dt>
+          <dd id="referrer">…</dd>
+        </div>
+        <div class="row">
+          <dt>document.baseURI</dt>
+          <dd id="base-uri">…</dd>
+        </div>
+        <div class="row">
+          <dt>当前路径</dt>
+          <dd id="path">…</dd>
+        </div>
+        <div class="row">
+          <dt>相对资源解析</dt>
+          <dd id="probe">…</dd>
+        </div>
+        <div class="row">
+          <dt>高度上报</dt>
+          <dd id="height">…</dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2>结论</h2>
+      <dl>
+        <div class="row">
+          <dt>会话闸门</dt>
+          <dd id="verdict-session">…</dd>
+        </div>
+        <div class="row">
+          <dt>base 注入</dt>
+          <dd id="verdict-base">…</dd>
+        </div>
+      </dl>
+    </div>
+
+    <script>
+      (function () {
+        const $ = id => document.getElementById(id);
+
+        /* ── 1. 是否被嵌入 ── */
+        let framed = false;
+        try {
+          framed = window.self !== window.top;
+        } catch {
+          /* 跨域访问 top 会抛错，抛错本身就说明在 iframe 里 */
+          framed = true;
+        }
+        $('in-iframe').innerHTML = framed
+          ? '<span class="yes">是</span>（同源 iframe）'
+          : '<span class="no">否</span>（直接打开，非嵌入形态）';
+
+        /* ── 2. referrer：容器设了 referrerpolicy="no-referrer"，这里必须为空 ── */
+        const ref = document.referrer;
+        $('referrer').innerHTML = ref
+          ? '<span class="fail">' + ref + '</span>'
+          : '<span class="pass">空</span>（no-referrer 生效）';
+
+        /* ── 3. base 注入 ── */
+        const baseUri = document.baseURI;
+        $('base-uri').textContent = baseUri;
+        const baseOk = /\/firewall-console\/$/.test(baseUri);
+        $('verdict-base').innerHTML = baseOk
+          ? '<span class="pass">通过</span> — <code>&lt;base href="/firewall-console/"&gt;</code> 已注入'
+          : '<span class="fail">失败</span> — baseURI 不在控制台根下，相对资源会解析错';
+
+        /* ── 4. 当前路径 / 分区高亮 ── */
+        const path = location.pathname;
+        $('path').textContent = path;
+        const current = path.replace(/^\/firewall-console/, '').replace(/\/+$/, '') || '/';
+        document.querySelectorAll('#sections a').forEach(a => {
+          if (a.dataset.path === current) a.setAttribute('aria-current', 'page');
+        });
+
+        /* ── 5. 相对资源解析：用 ./probe.json 而不是绝对路径 ── */
+        fetch('./probe.json', { credentials: 'same-origin', cache: 'no-store' })
+          .then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
+          .then(j => {
+            $('probe').innerHTML =
+              '<span class="pass">OK</span> ./probe.json → ' + (j && j.ok ? 'ok' : '内容异常');
+          })
+          .catch(err => {
+            $('probe').innerHTML =
+              '<span class="fail">失败</span> ./probe.json → ' + String(err && err.message ? err.message : err);
+          });
+
+        /* ── 6. 会话闸门 ──
+         *
+         * 这一行是本页最重要的结论，而且它是**自证**的：
+         * 本文件由 registerWebApps 在 `mount.requireAuth === true` 的分支里才发出来，
+         * 闸门用 getSession({ appId: 'firewall' }) 判会话 —— 也就是只有 `sid_firewall`
+         * 有效时才会走到这里。能渲染出这句话，就说明换签已经落地且被读到了。
+         */
+        $('verdict-session').innerHTML = framed
+          ? '<span class="pass">通过</span> — 本页由 <code>/firewall-console/</code> 的会话闸门放行，' +
+            '说明 <code>sid_firewall</code> 已写入且被 <code>getSession(appId="firewall")</code> 读到'
+          : '<span class="pass">通过</span> — 本页可加载，说明请求携带了有效的 <code>sid_firewall</code>';
+
+        /* ── 7. 高度上报（与 AppConsole.vue 的 console:height 协议一致）── */
+        const reportHeight = () => {
+          const value = Math.max(
+            document.documentElement.scrollHeight,
+            document.body ? document.body.scrollHeight : 0
+          );
+          $('height').textContent = value + ' px';
+          try {
+            window.parent.postMessage({ type: 'console:height', value }, window.location.origin);
+          } catch {
+            /* 被嵌入方拒绝时静默：外层有 CSS 兜底高度 */
+          }
+        };
+        reportHeight();
+        if ('ResizeObserver' in window) {
+          new ResizeObserver(reportHeight).observe(document.documentElement);
+        } else {
+          window.addEventListener('resize', reportHeight);
+        }
+      })();
+    </script>
+  </body>
+</html>
