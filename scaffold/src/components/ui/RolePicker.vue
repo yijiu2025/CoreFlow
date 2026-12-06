@@ -1116,12 +1116,16 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   /* 局部 z 阶梯：项目暂无全站 --z-* 令牌，故在组件作用域内定义 */
   --z-rp-fade: 1;
   --z-rp-nav: 2;
+  /* 单一来源：nav 占位 26px + gap 6px = 滚动视口相对 wrap 的内缩量，渐隐必须落在这里 */
+  --rp-nav-size: 26px;
+  --rp-gap: 6px;
+  --rp-nav-slot: calc(var(--rp-nav-size) + var(--rp-gap));
 
   position: relative;
   display: flex;
   align-items: center;
-  /* 6px = chevron 命中区 ::before inset:-3px 的两侧净空，保证命中区不侵入滚动视口 */
-  gap: 6px;
+  /* gap 即 chevron 命中区 ::before inset:-3px 的两侧净空，保证命中区不侵入滚动视口 */
+  gap: var(--rp-gap);
   min-width: 0;
   /* 与搜索框、已选摘要行拉开距离，避免紧贴造成视觉粘连 */
   margin-block: 8px;
@@ -1146,12 +1150,12 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 }
 
 .rp-apps-wrap::before {
-  left: 0;
+  left: var(--rp-nav-slot);
   background: linear-gradient(to right, color-mix(in srgb, var(--mauth-surface) 90%, transparent), transparent);
 }
 
 .rp-apps-wrap::after {
-  right: 0;
+  right: var(--rp-nav-slot);
   background: linear-gradient(to left, color-mix(in srgb, var(--mauth-surface) 90%, transparent), transparent);
 }
 
@@ -1189,8 +1193,8 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   display: grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: var(--rp-nav-size);
+  height: var(--rp-nav-size);
   padding: 0;
   border: 0;
   background: transparent;
