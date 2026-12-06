@@ -939,16 +939,26 @@
   padding: 0;
 }
 
-/* 分组标题（角色按应用分组、日志按日期分组） */
+/* 分组标题（角色按应用分组、日志按日期分组）
+   🔴 不要做成"灰底色带"：它横穿整屏会把下面的白卡切成一段段横纹，
+   视觉重量反而超过内容本身。这里是页面底上的一行小字 + 计数，
+   与微信/Apple 的分组标题同一形态（pocket 皮肤早先已单独这么覆盖过，现在收归全局）。 */
 .mgroup {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: var(--mauth-surface-2);
-  border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 70%, transparent);
+  gap: 6px;
+  padding: 15px 14px 5px;
+  background: transparent;
+  border-bottom: 0;
   font-size: 11.5px;
-  color: var(--mauth-text-mid);
+  color: var(--mauth-text-soft);
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 首组贴着面板顶，不需要那 15px 的空档 */
+.mgroup:first-child {
+  padding-top: 8px;
 }
 
 .mgroup__twist {
@@ -983,23 +993,36 @@
 }
 
 .mgroup__label {
-  font-weight: 620;
-  color: var(--mauth-text);
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mauth-text-mid);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mgroup__count {
-  padding: 0 6px;
+  flex: none;
+  padding: 0 5px;
   border-radius: 999px;
   background: var(--mauth-hover);
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   line-height: 16px;
 }
 
+/* 应用 id 是给开发者看的，压到最淡；max-width 防止长 id 把整行挤爆（早先贴边裁切过） */
 .mgroup__id {
+  flex: none;
+  max-width: 40%;
   margin-left: auto;
+  overflow: hidden;
   font-size: 10px;
   color: var(--mauth-text-faint);
-  opacity: 0.75;
+  opacity: 0.7;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── 窄屏：表格 → 卡片 ──────────────────────────────────────────────

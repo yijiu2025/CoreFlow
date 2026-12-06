@@ -453,12 +453,22 @@ function resetFilters() {
 
       <!--
         手机端：应用分组 + 角色卡片。
-        分组行仍可点收起（一屏里通常只关心一两个应用）；卡片里名称与「内置」同行、
-        编码与三个计数压成一行副标题，操作单独成行 —— 「内置」标签不会被挤掉。
+
+        分组头不是"灰底色带"，而是一行页面底上的小字（见 components.css 的 .mgroup）：
+        灰底条横穿白卡会切出一道横纹，视觉重量比内容还大。
+
+        卡片按「身份 → 编码 → 数字」三层重排：
+          ① 名称 + 内置标签，右上角常驻「···」；
+          ② 编码一行（等宽，开发者要看的那一个）；
+          ③ 四项统计拆成四格，数字在上、说明在下、竖线分隔 —— 数字才是重点。
+             原先四项挤成一行 11px 灰字（「需 60 级授予 0 成员 6 权限码 7 菜单」），
+             等于什么都没说。
+        整张卡可点即进编辑：原来那个「编辑」按钮与「···」分居卡片两角，
+        看着像半张卡被拆成了两半。桌面表格分支不受影响（v-if="device !== 'mobile'"）。
       -->
       <ul v-else class="mlist">
         <template v-for="group in roleGroups" :key="group.appId">
-          <li class="mgroup" @click="toggleCollapse(group.appId)">
+          <li class="mgroup roles-mgroup" @click="toggleCollapse(group.appId)">
             <button
               class="mgroup__twist"
               type="button"
@@ -473,77 +483,111 @@ function resetFilters() {
             <span class="mgroup__id mono">{{ group.appId }}</span>
           </li>
           <template v-if="!isCollapsed(group.appId)">
-            <li v-for="row in group.rows" :key="row.id" class="mcard">
-              <div class="mcard__head">
-                <div class="mcard__main">
-                  <span class="mcard__title">
-                    <span class="mcard__title-text">{{ row.name }}</span>
-                    <!-- 内置：系统定义的角色，不可删除 —— 必须在小屏上也看得见 -->
-                    <span v-if="row.builtin" class="role-name__tag">内置</span>
-                  </span>
-                  <span class="mcard__sub mono">{{ row.code }}</span>
-                  <span class="mcard__meta">
-                    <span>需 <b class="tnum">{{ row.rank_level }}</b> 级授予</span>
-                    <span><b class="tnum">{{ row.user_count }}</b> 成员</span>
-                    <span><b class="tnum">{{ row.permissions.length }}</b> 权限码</span>
-                    <span><b class="tnum">{{ row.menu_ids.length }}</b> 菜单</span>
-                  </span>
-                </div>
-              </div>
-              <!--
-                手机卡片操作收敛：默认只外显「编辑」，菜单授权 / 删除进卡片内「···」。
-                删除仍是 danger 色，但不再以红按钮抢整卡注意力；桌面表格操作列保持原样。
-              -->
-              <div class="mcard__acts">
-                <button
-                  v-if="canEdit"
-                  class="btn btn--sm"
-                  type="button"
-                  :disabled="row.manageable === false"
-                  :title="row.manageable === false ? (row.manage_reason || '不在你的管理范围') : '编辑角色'"
-                  @click="openFormEdit(row)"
+            <li
+              v-for="row in group.rows"
+              :key="row.id"
+              class="mcard role-card"
+              :class="{ 'is-tappable': canEdit && row.manageable !== false }"
+              :role="canEdit && row.manageable !== false ? 'button' : undefined"
+              :tabindex="canEdit && row.manageable !== false ? 0 : undefined"
+              @click="cardMenuId = null; canEdit && row.manageable !== false && openFormEdit(row)"
+              @keydown.enter.prevent="
+                cardMenuId = null;
+                canEdit && row.manageable !== false && openFormEdit(row);
+              "
+            >
+              <div class="role-card__head">
+                <span class="role-card__name">{{ row.name }}</span>
+                <!-- 内置：系统定义的角色，不可删除 —— 必须在小屏上也看得见 -->
+                <span v-if="row.builtin" class="role-name__tag">内置</span>
+                <!-- 不可管理：不靠"禁用按钮"表达，一个小锁 + title 说明原因 -->
+                <span
+                  v-if="row.manageable === false"
+                  class="role-card__lock"
+                  :title="row.manage_reason || '不在你的管理范围'"
                 >
-                  <Pencil :size="13" /> 编辑
+                  <LockKeyhole :size="12" aria-hidden="true" />
+                </span>
+              </div>
+              <span class="role-card__code mono">{{ row.code }}</span>
+
+              <div class="role-card__stats">
+                <span class="role-card__stat">
+                  <span class="role-card__stat-v tnum">{{ row.rank_level }}</span>
+                  <span class="role-card__stat-k">授予级</span>
+                </span>
+                <span class="role-card__stat" :class="{ 'is-zero': !row.user_count }">
+                  <span class="role-card__stat-v tnum">{{ row.user_count }}</span>
+                  <span class="role-card__stat-k">成员</span>
+                </span>
+                <span class="role-card__stat" :class="{ 'is-zero': !row.permissions.length }">
+                  <span class="role-card__stat-v tnum">{{ row.permissions.length }}</span>
+                  <span class="role-card__stat-k">权限码</span>
+                </span>
+                <span class="role-card__stat" :class="{ 'is-zero': !row.menu_ids.length }">
+                  <span class="role-card__stat-v tnum">{{ row.menu_ids.length }}</span>
+                  <span class="role-card__stat-k">菜单</span>
+                </span>
+              </div>
+
+              <!--
+                次级动作收进右上角「···」：菜单授权 / 删除。
+                删除仍是 danger 色，但不再以红按钮抢整卡注意力；桌面表格操作列保持原样。
+                两个动作都被权限挡掉时连「···」一起不渲染，避免点开一个空菜单。
+              -->
+              <div v-if="canEdit || (!row.builtin && canDelete)" class="roles-card-more">
+                <button
+                  class="btn btn--sm btn--icon roles-card-more__btn"
+                  type="button"
+                  :aria-expanded="cardMenuId === row.id"
+                  :aria-label="t('更多操作')"
+                  @click.stop="cardMenuId = cardMenuId === row.id ? null : row.id"
+                >
+                  <MoreHorizontal :size="16" />
                 </button>
-                <div class="roles-card-more">
+                <div v-if="cardMenuId === row.id" class="roles-card-menu" role="menu" @click.stop>
+                  <!-- 整卡可点也能进编辑，但"能点"不是可见的入口 —— 菜单里再给一条明确路径 -->
                   <button
-                    class="btn btn--sm btn--icon roles-card-more__btn"
+                    v-if="canEdit"
+                    class="btn btn--sm roles-card-menu__item"
                     type="button"
-                    :aria-expanded="cardMenuId === row.id"
-                    :aria-label="t('更多操作')"
-                    @click="cardMenuId = cardMenuId === row.id ? null : row.id"
+                    role="menuitem"
+                    :disabled="row.manageable === false"
+                    :title="row.manageable === false ? (row.manage_reason || '不在你的管理范围') : '编辑角色'"
+                    @click="
+                      cardMenuId = null;
+                      openFormEdit(row);
+                    "
                   >
-                    <MoreHorizontal :size="15" />
+                    <Pencil :size="13" /> 编辑角色
                   </button>
-                  <div v-if="cardMenuId === row.id" class="roles-card-menu" role="menu">
-                    <button
-                      v-if="canEdit"
-                      class="btn btn--sm roles-card-menu__item"
-                      type="button"
-                      role="menuitem"
-                      :disabled="row.manageable === false || row.menuLocked"
-                      :title="row.menuLocked ? '超级管理员的菜单固定为全部，不可修改' : '菜单授权'"
-                      @click="
-                        cardMenuId = null;
-                        openMenus(row);
-                      "
-                    >
-                      <KeyRound :size="13" /> 菜单授权
-                    </button>
-                    <button
-                      v-if="!row.builtin && canDelete"
-                      class="btn btn--sm btn--danger roles-card-menu__item"
-                      type="button"
-                      role="menuitem"
-                      :disabled="row.manageable === false"
-                      @click="
-                        cardMenuId = null;
-                        remove(row);
-                      "
-                    >
-                      <Trash2 :size="13" /> 删除
-                    </button>
-                  </div>
+                  <button
+                    v-if="canEdit"
+                    class="btn btn--sm roles-card-menu__item"
+                    type="button"
+                    role="menuitem"
+                    :disabled="row.manageable === false || row.menuLocked"
+                    :title="row.menuLocked ? '超级管理员的菜单固定为全部，不可修改' : '菜单授权'"
+                    @click="
+                      cardMenuId = null;
+                      openMenus(row);
+                    "
+                  >
+                    <KeyRound :size="13" /> 菜单授权
+                  </button>
+                  <button
+                    v-if="!row.builtin && canDelete"
+                    class="btn btn--sm btn--danger roles-card-menu__item"
+                    type="button"
+                    role="menuitem"
+                    :disabled="row.manageable === false"
+                    @click="
+                      cardMenuId = null;
+                      remove(row);
+                    "
+                  >
+                    <Trash2 :size="13" /> 删除
+                  </button>
                 </div>
               </div>
             </li>
@@ -1249,10 +1293,13 @@ function resetFilters() {
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-  background: var(--mauth-surface);
-  border-top: 1px solid var(--mauth-border);
+  /* 半透明 + 模糊：列表从栏底下穿过去时不会撞出一条硬边 */
+  background: color-mix(in srgb, var(--mauth-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  border-top: 1px solid color-mix(in srgb, var(--mauth-border) 80%, transparent);
   box-shadow: var(--e1);
 }
 
@@ -1261,6 +1308,7 @@ function resetFilters() {
   min-height: var(--control-h);
 }
 
+/* 「···」是次级入口，不要描边不要底色 —— 描个方框在旁边，看着像把主按钮劈成了两半 */
 .roles-actions__more {
   flex: none;
   width: var(--control-h);
@@ -1268,39 +1316,159 @@ function resetFilters() {
   min-height: var(--control-h);
   padding: 0;
   justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--mauth-text-soft);
 }
 
-/* ── 手机卡片内「···」小菜单 ─────────────────────── */
-.roles-card-more {
+.roles-actions__more:hover:not(:disabled) {
+  background: var(--mauth-hover);
+  color: var(--mauth-text);
+}
+
+/* ── 手机端角色卡片 ───────────────────────────────────
+   与全局 `.mcard` 的分工：这里只覆盖"角色这一页要变"的属性，
+   密度、按下反馈、以及 glass/pocket 皮肤对 `.mcard` 的玻璃/微信覆盖全部照旧生效。 */
+.roles-mgroup {
+  cursor: pointer;
+}
+
+.role-card {
   position: relative;
-  margin-left: auto;
+  gap: 0;
+  padding: 12px 14px 10px;
 }
 
+.role-card__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  /* 给右上角常驻的「···」留位，长名称省略号也停在它左边 */
+  padding-right: 30px;
+}
+
+.role-card__name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 620;
+  line-height: 1.3;
+  color: var(--mauth-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-card__lock {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--mauth-text-faint);
+}
+
+.role-card__code {
+  margin-top: 1px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--mauth-text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 四项统计：数字在上、说明在下、竖线分隔。
+   原先四项平铺成一行 11px 灰字，四个数一个也记不住 —— 数字本身才是这一行的重点。 */
+.role-card__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--mauth-border) 55%, transparent);
+}
+
+.role-card__stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  border-left: 1px solid color-mix(in srgb, var(--mauth-border) 45%, transparent);
+}
+
+.role-card__stat:first-child {
+  border-left: 0;
+}
+
+.role-card__stat-v {
+  font-size: 15px;
+  font-weight: 640;
+  line-height: 1.15;
+  color: var(--mauth-text);
+}
+
+.role-card__stat-k {
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--mauth-text-faint);
+}
+
+/* 0 也是信息，但它是"没有" —— 压淡一档让非零先被看见（与表格 `.cell-zero` 同一条规则） */
+.role-card__stat.is-zero .role-card__stat-v {
+  font-weight: 560;
+  color: var(--mauth-text-faint);
+}
+
+/* ── 手机卡片右上角「···」小菜单 ─────────────────────── */
+.roles-card-more {
+  position: absolute;
+  top: 5px;
+  right: 3px;
+}
+
+/* 常驻但极轻：它只是个入口，不该在每张卡上留一个方块描边 */
 .roles-card-more__btn {
-  width: var(--control-h);
-  height: var(--control-h);
+  width: 32px;
+  height: 32px;
+  padding: 0;
   justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--mauth-text-faint);
 }
 
+.roles-card-more__btn:hover:not(:disabled) {
+  background: var(--mauth-hover);
+  color: var(--mauth-text-mid);
+}
+
+/* 「···」在卡片右上角，菜单往**下**开进卡片正文（正好落在统计区上方）。
+   往上开的话首张卡会顶出 `.panel { overflow: hidden }` 被裁掉；
+   往下开时菜单整体仍在卡片高度内，配合下面那条 z-index 提升不会被下一张卡盖住。 */
 .roles-card-menu {
   position: absolute;
+  top: calc(100% + 2px);
   right: 0;
-  bottom: calc(100% + 4px);
   z-index: 30;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 120px;
-  padding: 6px;
+  min-width: 124px;
+  padding: 4px;
   border: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius-md);
   background: var(--mauth-surface);
-  box-shadow: var(--e1);
+  box-shadow: var(--e3, var(--e1));
+}
+
+/* 菜单展开的这张卡要压过后面的卡：glass 皮肤的 .mcard 带 backdrop-filter，
+   本身就是层叠上下文，不提 z-index 的话菜单会被下一张卡盖掉。 */
+.role-card:has(.roles-card-menu) {
+  z-index: 40;
 }
 
 .roles-card-menu__item {
   justify-content: flex-start;
-  min-height: var(--control-h);
+  min-height: 32px;
 }
 
 /* ── 筛选抽屉 / 更多面板（手机贴底 sheet，桌面居中 modal） ────────── */
