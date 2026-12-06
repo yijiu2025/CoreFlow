@@ -134,6 +134,25 @@ body[data-glass='1'] {
   row-gap: 8px;
 }
 
+/* ── 手机端列表页：外层 panel 让位给内层卡片，避免两层玻璃叠在一起 ──
+   🔴 只在 ≤820px 且 panel 的直接子元素是 .mlist 时剥离外层表面；
+   桌面 .panel > .table-wrap 不命中，基础层 .panel 的表格白底保持不变。 */
+@media (max-width: 820px) {
+  .gl-stage .gl-body .panel:has(> .mlist),
+  .dark .gl-stage .gl-body .panel:has(> .mlist) {
+    border: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  /* 基础层 .panel__head 有渐变底，这里一并透明，列表页只剩 .mcard 一层玻璃 */
+  .gl-stage .gl-body .panel:has(> .mlist) .panel__head {
+    background: transparent;
+  }
+}
+
 /* 切换按钮自身不许折行：宁可整组换到第二行，也不能把两个汉字劈成上下两行 */
 .gl-stage .gl-body .panel__head .btn,
 .gl-stage .gl-body .panel__head .view-switch {

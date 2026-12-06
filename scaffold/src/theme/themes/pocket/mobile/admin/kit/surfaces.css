@@ -24,6 +24,13 @@
   overflow: hidden;
 }
 
+/* 手机端列表页：外层 panel 不再铺一层白底，内层 .mlist 是唯一表面；桌面表格 panel 不命中 */
+@media (max-width: 820px) {
+  .wx .wxbody .panel:has(> .mlist) {
+    background: transparent;
+  }
+}
+
 .wx .wxbody .panel__head {
   padding: 13px var(--wx-pad) 7px;
   /* 微信的分组标题是"深色小标题 + 右侧灰色动作"，不夹分隔线 */
