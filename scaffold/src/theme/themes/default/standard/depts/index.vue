@@ -87,13 +87,13 @@ const filterOpen = ref(false);
 const moreOpen = ref(false);
 const cardMenuId = ref<number | null>(null);
 
-/** 抽屉里生效的条件数（状态是唯一收进抽屉的条件；关键词仍走搜索框即时过滤） */
-const activeFilterCount = computed(() => (query.value.status === '' || query.value.status == null ? 0 : 1));
+/** 抽屉里生效的条件数（状态是唯一收进抽屉的条件；关键词仍走搜索框即时过滤）；query 为 reactive 对象 */
+const activeFilterCount = computed(() => (query.status === '' || query.status == null ? 0 : 1));
 
 /** 空态与抽屉共用的重置入口：关键词和状态一起清，避免"清了却还有条件" */
 function resetFilters() {
-  query.value.keyword = '';
-  query.value.status = '';
+  query.keyword = '';
+  query.status = '';
   cardMenuId.value = null;
 }
 </script>
