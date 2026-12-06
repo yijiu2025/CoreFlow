@@ -7,7 +7,7 @@ const { t: t } = useI18n();
  *
  * 一套"手机上像 App"的壳，和珍珠玻璃最大的区别不在配色，而在**操作方式**：
  *
- *   · 顶部：44px 居中标题；二级页左侧「‹ 返回」，右侧「⋯」打开底部面板
+ *   · 顶部：44px 居中标题；二级页左侧「‹ 返回」，右侧「收件箱」入口
  *   · 底部：四档 TabBar（工作台 / 组织 / 监控 / 我的），只在 tab 根页出现 ——
  *     微信的二级页是没有 TabBar 的，退回去才回到栏目
  *   · 手势：从屏幕左缘往右滑 = 返回上一屏（二级页才响应，和微信一致）
@@ -24,25 +24,17 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-14
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   ChevronLeft,
-  ChevronRight,
   Compass,
   Inbox,
   LayoutGrid,
-  LogOut,
-  Moon,
-  MoreHorizontal,
-  Settings,
-  Sun,
   UserRound,
-  Users,
-  X
+  Users
 } from 'lucide-vue-next';
 import type { AdminViewContext } from '@/theme/views/admin';
-import { useRenderDevice } from '@/views/device/useRenderDevice';
 
 const props = defineProps<{
   /** 壳上下文（宿主准备，本组件只读） */
@@ -50,8 +42,6 @@ const props = defineProps<{
 }>();
 
 const route = useRoute();
-/** 复用宿主设备判定，避免在本包里再写一遍 821px 断点 */
-const device = useRenderDevice();
 
 /**
  * 当前页面身份（挂在根节点 `data-page` 上）
@@ -174,31 +164,8 @@ watch(
   () => route.path,
   () => {
     start = null;
-    sheetOpen.value = false;
   }
 );
-
-/* ── 「⋯」底部面板 ───────────────────────────────────────── */
-const sheetOpen = ref(false);
-
-/** 关闭面板 */
-function closeSheet(): void {
-  sheetOpen.value = false;
-}
-
-/**
- * 面板里的动作：先关面板再执行
- *
- * 不关的话，跳走之后面板还挂在新页面上（`v-if` 绑的是本组件状态，而本组件不卸载）。
- *
- * @param action 动作
- */
-function runFromSheet(action: 'theme' | 'profile' | 'signout'): void {
-  sheetOpen.value = false;
-  if (action === 'theme') props.ctx.toggleTheme();
-  else if (action === 'profile') props.ctx.nav('/settings/profile');
-  else props.ctx.signOut();
-}
 
 /* ── 手势监听器收尾 ─────────────────────────────────────────── */
 onBeforeUnmount(() => {
@@ -232,7 +199,6 @@ onBeforeUnmount(() => {
         <!--
           站内信：与桌面顶栏同一个入口（`ctx.messages`）。放在导航栏右侧而不是 TabBar，
           因为它不是"栏目的另一档"，而是"随时有个未读要瞄一眼"的收件箱。
-          根页右侧原本是空的（微信根页没有「⋯」），一个铃铛不违反那条 —— 它不是菜单。
         -->
         <RouterLink
           v-if="ctx.messages"
@@ -245,14 +211,6 @@ onBeforeUnmount(() => {
           <Inbox :size="22" />
           <span v-if="ctx.messages.unread > 0" class="wxnav__dot" aria-hidden="true"></span>
         </RouterLink>
-        <!--
-          根页不给「⋯」：微信的栏目根页右上角是空的（通讯录那格是"+添加"，这里是
-          管理后台没有对应动作）。而且根页已经有「我」这一档承接设置与退出，
-          再放一个同功能的面板只是把同一批动作摆两遍。
-        -->
-        <button v-if="!isTabRoot" class="wxnav__more" type="button" :aria-label="t('更多')" @click="sheetOpen = true">
-          <MoreHorizontal :size="22" />
-        </button>
       </div>
     </header>
 
@@ -275,41 +233,6 @@ onBeforeUnmount(() => {
         <span>{{ tab.label }}</span>
       </button>
     </nav>
-
-    <!-- 「⋯」面板：外观 / 设置 / 退出，与微信右上角菜单同一位置同一手感 -->
-    <Transition name="wx-sheet">
-      <div v-if="sheetOpen" class="wxmask" :class="{ 'is-desktop': device === 'standard' }" @click="closeSheet">
-        <div class="wxsheet" role="dialog" aria-modal="true" aria-labelledby="wx-sheet-title" @click.stop>
-          <div class="wxsheet__grip"></div>
-          <header class="wxsheet__head">
-            <h2 id="wx-sheet-title" class="wxsheet__title">{{ t('更多操作') }}</h2>
-          </header>
-          <div class="wxsheet__body">
-            <button class="wxsheet__item" type="button" @click="runFromSheet('theme')">
-              <Sun v-if="ctx.isDark" :size="18" />
-              <Moon v-else :size="18" />
-              <span>{{ t('外观') }}</span>
-              <span class="wxsheet__note">{{ ctx.isDark ? t('当前：深色') : t('当前：浅色') }}</span>
-            </button>
-            <button class="wxsheet__item" type="button" @click="runFromSheet('profile')">
-              <Settings :size="18" />
-              <span>{{ t('个人设置') }}</span>
-              <ChevronRight :size="16" class="wxsheet__chev" />
-            </button>
-            <button class="wxsheet__item wxsheet__item--danger" type="button" @click="runFromSheet('signout')">
-              <LogOut :size="18" />
-              <span>{{ t('退出登录') }}</span>
-            </button>
-          </div>
-          <footer class="wxsheet__foot">
-            <button class="wxsheet__cancel" type="button" @click="closeSheet">
-              <X :size="15" />
-              {{ t('取消') }}
-            </button>
-          </footer>
-        </div>
-      </div>
-    </Transition>
   </div>
 </template>
 
@@ -391,22 +314,7 @@ onBeforeUnmount(() => {
   opacity: 0.55;
 }
 
-.wxnav__more {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--mauth-text);
-  cursor: pointer;
-}
-
-.wxnav__more:active {
-  opacity: 0.55;
-}
-
-/* 站内信：与「⋯」同尺寸同手感（44px 触控区），只是多一个未读圆点 */
+/* 站内信：44px 触控区 + 未读圆点 */
 .wxnav__bell {
   position: relative;
   display: grid;
@@ -499,173 +407,10 @@ onBeforeUnmount(() => {
   background: var(--mauth-hover);
 }
 
-/* ── 「⋯」面板 ─────────────────────────────────────────────── */
-.wxmask {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: flex-end;
-  background: var(--mauth-overlay);
-}
-
-.wxsheet {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
-  background: var(--mauth-surface);
-  box-shadow: var(--e3);
-  animation: wx-up 0.22s var(--ease-out) both;
-}
-
-.wxsheet__grip {
-  width: 36px;
-  height: 4px;
-  margin: 4px auto 8px;
-  border-radius: 999px;
-  background: var(--mauth-border-strong);
-}
-
-.wxsheet__head {
-  display: none;
-}
-
-.wxsheet__body {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.wxsheet__foot {
-  padding-top: 2px;
-}
-
-.wxsheet__title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.wxsheet__item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 48px;
-  padding: 14px 8px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--mauth-text);
-  font-size: 15px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.wxsheet__item:active {
-  background: var(--mauth-press);
-}
-
-.wxsheet__item svg {
-  flex: none;
-  color: var(--mauth-text-mid);
-}
-
-.wxsheet__note {
-  margin-left: auto;
-  font-size: 12.5px;
-  color: var(--mauth-text-soft);
-}
-
-.wxsheet__chev {
-  margin-left: auto;
-  color: var(--mauth-text-faint);
-}
-
-.wxsheet__item--danger {
-  margin-top: 8px;
-}
-
-.wxsheet__item--danger,
-.wxsheet__item--danger svg {
-  color: var(--mauth-danger);
-}
-
-.wxsheet__cancel {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 6px;
-  padding: 14px;
-  border: 0;
-  border-top: 1px solid var(--mauth-border);
-  background: transparent;
-  color: var(--mauth-text-mid);
-  font-size: 15px;
-  cursor: pointer;
-}
-
-@keyframes wx-up {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-.wx-sheet-enter-active,
-.wx-sheet-leave-active {
-  transition: opacity 0.18s var(--ease);
-}
-
-.wx-sheet-enter-from,
-.wx-sheet-leave-to {
-  opacity: 0;
-}
-
-/* 桌面禁抽屉：⋯ 面板改 560 居中弹窗，标题不滚、内容自滚、取消常驻 */
-.wxmask.is-desktop {
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.wxmask.is-desktop .wxsheet {
-  width: min(var(--modal-w-sm), 100%);
-  height: auto;
-  max-height: 86vh;
-  overflow: hidden;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-lg);
-}
-.wxmask.is-desktop .wxsheet__head {
-  display: block;
-  flex: none;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--mauth-border);
-}
-.wxmask.is-desktop .wxsheet__body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px 16px;
-}
-.wxmask.is-desktop .wxsheet__foot {
-  flex: none;
-  padding: 12px 16px;
-  border-top: 1px solid var(--mauth-border);
-}
-.wxmask.is-desktop.wx-sheet-enter-from .wxsheet,
-.wxmask.is-desktop.wx-sheet-leave-to .wxsheet {
-  transform: none;
-}
-
 /* ── 内容适配 ─────────────────────────────────────────────────
  *
  * 已**整体迁入本包的设计层**（`./kit/*.css`）：块、控件、列表、浮层、图表、逐页差异
- * 各一个文件。壳组件只负责骨架（导航栏 / TabBar / 手势 / 面板），不再用 `:deep()`
+ * 各一个文件。壳组件只负责骨架（导航栏 / TabBar / 手势），不再用 `:deep()`
  * 逐条打补丁 —— 那种写法的下场是「漏掉一个类就露出珍珠玻璃的描边」。
  *
  * 要改某个页面的样子：改 `kit/pages.css` 里 `[data-page='xxx']` 那段。

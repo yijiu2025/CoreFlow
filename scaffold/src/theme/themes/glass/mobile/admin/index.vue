@@ -5,7 +5,7 @@
  * 与口袋版（微信风格）并存的第二套手机壳。两者共用同一份 `AdminViewContext`，
  * 差别只在视觉语言与本文件内的交互骨架；业务代码一行不改。
  *
- *   · 顶部：56px 吸顶玻璃导航（居中标题 + 返回 / 消息 / 更多）
+ *   · 顶部：56px 吸顶玻璃导航（居中标题 + 返回 / 消息）
  *   · 底部：悬浮胶囊 TabBar（首页 / 组织 / 监控 / 我的），只在栏目根页出现
  *   · 手势：左缘右滑返回（二级页）
  *   · 舞台：固定彩色光斑，给所有玻璃卡提供可模糊的底
@@ -15,34 +15,24 @@
  * @author yijiu2025
  * @since 2026-12-04
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import {
   ChevronLeft,
-  ChevronRight,
   Compass,
   Inbox,
   LayoutGrid,
-  LogOut,
-  Moon,
-  MoreHorizontal,
-  Settings,
-  Sun,
   UserRound,
-  Users,
-  X
+  Users
 } from 'lucide-vue-next';
 import type { AdminViewContext } from '@/theme/views/admin';
-import { useRenderDevice } from '@/views/device/useRenderDevice';
 
 const { t } = useI18n();
 
 const props = defineProps<{ ctx: AdminViewContext }>();
 
 const route = useRoute();
-/** 复用宿主设备判定，避免在本包里再写一遍 821px 断点 */
-const device = useRenderDevice();
 
 /** 页面身份（路由 name，稳定标识） */
 const pageKey = computed(() => {
@@ -110,23 +100,10 @@ function onTouchEnd(): void {
   start = null;
 }
 
-/* ── 「⋯」底部面板 ───────────────────────────────────────── */
-const sheetOpen = ref(false);
-function closeSheet(): void {
-  sheetOpen.value = false;
-}
-function runFromSheet(action: 'theme' | 'profile' | 'signout'): void {
-  sheetOpen.value = false;
-  if (action === 'theme') props.ctx.toggleTheme();
-  else if (action === 'profile') props.ctx.nav('/settings/profile');
-  else props.ctx.signOut();
-}
-
 watch(
   () => route.path,
   () => {
     start = null;
-    sheetOpen.value = false;
   }
 );
 onBeforeUnmount(() => {
@@ -169,15 +146,6 @@ onBeforeUnmount(() => {
           <Inbox :size="19" />
           <span v-if="ctx.messages.unread > 0" class="gl-nav__dot" aria-hidden="true"></span>
         </RouterLink>
-        <button
-          v-if="!isTabRoot"
-          class="gl-nav__btn"
-          type="button"
-          :aria-label="t('更多')"
-          @click="sheetOpen = true"
-        >
-          <MoreHorizontal :size="19" />
-        </button>
       </div>
     </header>
 
@@ -199,193 +167,8 @@ onBeforeUnmount(() => {
         <span>{{ tab.label }}</span>
       </button>
     </nav>
-
-    <Transition name="gl-sheet">
-      <div v-if="sheetOpen" class="gl-mask" :class="{ 'is-desktop': device === 'standard' }" @click="closeSheet">
-        <div class="gl-sheet" role="dialog" aria-modal="true" aria-labelledby="gl-sheet-title" @click.stop>
-          <div class="gl-sheet__grip"></div>
-          <header class="gl-sheet__head">
-            <h2 id="gl-sheet-title" class="gl-sheet__title">{{ t('更多操作') }}</h2>
-          </header>
-          <div class="gl-sheet__body">
-            <button class="gl-sheet__item" type="button" @click="runFromSheet('theme')">
-              <Sun v-if="ctx.isDark" :size="18" />
-              <Moon v-else :size="18" />
-              <span>{{ t('外观') }}</span>
-              <span class="gl-sheet__note">{{ ctx.isDark ? t('当前：深色') : t('当前：浅色') }}</span>
-            </button>
-            <button class="gl-sheet__item" type="button" @click="runFromSheet('profile')">
-              <Settings :size="18" />
-              <span>{{ t('个人设置') }}</span>
-              <ChevronRight :size="16" class="gl-sheet__chev" />
-            </button>
-            <button class="gl-sheet__item gl-sheet__item--danger" type="button" @click="runFromSheet('signout')">
-              <LogOut :size="18" />
-              <span>{{ t('退出登录') }}</span>
-            </button>
-          </div>
-          <footer class="gl-sheet__foot">
-            <button class="gl-sheet__cancel" type="button" @click="closeSheet">
-              <X :size="15" />
-              {{ t('取消') }}
-            </button>
-          </footer>
-        </div>
-      </div>
-    </Transition>
   </div>
 </template>
 
 <style src="./glass/glass.css"></style>
 <style src="./glass/bridge.css"></style>
-
-<style scoped>
-.gl-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: var(--mauth-overlay);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-}
-
-.gl-sheet {
-  width: 100%;
-  padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
-  border: 0;
-  border-top: 1px solid var(--mauth-border);
-  border-radius: var(--gl-r-lg, 22px) var(--gl-r-lg, 22px) 0 0;
-  background: var(--mauth-surface);
-  box-shadow: var(--e3);
-}
-
-.gl-sheet__grip {
-  width: 38px;
-  height: 4px;
-  margin: 2px auto 12px;
-  border-radius: 999px;
-  background: var(--mauth-border-strong);
-}
-
-.gl-sheet__head {
-  display: none;
-}
-
-.gl-sheet__body {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.gl-sheet__foot {
-  padding-top: 2px;
-}
-
-.gl-sheet__title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.gl-sheet__item {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 12px;
-  min-height: 50px;
-  padding: 0 4px;
-  border: 0;
-  border-bottom: 1px solid var(--mauth-border);
-  background: transparent;
-  color: var(--mauth-text);
-  font-size: 14.5px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.gl-sheet__item--danger {
-  margin-top: 10px;
-  color: var(--mauth-danger);
-}
-
-.gl-sheet__note {
-  margin-left: auto;
-  color: var(--mauth-text-faint);
-  font-size: 12px;
-}
-
-.gl-sheet__chev {
-  margin-left: auto;
-  color: var(--mauth-text-faint);
-}
-
-.gl-sheet__cancel {
-  width: 100%;
-  min-height: 46px;
-  margin-top: 10px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--mauth-hover);
-  color: var(--mauth-text-mid);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.gl-sheet-enter-active,
-.gl-sheet-leave-active {
-  transition: opacity 0.2s var(--ease);
-}
-.gl-sheet-enter-active .gl-sheet,
-.gl-sheet-leave-active .gl-sheet {
-  transition: transform 0.26s var(--ease);
-}
-.gl-sheet-enter-from,
-.gl-sheet-leave-to {
-  opacity: 0;
-}
-.gl-sheet-enter-from .gl-sheet,
-.gl-sheet-leave-to .gl-sheet {
-  transform: translateY(100%);
-}
-
-/* 桌面禁抽屉：更多操作改 560 居中弹窗，标题不滚、内容自滚、取消常驻 */
-.gl-mask.is-desktop {
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.gl-mask.is-desktop .gl-sheet {
-  width: min(var(--modal-w-sm), 100%);
-  height: auto;
-  max-height: 86vh;
-  overflow: hidden;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-lg);
-}
-.gl-mask.is-desktop .gl-sheet__head {
-  display: block;
-  flex: none;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--mauth-border);
-}
-.gl-mask.is-desktop .gl-sheet__body {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  min-height: 0;
-  overscroll-behavior: contain;
-  padding: 6px 16px;
-}
-.gl-mask.is-desktop .gl-sheet__foot {
-  flex: none;
-  padding: 12px 16px;
-  border-top: 1px solid var(--mauth-border);
-}
-.gl-mask.is-desktop.gl-sheet-enter-from .gl-sheet,
-.gl-mask.is-desktop.gl-sheet-leave-to .gl-sheet {
-  transform: none;
-}
-</style>
