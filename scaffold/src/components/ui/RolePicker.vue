@@ -1180,7 +1180,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 /*
  * chevron 保持 wrap 内的 flex 兄弟节点 —— 命中区天然落在滚动视口之外，不抢 chip 点击。
  * 可见钮 26×26 满足 WCAG 2.2 目标尺寸；::before inset:-3px 把命中区扩到 32×32，
- * wrap 的 6px gap 正好给两侧各留 3px 净空。半透明底 + 轻阴影让底下的 chip 仍可辨认。
+ * wrap 的 6px gap 正好给两侧各留 3px 净空。透明底、不盖 chip 内容；
  * 隐藏靠 opacity+visibility+disabled：既看不见也不可聚焦。
  */
 .rp-apps__nav {
@@ -1193,10 +1193,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: var(--mauth-radius-xs);
-  background: color-mix(in srgb, var(--mauth-surface) 88%, transparent);
-  box-shadow: var(--e1);
-  backdrop-filter: blur(4px);
+  background: transparent;
   color: var(--mauth-text-mid);
   cursor: pointer;
   opacity: 1;
@@ -1230,8 +1227,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   align-items: center;
   gap: 5px;
   height: 26px;
-  /* 右侧 14px：让 10.5px 的计数角标外移，避免停在 16px 渐隐带里被吃掉 */
-  padding: 0 14px 0 10px;
+  padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--mauth-text) 50%, var(--mauth-surface));
   border-radius: 999px;
   background: var(--mauth-surface);
@@ -1279,8 +1275,7 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
 .rp-app__count {
   font-size: 10.5px;
-  /* soft 在浅色三档仅 3.53–3.63:1，未达 4.5:1；实测后取 mid（浅 5.34–7.46，深 6.97–8.13） */
-  color: var(--mauth-text-mid);
+  color: var(--mauth-text-faint);
 }
 
 /* 有已选时计数转主色：一眼看出"这个应用里我选了几个" */
