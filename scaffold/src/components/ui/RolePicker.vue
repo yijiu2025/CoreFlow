@@ -1227,7 +1227,8 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
   align-items: center;
   gap: 5px;
   height: 26px;
-  padding: 0 10px;
+  /* 右侧 14px：让 10.5px 的计数角标外移，避免停在 16px 渐隐带里被吃掉（真机 QA 再定去留） */
+  padding: 0 14px 0 10px;
   border: 1px solid color-mix(in srgb, var(--mauth-text) 50%, var(--mauth-surface));
   border-radius: 999px;
   background: var(--mauth-surface);
@@ -1275,7 +1276,8 @@ const liveText = computed(() => liveOneShot.value || defaultLive.value);
 
 .rp-app__count {
   font-size: 10.5px;
-  color: var(--mauth-text-faint);
+  /* mid 70% + soft 30% 局部混合：white 实算 5.22:1 达标，比纯 mid 浅一档恢复 chip 名/计数层级；不动全局 token */
+  color: color-mix(in srgb, var(--mauth-text-mid) 70%, var(--mauth-text-soft));
 }
 
 /* 有已选时计数转主色：一眼看出"这个应用里我选了几个" */
