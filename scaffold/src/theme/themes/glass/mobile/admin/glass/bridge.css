@@ -362,6 +362,21 @@ body[data-glass='1'] {
   background: color-mix(in srgb, var(--mauth-surface) 66%, transparent);
 }
 
+/* 弹窗 / 贴底抽屉内的表单控件：上面的玻璃化半透明描边在浮层实底上会融掉、看不清输入框，
+   这里单独恢复可辨识边框与实底（仅作用于浮层内，不改变页面普通输入控件的玻璃观感） */
+.gl-stage .gl-body .modal__body .input,
+.gl-stage .gl-body .modal__body .select,
+.gl-stage .gl-body .modal__body .textarea,
+.gl-stage .gl-body .menus-sheet .input,
+.gl-stage .gl-body .menus-sheet .select,
+.gl-stage .gl-body .menus-sheet .textarea,
+.gl-stage .gl-body .dept-sheet .input,
+.gl-stage .gl-body .dept-sheet .select,
+.gl-stage .gl-body .dept-sheet .textarea {
+  border-color: var(--mauth-border-strong);
+  background: var(--mauth-input-bg, var(--mauth-surface));
+}
+
 .gl-stage .gl-body .field__label {
   color: var(--mauth-text-mid);
   font-size: 12.5px;
