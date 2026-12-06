@@ -346,17 +346,15 @@ function frameDocumentMismatch(): string {
 }
 
 /**
- * 返回上一屏
+ * 返回应用列表（空态 / 失败态上的那个按钮）
  *
- * 深链进来时历史里没有上一屏，`router.back()` 会原地不动（看起来像按钮坏了），
- * 那种情况回落到应用列表 —— 与外壳 `AppShell` 的返回口径一致。
+ * 🔴 固定 go 列表，不 `router.back()`：这一页里嵌了 iframe，iframe 的导航会进
+ *    联合会话历史，`go(-1)` 可能只是在 iframe 内部往回走，外层页面不动 ——
+ *    用户会以为按钮坏了。出口只有一个，就不该依赖历史。
+ *    `replace` 与外壳的 `meta.backTo` 口径一致（这一格已被消费，不必留在历史里）。
  */
 function goBack(): void {
-  if (window.history.state?.back) {
-    router.back();
-    return;
-  }
-  void router.push({ name: 'system-app' });
+  void router.replace({ name: 'system-app' });
 }
 
 /* ── 二级导航（平台渲染，应用不自绘侧栏） ───────────────────── */
@@ -426,10 +424,18 @@ function groupActive(node: NavNode): boolean {
   return !node.section && node.children.some(child => isActive(child.section) || groupActive(child));
 }
 
-/** 切到某个分区（只改路由，iframe 的 src 由 watch 重算，不重新换签） */
+/**
+ * 切到某个分区（只改路由，iframe 的 src 由 watch 重算，不重新换签）
+ *
+ * 🔴 必须 `replace`，不能 `push`。二级导航是**页内 tab 切换**，不是"又进了一个新页面"：
+ *    · `push` 会把每个 tab 都压进历史，返回键于是逐个 tab 往回退，永远退不出控制台；
+ *    · 配合 `meta.backTo`（外壳的返回直接 go 列表），历史里这一页始终只占一格。
+ *    另外 iframe 自身的导航也会进联合会话历史，`history.go(-1)` 本来就不可信 ——
+ *    见 `router/index.ts` 里 `system-app-console` 的注释。
+ */
 function goNav(node: NavNode): void {
   const section = node.section.split('/').filter(Boolean);
-  void router.push({ name: 'system-app-console', params: { appId: appId.value, section } });
+  void router.replace({ name: 'system-app-console', params: { appId: appId.value, section } });
 }
 
 /* ── 刷新（只重载 iframe，不重新换签） ──────────────────────── */

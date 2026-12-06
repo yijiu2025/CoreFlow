@@ -62,6 +62,20 @@ const isStackPage = computed(() => route.meta?.stack === true);
  * 那种情况按"这条详情属于哪个列表"回落 —— 不同版式的 tab 不同，但列表归属一致。
  */
 function goBack(): void {
+  /*
+   * 🔴 先认路由声明的固定出口（`meta.backTo`），这类页面一律**不碰 history**。
+   *
+   * 页里嵌了同源 iframe 时，iframe 的每次导航都会进**联合会话历史**：
+   * `history.go(-1)` 会先在这些 iframe 条目里往回走，外层页面一动不动 ——
+   * 用户看到的就是「点返回一直在返回上一步，永远出不去」。这不是 path 回落写错，
+   * 是 history 本身在这类页面上不可信，所以只给这类页面声明出口、直接 go 过去。
+   * 用 `replace` 不用 `push`：这一格已经被消费掉了，没必要再留在历史里退第二次。
+   */
+  const backTo = route.meta?.backTo as string | undefined;
+  if (backTo) {
+    void router.replace({ name: backTo });
+    return;
+  }
   if (window.history.state?.back) {
     router.back();
     return;

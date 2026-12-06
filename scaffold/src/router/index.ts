@@ -179,7 +179,16 @@ const routes: RouteRecordRaw[] = [
         path: 'system/app/:appId/console/:section(.*)*',
         name: 'system-app-console',
         component: () => import('@/views/system/AppConsole.vue'),
-        meta: { title: '应用控制台', permission: 'admin:app:read', stack: true }
+        /*
+         * `backTo`：这一页的返回**不许走 history**（`AppShell` 的 `goBack` 会优先认它）。
+         *
+         * 页面里嵌了同源 iframe，而 iframe 的每一次导航都会进**联合会话历史**
+         * （joint session history）—— 控制台自己的页内链接、`src` 重设、SPA 深链
+         * 全都在里面留条目。于是 `history.go(-1)` 先在这些 iframe 条目里往回走，
+         * 外层页面纹丝不动，表现就是「点返回一直在返回上一步，永远退不出去」。
+         * 因此这里直接声明固定出口，由外壳 `replace` 到应用管理列表。
+         */
+        meta: { title: '应用控制台', permission: 'admin:app:read', stack: true, backTo: 'system-app' }
       },
       {
         /*

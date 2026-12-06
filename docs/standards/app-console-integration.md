@@ -919,6 +919,31 @@ iframe —— 正是 §9.10.1 要消灭的套娃。极易误判成「后端没�
 
 ---
 
+### 9.10.7 返回键不许走 history（iframe 会污染联合会话历史）
+
+**症状**：点外壳左上角「←」，页面逐个分区往回退，或者干脆没反应，永远退不出控制台。
+
+**根因**：页面里嵌了同源 iframe，而 iframe 的**每一次导航**都会进**联合会话历史**
+（joint session history）—— 控制台自己的页内链接、`src` 重设、SPA 深链全都留条目。
+于是 `history.go(-1)`（`router.back()` 就是它）先在这些 iframe 条目里往回走，
+外层页面纹丝不动。再叠加 `goNav` 用 `router.push`：每个二级导航 tab 也占一格历史，
+返回键于是逐个 tab 往回退。
+
+**修复**：
+
+- 路由 `system-app-console` 声明 `meta.backTo: 'system-app'`；
+- `AppShell.vue` 的 `goBack()` **先认 `meta.backTo`**，命中就 `router.replace({ name })`
+  直接 go 列表，完全不碰 history；
+- `AppConsole.vue` 的 `goNav()` 改 `router.replace` —— 二级导航是**页内 tab**，
+  不是"又进了一个新页面"，历史里这一页始终只占一格；
+- 空态 / 失败态上的「返回应用列表」也固定 `replace` 到列表，不依赖历史。
+
+**副作用与边界**：浏览器**自己的**返回键仍然会走 iframe 条目（这是联合会话历史的固有行为，
+只能靠 iframe 内部用 `location.replace` 收敛，本轮没做）。平台内所有"返回"都走 `ctx.back()`，
+所以只要路由声明了 `backTo`，主题壳（含 pocket / glass 手机版）一致生效。
+
+---
+
 ## 附：容易看错的字段语义
 
 - `app_id` vs `owner_app_id`（`src/api/guard-config.js:607-618`）：
