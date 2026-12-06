@@ -451,51 +451,61 @@ body[data-glass='1'] {
   .gl-stage .gl-body .flat-list .table-empty-cell {
     background: transparent;
   }
+
+  /* ── 底部浮层（与.components.css 同断点，见下方注释）───────────── */
+  .modal-mask,
+  .confirm-mask {
+    padding: 0;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+
+  .modal-mask .modal,
+  .confirm-mask .modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 86dvh;
+    border: 0;
+    border-top: 1px solid var(--mauth-border);
+    border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
+    background: var(--mauth-surface);
+    box-shadow: var(--e3);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* glass 的形状差异只有一个：上圆角走它自己的 22px 档位令牌 */
+  body[data-glass='1'] .modal-mask .modal,
+  body[data-glass='1'] .confirm-mask .modal,
+  body[data-glass='1'] .sheet {
+    border-radius: var(--gl-r-lg, 22px) var(--gl-r-lg, 22px) 0 0;
+  }
+
+  .modal-mask .modal .modal__foot,
+  .confirm-mask .modal .modal__foot {
+    background: var(--mauth-surface);
+  }
+
+  .modal-mask .modal .btn:not(.btn--primary):not(.btn--danger),
+  .confirm-mask .modal .btn:not(.btn--primary):not(.btn--danger) {
+    border-color: var(--mauth-border-strong);
+    background: var(--mauth-surface-2);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 /* ── 底部浮层：贴底规则对所有主题生效，glass 只收敛圆角令牌 ─────
    🔴 只有遮罩本身贴底的弹层才套 bottom-sheet 造型。
    `.modal-mask` / `.confirm-mask` 在 components.css 的窄屏分支里是贴底的，
-   所以它们是真正的底部抽屉。`.editor` 与 `.fw-mask` 是居中卡片，不在这里。 */
-.modal-mask,
-.confirm-mask {
-  padding: 0;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-}
+   所以它们是真正的底部抽屉。`.editor` 与 `.fw-mask` 是居中卡片，不在这里。
 
-.modal-mask .modal,
-.confirm-mask .modal {
-  width: 100%;
-  max-width: 100%;
-  max-height: 86dvh;
-  border: 0;
-  border-top: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-lg) var(--mauth-radius-lg) 0 0;
-  background: var(--mauth-surface);
-  box-shadow: var(--e3);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-/* glass 的形状差异只有一个：上圆角走它自己的 22px 档位令牌 */
-body[data-glass='1'] .modal-mask .modal,
-body[data-glass='1'] .confirm-mask .modal,
-body[data-glass='1'] .sheet {
-  border-radius: var(--gl-r-lg, 22px) var(--gl-r-lg, 22px) 0 0;
-}
-
-.modal-mask .modal .modal__foot,
-.confirm-mask .modal .modal__foot {
-  background: var(--mauth-surface);
-}
-
-.modal-mask .modal .btn:not(.btn--primary):not(.btn--danger),
-.confirm-mask .modal .btn:not(.btn--primary):not(.btn--danger) {
-  border-color: var(--mauth-border-strong);
-  background: var(--mauth-surface-2);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
+   🔴🔴 这段选择器**不带 .gl-stage / body[data-glass] 前缀**，是全局命中的，
+   所以必须待在 @media (max-width: 820px) 内（与本文件表格卡片共用同一块，
+   断点也和 components.css / useRenderDevice 的 MOBILE_MAX_WIDTH 一致）。
+   若裸露在外，手机端切到桌面端时 glass 组件尚未卸载（或 data-glass 残留一帧），
+   `width:100%; max-height:86dvh` 会把桌面弹窗撑成全屏抽屉 ——
+   表现就是「从手机放大到桌面，弹窗突然巨大，刷新才好」。待在断点内后，
+   >820px 视口自动回落 components.css 的居中卡片，不再依赖组件卸载时机。 */
 
 /* ── 居中对话框：保持居中卡片形态，只做玻璃化 ───────────────────────
    `.editor__panel` / `.fw-dialog` 的遮罩是 `align-items: center`，因此圆角必须四角齐全、

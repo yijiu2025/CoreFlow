@@ -19,7 +19,7 @@ const { t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-12
  */
-import { computed, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
 /** 一天的序列点 */
 interface DayCell {
@@ -108,6 +108,31 @@ const data = computed(() => {
 /** 悬停的格子 */
 const hover = ref<(DayCell & { level: number; today: boolean }) | null>(null);
 
+/** 横向滚动容器（一年 53 列，手机上一屏放不下） */
+const scrollEl = ref<HTMLElement | null>(null);
+
+/**
+ * 把视口停在"最近"的一端（最右列）
+ *
+ * 🔴 一年图最新数据永远在最右列（序列按 date 升序，见 `data` computed）。
+ *    移动端 `.cal__scroll` 横向可滚，初始 scrollLeft=0 停在最左 —— 看到的是
+ *    一年前那段没数据的空白格，用户因此以为"整年没数据"。7 天档格子少不滚动，
+ *    所以"7 天没事、一年看不到"正是这个原因，不是接口没返回。
+ *
+ * 每次数据替换（首次加载 / 切窗口 / 翻页）都重新贴右：翻到更早的一段时，
+ * 那段的最新一天同样在最右列，视口也该落在那里。
+ */
+function scrollToLatest(): void {
+  void nextTick(() => {
+    const el = scrollEl.value;
+    if (!el) return;
+    el.scrollLeft = el.scrollWidth;
+  });
+}
+
+onMounted(scrollToLatest);
+watch(() => props.days, scrollToLatest);
+
 /** 列数（给 CSS grid 用） */
 const columnCount = computed(() => data.value.rows[0]?.length ?? 0);
 
@@ -140,7 +165,7 @@ function label(cell: DayCell): string {
 
 <template>
   <div class="cal" :class="{ 'is-loading': loading }" @pointerleave="hover = null">
-    <div class="cal__scroll">
+    <div ref="scrollEl" class="cal__scroll">
       <!-- 月份刻度：横轴是"第几周"，但人脑按月份定位，所以刻度打在该月第一周 -->
       <div class="cal__months" :style="{ gridTemplateColumns: `28px repeat(${columnCount}, minmax(9px, 1fr))` }">
         <span />

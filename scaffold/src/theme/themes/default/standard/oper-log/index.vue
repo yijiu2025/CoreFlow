@@ -107,8 +107,9 @@ const {
     </div>
 
     <section class="panel" style="margin-top: 14px">
-      <header class="panel__head">
-        <span class="panel__title">
+      <header class="panel__head oper-head">
+        <div class="oper-head__info">
+          <span class="panel__title">
           {{
             view === 'timeline'
               ? t('当日操作泳道（模块 × 小时）')
@@ -120,8 +121,10 @@ const {
           }}
           <i v-if="view === 'timeline'" class="panel__sub">{{ timeline?.date || t('今天') }}{{ t('· 按模块分道') }}</i>
           <i v-else class="panel__sub">{{ heatWindow === 'year' ? t('近一年') : `近 ${HEAT_DAYS} 天` }} · {{ heatRangeLabel }}</i>
-        </span>
-        <span v-if="view === 'timeline'" class="view-switch heat-nav">
+          </span>
+        </div>
+        <div class="oper-head__tools">
+          <span v-if="view === 'timeline'" class="view-switch heat-nav">
           <input
             type="date"
             class="input"
@@ -208,7 +211,7 @@ const {
           </button>
         </span>
         <button
-          class="btn btn--ghost btn--sm"
+          class="btn btn--ghost btn--sm oper-hide"
           type="button"
           :aria-expanded="!heatHidden"
           :title="heatHidden ? t('显示热力图') : t('隐藏热力图')"
@@ -216,6 +219,7 @@ const {
         >
           {{ heatHidden ? t('显示') : t('隐藏') }}
         </button>
+        </div>
       </header>
       <div v-show="!heatHidden" class="panel__body">
         <OperTimeline
@@ -617,7 +621,20 @@ const {
 /* 详情列右对齐并收窄：它只是一个入口，不该和其它数据列抢宽度。
    刻意**不用**全局 `.col-actions`（吸右）—— 这张表刚好比容器宽一点，
    吸右会把 IP 列压在下面；整行本来就能点开详情，不需要悬停时也钉在右侧。 */
-/* 视图切换：与时间档（在工具栏里）分开表述"看什么"与"看多久" */
+/* ── 面板头：信息行 + 控制行两层 ───────────────────────────────
+   原来标题、副标、三组按钮（窗口/视图/隐藏）全塞在一个 flex 行里，窄屏下
+   挤成 3~4 行、按钮被压字。拆成两层后：标题单独一行，所有控制项收进
+   第二行并允许横向滚动 —— 无论桌面还是手机，同一组内的按钮永远对齐在一行。 */
+.oper-head {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.oper-head__info {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
 /* 窗口标签挂在标题上而不是新造一个全局类：它属于标题，不是独立区块 */
 .panel__sub {
   margin-left: 8px;
@@ -627,6 +644,46 @@ const {
   color: var(--mauth-text-faint);
 }
 
+/* 控制行：不换行（组内按钮必须同一行），窄屏靠横向滚动而不是折行压字 */
+.oper-head__tools {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 控制组内的按钮不能被 flex 挤压变形/折字 */
+.oper-head__tools .view-switch {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.oper-head__tools .btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+/* 🔴 图1「按钮没对齐」：date input 用 --control-h（36px）、btn--sm 用 -6px（30px），
+   并排时上下错位 6px。面板头内的 input 统一压到 btn--sm 同高，视觉上齐平。 */
+.oper-head__tools .input {
+  height: calc(var(--control-h) - 6px);
+  flex: 0 0 auto;
+}
+
+/* 视图切换（热力/趋势/泳道）与窗口切换（7天/一年）之间留一条分隔，
+   两组按钮视觉上分层，一眼能分清"看什么"与"看多久" */
+.oper-head__tools > .view-switch + .view-switch {
+  padding-left: 10px;
+  border-left: 1px solid var(--mauth-border);
+}
+
+/* 视图切换 */
 .view-switch {
   display: inline-flex;
   gap: 6px;
