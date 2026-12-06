@@ -535,9 +535,12 @@ function resetFilters() {
                 删除仍是 danger 色，但不再以红按钮抢整卡注意力；桌面表格操作列保持原样。
                 两个动作都被权限挡掉时连「···」一起不渲染，避免点开一个空菜单。
               -->
+              <!-- 卡片内的三个动作都是「裸按钮」`.btn--bare`：嵌在卡片里的微按钮
+                   一旦被皮肤铺上底板（glass 会给 .btn 铺玻璃板）就成了"卡中卡"的
+                   灰色小方块，看着像禁用的按钮。 -->
               <div v-if="canEdit || (!row.builtin && canDelete)" class="roles-card-more">
                 <button
-                  class="btn btn--sm btn--icon roles-card-more__btn"
+                  class="btn btn--sm btn--icon btn--bare roles-card-more__btn"
                   type="button"
                   :aria-expanded="cardMenuId === row.id"
                   :aria-label="t('更多操作')"
@@ -549,7 +552,7 @@ function resetFilters() {
                   <!-- 整卡可点也能进编辑，但"能点"不是可见的入口 —— 菜单里再给一条明确路径 -->
                   <button
                     v-if="canEdit"
-                    class="btn btn--sm roles-card-menu__item"
+                    class="btn btn--sm btn--bare roles-card-menu__item"
                     type="button"
                     role="menuitem"
                     :disabled="row.manageable === false"
@@ -563,7 +566,7 @@ function resetFilters() {
                   </button>
                   <button
                     v-if="canEdit"
-                    class="btn btn--sm roles-card-menu__item"
+                    class="btn btn--sm btn--bare roles-card-menu__item"
                     type="button"
                     role="menuitem"
                     :disabled="row.manageable === false || row.menuLocked"
@@ -577,7 +580,7 @@ function resetFilters() {
                   </button>
                   <button
                     v-if="!row.builtin && canDelete"
-                    class="btn btn--sm btn--danger roles-card-menu__item"
+                    class="btn btn--sm btn--danger btn--bare roles-card-menu__item"
                     type="button"
                     role="menuitem"
                     :disabled="row.manageable === false"
@@ -1489,9 +1492,28 @@ function resetFilters() {
   z-index: 30;
 }
 
+/* 菜单里是三「行」，不是三「只带框的按钮」：`.btn` 的描边会把 popover
+   切成一摞小方块，删除项还多一圈红框。颜色在这里一次性给全（否则 danger 的
+   红色只剩皮肤那一层，glass / pocket 各自一套）。 */
 .roles-card-menu__item {
   justify-content: flex-start;
-  min-height: 32px;
+  min-height: 34px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--mauth-text);
+  font-size: 13px;
+}
+
+.roles-card-menu__item:hover:not(:disabled) {
+  background: var(--mauth-hover);
+}
+
+.roles-card-menu__item.btn--danger {
+  color: var(--mauth-danger);
+}
+
+.roles-card-menu__item.btn--danger:hover:not(:disabled) {
+  background: var(--mauth-danger-soft);
 }
 
 /* ── 筛选抽屉 / 更多面板（手机贴底 sheet，桌面居中 modal） ────────── */

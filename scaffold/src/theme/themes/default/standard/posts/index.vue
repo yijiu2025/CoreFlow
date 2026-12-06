@@ -319,7 +319,7 @@ function resetFilters() {
             </button>
             <div class="posts-card-more">
               <button
-                class="btn btn--sm btn--icon posts-card-more__btn"
+                class="btn btn--sm btn--icon btn--bare posts-card-more__btn"
                 type="button"
                 :aria-expanded="cardMenuId === row.id"
                 :aria-label="t('更多操作')"
@@ -330,7 +330,7 @@ function resetFilters() {
               <div v-if="cardMenuId === row.id" class="posts-card-menu" role="menu">
                 <button
                   v-if="canDelete"
-                  class="btn btn--sm btn--danger posts-card-menu__item"
+                  class="btn btn--sm btn--danger btn--bare posts-card-menu__item"
                   type="button"
                   role="menuitem"
                   @click="
@@ -690,10 +690,18 @@ function resetFilters() {
   margin-left: auto;
 }
 
+/* 常驻但极轻：它只是个入口，不该在每张卡上留一个方块描边。
+   `.btn--bare` 已经把底/边/影摘掉，这里只补字色与 hover（见 components.css）。 */
 .posts-card-more__btn {
   width: var(--control-h);
   height: var(--control-h);
   justify-content: center;
+  color: var(--mauth-text-faint);
+}
+
+.posts-card-more__btn:hover:not(:disabled) {
+  background: var(--mauth-hover);
+  color: var(--mauth-text-mid);
 }
 
 .posts-card-menu {
@@ -712,9 +720,23 @@ function resetFilters() {
   box-shadow: var(--e1);
 }
 
+/* 菜单里是「行」不是「带框的按钮」：`.btn` 的描边会把 popover 切成一摞小方块 */
 .posts-card-menu__item {
   justify-content: flex-start;
   min-height: var(--control-h);
+  color: var(--mauth-text);
+}
+
+.posts-card-menu__item:hover:not(:disabled) {
+  background: var(--mauth-hover);
+}
+
+.posts-card-menu__item.btn--danger {
+  color: var(--mauth-danger);
+}
+
+.posts-card-menu__item.btn--danger:hover:not(:disabled) {
+  background: var(--mauth-danger-soft);
 }
 
 /* ── 筛选抽屉 / 更多面板（手机贴底 sheet，桌面居中 modal） ────────── */

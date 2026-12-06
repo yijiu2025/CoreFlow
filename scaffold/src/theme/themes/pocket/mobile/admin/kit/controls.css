@@ -11,6 +11,7 @@
 
 /* ── 按钮 ─────────────────────────────────────────────────── */
 
+/* 尺寸这一半对所有按钮都成立（含裸按钮）：微信按钮不许被挤窄、不许折行 */
 .wx .wxbody .btn {
   /* 不换行 + 不压缩：窄容器（如趋势卡右上的「热力 趋势 隐藏」）里
      两字按钮被挤到只剩 14px 时会变成"隐/藏"上下堆叠，看着像坏了 */
@@ -18,15 +19,22 @@
   white-space: nowrap;
   height: 34px;
   padding: 0 14px;
-  border: 0;
   border-radius: var(--mauth-radius-sm);
+  font-size: var(--wx-fs-body);
+}
+
+/* 底色与字色这一半**排除裸按钮** `.btn--bare`（见 components.css）：
+   它的语义是"皮肤一律不许画"。这里是 (0,3,0)，一旦给裸按钮上了 surface 白底
+   和正文色，页面自己那条 (0,2,0) 就再也压不过 —— 卡片右上角的「···」会从
+   浅灰变成正文色，菜单行项也失去 hover 之外的层次。 */
+.wx .wxbody .btn:not(.btn--bare) {
+  border: 0;
   background: var(--mauth-surface);
   color: var(--mauth-text);
-  font-size: var(--wx-fs-body);
   box-shadow: none;
 }
 
-.wx .wxbody .btn:hover {
+.wx .wxbody .btn:hover:not(.btn--bare) {
   /* 触摸设备没有 hover 语义；保留是为了桌面窄窗调试时不出现"玻璃高光" */
   background: var(--mauth-surface);
   box-shadow: none;
@@ -50,8 +58,10 @@
   background: var(--mauth-primary-hover);
 }
 
-/* 危险操作：微信是红字，不是红底（红底在列表里太抢眼） */
-.wx .wxbody .btn--danger {
+/* 危险操作：微信是红字，不是红底（红底在列表里太抢眼）
+   `.btn--bare` 除外 —— 裸按钮的语义是"皮肤一律不许画"（见 components.css），
+   卡片菜单里的「删除」是行项不是红底按钮。 */
+.wx .wxbody .btn--danger:not(.btn--bare) {
   background: var(--mauth-danger-soft);
   color: var(--mauth-danger);
 }
@@ -82,7 +92,7 @@
   background: transparent;
 }
 
-.wx .wxbody .btn:disabled {
+.wx .wxbody .btn:disabled:not(.btn--bare) {
   opacity: 0.4;
   background: var(--mauth-surface-2);
   color: var(--mauth-text-faint);

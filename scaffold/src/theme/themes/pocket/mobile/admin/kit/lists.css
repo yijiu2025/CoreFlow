@@ -68,7 +68,9 @@
  * 微信不会把三个动作做成三枚浅灰小方块 —— 那看起来像"标签"。这里是文字动作：
  * 主色字、无底、按压给一层底色。禁用态退成灰字（不换底色，否则又变回方块）。
  */
-.wx .wxbody .mcard__acts .btn {
+/* `:not(.btn--bare)`：裸按钮（卡片右上角的「···」）语义是「皮肤一律不许画」，
+   这里给它主色字会把一个灰色入口染成绿色动作，等于凭空多出一个按钮。 */
+.wx .wxbody .mcard__acts .btn:not(.btn--bare) {
   height: 30px;
   padding: 0 8px;
   background: transparent;
@@ -76,12 +78,12 @@
   font-size: var(--wx-fs-sub);
 }
 
-.wx .wxbody .mcard__acts .btn:disabled {
+.wx .wxbody .mcard__acts .btn:disabled:not(.btn--bare) {
   background: transparent;
   color: var(--mauth-text-faint);
 }
 
-.wx .wxbody .mcard__acts .btn:not(:disabled):active {
+.wx .wxbody .mcard__acts .btn:not(:disabled):active:not(.btn--bare) {
   background: var(--wx-press);
 }
 
@@ -92,7 +94,7 @@
   color: var(--mauth-danger);
 }
 
-.wx .wxbody .mcard__acts .btn--icon {
+.wx .wxbody .mcard__acts .btn--icon:not(.btn--bare) {
   width: 30px;
   height: 30px;
   background: transparent;

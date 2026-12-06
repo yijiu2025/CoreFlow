@@ -445,7 +445,7 @@ function resetFilters() {
             </button>
             <div class="menus-card-more">
               <button
-                class="btn btn--sm btn--icon menus-card-more__btn"
+                class="btn btn--sm btn--icon btn--bare menus-card-more__btn"
                 type="button"
                 :aria-expanded="cardMenuId === item.node.id"
                 :aria-label="t('更多操作')"
@@ -456,7 +456,7 @@ function resetFilters() {
               <div v-if="cardMenuId === item.node.id" class="menus-card-menu" role="menu">
                 <button
                   v-if="canCreate && item.node.type !== 'btn'"
-                  class="btn btn--sm menus-card-menu__item"
+                  class="btn btn--sm btn--bare menus-card-menu__item"
                   type="button"
                   role="menuitem"
                   @click="
@@ -468,7 +468,7 @@ function resetFilters() {
                 </button>
                 <button
                   v-if="canDelete"
-                  class="btn btn--sm btn--danger menus-card-menu__item"
+                  class="btn btn--sm btn--danger btn--bare menus-card-menu__item"
                   type="button"
                   role="menuitem"
                   @click="
@@ -855,10 +855,18 @@ function resetFilters() {
   margin-left: auto;
 }
 
+/* 常驻但极轻：它只是个入口，不该在每张卡上留一个方块描边。
+   `.btn--bare` 已经把底/边/影摘掉，这里只补字色与 hover（见 components.css）。 */
 .menus-card-more__btn {
   width: var(--control-h);
   height: var(--control-h);
   justify-content: center;
+  color: var(--mauth-text-faint);
+}
+
+.menus-card-more__btn:hover:not(:disabled) {
+  background: var(--mauth-hover);
+  color: var(--mauth-text-mid);
 }
 
 .menus-card-menu {
@@ -877,9 +885,23 @@ function resetFilters() {
   box-shadow: var(--e1);
 }
 
+/* 菜单里是「行」不是「带框的按钮」：`.btn` 的描边会把 popover 切成一摞小方块 */
 .menus-card-menu__item {
   justify-content: flex-start;
   min-height: var(--control-h);
+  color: var(--mauth-text);
+}
+
+.menus-card-menu__item:hover:not(:disabled) {
+  background: var(--mauth-hover);
+}
+
+.menus-card-menu__item.btn--danger {
+  color: var(--mauth-danger);
+}
+
+.menus-card-menu__item.btn--danger:hover:not(:disabled) {
+  background: var(--mauth-danger-soft);
 }
 
 /* 显示开关：数据状态，加淡底胶囊与操作区拉开层次 */

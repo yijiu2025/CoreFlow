@@ -424,7 +424,7 @@ function resetFilters() {
             </button>
             <div class="dept-card-more">
               <button
-                class="btn btn--sm btn--icon dept-card-more__btn"
+                class="btn btn--sm btn--icon btn--bare dept-card-more__btn"
                 type="button"
                 :aria-expanded="cardMenuId === item.node.id"
                 :aria-label="t('更多操作')"
@@ -435,7 +435,7 @@ function resetFilters() {
               <div v-if="cardMenuId === item.node.id" class="dept-card-menu" role="menu">
                 <button
                   v-if="canCreate"
-                  class="btn btn--sm dept-card-menu__item"
+                  class="btn btn--sm btn--bare dept-card-menu__item"
                   type="button"
                   role="menuitem"
                   @click="
@@ -446,7 +446,7 @@ function resetFilters() {
                   <Plus :size="13" /> {{ t('下级') }}
                 </button>
                 <button
-                  class="btn btn--sm dept-card-menu__item"
+                  class="btn btn--sm btn--bare dept-card-menu__item"
                   type="button"
                   role="menuitem"
                   @click="
@@ -458,7 +458,7 @@ function resetFilters() {
                 </button>
                 <button
                   v-if="canDelete"
-                  class="btn btn--sm btn--danger dept-card-menu__item"
+                  class="btn btn--sm btn--danger btn--bare dept-card-menu__item"
                   type="button"
                   role="menuitem"
                   @click="
@@ -995,10 +995,18 @@ function resetFilters() {
   margin-left: auto;
 }
 
+/* 常驻但极轻：它只是个入口，不该在每张卡上留一个方块描边。
+   `.btn--bare` 已经把底/边/影摘掉，这里只补字色与 hover（见 components.css）。 */
 .dept-card-more__btn {
   width: var(--control-h);
   height: var(--control-h);
   justify-content: center;
+  color: var(--mauth-text-faint);
+}
+
+.dept-card-more__btn:hover:not(:disabled) {
+  background: var(--mauth-hover);
+  color: var(--mauth-text-mid);
 }
 
 .dept-card-menu {
@@ -1017,9 +1025,23 @@ function resetFilters() {
   box-shadow: var(--e1);
 }
 
+/* 菜单里是「行」不是「带框的按钮」：`.btn` 的描边会把 popover 切成一摞小方块 */
 .dept-card-menu__item {
   justify-content: flex-start;
   min-height: var(--control-h);
+  color: var(--mauth-text);
+}
+
+.dept-card-menu__item:hover:not(:disabled) {
+  background: var(--mauth-hover);
+}
+
+.dept-card-menu__item.btn--danger {
+  color: var(--mauth-danger);
+}
+
+.dept-card-menu__item.btn--danger:hover:not(:disabled) {
+  background: var(--mauth-danger-soft);
 }
 
 /* ── 筛选抽屉 / 更多面板（手机贴底 sheet，桌面居中 modal） ────────── */
