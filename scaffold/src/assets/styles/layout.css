@@ -217,6 +217,22 @@
   backdrop-filter: blur(14px);
 }
 
+/*
+ * 顶栏「打开导航」汉堡：只在窄屏出现。
+ *
+ * 🔴 原来它没有任何断点控制 —— 顶栏那一格是 `v-if="ctx.stack"`（返回）/ `v-else`（汉堡），
+ *    与设备无关。而 `.rail[data-open]` 与 `.rail-mask[data-open]` 两条规则全部锁在
+ *    `@media (max-width: 820px)` 里：宽屏下点它，侧栏不位移（没有 transform）、
+ *    遮罩不出现（基础规则是 display:none），等于一个点了完全没反应的死按钮。
+ *    宽屏本来侧栏就常显、底部还有自己的「收起」按钮，这一格是多余的。
+ *
+ * 显隐在这里反转（默认隐藏、窄屏块里再打开），不要另写 `@media (min-width: 821px)`：
+ * 样式守卫把任何 `@media … width: <数字>` 都记成 breakpoint 违规。
+ */
+.topbar__menu {
+  display: none;
+}
+
 .topbar__spacer {
   flex: 1 1 auto;
 }
@@ -270,6 +286,11 @@
     inset: 0;
     z-index: 30;
     background: var(--mauth-overlay);
+  }
+
+  /* 窄屏才有抽屉可开，这一格到这时才该出现（宽屏隐藏，见上面的 .topbar__menu） */
+  .topbar__menu {
+    display: inline-flex;
   }
 
   .page {

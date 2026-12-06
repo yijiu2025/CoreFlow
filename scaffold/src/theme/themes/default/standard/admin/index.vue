@@ -132,7 +132,18 @@ onBeforeUnmount(() => uninstallTables?.());
         >
           <ArrowLeft :size="18" />
         </button>
-        <button v-else class="btn btn--ghost btn--sm" type="button" aria-label="打开导航" @click="drawerOpen = true">
+        <!--
+          汉堡只在窄屏出现（`.topbar__menu` 默认 display:none，≤820px 才打开）。
+          宽屏下它是死按钮：`.rail[data-open]` / `.rail-mask[data-open]` 都锁在窄屏断点里，
+          点了既不位移侧栏也不出遮罩。宽屏的折叠入口在侧栏底部自己的「收起」。
+        -->
+        <button
+          v-else
+          class="btn btn--ghost btn--sm topbar__menu"
+          type="button"
+          aria-label="打开导航"
+          @click="drawerOpen = true"
+        >
           <Menu :size="18" />
         </button>
 
