@@ -473,7 +473,19 @@ web: {
 `SESSION_APP_MISMATCH` → **401**，登录链路当场断。firewall 之前就是因为写了
 `app_id: 'firewall'` 而被卷进换签，2026-12-07 已删掉。
 
-`owner_app_id` 是旧别名（`resolveSystemOwner` 里与 `app_id` 等价读取），新代码不要再用。
+🔴 **`owner_app_id` 不是「旧别名」，它管的是另一件事：接口清单里的分组。**
+
+- `08-api.js` 的 `resolveSystemOwner` 读 `app_id || owner_app_id`，两者在这里等价，只决定**启停**；
+- `guard-config.js:622` 只读 `owner_app_id || app_id`，**完全不看 manifest**，它决定
+  「这个系统的接口算在哪个应用的『N 接口』里」（`listAppSystems` → `countAppApis`）。
+
+所以共享系统**必须写 `owner_app_id`**（`/api/notice`、`/api/user`、`/api/oauth2.1`、
+`/api/firewall` 都写了）：不写 ⇒ `system.appId === null` ⇒ 接口数恒为 0、
+在「接口开关」里永远不可见。写它不会引入会话隔离 —— `:97` 的 `registerApiBinding`
+只读 `app_id`。
+
+现成的反例：`/api/auth`(9) / `/api/files`(1) / `/api/verify`(4) / `src/api/system`(3)
+四个系统两个字段都没写，这 17 条接口在应用管理页至今不可见。
 
 ### 9.4 权限：三道闸，各管一件事
 | 闸 | 管什么 | 判据 | 位置 |
@@ -975,7 +987,8 @@ iframe —— 正是 §9.10.1 要消灭的套娃。极易误判成「后端没�
 
 - `app_id` vs `owner_app_id`（`src/api/guard-config.js:607-618`）：
   `app_id` = **会话归属**，参与 `SESSION_APP_MISMATCH` 判定；
-  `owner_app_id` = **管理归属**，共享系统（auth / files / verify）也写。
+  `owner_app_id` = **管理归属**，共享系统（auth / files / verify）也写 ——
+  不写则 `system.appId === null`，接口数恒 0（见 §9.3）。
   给新应用加接口时写错这一个字段，症状是「接口能调但会话被判成跨应用」。
 - `session.appId` = OAuth `client_id` = app_id（`token-issuer.service.js:92` 写进 JWT `aud`）。
   **系统里没有「切换应用」这个概念**，只有「多账号切换」（`session.js:686-702`）。
