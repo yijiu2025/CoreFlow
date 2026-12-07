@@ -30,7 +30,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { RefreshCw } from 'lucide-vue-next';
+import { ExternalLink, Maximize2, Minimize2, RefreshCw } from 'lucide-vue-next';
 import { ApiError } from '@/api/http';
 import {
   fetchAppConsole,
@@ -72,14 +72,41 @@ const frameReady = ref(false);
 const height = ref(0);
 const frameRef = ref<HTMLIFrameElement | null>(null);
 
+/**
+ * 是否处于「全屏沉浸」状态
+ *
+ * 🔴 状态**只从 `fullscreenchange` 事件同步**，不在点击时乐观置真：全屏请求可能被
+ *    浏览器拒绝（用户手势过期 / 被策略禁用 / iOS Safari 对非 video 元素根本不支持），
+ *    乐观置真会让按钮显示「退出全屏」而实际还在壳里，用户点第二下反而什么都不发生。
+ *    以事件为准，拒绝时按钮状态天然不变，不会说谎。
+ */
+const isFullscreen = ref(false);
+
+/**
+ * 当前环境是否支持元素级全屏
+ *
+ * iOS Safari 只允许 `<video>` 全屏，`requestFullscreen` 在任意元素上不可用。
+ * 那种环境直接不显示这个按钮 —— 显示一个点了没反应的按钮比没有更糟。
+ */
+const canFullscreen = typeof document !== 'undefined' && document.fullscreenEnabled === true;
+
 /** 路由里的应用标识（`/system/app/:appId/console/:section?`） */
 const appId = computed(() => String(route.params.appId || ''));
 
 /** 标题：应用自定义文案 > 应用名 > 兜底 */
 const title = computed(() => info.value?.label || appName.value || t('应用控制台'));
 
-/** 高度：应用上报过就用它，否则交给 CSS 按视口算 */
-const stageStyle = computed(() => (height.value > 0 ? { height: `${height.value}px` } : undefined));
+/**
+ * 高度：应用上报过就用它，否则交给 CSS 按视口算
+ *
+ * 🔴 全屏时**必须忽略上报高度**：应用上报的是"我这一页内容有多高"，而全屏时我们要
+ *    的是"铺满屏幕剩余空间"。两者混用会出现「全屏之后 iframe 只占半屏、下面一片空」，
+ *    且因为高度已经确定，`flex: 1` 也救不回来（内联样式优先级高于样式表）。
+ *    全屏下返回 `undefined`，把高度交还给 CSS 的 `flex: 1 1 auto`。
+ */
+const stageStyle = computed(() =>
+  !isFullscreen.value && height.value > 0 ? { height: `${height.value}px` } : undefined
+);
 
 /**
  * 路由里的分区路径
@@ -467,6 +494,56 @@ function reloadFrame(): void {
   }
 }
 
+/* ── 全屏 / 新窗口 ─────────────────────────────────────────── */
+
+/** 全屏目标：本页根节点 */
+const rootRef = ref<HTMLElement | null>(null);
+
+/**
+ * 切换全屏
+ *
+ * 🔴 全屏的是**本页根节点**而不是 iframe 元素：全屏 iframe 会让浏览器把那一帧当成
+ *    独立文档铺满屏幕，平台自己画的这条控制条（应用名 / 二级导航 / 刷新）跟着消失 ——
+ *    而应用不自绘侧栏（见文件头「二级导航由平台渲染」），用户在全屏里就换不了分区了。
+ *
+ * 🔴 也不用「`position: fixed` 盖住整个视口」那种土办法：页面上任何祖先只要带
+ *    `transform` / `filter` / `will-change`，fixed 的包含块就变成那个祖先而不是视口，
+ *    表现为「全屏之后只占页面的一块」。原生全屏没有这个问题，且 Esc 天然可退出。
+ */
+async function toggleFullscreen(): Promise<void> {
+  if (!canFullscreen) return;
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return;
+    }
+    await rootRef.value?.requestFullscreen();
+  } catch {
+    /* 被浏览器拒绝（用户手势过期 / 策略禁用）：保持原状，状态由 fullscreenchange 同步 */
+  }
+}
+
+/** 同步全屏状态（唯一真相来源，见 `isFullscreen` 的注释） */
+function onFullscreenChange(): void {
+  isFullscreen.value = document.fullscreenElement === rootRef.value;
+}
+
+/**
+ * 在新窗口打开控制台
+ *
+ * 🔴 为什么不用重新换签：`sid_<appId>` 是 HttpOnly cookie、作用域是整个站点，
+ *    新标签页同源，请求天然带上它。再调一次换签只会白占一个并发会话名额
+ *    （后端有上限，超了就是 409 —— 见 `grantErrorText`）。
+ *
+ * 🔴 `noopener` 不能省：控制台是自家产物，但它照样可能写
+ *    `window.opener.location = ...`。新窗口拿到 opener 就等于能反向顶掉管理后台。
+ *    代价是 `window.open` 返回 `null`，这里不需要那个句柄。
+ */
+function openInNewWindow(): void {
+  if (!src.value) return;
+  window.open(src.value, '_blank', 'noopener');
+}
+
 /*
  * 同页切换分区（`/console/a` → `/console/b`）：只改 src，不重新换签 ——
  * cookie 是应用级的，与分区无关。高度归零让应用重新上报。
@@ -484,16 +561,18 @@ onMounted(() => {
    *    （这里已判空），但监听器本身会一直挂在 window 上 —— 每进一次控制台多一个。
    */
   window.addEventListener('message', onMessage);
+  document.addEventListener('fullscreenchange', onFullscreenChange);
   void boot();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage);
+  document.removeEventListener('fullscreenchange', onFullscreenChange);
 });
 </script>
 
 <template>
-  <div class="appconsole">
+  <div ref="rootRef" class="appconsole">
     <p v-if="phase === 'loading'" class="appconsole__hint" role="status">{{ t('正在进入控制台…') }}</p>
 
     <div v-else-if="phase === 'blocked'" class="appconsole__state">
@@ -550,13 +629,40 @@ onBeforeUnmount(() => {
           </template>
         </nav>
         <button
-          class="appconsole__refresh"
+          class="appconsole__action"
           type="button"
           :aria-label="t('刷新')"
           :title="t('刷新')"
           @click="reloadFrame"
         >
           <RefreshCw :size="15" :class="{ 'is-spinning': refreshing }" aria-hidden="true" />
+        </button>
+        <!--
+          全屏 / 新窗口：应用控制台常是密集的表格与表单，被后台侧栏挤着只剩一窄条时
+          基本没法用。两种出口各有用处 —— 全屏把**本页**（含这条控制条与二级导航）
+          铺满屏幕，平台的顶栏与侧栏都不在视野里，退出靠 Esc 或这里的第二个按钮；
+          新窗口彻底脱离平台，适合长期挂着操作。
+        -->
+        <button
+          v-if="canFullscreen"
+          class="appconsole__action"
+          type="button"
+          :aria-label="isFullscreen ? t('退出全屏') : t('全屏')"
+          :aria-pressed="isFullscreen"
+          :title="isFullscreen ? t('退出全屏') : t('全屏')"
+          @click="toggleFullscreen"
+        >
+          <Minimize2 v-if="isFullscreen" :size="15" aria-hidden="true" />
+          <Maximize2 v-else :size="15" aria-hidden="true" />
+        </button>
+        <button
+          class="appconsole__action"
+          type="button"
+          :aria-label="t('新窗口打开')"
+          :title="t('新窗口打开')"
+          @click="openInNewWindow"
+        >
+          <ExternalLink :size="15" aria-hidden="true" />
         </button>
       </div>
 
@@ -692,7 +798,7 @@ onBeforeUnmount(() => {
   color: var(--mauth-text-soft);
 }
 
-.appconsole__refresh {
+.appconsole__action {
   display: grid;
   flex: none;
   place-items: center;
@@ -706,7 +812,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.appconsole__refresh:hover {
+.appconsole__action:hover {
   border-color: var(--mauth-primary);
   color: var(--mauth-primary);
 }
@@ -807,8 +913,42 @@ onBeforeUnmount(() => {
     flex-basis: 100%;
   }
 
-  .appconsole__refresh {
+  .appconsole__action {
     order: 2;
   }
+}
+
+/*
+ * 全屏态
+ *
+ * 全屏元素由浏览器挪进 top layer 并铺满视口（UA 样式已给 `inset: 0` 与
+ * `width/height: 100%`），但**不带任何内边距**，控制条会直接贴着屏幕边缘。
+ * 这里补自己的留白，并把底色画实 —— 不画的话透出来的是 `::backdrop`
+ * （浏览器默认纯黑），与主题壳的白底 / 玻璃底不是同一套语言。
+ */
+.appconsole:fullscreen {
+  padding: 12px 14px;
+  background: var(--mauth-bg);
+}
+
+.appconsole:fullscreen::backdrop {
+  background: var(--mauth-bg);
+}
+
+/*
+ * 全屏时舞台高度改由 flex 分配
+ *
+ * `.appconsole__stage` 的 `calc(100vh - --topbar-h - 118px)` 是按"壳里有顶栏"算的；
+ * 全屏时顶栏不在视野里，这两项成了凭空扣掉的空白，表现为 iframe 下方空一截。
+ * 换成 `flex: 1 1 auto` 后由父容器的剩余空间决定 —— 配合 `stageStyle` 在全屏时
+ * 返回 `undefined`（不再下发内联 height），两条路径口径一致。
+ *
+ * `min-height: 0` 不能省：flex 子项的 `min-height` 默认是 `auto`（不小于内容高度），
+ * iframe 的内容高度会把容器撑破，反而把控制条挤出屏幕。
+ */
+.appconsole:fullscreen .appconsole__stage {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
 }
 </style>
