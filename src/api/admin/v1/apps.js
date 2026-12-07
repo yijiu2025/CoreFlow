@@ -953,11 +953,18 @@ async function registerAppRoutes(fastify) {
     schema: {
       body: {
         type: 'object',
-        required: ['ticket', 'reason'],
+        required: ['ticket', 'reason', 'passphrase'],
         properties: {
           ticket: { type: 'string', minLength: 16, maxLength: 256 },
           reason: { type: 'string', minLength: 4, maxLength: 200 },
-          note: { type: 'string', maxLength: 200 }
+          note: { type: 'string', maxLength: 200 },
+          /*
+           * 🔴 私钥口令是**必填**，没有「不加密」这个分支。
+           *    长度 12 与服务层 `key-store.js` 的 PRIVATE_KEY_MIN_PASSPHRASE 同值 ——
+           *    这里只是让明显不合法的请求早点死在 schema，判据仍在服务层（单一来源）。
+           *    口令不出现在任何响应里，也不会被审计/日志记录。
+           */
+          passphrase: { type: 'string', minLength: 12, maxLength: 128 }
         },
         additionalProperties: false
       }
@@ -981,7 +988,8 @@ async function registerAppRoutes(fastify) {
       const result = await generateImportKey({
         request,
         reason: request.body.reason,
-        note: request.body.note || ''
+        note: request.body.note || '',
+        passphrase: request.body.passphrase
       });
       return reply.result.success('密钥已生成，请立即保存私钥', result);
     })

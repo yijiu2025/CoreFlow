@@ -44,6 +44,15 @@ let repoRoot = '';
 /** 操作者快照（形状必须与 `actorOf(request)` 一致） */
 const ACTOR = { userId: 1, username: 'tester', email: 'tester@example.com' };
 
+/**
+ * 私钥口令
+ *
+ * 🔴 生成时**必填**：私钥一律口令加密后才离场（见 `key-store.js` 的 `assertPassphrase`）。
+ *    所以本文件里每一次 `createKeyPair` 都要带上它，每一次拿私钥签名也都要带上它 ——
+ *    漏一处就会在 `ERR_OSSL_BAD_DECRYPT` 或 `INVALID_PARAM` 上失败。
+ */
+const PASSPHRASE = 'tester-passphrase-2026';
+
 /** 固定的包摘要（内容本身无关紧要，只要前后一致） */
 const SHA = 'a'.repeat(64);
 
@@ -79,7 +88,14 @@ function verifierConfig() {
  * @returns {{valid:boolean, reason:string}} 验签结果
  */
 function verifyWith({ privateKeyPem, keyId }) {
-  const sig = signBundle({ appId: 'demo', version: 1, sha256: SHA, privateKey: privateKeyPem, keyId });
+  const sig = signBundle({
+    appId: 'demo',
+    version: 1,
+    sha256: SHA,
+    privateKey: privateKeyPem,
+    keyId,
+    passphrase: PASSPHRASE
+  });
   const config = verifierConfig();
   return verifyBundleSignature(sig, { sha256: SHA, publicKeys: config.keys, manifest: { appId: 'demo', version: 1 } });
 }
@@ -115,7 +131,7 @@ describe('密钥库：空库与前置检查', () => {
 
 describe('密钥库：生成', () => {
   test('生成后 ready=true，并给出「私钥未确认」警告', () => {
-    const { key } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const status = getKeyStatus({ repoRoot });
 
     expect(status.ready).toBe(true);
@@ -127,7 +143,7 @@ describe('密钥库：生成', () => {
   });
 
   test('🔴 事实来源文件里绝不出现私钥', () => {
-    const { key, privateKeyPem } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key, privateKeyPem } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const raw = readRaw(KEYS_FILE);
 
     expect(raw).not.toContain('PRIVATE KEY');
@@ -141,20 +157,20 @@ describe('密钥库：生成', () => {
   });
 
   test('私钥真的能签、验签表真的能验（端到端）', () => {
-    const { key, privateKeyPem } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key, privateKeyPem } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
 
     const ok = verifyWith({ privateKeyPem, keyId: key.keyId });
     expect(ok.valid).toBe(true);
     expect(ok.reason).toBe('');
 
     // 换成另一把私钥必须验不过：确认上面那次不是「永远 true」
-    const other = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const other = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const bad = verifyWith({ privateKeyPem: other.privateKeyPem, keyId: key.keyId });
     expect(bad.valid).toBe(false);
   });
 
   test('验签表直接从库现算（activeKeyId 一致，无中间文件）', () => {
-    const { key } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const store = loadStore({ repoRoot });
     const config = verifierConfig();
 
@@ -165,7 +181,7 @@ describe('密钥库：生成', () => {
   });
 
   test('原子写不留 .tmp 残留', () => {
-    createKeyPair({ actor: ACTOR }, { repoRoot });
+    createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const dir = path.join(repoRoot, 'data', 'app-import');
     const leftovers = fs.readdirSync(dir).filter(name => name.endsWith('.tmp'));
     expect(leftovers).toEqual([]);
@@ -174,8 +190,8 @@ describe('密钥库：生成', () => {
 
 describe('密钥库：轮换', () => {
   test('旧密钥转 retired 且仍在验签表，active 唯一', () => {
-    const first = createKeyPair({ actor: ACTOR }, { repoRoot });
-    const second = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const first = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
+    const second = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
 
     expect(second.retiredKeyId).toBe(first.key.keyId);
 
@@ -194,8 +210,8 @@ describe('密钥库：轮换', () => {
   });
 
   test('轮换后旧私钥签的包仍能验过（旧包不被轮换打挂）', () => {
-    const first = createKeyPair({ actor: ACTOR }, { repoRoot });
-    createKeyPair({ actor: ACTOR }, { repoRoot });
+    const first = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
+    createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
 
     const ok = verifyWith({ privateKeyPem: first.privateKeyPem, keyId: first.key.keyId });
     expect(ok.valid).toBe(true);
@@ -204,7 +220,7 @@ describe('密钥库：轮换', () => {
 
 describe('密钥库：交付确认', () => {
   test('确认后写 confirmedAt，警告消失', () => {
-    const { key } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const result = confirmDelivery(key.keyId, { repoRoot });
 
     expect(result.keyId).toBe(key.keyId);
@@ -220,8 +236,8 @@ describe('密钥库：交付确认', () => {
 
 describe('密钥库：退休与撤销', () => {
   test('退休后仍在验签表（旧包可验）', () => {
-    const { key, privateKeyPem } = createKeyPair({ actor: ACTOR }, { repoRoot });
-    createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key, privateKeyPem } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
+    createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     retireKey(key.keyId, { repoRoot });
 
     expect(verifierConfig().keys[key.keyId]).toBeTruthy();
@@ -229,8 +245,8 @@ describe('密钥库：退休与撤销', () => {
   });
 
   test('🔴 撤销后从验签表消失，旧包立刻验不过', () => {
-    const { key, privateKeyPem } = createKeyPair({ actor: ACTOR }, { repoRoot });
-    const live = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key, privateKeyPem } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
+    const live = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     revokeKey(key.keyId, { repoRoot });
 
     const config = verifierConfig();
@@ -243,14 +259,14 @@ describe('密钥库：退休与撤销', () => {
   });
 
   test('重复撤销报 CONFLICT（不静默成功）', () => {
-    const { key } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     revokeKey(key.keyId, { repoRoot });
     expect(() => revokeKey(key.keyId, { repoRoot })).toThrow(/^CONFLICT:/);
   });
 
   test('撤销当前 active 后库退化为 no-active，且不会偷偷提拔 retired', () => {
-    const first = createKeyPair({ actor: ACTOR }, { repoRoot });
-    const second = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const first = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
+    const second = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     revokeKey(second.key.keyId, { repoRoot });
 
     const status = getKeyStatus({ repoRoot });
@@ -269,7 +285,7 @@ describe('密钥库：退休与撤销', () => {
 
 describe('密钥库：出参', () => {
   test('listKeys 不含私钥字段', () => {
-    createKeyPair({ actor: ACTOR }, { repoRoot });
+    createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const list = listKeys({ repoRoot });
 
     expect(list.keys).toHaveLength(1);
@@ -280,8 +296,8 @@ describe('密钥库：出参', () => {
   });
 
   test('listKeys 按创建时间倒序（新密钥在最前）', () => {
-    const first = createKeyPair({ actor: ACTOR }, { repoRoot });
-    const second = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const first = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
+    const second = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const list = listKeys({ repoRoot });
 
     expect(list.keys[0].keyId).toBe(second.key.keyId);
@@ -292,7 +308,7 @@ describe('密钥库：出参', () => {
 
 describe('密钥库：脏数据容错', () => {
   test('activeKeyId 指向不存在的密钥时降级为 no-active，不抛错', () => {
-    const { key } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const file = path.join(repoRoot, 'data', 'app-import', KEYS_FILE);
     const store = JSON.parse(fs.readFileSync(file, 'utf8'));
     store.activeKeyId = 'ghost';
@@ -321,7 +337,7 @@ describe('密钥库：脏数据容错', () => {
      * `src/config/app-import-public-keys.json`。它们让"后台看得见、却永远轮换不了"
      * 的密钥长期存在。现在两份都不读了 —— 放了文件也必须被忽略。
      */
-    const { privateKeyPem } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { privateKeyPem } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const pem = loadStore({ repoRoot }).keys[0].publicKeyPem;
     const dir = path.join(repoRoot, 'data', 'app-import');
     fs.writeFileSync(path.join(dir, 'public-keys.json'), JSON.stringify({ keys: { legacy: pem } }), 'utf8');
@@ -340,7 +356,7 @@ describe('密钥库：脏数据容错', () => {
   });
 
   test('旧文件里残留的 managed 字段被丢弃，不影响判定', () => {
-    const { key } = createKeyPair({ actor: ACTOR }, { repoRoot });
+    const { key } = createKeyPair({ actor: ACTOR, passphrase: PASSPHRASE }, { repoRoot });
     const file = path.join(repoRoot, 'data', 'app-import', KEYS_FILE);
     const store = JSON.parse(fs.readFileSync(file, 'utf8'));
     store.keys[0].managed = false;

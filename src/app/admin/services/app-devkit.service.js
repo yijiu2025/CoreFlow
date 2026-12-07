@@ -243,15 +243,43 @@ zip -r ../your-app.zip . -x 'node_modules/*' '.git/*'
 
 ### 4.2 签名
 
+平台下发的私钥是**口令加密**的（文件头是 \`-----BEGIN ENCRYPTED PRIVATE KEY-----\`）。
+口令由生成它的超管自己设定，**平台不保存** —— 忘了就签不出包，只能重新生成密钥。
+
 \`\`\`bash
+# 本地机器：口令放文件，别写进命令行
+node scripts/app-bundle-sign.mjs your-app.zip \\
+  --key ./private.pem \\
+  --out ./sig.json \\
+  --passphrase-file ./private.pass
+\`\`\`
+
+\`\`\`bash
+# CI（无人值守）：口令放 secret 环境变量
+APP_SIGN_KEY_PASSPHRASE="$SIGN_KEY_PASSPHRASE" \\
 node scripts/app-bundle-sign.mjs your-app.zip \\
   --key ./private.pem \\
   --out ./sig.json
 \`\`\`
 
 - \`private.pem\` 是**平台生成密钥时一次性下发**的那把私钥，务必离线保管；
+- 口令读取优先级：\`--passphrase-file\` > 环境变量 \`APP_SIGN_KEY_PASSPHRASE\`；
+- 🔴 工具**不接受**把口令写在命令行参数上 —— 命令行会进 shell history、\`ps\` 输出与 CI 日志，
+  那样口令比私钥本身更容易泄露；
 - \`appId\` / \`version\` 从包内 \`manifest.json\` 读取，不用手填；
 - 签名覆盖 \`{appId, version, sha256}\`，其中 \`sha256\` 是**排除 sig.json 自身**后的内容摘要。
+- \`keyId\` 从私钥自动派生，不用手填 —— 它必须等于平台那把公钥的标识，手填只会填错。
+
+### 4.2.1 手上的私钥还是明文怎么办
+
+平台早期下发的密钥没有口令保护。签名时工具会打一行警告：
+
+\`\`\`
+⚠️  这把私钥没有口令保护（明文 PEM）：文件被拷走就等于私钥泄露。
+\`\`\`
+
+它**仍然能签**（不会因此失败），但应该尽快去「应用签名密钥」页生成一把新的：
+新密钥自动接管，用旧钥签过的包仍能通过验签。
 
 ### 4.3 把 sig.json 放进包里
 
@@ -276,6 +304,8 @@ node scripts/app-bundle-sign.mjs your-app.zip \\
 | \`ZIP 摘要与签名文件不匹配\` | 签完之后又改了包内容（改一行也算） |
 | \`没有配置 keyId=… 的公钥\` | 用的私钥不是平台当前生效的那把（多半是旧的，已轮换） |
 | \`Ed25519 验签失败\` | 私钥与平台公钥不成对 |
+| \`这把私钥有口令保护：请用 APP_SIGN_KEY_PASSPHRASE…\` | 私钥是加密的，但口令没给（没传环境变量也没传 \`--passphrase-file\`） |
+| \`私钥口令不正确\` | 口令跟这把私钥不匹配 —— 多半是把手上的口令和另一把密钥的对调了 |
 | \`VERSION_NOT_NEWER\` | 版本号没变大 |
 | \`DEPENDENCY_MISSING\` | \`dependsOn\` 里的应用没装或没启用 |
 
@@ -298,6 +328,14 @@ node scripts/app-bundle-sign.mjs your-app.zip \\
 
 所以：私钥只放在离线机器上；不提交仓库；不贴聊天工具；怀疑泄露就走
 「密钥管理 → 重新生成」，旧密钥会自动退休（旧包仍可验，但新包必须用新钥签）。
+
+**私钥口令**同理：它是这把私钥的第二道门，丢了等于丢了私钥，泄露了等于私钥泄露。
+两条规矩：
+
+1. 口令进密码管理器，**不要**和 \`.pem\` 文件放在同一个目录、同一个压缩包、同一封邮件里 ——
+   把钥匙和锁放在一起，加口令就白加了。
+2. CI 里只用 secret 环境变量（\`APP_SIGN_KEY_PASSPHRASE\`）或挂载的 secret 文件，
+   不要在流水线脚本里 echo 它、不要放进构建产物、不要写进 Docker 镜像层。
 `;
 }
 

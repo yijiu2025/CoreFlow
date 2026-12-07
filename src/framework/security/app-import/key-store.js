@@ -62,6 +62,36 @@ const KEY_STATUSES = Object.freeze(['active', 'retired', 'revoked']);
 const KEY_ALGORITHM = 'Ed25519';
 
 /**
+ * 私钥 PEM 的口令加密算法
+ *
+ * 🔴 只能用 CBC 型（PKCS#5 v2.0 的 PBES2 封装），OpenSSL 的 PEM 加密不接受 GCM ——
+ *    这是 PEM 这个容器格式的限制，不是这里可选的。`aes-256-cbc` 是 OpenSSL 的默认档。
+ */
+const PRIVATE_KEY_CIPHER = 'aes-256-cbc';
+
+/**
+ * 口令长度下限
+ *
+ * 12 位是「人能长期记住的口令短语」的下限，不是密码学下限 ——
+ * Ed25519 私钥本身是 32 字节随机数，穷举它不现实；口令要防的是另一件事：
+ * 私钥文件被拷走后**直接可用**。所以口令得长到不能用字典在离线爆破里试穿。
+ */
+const PRIVATE_KEY_MIN_PASSPHRASE = 12;
+
+/** 口令长度上限（与 API schema 的 maxLength 同值，避免两处数字漂移） */
+const PRIVATE_KEY_MAX_PASSPHRASE = 128;
+
+/**
+ * 轮换提醒阈值（天）
+ *
+ * 🔴 提示而不强制。强制有效期会让「周五半夜密钥过期」变成一次生产事故，
+ *    而密钥有没有真的泄露，跟它用了多少天没有因果关系。
+ *    180 天提示该排期轮换了，365 天标成陈旧（页面上换一种颜色）。
+ */
+const KEY_ROTATION_WARN_DAYS = 180;
+const KEY_ROTATION_STALE_DAYS = 365;
+
+/**
  * 构造一个领域错误
  *
  * 用 `CODE:中文说明` 的形状（与 `REGISTER_FAILED:`、`INVALID_BUNDLE:` 同约定），
@@ -137,6 +167,67 @@ function readJsonIfExists(file) {
   } catch (err) {
     throw keyError('INVALID_PARAM', `密钥库不是合法 JSON (${path.basename(file)})：${err.message}`);
   }
+}
+
+/**
+ * 一把密钥的已使用天数
+ *
+ * 🔴 用 `Math.floor` 而不是四舍五入：`ageDays` 唯一的用途是「够不够 180 天」，
+ *    四舍五入会让第 179.5 天就显示成 180 天，提前触发一次不该出现的轮换提醒。
+ *
+ * 🔴 解析不出来时返回 `null` 而不是 `0`：`0` 会被读成「刚生成」，那是**最不该**
+ *    触发提醒的结论，用错方向等于把陈旧密钥粉饰成新的。
+ *
+ * @param {string|null} iso 创建时间（ISO 字符串）
+ * @param {number} [now] 当前时间戳（测试注入）
+ * @returns {number|null} 天数；createdAt 缺失或非法时为 null
+ */
+function ageDaysOf(iso, now = Date.now()) {
+  if (!iso) return null;
+  const at = new Date(iso).getTime();
+  if (!Number.isFinite(at)) return null;
+  const days = Math.floor((now - at) / 86400000);
+  return days >= 0 ? days : null;
+}
+
+/**
+ * 天龄档位
+ *
+ * 判定收在这里而不是前端：阈值只有一个来源，前端只做「档位 → 颜色」的映射。
+ * 否则 180 这个数字会前后端各写一遍，改一处必漏一处。
+ *
+ * @param {number|null} days 天数
+ * @returns {'ok'|'warn'|'stale'|null} 未知时给 null（而不是 ok，避免"读不到 = 正常"）
+ */
+function ageLevelOf(days) {
+  if (days === null || days === undefined) return null;
+  if (days >= KEY_ROTATION_STALE_DAYS) return 'stale';
+  if (days >= KEY_ROTATION_WARN_DAYS) return 'warn';
+  return 'ok';
+}
+
+/**
+ * 校验私钥口令并原样返回
+ *
+ * 🔴 只拦「全同一个字符」这一种明显弱口令，**不做复杂度强制**。
+ *    强制大小写+数字+符号只会把人逼出 `Passw0rd!2026` 这类口令，
+ *    而它比一句 4 个词的短语弱得多。长度是这条链上唯一有效且不反人性的约束。
+ *
+ * @param {string} passphrase 口令
+ * @returns {string} 校验通过的口令
+ */
+function assertPassphrase(passphrase) {
+  const value = typeof passphrase === 'string' ? passphrase : '';
+  if (value.length < PRIVATE_KEY_MIN_PASSPHRASE) {
+    throw keyError('INVALID_PARAM', `私钥口令至少 ${PRIVATE_KEY_MIN_PASSPHRASE} 个字符`, { field: 'passphrase' });
+  }
+  if (value.length > PRIVATE_KEY_MAX_PASSPHRASE) {
+    throw keyError('INVALID_PARAM', `私钥口令最多 ${PRIVATE_KEY_MAX_PASSPHRASE} 个字符`, { field: 'passphrase' });
+  }
+  if (/^(.)\1+$/u.test(value)) {
+    throw keyError('INVALID_PARAM', '私钥口令不能是同一个字符重复', { field: 'passphrase' });
+  }
+  return value;
 }
 
 /**
@@ -279,22 +370,34 @@ function saveStore(store, options = {}) {
 }
 
 /**
- * 生成一对 Ed25519 密钥并把私钥返回给调用方一次
+ * 生成一对 Ed25519 密钥并把**加密后的**私钥返回给调用方一次
  *
  * 🔴 返回值里的 `privateKeyPem` 是本模块**唯一**会产出私钥的地方。
  *    调用方拿到后必须立刻放进响应体，不得缓存、不得写日志、不得再存一份到别处。
  *
+ * 🔴 私钥一律用操作者提供的口令加密后再返回（`-----BEGIN ENCRYPTED PRIVATE KEY-----`）。
+ *    没有「不加密」这个分支，也不提供开关 —— 让调用方自己决定加不加密，
+ *    等于给依赖方留一个「图省事就不加密」的默认值，而这个默认值一旦被选中
+ *    就是「一个文件 = 任意代码执行权」。
+ *
  * @param {object} params 参数
  * @param {{userId:number|null, username:string, email:string}} params.actor 操作者
  * @param {string} [params.note] 备注（写进密钥记录）
- * @param {object} [params.options] 透传 { repoRoot }
+ * @param {string} params.passphrase 加密私钥的口令（12-128 字符；服务端不保存）
+ * @param {object} [options] 透传 { repoRoot }
  * @returns {{key:object, privateKeyPem:string, store:object, retiredKeyId:string|null}}
  */
-function createKeyPair({ actor, note = '' } = {}, options = {}) {
+function createKeyPair({ actor, note = '', passphrase } = {}, options = {}) {
   const store = loadStore(options);
+  const secret = assertPassphrase(passphrase);
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
     publicKeyEncoding: { type: 'spki', format: 'pem' },
-    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+    privateKeyEncoding: {
+      type: 'pkcs8',
+      format: 'pem',
+      cipher: PRIVATE_KEY_CIPHER,
+      passphrase: secret
+    }
   });
 
   const keyId = publicKeyId(publicKey);
@@ -433,6 +536,7 @@ function getKeyStatus(options = {}) {
     activeKeyId: null,
     fingerprint: null,
     createdAt: null,
+    ageDays: null,
     privateKeyConfirmed: false,
     total: store.keys.length,
     warnings: []
@@ -440,6 +544,9 @@ function getKeyStatus(options = {}) {
 
   if (store.keys.length === 0) return { ...base, reason: 'no-key' };
   if (!active) return { ...base, reason: 'no-active' };
+
+  const ageDays = ageDaysOf(active.createdAt);
+  const ageLevel = ageLevelOf(ageDays);
 
   const warnings = [];
   /*
@@ -450,6 +557,13 @@ function getKeyStatus(options = {}) {
    */
   if (!active.confirmedAt) warnings.push('private-key-unconfirmed');
 
+  /*
+   * 天龄提醒同样只提示不拦截，理由同上：验签与密钥用了多久无关。
+   * 这两条排在被确认之后 —— 天龄是"该排期了"，未确认是"可能已经签不出包"。
+   */
+  if (ageLevel === 'stale') warnings.push('key-age-stale');
+  else if (ageLevel === 'warn') warnings.push('key-age-warn');
+
   return {
     ...base,
     ready: true,
@@ -457,6 +571,7 @@ function getKeyStatus(options = {}) {
     activeKeyId: active.keyId,
     fingerprint: active.fingerprint,
     createdAt: active.createdAt,
+    ageDays,
     privateKeyConfirmed: Boolean(active.confirmedAt),
     total: store.keys.length,
     warnings
@@ -469,27 +584,36 @@ function getKeyStatus(options = {}) {
  * 🔴 绝不返回私钥：这里逐个字段挑出来，而不是把内部记录直接透出去 ——
  *    将来给记录加字段时，不会因为"顺手 spread"把私钥漏到接口上。
  *
+ * `ageDays` / `ageLevel` 由这里算好下发：阈值只有 `KEY_ROTATION_*` 一个来源，
+ * 前端不允许自己解析 `createdAt` 算天数（那会让「180 天」在两处各写一遍）。
+ *
  * @param {object} [options]
  * @returns {{activeKeyId:string|null, keys:object[], status:object}}
  */
 function listKeys(options = {}) {
   const store = loadStore(options);
+  const now = Date.now();
   const keys = [...store.keys]
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-    .map(item => ({
-      keyId: item.keyId,
-      algorithm: item.algorithm,
-      publicKeyPem: item.publicKeyPem,
-      fingerprint: item.fingerprint,
-      status: item.status,
-      createdAt: item.createdAt,
-      createdBy: item.createdBy,
-      deliveredAt: item.deliveredAt,
-      confirmedAt: item.confirmedAt,
-      retiredAt: item.retiredAt,
-      revokedAt: item.revokedAt,
-      note: item.note
-    }));
+    .map(item => {
+      const ageDays = ageDaysOf(item.createdAt, now);
+      return {
+        keyId: item.keyId,
+        algorithm: item.algorithm,
+        publicKeyPem: item.publicKeyPem,
+        fingerprint: item.fingerprint,
+        status: item.status,
+        createdAt: item.createdAt,
+        createdBy: item.createdBy,
+        deliveredAt: item.deliveredAt,
+        confirmedAt: item.confirmedAt,
+        retiredAt: item.retiredAt,
+        revokedAt: item.revokedAt,
+        note: item.note,
+        ageDays,
+        ageLevel: ageLevelOf(ageDays)
+      };
+    });
   return { activeKeyId: store.activeKeyId, keys, status: getKeyStatus(options) };
 }
 
@@ -499,9 +623,17 @@ export {
   STORE_VERSION,
   KEY_STATUSES,
   KEY_ALGORITHM,
+  PRIVATE_KEY_CIPHER,
+  PRIVATE_KEY_MIN_PASSPHRASE,
+  PRIVATE_KEY_MAX_PASSPHRASE,
+  KEY_ROTATION_WARN_DAYS,
+  KEY_ROTATION_STALE_DAYS,
   keyError,
   keyDir,
   keyFile,
+  ageDaysOf,
+  ageLevelOf,
+  assertPassphrase,
   fingerprintOf,
   normalizeKey,
   loadStore,

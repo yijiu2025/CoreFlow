@@ -13,6 +13,45 @@ import crypto from 'node:crypto';
 /** 固定算法名（写进 sig.json 供发布方核对） */
 const SIGN_ALGORITHM = 'Ed25519';
 
+/** 口令保护后的 PEM 头（与明文的 `BEGIN PRIVATE KEY` 明确区分） */
+const ENCRYPTED_PEM_MARKER = '-----BEGIN ENCRYPTED PRIVATE KEY-----';
+
+/**
+ * 把 PEM 文本解成私钥对象
+ *
+ * 🔴 这个函数存在的唯一理由是**翻译错误信息**。加密 PEM 但没给口令时，
+ *    Node 原生抛的是 `error:07880109:common libcrypto routines::interrupted or cancelled`
+ *    —— 那是 OpenSSL 想在 TTY 上交互式索要口令、失败后的回声。
+ *    看到这句话的人不会联想到「口令没传」，只会以为密钥文件坏了。
+ *
+ * @param {string|Buffer|import('node:crypto').KeyObject} privateKey 私钥
+ * @param {string} [passphrase] 口令
+ * @returns {import('node:crypto').KeyObject}
+ */
+function resolvePrivateKey(privateKey, passphrase = '') {
+  if (typeof privateKey !== 'string' && !Buffer.isBuffer(privateKey)) return privateKey;
+  const text = Buffer.isBuffer(privateKey) ? privateKey.toString('utf8') : privateKey;
+  const encrypted = text.includes(ENCRYPTED_PEM_MARKER);
+  if (encrypted && !passphrase) {
+    throw new Error(
+      '这把私钥有口令保护：请用 APP_SIGN_KEY_PASSPHRASE 环境变量或 --passphrase-file 提供口令'
+    );
+  }
+  try {
+    /*
+     * 明文私钥也接受口令参数：CLI 是「有环境变量就传」的写法，而老的明文私钥还在流通。
+     * 明文时口令没有用处，忽略即可 —— 反过来报错会让一个全局环境变量
+     * 把所有人挡在老密钥的签名之外。
+     */
+    return encrypted ? crypto.createPrivateKey({ key: text, passphrase }) : crypto.createPrivateKey(text);
+  } catch (err) {
+    if (err?.code === 'ERR_OSSL_BAD_DECRYPT' || /bad decrypt/i.test(String(err?.message || ''))) {
+      throw new Error('私钥口令不正确 —— 这个 PEM 是用另一句口令加密的');
+    }
+    throw err;
+  }
+}
+
 /**
  * 构造签名材料
  *
@@ -32,11 +71,11 @@ function signingMaterial({ appId, version, sha256 }) {
  * @param {string} params.sha256 ZIP 的 SHA-256
  * @param {string|import('node:crypto').KeyObject} params.privateKey 私钥 PEM / KeyObject
  * @param {string} params.keyId 密钥标识
+ * @param {string} [params.passphrase] 私钥口令（私钥是加密 PEM 时必填）
  * @returns {object} sig.json 内容
  */
-function signBundle({ appId, version, sha256, privateKey, keyId }) {
-  const key =
-    typeof privateKey === 'string' || Buffer.isBuffer(privateKey) ? crypto.createPrivateKey(privateKey) : privateKey;
+function signBundle({ appId, version, sha256, privateKey, keyId, passphrase = '' }) {
+  const key = resolvePrivateKey(privateKey, passphrase);
   const signature = crypto.sign(null, signingMaterial({ appId, version, sha256 }), key).toString('base64');
   return {
     appId: String(appId),
@@ -106,12 +145,18 @@ function verifyBundleSignature(sig, { sha256, publicKeys, manifest } = {}) {
 /**
  * 计算 keyId（公钥 DER 的 SHA-256 前 16 位），keygen CLI 与发布方共用
  *
- * @param {string|import('node:crypto').KeyObject} publicKey 公钥
+ * 🔴 也接受**私钥**：口令保护的私钥无法直接导出 SPKI（`export({type:'spki'})` 会抛
+ *    `ERR_INVALID_ARG_VALUE`），但 `createPublicKey(私钥)` 能派生，且派生的 DER
+ *    与平台从公钥算出的字节完全一致。发布方手上只有私钥，必须能自己算出 keyId，
+ *    否则 `sig.json` 里的 keyId 对不上，验签会报「没有配置 keyId=… 的公钥」。
+ *
+ * @param {string|Buffer|import('node:crypto').KeyObject} publicKey 公钥或私钥
  * @returns {string} keyId
  */
 function publicKeyId(publicKey) {
-  const key =
-    typeof publicKey === 'string' || Buffer.isBuffer(publicKey) ? crypto.createPublicKey(publicKey) : publicKey;
+  let key;
+  if (typeof publicKey === 'string' || Buffer.isBuffer(publicKey)) key = crypto.createPublicKey(publicKey);
+  else key = publicKey.type === 'private' ? crypto.createPublicKey(publicKey) : publicKey;
   return crypto
     .createHash('sha256')
     .update(key.export({ type: 'spki', format: 'der' }))
@@ -119,4 +164,12 @@ function publicKeyId(publicKey) {
     .slice(0, 16);
 }
 
-export { SIGN_ALGORITHM, signingMaterial, signBundle, verifyBundleSignature, publicKeyId };
+export {
+  SIGN_ALGORITHM,
+  ENCRYPTED_PEM_MARKER,
+  resolvePrivateKey,
+  signingMaterial,
+  signBundle,
+  verifyBundleSignature,
+  publicKeyId
+};

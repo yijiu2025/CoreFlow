@@ -257,15 +257,20 @@ function listKeys() {
  *    本函数不再重复判超管 —— 但也不假设调用者一定守规矩，返回值里带
  *    `privateKeyPem` 这一点是**唯一**需要调用者小心处理的地方。
  *
+ * 🔴 `passphrase` 是**过路参数**：它只活在这个函数的调用栈里，用来把私钥 PEM
+ *    加密一次，然后随栈帧消失。不进返回值、不进审计、不进日志、不进任何文件。
+ *    想验证这句话，看这个函数体就够了 —— 它没有第三个出口。
+ *
  * @param {object} params 参数
  * @param {object} params.request Fastify 请求（取操作者 / IP / UA）
  * @param {string} params.reason 变更原因（审计与通知都要）
  * @param {string} [params.note] 备注
+ * @param {string} params.passphrase 私钥口令（12-128；平台不保存）
  * @returns {Promise<object>} { key, privateKeyPem, retiredKeyId, notified }
  */
-async function generate({ request, reason, note = '' }) {
+async function generate({ request, reason, note = '', passphrase }) {
   const actor = actorOf(request);
-  const { key, privateKeyPem, retiredKeyId } = createKeyPair({ actor, note });
+  const { key, privateKeyPem, retiredKeyId } = createKeyPair({ actor, note, passphrase });
 
   await audit({
     type: KEY_EVENTS.GENERATED,
@@ -276,7 +281,13 @@ async function generate({ request, reason, note = '' }) {
       fingerprint: key.fingerprint,
       reason,
       retiredKeyId: retiredKeyId || null,
-      note
+      note,
+      /*
+       * 只记「有没有加密」这个事实，不记口令本身。
+       * 它的用途是事后回答"这把私钥当年发出去时是明文还是加密的" ——
+       * 早期下发的明文密钥在审计里会呈现为 false，那正是需要被找出来的那几条。
+       */
+      protected: privateKeyPem.includes('BEGIN ENCRYPTED PRIVATE KEY')
     }
   });
 
@@ -300,7 +311,7 @@ async function generate({ request, reason, note = '' }) {
       status: key.status,
       createdAt: key.createdAt
     },
-    /* 🔴 整个系统里唯一出现私钥的地方 */
+    /* 🔴 整个系统里唯一出现私钥的地方；且一定是口令加密后的（`BEGIN ENCRYPTED PRIVATE KEY`） */
     privateKeyPem,
     retiredKeyId: retiredKeyId || null,
     notified
