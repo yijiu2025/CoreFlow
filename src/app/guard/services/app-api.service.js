@@ -326,6 +326,11 @@ function blockedByOf(system, groupKey, apiKey) {
 /**
  * 某应用下的接口统计（供应用清单展示"关了 N 个"）
  *
+ * `total` 只数**接口节点**（模块与系统不是接口，数进去会让「138 条」变成「153 条」）；
+ * `disabled` 数**已关闭的节点**，含系统与模块级 —— 系统级一关整域 403，
+ * 只数模块与接口会让「关闭 0」出现在一个整域被关掉的应用上（与 `AppOverview.apis` 的
+ * 类型注释一致）。这里用 `=== false` 而不是 `!x`：老配置里可能没写 `enabled` 字段。
+ *
  * @param {string} appId 应用标识
  * @returns {{total: number, disabled: number}} 统计
  */
@@ -333,6 +338,7 @@ function countAppApis(appId) {
   let total = 0;
   let disabled = 0;
   for (const system of listAppSystems(appId)) {
+    if (system.enabled === false) disabled += 1;
     for (const group of system.groups) {
       if (!group.enabled) disabled += 1;
       for (const api of group.apis) {
