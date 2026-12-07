@@ -144,6 +144,25 @@ const routes: RouteRecordRaw[] = [
       },
       {
         /*
+         * 应用详情（二级页）
+         *
+         * 原先是 `AppDetailDialog`（680px 弹窗）。那个宽度装不下八段内容 —— 4 个统计量、
+         * 基本信息、接口规模、应用入口、登录准入、域名 / 安装时间、4 条源码挂载点、
+         * 停用 / 卸载 —— 只能让 body 再滚一层，手机上「滚不动」的老毛病当场复现。
+         *
+         * 真路由之后能深链、能按返回键（`meta.stack` ⇒ 外壳把汉堡换成返回箭头），
+         * 桌面端还能把「信息类」与「证据 / 危险操作」并成两栏。
+         *
+         * 🔴 与 `system/app` 同为 2 段：静态段优先级高于动态段，`keys` / `dev-guide`
+         *    不会被当成 appId；这条也刻意排在两条静态路由**之后**，读起来不会有歧义。
+         */
+        path: 'system/app/:appId',
+        name: 'system-app-detail',
+        component: () => import('@/views/system/AppDetail.vue'),
+        meta: { title: '应用详情', permission: 'admin:app:read', stack: true }
+      },
+      {
+        /*
          * 应用接口开关（整页，不是抽屉）
          *
          * 为什么单独成页：一个应用可以有一百多个接口（管理后台 101 个），抽屉宽度
