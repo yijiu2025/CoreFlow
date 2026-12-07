@@ -642,8 +642,6 @@
     "src/views/settings/Theme.vue|shadow|box-shadow: inset 0 0 0 1px var(--mauth-border-strong), 0 0 0 1px var(--mauth-text-faint), 0 1px 3px rgba(16, 20, 24, 0.12)#1",
     "src/views/settings/Theme.vue|shadow|box-shadow: inset 0 0 0 1px var(--mauth-border-strong), 0 0 0 2px var(--mauth-surface), 0 0 0 3px var(--mauth-primary)#1",
     "src/views/system/AppApis.vue|breakpoint|@media ... 760px#1",
-    "src/views/system/Apps.vue|z-index|z-index: 1200#1",
-    "src/views/system/Apps.vue|z-index|z-index: 20#1",
     "src/views/system/NoticeApprovals.vue|breakpoint|@media ... 720px#1",
     "src/views/system/NoticeApprovals.vue|radius|border-radius: 10px#1",
     "src/views/system/NoticeApprovals.vue|radius|border-radius: 10px#2",
