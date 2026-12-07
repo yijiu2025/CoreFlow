@@ -63,6 +63,8 @@ export {
 } from './session/session-repo.js';
 export { markAppAccessRevoked, clearAppAccessRevoked, isAppAccessRevoked } from './session/session-access-guard.js';
 export { runSessionSaga, withSessionTransaction } from './session/session-saga.js';
+// 设备会话行的展示投影（自助端与管理端共用同一份合并/过期口径）
+export { isStaleSession, mergeSameDeviceRows } from './session/session-view.js';
 
 // 3. 会话治理 / 踢出 / Cookie 绑定与切号 / 会话内权限解析
 export {

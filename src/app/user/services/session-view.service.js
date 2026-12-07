@@ -4,27 +4,16 @@
  * 从 api/user/v1/sessions.js 下沉：活跃会话列表的格式化（截断 sessionId、标记当前会话）。
  * 纯投影函数，无副作用。
  *
+ * 同一 (app_id, device_id) 的重复行会合并成一条，代表行优先当前设备、否则最近活跃
+ * （历史迁移把 `console` 的存量行塞进 `admin` 之后，同一台设备会留下两行）。
+ *
+ * `isStaleSession` 与合并规则下沉到 framework 的 session-view，管理端共用同一份口径。
+ *
  * @author yijiu
  * @since 2026-08-16
  */
 
-import { LONG_SESSION_TTL } from '../../../framework/security/auth/index.js';
-
-/**
- * 会话是否已"过期"（记录还在，但 Redis 侧会话大概率已消失）
- *
- * 表里只存 sha256(sid)，反查不到 `session:<rawSid>`，所以按最后活跃时间 + **最长**
- * 会话 TTL 推断：宁可漏判（把已过期的显示成活跃）也不误判（把记住我的活会话标成过期）。
- *
- * @param {{revoked: boolean|number, last_active?: string|Date|null}} row 设备行
- * @returns {boolean} 是否过期
- */
-function isStaleSession(row) {
-  if (row.revoked) return false;
-  const ts = row.last_active ? new Date(row.last_active).getTime() : 0;
-  if (!ts) return false;
-  return Date.now() - ts > LONG_SESSION_TTL * 1000;
-}
+import { isStaleSession, mergeSameDeviceRows } from '../../../framework/security/auth/index.js';
 
 /** 格式化会话列表为前端视图
  * @param {Array} sessions - checkMaxSessions 返回的原始会话列表
@@ -73,13 +62,19 @@ function maskDeviceId(deviceId) {
 /**
  * 格式化用户登录设备列表（DB session_tokens 维度，含历史）
  *
+ * 先按 (app_id, device_id) 合并重复行，再投影：同一台设备只出一行，
+ * 避免历史迁移留下的双份记录在「登录设备」里显示成两台。
+ *
  * @param {Array} rows - SessionToken.findAll 返回的原始行（含 token 字段用于标记当前会话）
  * @param {string} [currentTokenHash] - 当前会话的 sha256(sid)（用于标记 isCurrent，比对 r.token）
  * @returns {{devices: Array, total: number}}
  */
 function formatDeviceList(rows, currentTokenHash) {
+  const merged = mergeSameDeviceRows(rows, {
+    isCurrent: row => Boolean(currentTokenHash) && row.token === currentTokenHash
+  });
   return {
-    devices: rows.map(r => ({
+    devices: merged.map(r => ({
       id: r.id,
       appId: r.app_id,
       deviceId: maskDeviceId(r.device_id),
@@ -88,9 +83,9 @@ function formatDeviceList(rows, currentTokenHash) {
       lastActive: r.last_active,
       revoked: r.revoked,
       stale: isStaleSession(r),
-      isCurrent: currentTokenHash ? r.token === currentTokenHash : false
+      isCurrent: Boolean(currentTokenHash) && r.token === currentTokenHash
     })),
-    total: rows.length
+    total: merged.length
   };
 }
 

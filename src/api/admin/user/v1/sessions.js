@@ -27,10 +27,11 @@ import { getModel } from '../../../../framework/persistence/db/index.js';
 import {
   kickDeviceEverywhere,
   logAuditEvent,
-  LONG_SESSION_TTL,
   // 会话表的读侧在 framework 的 session-repo 里（与自助接口同一份实现）
   currentTokenHash,
-  listDeviceRows
+  isStaleSession,
+  listDeviceRows,
+  mergeSameDeviceRows
 } from '../../../../framework/security/auth/index.js';
 
 async function registerSessionsRoutes(fastify) {
@@ -83,24 +84,25 @@ async function registerSessionsRoutes(fastify) {
         revoked: revoked === undefined ? undefined : revoked === 'true' || revoked === true
       });
 
+      /*
+       * 同一 (app_id, device_id) 的历史重复行先合并成一条再投影，否则「设备管理」里
+       * 同一台设备会出现两条一模一样的记录（console → admin 的存量迁移所致）。
+       * 代表行的选取与 stale 口径都在 framework 的 session-view 里，与自助端共用。
+       */
+      const merged = mergeSameDeviceRows(rows, {
+        isCurrent: row => Boolean(currentHash) && row.token === currentHash
+      });
+
       return reply.result.success(
         '获取成功',
-        rows.map(row => {
+        merged.map(row => {
           const { token, ...plain } = row;
           // token 是会话凭证的哈希，不能出接口：只拿它算出 is_current 后丢掉
-          /*
-           * `stale` = 没被撤销、但最后活跃时间已经超过**最长**会话 TTL。
-           *
-           * Redis 里查不到"这台设备的会话还在不在"：表里只有 sha256(sid)，反查不了
-           * `session:<rawSid>`。所以用 TTL 推断，且取 `LONG_SESSION_TTL`（记住我 30 天）——
-           * 宁可漏判（把已过期的显示成活跃）也不误判（把记住我的活会话标成过期）。
-           */
-          const lastActive = plain.last_active ? new Date(plain.last_active).getTime() : 0;
-          const stale = !plain.revoked && lastActive > 0 && Date.now() - lastActive > LONG_SESSION_TTL * 1000;
+          // stale 的口径见 framework 的 isStaleSession（超过最长会话 TTL 即视为过期）
           return {
             ...plain,
             is_current: Boolean(currentHash) && token === currentHash,
-            stale
+            stale: isStaleSession(plain)
           };
         })
       );
