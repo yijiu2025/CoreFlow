@@ -163,18 +163,33 @@ const routes: RouteRecordRaw[] = [
       },
       {
         /*
-         * 应用接口开关（整页，不是抽屉）
+         * 应用接口开关（整页，不是抽屉）—— 两级页面
          *
-         * 为什么单独成页：一个应用可以有一百多个接口（管理后台 101 个），抽屉宽度
-         * 只够把路径截成 `admin:app:listP...`。整页之后表头可吸顶、路径能看全、
-         * 搜索与筛选有地方放；顺带能深链、能按返回键回列表（`meta.stack`）。
+         * 一级页 = 模块列表（父路由，`AppApis.vue`）：桌面左栏常驻、手机整屏。
+         * 二级页 = 模块下的接口列表（子路由，`AppApiModule.vue`）：桌面渲染在右栏、
+         * 手机渲染成整屏二级页，靠外壳的返回箭头回一级（`meta.stack`）。
+         *
+         * 🔴 为什么必须是嵌套路由而不是一个组件里切 state：
+         *    一级页要**常驻** —— 点模块时不能重拉一次树、不能闪 loading、不能丢筛选状态。
+         *    父页 `useAppApis()` 建一次数据并 `provide`，子页 `inject` 取同一份树。
+         * 🔴 子路由不能指向 `AppApis.vue`（自我嵌套）；必须带 `:systemKey`，
+         *    因为 `group.key` 只在系统内唯一（见 `groupKeyOf`）。
          *
          * 权限码与列表页相同：能看应用就能看它的接口开关，接口本身仍由后端 PBAC 判定。
          */
         path: 'system/app/:appId/apis',
         name: 'system-app-apis',
         component: () => import('@/views/system/AppApis.vue'),
-        meta: { title: '接口开关', permission: 'admin:app:read', stack: true }
+        meta: { title: '接口开关', permission: 'admin:app:read', stack: true },
+        children: [
+          {
+            /* 模块接口（三级）：桌面渲染在右栏，手机渲染成整屏二级页 */
+            path: ':systemKey/:groupKey',
+            name: 'system-app-apis-module',
+            component: () => import('@/views/system/AppApiModule.vue'),
+            meta: { title: '模块接口', permission: 'admin:app:read', stack: true }
+          }
+        ]
       },
       {
         /*
