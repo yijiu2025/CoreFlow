@@ -341,7 +341,19 @@ async function registerAppRoutes(fastify) {
       assertCanManageApp(request.state.user, appId);
       const app = await getAppDetail(appId, request.state.user);
       if (!app) return reply.code(404).send({ code: 404, message: '应用不存在', data: null });
-      return reply.result.success('获取成功', app);
+      /*
+       * 🔴 接口统计必须在这里合并，且与列表页（`adminAppList`）同源。
+       *
+       * `getAppDetail` 属于 admin 域，接口树与统计在 guard 域（`countAppApis`），
+       * 服务层不能跨域 import —— 所以统计由接口层补，列表页已经是这个写法。
+       * 详情页漏这一步的后果（真实反馈）：列表行写「138 条」，点进详情却是
+       * 「0 条 · 关闭 0」，看起来像这个应用的接口被清空了。
+       *
+       * 先对一次账再数：`syncGuardConfigFromDb()` 只做版本号比对，无变更不深合并，
+       * 开销远小于"看到 30s 前的内存态做决策"（口径与 `GET /apps/:appId/apis` 一致）。
+       */
+      await syncGuardConfigFromDb();
+      return reply.result.success('获取成功', { ...app, apis: countAppApis(appId) });
     })
   });
 
