@@ -406,7 +406,7 @@ function openEdit(): void {
                   {{ t('接口设置') }}
                 </span>
                 <span class="appd-row__v">
-                  {{ apiStat.total }}{{ t('条') }} · {{ t('关闭') }} {{ apiStat.disabled }}
+                  {{ apiStat.total }} {{ t('条') }} · {{ t('关闭') }} {{ apiStat.disabled }}
                 </span>
                 <ChevronRight class="appd-row__chev" :size="16" aria-hidden="true" />
               </button>
