@@ -100,7 +100,7 @@ export default defineConfig(({ mode }) => {
         /*
          * 🔴 应用控制台的挂载前缀必须代理 —— 与上一条同一个坑，但后果更难看。
          *
-         * 控制台地址形如 `/firewall-console/`（应用自己声明的 `web.console.prefix`），
+         * 控制台地址形如 `/<应用>-console/`（应用自己声明的 `web.console.prefix`），
          * 既不是 API 也不在 `/admin/` 下，所以漏代理就走 Vite 的 SPA fallback：
          * 以 **200** 把平台自己的 `index.html` 发回来。iframe 里于是跑起平台 SPA，
          * 路由匹配不到该前缀就渲染平台 404 版式 —— 而那张页上的「返回工作台」
@@ -109,8 +109,8 @@ export default defineConfig(({ mode }) => {
          * 生产环境由 `framework/ingress/http/web-apps.js` 直接发控制台产物，
          * 只有 dev 需要这条代理。
          *
-         * 两个键都要：`/firewall-console/`（iframe 用的是带尾斜杠的形式）与
-         * `/firewall-console`（手工敲地址，后端 302 补斜杠后才进代理）。
+         * 两个键都要：`/<应用>-console/`（iframe 用的是带尾斜杠的形式）与
+         * `/<应用>-console`（手工敲地址，后端 302 补斜杠后才进代理）。
          */
         '^/[A-Za-z0-9_-]+-console/': { target: apiTarget, changeOrigin: true },
         '^/[A-Za-z0-9_-]+-console$': { target: apiTarget, changeOrigin: true },

@@ -12,27 +12,40 @@
  *   防护引擎本身仍在 framework/ingress/firewall，本 app 不重复装配管道
  *   （重复装配会导致限流/统计 ×2，历史踩过）。
  *
+ * 🔴 2026-12-07：本 app **没有独立管理后台**，也不再挂任何前端产物。
+ *   防火墙的管理面由管理后台承载，三处各就各位：
+ *     · 页面 —— `scaffold/src/views/monitor/` 下的 `Firewall.vue` /
+ *       `FirewallSettingsView.vue` / `FirewallWall.vue`，路由 `/admin/monitor/firewall*`，
+ *       由 `scaffold/src/router/index.ts` 的 `meta.permission` 守着；
+ *     · 接口 —— `src/api/admin/v1/firewall.js`，挂在 `/api/admin/v1/firewall/*`；
+ *     · 权限码 —— `admin` 域的 `admin:firewall:*`。
+ *   本文件只负责「应用记录」这件事：内置标记、权限命名空间、告警注册。
+ *   `/api/firewall` 只剩人机挑战一条路由（登录前用），与后台无关。
+ *
  * @author yijiu2025
  * @since 2026-12-02
+ * @since 2026-12-07 删除 `web.console` 与 `access`，管理面归并到 admin
  */
 const firewallConfig = {
   app_id: 'firewall',
 
   /**
-   * 权限命名空间映射：登录 appId 是 `firewall`，但权限码住在 `admin` 域
+   * 权限命名空间映射：本应用的身份是 `firewall`，但权限码全住在 `admin` 域
    *
-   * 🔴 这一行是**必需**的，不是可选优化。防火墙的权限码是 `admin:firewall:*`
-   *    （注册在 `ADMIN_PERMISSIONS.FIREWALL`，见 `permission/index.js` 文件头），
-   *    而 `src/api/firewall/system.json` 的 `app_id` 是 `firewall`。两者不映射的后果：
-   *      · `resolveRequestApp('/api/firewall/...')` → `firewall`，只认 `sid_firewall`；
-   *      · 换签建会话时按 `getPermissions(userId, resolvePermissionAppId('firewall'))`
-   *        加载快照，没有本字段就落到 `app_id IN ('firewall','GLOBAL')` 查角色 ——
-   *        而角色全住在 `admin` 域，结果拿到**空权限集**。
-   *    表现是「控制台能进，但里面每个接口都 403」，日志上看不出是权限没加载。
+   * 防火墙的权限码是 `admin:firewall:*`（注册在 `ADMIN_PERMISSIONS.FIREWALL`，
+   * 见 `permission/index.js` 文件头），角色、菜单、授权记录也都存在 `admin` 命名空间下。
+   * `app-registry.js` 的 `resolvePermissionAppId` 统一读本字段，把 appId 翻成命名空间。
+   *
+   * 🔴 不写本字段的后果不是报错，而是**静默归零**：
+   *    · 应用管理页的「角色 / 菜单 / 权限码」三个计数按
+   *      `resolvePermissionAppId(appId)` 取键（`app-overview.service.js:81,492`），
+   *      没有映射就按 `firewall` 取，取到 0 —— 页面上防火墙一栏显示「0 个权限码」，
+   *      而实际有一整套 `admin:firewall:*`；
+   *    · 任何以 `firewall` 为 appId 的 `getPermissions()` 都会落到
+   *      `app_id IN ('firewall','GLOBAL')` 查角色（`permission-loader.js:131`），同样查空。
    *
    * 🔴 不要反过来把码迁到 `firewall:*` 域：那是破坏性迁移，存量授权
    *    （`iam_role` 策略里的 `admin:firewall:*`）会全部失效。
-   *    映射是声明式的，`app-registry.js` 的 `resolvePermissionAppId` 统一读它。
    */
   permission_app_id: 'admin',
 
@@ -55,109 +68,36 @@ const firewallConfig = {
    * 防火墙权限沿用 admin 域的 `admin:firewall:*`（见 permission/index.js），
    * 不能因为装了这个 app 就给每个授权者开能关闭防护的高危权限。
    */
-  default_role: null,
+  default_role: null
 
-  /**
-   * 控制台准入闸门：谁能进入这个应用的管理控制台
+  /*
+   * 🔴 这里**故意**既没有 `web` 段，也没有 `access` 段（2026-12-07 删除）。
    *
-   * 🔴 不声明 `access` 等于**不设闸**。`getAccessPolicy` 对未声明的应用返回空策略，
-   *    而 `checkAppAccess` 见两条都为空就直接放行（`framework/security/auth/
-   *    permission/app-access.js:164`）。也就是说任何能打开「应用管理」页的后台账号
-   *    都能换签拿到 `sid_firewall`，控制台入口形同虚设。
+   * 这两段原本是为一套「应用自带控制台」准备的：`web.console` 声明 iframe 挂载点，
+   * `access` 声明谁能换签进那个挂载点。本应用现已确认没有独立管理后台
+   * （页面、接口、权限码都在 admin 侧，见文件头），于是：
    *
-   * 判据取**读权限**而不是写权限：能看防护概览与操作审计，就有理由进去看；
-   * 写操作由控制台内部各接口的 `admin:firewall:write` 再拦一道 ——
-   * 准入与操作权是两件事，用一个更严的码去当准入会把只读运维挡在门外。
-   * 若确实只想让「能改配置的人」进，把 anyPermission 换成 `['admin:firewall:write']`。
+   *   · `web.console` 没有可服务的东西。之前挂的 `webapps/firewall/console/`
+   *     是 9.6KB 的手写验证载体（源自 `scripts/fixtures/firewall/`），
+   *     文件头自己写着「没有任何构建步骤」「只把三条容易坏掉的链路实时显示出来」——
+   *     它不是后台，用户点「进入控制台」进来的是一个探针页面。
+   *     载体已随本次改动删除，`scripts/fixtures/` 目前为空。
    *
-   * `selfService` 显式写 false：防火墙是安全运维面，没有「登录即有的个人设置」
-   * 这种自助区语义，这一项在本题上不存在「顺手打开」的合理场景。
-   * `anyRole` 留 `superadmin` 是历史账号兜底（与 `admin/config.js` 同口径）。
+   *   · `access` 没有任何执行点。`checkAppAccess` 只在两种情况下被调用：
+   *     有前端挂载点（`web-apps.js:339`）或有以该 appId 建立的会话
+   *     （`session-api.service.js:107,266`）。这两条路对 firewall 都已不存在
+   *     —— 删掉 `src/api/firewall/system.json` 的 `app_id` 之后，
+   *     `/api/firewall/*` 解析为「共享系统」（`requestAppId === null`），
+   *     不再换签、不再建 `sid_firewall`。
+   *
+   * 留一段不生效的准入声明比不留更糟：读配置的人会以为这里有一道闸，
+   * 于是不再去确认真正的闸在哪。真正管住防火墙的是 admin 侧三样东西：
+   * 路由 `meta.permission`、菜单种子的 `permission` 字段、
+   * 以及 `/api/admin/v1/firewall/*` 每条路由上的 `admin:firewall:*` 码。
+   *
+   * 框架能力本身没删：`web.console` / `access` / 换签端点都还在，供形态 B 的外部
+   * 应用使用（见 `docs/standards/app-console-integration.md`）。
    */
-  access: {
-    anyPermission: ['admin:firewall:read'],
-    anyRole: ['superadmin'],
-    selfService: false,
-    denyMessage: '该账号没有防火墙管理权限，无法进入控制台'
-  },
-
-  /**
-   * 前端产物挂载：**只挂控制台，没有用户端前端**。
-   *
-   * 防火墙没有面向终端用户的页面（防护核心在 framework 无条件启动），所以这里
-   * 只声明 `web.console`：平台「应用管理 → 防火墙 → 进入控制台」会用同源 iframe
-   * 嵌入 `webapps/firewall/console/`。
-   *
-   * 🔴 不写 `web.enabled` / `web.prefix`：`listWebMounts` 的两个开关是独立的
-   *    （主挂载点看 `web.enabled`，控制台看 `web.console.enabled`）。为了挂个控制台
-   *    去编一个空的 `/firewall` 主挂载点，只会凭空造一个 404 的入口。
-   *
-   * 🔴 `console.prefix` 必须与任何主挂载点不同，且初始化时归一（`normalizePrefix`）。
-   * 🔴 控制台默认 `requireAuth=true`：没有 `sid_firewall` 的请求拿到 403，
-   *    页面壳不对未登录者开放。
-   */
-  web: {
-    console: {
-      enabled: true,
-      mode: 'embed',
-      prefix: '/firewall-console',
-      dir: 'firewall/console',
-      label: '防火墙控制台',
-
-      /**
-       * 二级导航（平台渲染，应用不自绘侧栏）
-       *
-       * 🔴 声明的是**树**，不是清单：`children` 最多两层（`MAX_SECTION_DEPTH`），
-       *    更深的层级会被截断。`path` 是控制台内的站内绝对路径，平台拼成
-       *    `<prefix><path>` 作为 iframe 地址。
-       * 🔴 `permission` 是**完整权限码**（含命名空间），不是应用内相对码 ——
-       *    防火墙沿用 admin 域，所以写 `admin:firewall:read`。服务端按操作者过滤：
-       *    没权限的节点（以及整棵只剩空壳的分组）不会出现在返回里。
-       * 🔴 父节点不写 `path` 时降级为**纯分组标题**（不可点），这是「有子项的分组」
-       *    与「自己也是页面的分组」的区别。
-       */
-      sections: [
-        { id: 'overview', label: '防护概览', path: '/overview', permission: 'admin:firewall:read' },
-        {
-          id: 'policy',
-          label: '防护策略',
-          children: [
-            { id: 'rules', label: '规则管理', path: '/rules', permission: 'admin:firewall:read' },
-            { id: 'whitelist', label: '白名单', path: '/whitelist', permission: 'admin:firewall:write' }
-          ]
-        },
-        { id: 'audit', label: '操作审计', path: '/audit', permission: 'admin:firewall:read' }
-      ],
-
-      /**
-       * 应用卡片上的操作（服务端按权限过滤后下发，前端只渲染）
-       *
-       * 🔴 只允许**跳转**（`to` 控制台内深链 / `url` 外链），不允许声明"直接执行"：
-       *    卡片上直接调写接口会绕过应用页面里的二次确认、字段校验与审批链。
-       * 🔴 `placement: 'card'` 是**期望**位置，实际最多 2 个留在卡片上，其余自动
-       *    降级为 `overflow`（卡片宽度约 220px，第 3 个按钮就挤成一团）。
-       * 🔴 `icon` 走白名单（平台映射到 lucide 具名图标），不接受任意 SVG 字符串。
-       */
-      actions: [
-        {
-          id: 'rules',
-          label: '规则管理',
-          icon: 'shield',
-          to: '/rules',
-          permission: 'admin:firewall:read',
-          placement: 'card'
-        },
-        {
-          id: 'audit',
-          label: '操作审计',
-          icon: 'scroll',
-          to: '/audit',
-          permission: 'admin:firewall:read',
-          placement: 'overflow'
-        }
-      ]
-    }
-  }
 };
 
 export default firewallConfig;

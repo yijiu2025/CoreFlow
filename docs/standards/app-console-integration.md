@@ -16,6 +16,20 @@
 现有元数据里已经齐全的是「后端身份」（权限命名空间、接口前缀、默认角色、准入策略、OAuth 客户端）；
 缺的只有一类东西：**前端入口**（在哪、怎么打开、什么图标、归哪个分组）。
 
+### 0.1 先分清「管理面在哪」，这决定要不要 `web.console`
+
+接一个应用的后台之前，先回答一个问题：**它的页面、接口、权限码，是不是已经在本仓的 admin 里？**
+
+| 管理面所在 | 该怎么做 | 要不要 `web.console` |
+|---|---|---|
+| 已在本仓 admin（页面在 `scaffold/src/views/`、接口在 `src/api/admin/v1/`、权限码在 `admin` 域） | 就当 admin 的一个功能模块：加页面 + 加路由 + 加接口 | **不要**。声明了反而多一层入口 |
+| 应用自带独立前端工程，同域部署 | 形态 B：`web.console` + `webapps/<appId>/console/` | 要 |
+| 独立站点 / 独立后端 | 形态 C：同 B + 跨域白名单 | 要 |
+
+判据只有一句：**同一个管理面不要有两个入口**。firewall 就是反例 —— 它的管理页一直在
+`/admin/monitor/firewall*`，却另挂了一个 `/firewall-console/` 的 iframe 入口，
+点进去是手写验证载体（载体已于 2026-12-07 删除，见 §9.9.5）。
+
 ---
 
 ## 1. 三种接入形态
@@ -427,23 +441,39 @@ web: {
    相同：`isAllowedOrigin(request)` 来源校验（`session.js:78`）、独立 rateLimit 桶、
    `logAuditEvent` 记录 `fromAppId / toAppId / userId / ip`。
 
-### 9.3.1 前置条件：应用的 `system.json` 必须写 `app_id`
+### 9.3.1 前置条件：**需要会话隔离**的应用，`system.json` 才写 `app_id`
 
-这条不满足，换签做对了也没用。
+这条只对形态 B/C 成立，且要先分清两个**正交**的问题：
 
-`08-api.js:97` 只在 `config.app_id` 存在时才 `registerApiBinding(prefix, app_id)`，
-而 `resolveAppByPath`（`app-registry.js:150-164`）正是靠这张表把 `/api/<sys>` 映射到 appId。
-**只写 `owner_app_id` 的系统解析出来是 `null`**，于是 `sidCookieName(null)` 回落裸 `sid`
-（`cookie.js:91-98`），`sid_<appId>` 根本不会被读 —— iframe 里照样 401。
+| 问题 | 字段 | 消费点与用途 |
+|---|---|---|
+| 这个 `/api/<sys>` **属于哪个应用** | `src/app/<appId>/manifest.json` 的 `apiSystems` | `08-api.js:81` 用 `resolveSystemOwner` 判启停（`isAppActive`）、应用管理页展示、导入包校验 |
+| 这个前缀**要不要按应用隔离会话** | `src/api/<sys>/system.json` 的 `app_id` | `08-api.js:97` 的 `registerApiBinding` → `resolveAppByPath` → 读 `sid_<appId>` + guard 0.3 级会话归属校验 |
 
-所以每个要带控制台的应用，`src/api/<System>/system.json` 必须是：
+归属**已经**由 manifest 决定：`app-manifest.js:144` 的 `resolveSystemOwner` 是
+「`system.json` 显式声明优先，否则回落 `manifest.apiSystems`」。`app_id` 只决定「要不要换签」。
+
+所以两种写法都合法：
 
 ```json
-{ "name": "crm", "prefix": "/api/crm", "app_id": "crm", "owner_app_id": "crm" }
+// ① 需要隔离：有自己的后台，要 sid_<appId>
+{ "name": "crm", "prefix": "/api/crm", "app_id": "crm" }
+
+// ② 不需要隔离：共享系统，带现有会话即可访问
+{ "name": "notice", "prefix": "/api/notice" }
 ```
 
-`app_id` = 会话归属（决定读哪张 sid），`owner_app_id` = 管理归属（生命周期/停用）。
-两个都写才既有隔离又能被应用管理页管到。这条也是 §9.5 第 3 个补丁的校验目标。
+🔴 **不写 `app_id` 不等于「这个系统没人管」**。它照样归属到 manifest 声明的应用，
+只是不参与会话隔离 —— `/api/notice` / `/api/user` / `/api/oauth2.1` / `/api/files` 都是这一类。
+`08-api.js` 里 `:81` 与 `:97` 用两套判断是**刻意的**，不是笔误。
+
+🔴 **不要为了「风格统一」给所有系统都补 `app_id`**。补上即刻生效为「必须带
+`sid_<appId>`」，而 guard 的 0.3 级会话归属校验（`guard.js:466` 的
+`isSessionAppMismatch`）会把「带 `sid_admin` 访问 `/api/oauth2.1`」判成
+`SESSION_APP_MISMATCH` → **401**，登录链路当场断。firewall 之前就是因为写了
+`app_id: 'firewall'` 而被卷进换签，2026-12-07 已删掉。
+
+`owner_app_id` 是旧别名（`resolveSystemOwner` 里与 `app_id` 等价读取），新代码不要再用。
 
 ### 9.4 权限：三道闸，各管一件事
 | 闸 | 管什么 | 判据 | 位置 |
@@ -652,53 +682,46 @@ B 应用的请求命中裸 sid → 被判 `SESSION_APP_MISMATCH`（fail-closed�
 
 firewall 的 `config.js` 就是最小样本：**只有 `web.console`，没有 `web.enabled` / `web.prefix`**。
 
-### 9.9.5 参考实现与验证载体：firewall 最小控制台
+### 9.9.5 参考实现的存废：firewall 载体已删除
 
-`reason` 的四个值、闸门的两个默认值、换签链路，光看文档无法判断是否真的通。
-因此把 firewall 做成**最小可跑的参考实现**（`src/app/firewall/config.js` 的 `web.console` +
-`src/api/firewall/system.json` 的 `app_id: 'firewall'`）。
+`reason` 的四个值、闸门的两个默认值、换签链路，光看文档无法判断是否真的通 ——
+所以当初把 firewall 做成**最小可跑的参考实现**（`web.console` + `system.json` 的
+`app_id: 'firewall'` + 手写载体）。
 
-🔴 **载体是手写 HTML，不是构建产物**，只能版本化到 `scripts/fixtures/firewall/`
-（`index.html` + `probe.json`），由 `npm run sync:fixtures`（`scripts/sync-fixtures.mjs`）
-回填到 `webapps/firewall/console/`：
+**2026-12-07 该参考实现已整体删除**。不是它坏了，而是它一直在误导：
 
-- `webapps/` 是 gitignore 的产物目录，且 `scripts/build-web.mjs` 开头是
-  `rmSync(webapps/, {recursive:true})` —— **放在这里的手写文件每次构建都会被删掉**；
-- 不回填的症状不是报错，而是入口 `reason='missing-entry'`，看起来像部署漏了；
-- 约定：**fixtures 目录名 = appId**，落位到 `webapps/<appId>/console/`，与
-  `web.console.dir` 对齐。新增载体只需建目录，无需改脚本。
-- `npm run dev` 会先跑一次回填，`npm run build:web` 在 `rmSync` 之后调用同一函数。
+- 防火墙的管理面本来就在 admin 侧，三样俱全 —— 页面
+  `scaffold/src/views/monitor/{Firewall,FirewallSettingsView,FirewallWall}.vue`
+  （路由 `/admin/monitor/firewall*`）、接口 `src/api/admin/v1/firewall.js`
+  （`/api/admin/v1/firewall/*`）、权限码 `admin:firewall:*`。无需另开挂载点。
+- `webapps/firewall/console/` 里那 9.6KB 是**验证载体**，不是后台。文件头写着
+  「手写产物：没有任何构建步骤」「本文件同时是一个验证载体：不发任何业务数据，
+  只把三条容易坏掉的链路实时显示出来」。于是「应用管理 → 防火墙 → 进入控制台」
+  点进去看到的是一个自检页 —— 这是缺陷，不是样例。
+- `access` 随之失去执行点：`checkAppAccess` 只在「有前端挂载点」（`web-apps.js:339`）
+  或「有以该 appId 建立的会话」（`session-api.service.js:107,266`）时被调用，
+  两条路对 firewall 都不存在了。留一段不生效的准入声明比不留更糟 ——
+  读配置的人会以为这里有一道闸，于是不再确认真正的闸在哪。
 
-载体本身是**自证式**的：它只会在 `mount.requireAuth === true` 分支被发出，而闸门用
-`getSession({ appId:'firewall' })` 判会话 ⇒ **能渲染出来，就说明 `sid_firewall` 已写入且被读到**。
-页面同时显示「是否在 iframe 内 / `document.referrer` / `document.baseURI` / 相对资源解析结果 /
-高度上报」六项事实。
+因此确立判据（写在 §0.1）：**管理面已经在本仓 admin 里 ⇒ 不声明 `web.console`**。
+`web.console` 只服务形态 B/C。
 
-⚠️ 载体源码里**不允许出现字面量 base 标签（包括注释里）**：一旦有，"注入是否生效"这个检查就
-变成自证（注入失败也照样有 base）。判据是 `grep -c '<base href'` 响应 = 1。
+载体机制本身仍然有效，只是目前 `scripts/fixtures/` 为空。以下几个坑与 firewall 无关，
+将来接形态 B 时照样会踩：
 
-实测结论（`node --env-file=.env index.js` + 真实超管会话）：
+- `scripts/fixtures/<appId>/` → `webapps/<appId>/console/`，由 `npm run sync:fixtures`
+  回填。因为 `scripts/build-web.mjs` 开头是 `rmSync(webapps/, {recursive:true})`，
+  **放在产物目录里的手写文件每次构建都会被删掉**；不回填的症状不是报错，
+  而是入口 `reason='missing-entry'`，看起来像部署漏了。
+- 约定：**fixtures 目录名 = appId**（不是前缀名），与 `web.console.dir` 对齐。
+- 载体源码里**不允许出现字面量 base 标签（包括注释里）**：一旦有，「注入是否生效」
+  这个检查就变成自证（注入失败也照样有 base）。判据是 `grep -c '<base href'` 响应 = 1。
+- 控制台目录缺失时返回 **404**，且**必须由 `web-apps.js` 自己发**（`missingHtml()`），
+  不能 `reply.callNotFound()`。后者会把请求交回平台 notFound 处理器，最终发出**平台 SPA**，
+  控制台 iframe 里就是平台自己的 404 页，连「返回工作台」按钮都是平台的，
+  用户完全无法判断「控制台没部署」。见 §9.10.4。
 
-| 请求 | 结果 |
-|---|---|
-| 无 cookie `GET /firewall-console/` | **403** 极简拦截页 |
-| 无 cookie 深链 `/firewall-console/overview` | **403**（SPA 回退分支同样有闸门） |
-| 无 cookie `/firewall-console/probe.json` | **200**（不拦资源，设计如此） |
-| 对照无 cookie `/admin/` | **200**（主壳默认不拦，行为未变） |
-| `POST /api/admin/v1/apps/firewall/console/session` | **200** + `Set-Cookie: sid_firewall=…` |
-| 只带 `sid_firewall` GET 控制台 | **200**，`<title>防火墙控制台</title>`，base 恰 1 个 |
-| `./probe.json` 相对路径 | **200**（证明 base 注入真的生效，不是碰巧） |
-| **只带** `sid_admin` GET 控制台 | **403**（换签单向，不共享会话） |
-| **只带** `sid_firewall` GET `/api/admin/v1/apps` | **401**（没造出万能凭据） |
-| `resolveAppByPath('/firewall-console/')` | **`null`**（实证闸门必须显式传 appId） |
-
-⚠️ 控制台目录缺失时返回 **404**，不是 403 —— 磁盘上没有 index.html 就没有可服务的东西。
-副作用是可从状态码区分「没部署」与「没登录」，可接受；前端要靠 `reason` 区分，不要靠状态码猜。
-
-🔴 但这个 404 **必须由 `web-apps.js` 自己发**（`missingHtml()`），不能 `reply.callNotFound()`。
-后者会把请求交回平台的 notFound 处理器，最终发出**平台 SPA** —— 控制台 iframe 里显示的
-就是平台自己的 404 页，连「返回工作台」按钮都是平台的，用户完全无法判断「控制台没部署」。
-见 §9.10.3。
+历史的实测结论保留在 §9.10.5，因为那证明的是**机制**，不是 firewall 这个应用。
 
 ---
 
@@ -742,15 +765,15 @@ firewall 的 `config.js` 就是最小样本：**只有 `web.console`，没有 `w
 web: {
   console: {
     enabled: true,
-    prefix: '/firewall-console',
-    label: '防火墙控制台',
+    prefix: '/crm-console',
+    label: 'CRM 控制台',
     actions: [
       {
         id: 'rules',                      // 唯一标识，兼作前端 key；重复 id 只留第一个
         label: '规则管理',
         icon: 'shield',                   // 白名单图标名，不接受任意 SVG
         to: '/rules',                     // 控制台内深链（**不含前缀**）
-        permission: 'admin:firewall:read', // 谁能看到；服务端过滤
+        permission: 'crm:rule:read',        // 谁能看到；服务端过滤
         placement: 'card'                 // card=卡片操作区 / overflow=收进「···」
       }
     ]
@@ -871,6 +894,10 @@ sections: [
 
 ### 9.10.5 本轮实测
 
+> ⚠️ 本节是 **2026-12-06** 在 firewall 参考载体上的实测记录（前缀当时叫 `/firewall-console/`）。
+> 载体已于 2026-12-07 删除，所以下表证明的是「机制曾经跑通」，**不表示当前仓库里有可访问的控制台**。
+> 现存的 `web.console` 实现供形态 B/C 使用，判据见 §0.1。
+
 | 检查 | 结果 |
 |---|---|
 | `node --check` 三个后端文件 | 通过 |
@@ -897,7 +924,7 @@ sections: [
 iframe —— 正是 §9.10.1 要消灭的套娃。极易误判成「后端没挂上」或「没给权限」，因为看到的是一张
 长得完全正常的平台页面。
 
-**根因**：控制台地址是**站内绝对路径**（`/firewall-console/`），既不是 `/api/*` 也不在 `/admin/` 下。
+**根因**：控制台地址是**站内绝对路径**（形如 `/<应用>-console/`），既不是 `/api/*` 也不在 `/admin/` 下。
 `scaffold/vite.config.ts` 原来只代理 `/api` 与 `/admin/u`，于是 dev server 按 SPA fallback 以 **200**
 把平台自己的 `index.html` 发回来 —— iframe 里跑的其实是平台 SPA，路由匹配不到该前缀就渲染 404。
 **漏代理不会 404**：这一条与 `/admin/u` 头像裂图是同一类坑，只是这次错的是整个文档。

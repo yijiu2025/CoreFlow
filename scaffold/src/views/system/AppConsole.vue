@@ -344,7 +344,7 @@ const expectedPath = computed(() => {
 /**
  * 核对 iframe 里装的是不是控制台本身
  *
- * 🔴 为什么需要这一步：控制台地址是**站内绝对路径**（`/firewall-console/`），既不是
+ * 🔴 为什么需要这一步：控制台地址是**站内绝对路径**（`/<应用>-console/`），既不是
  *    API 也不在 `/admin/` 下。dev server 若没为它配代理，就按 SPA fallback 以 200
  *    发回**平台自己的 index.html** —— iframe 里跑起平台 SPA，路由匹配不到该前缀就
  *    渲染平台 404 版式。那张页上带「返回工作台」按钮，点一下就是把整个平台塞进
@@ -367,7 +367,7 @@ function frameDocumentMismatch(): string {
     return '';
   }
   if (!actual) return '';
-  /* 深链（`/firewall-console/policy/rules`）是正常情况，前缀命中即可 */
+  /* 深链（`/<应用>-console/policy/rules`）是正常情况，前缀命中即可 */
   if (actual === expected.replace(/\/+$/, '') || actual.startsWith(expected)) return '';
   return actual;
 }
