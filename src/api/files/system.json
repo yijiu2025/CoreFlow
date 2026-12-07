@@ -1,5 +1,6 @@
 {
   "name": "Files",
+  "owner_app_id": "admin",
   "alias": "文件服务",
   "prefix": "/api/files",
   "description": "私有文件鉴权下载（按 app 隔离、按归属校验）；公开静态资源不走这里。",

@@ -1,5 +1,6 @@
 {
   "name": "Verify",
+  "owner_app_id": "admin",
   "alias": "验证服务中心",
   "prefix": "/api/verify",
   "description": "统一验证中心，负责图形验证码、邮箱验证码等安全校验。",

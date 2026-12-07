@@ -484,8 +484,33 @@ web: {
 在「接口开关」里永远不可见。写它不会引入会话隔离 —— `:97` 的 `registerApiBinding`
 只读 `app_id`。
 
-现成的反例：`/api/auth`(9) / `/api/files`(1) / `/api/verify`(4) / `src/api/system`(3)
-四个系统两个字段都没写，这 17 条接口在应用管理页至今不可见。
+九个系统的归属一览（2026-12-07 补全，此前 `Auth` / `Files` / `Verify` / `system`
+四个两个字段都没写，17 条接口在应用管理页不可见、在任何一个「接口开关」面板里
+也进不去 —— `listAppSystems(appId)` 只按 `appId` 过滤，`null` 谁也匹配不上）：
+
+| 系统 | `prefix` | 归属 | 条数 |
+|---|---|---|---|
+| `Admin` | `/api/admin` | `app_id: admin` | 138 |
+| `Auth` | `/api/auth` | `owner_app_id: admin` | 9 |
+| `Files` | `/api/files` | `owner_app_id: admin` | 1 |
+| `Verify` | `/api/verify` | `owner_app_id: admin` | 4 |
+| `system` | *(根)* | `owner_app_id: admin` | 3 |
+| `Notice` | `/api/notice` | `owner_app_id: notice` | 69 |
+| `User` | `/api/user` | `owner_app_id: user` | 27 |
+| `OAuth2.1` | `/api/oauth2.1` | `owner_app_id: oauth21` | 23 |
+| `firewall` | `/api/firewall` | `owner_app_id: firewall` | 2 |
+
+判据：**有自己应用的写那个应用，纯平台基础设施归 `admin`**。会话、私有文件、
+验证码、健康检查这四样没有对应应用（没有 `app/auth` 这类目录），它们的运维面
+就是后台本身。`admin` 是 `builtin`，不会被停用，所以挂上去不影响 `08-api.js:41`
+的 `isAppActive` —— 注意 `isAppActive(null)` 是恒 `true`（无主 = 永远加载），
+归属一旦写了就以该应用的生命周期状态为准。
+
+🔴 但这四个系统**同时变得可以被关掉了**（之前无主、在切换面板里根本不出现）。
+`Auth` / `Verify` 关掉 = 全站无法登录，`system` 关掉 = `/health` 探针全红、
+容器被重启。真要让它们不可关，加 `"critical": true`（机制见
+`app-api.service.js:165`，`system.critical` 会让整棵树都变保护性；样例
+`api/oauth2.1/system.json`）。目前没加，与 `/api/admin` 保持同一口径。
 
 ### 9.4 权限：三道闸，各管一件事
 | 闸 | 管什么 | 判据 | 位置 |

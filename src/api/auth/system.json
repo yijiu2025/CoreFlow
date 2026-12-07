@@ -1,5 +1,6 @@
 {
   "name": "Auth",
+  "owner_app_id": "admin",
   "alias": "认证服务",
   "prefix": "/api/auth",
   "description": "会话管理、Token 与 Cookie 互转、认证生命周期",

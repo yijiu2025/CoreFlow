@@ -1,5 +1,6 @@
 {
   "name": "system",
+  "owner_app_id": "admin",
   "alias": "系统",
   "prefix": "",
   "description": "系统级端点（健康检查等）",
