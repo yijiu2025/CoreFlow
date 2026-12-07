@@ -1,6 +1,7 @@
 /**
  * 迁移：session_tokens 去重 + 给 (user_id, app_id, device_id) 建唯一索引
- * 包含：session_tokens 重复行合并（标 revoked）、索引 idx_user_app_device → uk_user_app_device
+ * 包含：session_tokens 重复行合并（标 revoked 并把 device_id 腾空到 device_id_original）、
+ *       索引 idx_user_app_device → uk_user_app_device
  * 幂等设计：重复组查询为空时跳过合并；DROP 旧索引的错误被吞掉；唯一索引已存在时吞掉 Duplicate key name
  *
  * === 为什么需要这个迁移 ===
@@ -20,10 +21,28 @@
  *
  * === 三步，顺序不可颠倒 ===
  *   ① 找出所有重复组（只处理 device_id 非空的行）；
- *   ② 每组只留一行，其余**标成 revoked=1**（不 DELETE：这些行是审计线索，
- *      界面上归到「已下线」即可）；
+ *   ② 每组只留一行，其余**标成 revoked=1 并把 device_id 腾空**（不 DELETE：
+ *      这些行是审计线索，界面上归到「已下线」即可）；
  *   ③ 删掉非唯一索引 `idx_user_app_device`，建唯一索引 `uk_user_app_device`。
  * 🔴 **必须先合并重复再建唯一索引**，否则 addIndex 会直接因数据冲突失败。
+ *
+ * === 🔴 为什么第 ② 步必须把 device_id 置 NULL（这条曾经踩过） ===
+ * 第一版只写了 `SET revoked = 1`，结果 addIndex 直接报
+ * `ER_DUP_ENTRY: Duplicate entry '1-admin-WEB-...' for key 'uk_user_app_device'`。
+ * 原因：**唯一索引不看 revoked**，它只认列值。两行都还在表里、三列值一样，
+ * 冲突就成立 —— 「标 revoked 保留行」与「建三列唯一索引」在字面上就是互斥的。
+ * 唯一能同时满足两者的办法是让被撤销行的 key 不再是那个 key：把 device_id 置 NULL。
+ * MySQL 唯一索引把多个 NULL 视为互不相同，所以多行 NULL 可以共存。
+ *
+ * 审计链不会断：原设备 ID 先落进 `device_id_original`（该列语义本就是
+ * "首次登录原始设备 ID，审计/恢复兜底用"），再清空 `device_id`。ip / user_agent /
+ * last_active / token / created_at 全部原样保留。
+ * 而且 `session-governance` 本来就有「revoked 行超过 STALE_TOKEN_RETENTION 天才物理删」
+ * 的治理逻辑 —— 保留但不可见，正是这张表既有的策略。
+ *
+ * 同理，所有读活跃行的地方都带 `revoked: false`（`pruneActiveDevices`、
+ * `session-refresh`、`user-danger.service`、`anomaly-detector`），NULL 的 device_id
+ * 不会被任何一处读到。
  *
  * === 保留哪一行：未撤销优先 → 最近活跃 → id 最大 ===
  * 被保留的那行很可能就是浏览器当前持有的会话（cookie 里的 sid 对应
@@ -37,8 +56,10 @@
  * 本就不该被合并。
  *
  * === 被撤销的重复行不恢复 ===
- * `down` 只把索引换回非唯一，**不会**把被撤销的行改回 `revoked=0`。
+ * `down` 只把索引换回非唯一，**不会**把被撤销的行改回 `revoked=0`，也不会把
+ * `device_id` 从 `device_id_original` 填回去。
  * 恢复它们等于「复活一批不该存在的会话」，比不恢复危险得多，故明确不做。
+ * 需要原设备 ID 时读 `device_id_original`（这一列就是为此存在的）。
  */
 
 export async function up({ queryInterface }) {
@@ -72,13 +93,26 @@ export async function up({ queryInterface }) {
   let revoked = 0;
   if (revokeIds.length > 0) {
     const placeholders = revokeIds.map(() => '?').join(', ');
-    // COALESCE：revoked 建列时 allowNull 为真，历史行可能为 NULL，NULL 一并视为「未撤销」
-    const [, meta] = await queryInterface.sequelize.query(
-      `UPDATE session_tokens SET revoked = 1 WHERE id IN (${placeholders}) AND COALESCE(revoked, 0) = 0`,
+    // 先数「本次真正被撤销的」（已被上一次执行标过的行不重复计入），供脚本侧核对。
+    // 这一步必须单独做：下面的 UPDATE 不能带 `revoked = 0` 过滤 ——
+    // 上一次失败可能已经把行标成 revoked 但没来得及清 device_id，那种行仍然占着 key。
+    const [before] = await queryInterface.sequelize.query(
+      `SELECT COUNT(*) AS n FROM session_tokens WHERE id IN (${placeholders}) AND COALESCE(revoked, 0) = 0`,
       { replacements: revokeIds }
     );
-    // 已被上一次执行标过的行不再计入，重复执行时 revoked 会归零
-    revoked = Number(meta?.affectedRows || 0);
+    // 🔴 SET 子句顺序有意义：MySQL 单表 UPDATE 从左到右求值，
+    //    `device_id_original` 先拿到旧的 `device_id`，最后才把它置 NULL。
+    //    顺序反了会得到 `device_id_original = NULL`，设备 ID 就真丢了。
+    // 不带 `COALESCE(revoked, 0) = 0` 过滤：见上方注释，已撤销但 key 未腾空的行也要清。
+    await queryInterface.sequelize.query(
+      `UPDATE session_tokens
+          SET revoked = 1,
+              device_id_original = COALESCE(device_id_original, device_id),
+              device_id = NULL
+        WHERE id IN (${placeholders})`,
+      { replacements: revokeIds }
+    );
+    revoked = Number(before?.[0]?.n || 0);
   }
 
   // ③ 换索引：先删非唯一，再加唯一（必须先合并再建，顺序反了建索引必失败）
