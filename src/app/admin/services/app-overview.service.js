@@ -68,20 +68,40 @@ function normalizeAccess(access) {
 /**
  * 找出「只作为权限命名空间存在」的应用配置
  *
- * 判据：某个 app_id 被**别的**应用当作 `permission_app_id` 引用，且自己也有配置
- * ⇒ 它是命名空间，不单独成行（它的数据已经算在引用它的那行里了）。
+ * 判据（三条同时成立才隐藏）：
+ *   ① 某个 app_id 被**别的**应用当作 `permission_app_id` 引用；
+ *   ② 它自己也有配置（否则谈不上隐藏，它本来就不在清单里）；
+ *   ③ 它自己**没声明任何「我在提供服务」的字段** —— `builtin` / `web` /
+ *      `access` / `default_role` 全空，是个只有 app_id + name 的空壳。
+ * 满足才不单独成行（它的数据已经算在引用它的那行里了）。
+ *
+ * 🔴 ③ 是 2026-12-07 补的，原来只有 ①②。缺了它，任何应用只要被别的应用
+ *   写成 `permission_app_id` 就会**整行消失**：接口数、启停、卸载入口全不见，
+ *   而它的权限统计还挂在别人的行里。真实事故：`app/firewall/config.js` 曾把
+ *   `admin` 写成权限命名空间，于是管理后台自己那 138 条接口从应用管理页
+ *   消失了，页面只剩「共 5 个」。
+ *
+ * 🔴 判据用「配置字段」而不是「磁盘有没有 manifest」：`app-overview.test.js`
+ *   是跑在真实磁盘上的（它靠真实 `notice` 的 manifest 断言发现逻辑），
+ *   拿 manifest 当判据会让测试里的空壳应用被真实 manifest 命中而失去意义。
  *
  * @param {object[]} configs 全部应用配置
  * @returns {Set<string>} 只作为命名空间的应用标识
  */
 function namespaceOnlyAppIds(configs) {
-  const ids = new Set(configs.map(config => String(config.app_id)));
+  const byId = new Map(configs.map(config => [String(config.app_id), config]));
   const referenced = new Set();
   for (const config of configs) {
     const namespace = resolvePermissionAppId(String(config.app_id));
     if (namespace && namespace !== String(config.app_id)) referenced.add(namespace);
   }
-  return new Set([...referenced].filter(id => ids.has(id)));
+  return new Set(
+    [...referenced].filter(id => {
+      const config = byId.get(id);
+      if (!config) return false;
+      return !(config.builtin || config.web || config.access || config.default_role);
+    })
+  );
 }
 
 /**
