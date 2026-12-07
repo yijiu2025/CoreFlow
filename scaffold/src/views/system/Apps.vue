@@ -6,7 +6,8 @@ const { t: t } = useI18n();
  * 应用管理（列表页）
  *
  * === 这一页现在的职责 ===
- * 只做**目录**：谁是平台核心、谁是业务应用、谁是基础设施，各自什么运行状态。
+ * 只做**目录**：哪些是平台自带的（后台自身 + 认证 / 通知 / 守卫等基础设施），
+ * 哪些是业务应用，各自什么运行状态。业务应用排最后 —— 越靠上越"不用管"。
  * 每个应用的细节（统计量 / 准入 / 域名 / 模块路径 / 停用卸载）全在二级页
  * `AppDetail.vue`（真路由 `system/app/:appId`）—— 原来是 680px 的弹窗，塞不下
  * 那八段内容，只能 body 里再套一层滚动，手机上"滚不动"的老毛病当场复现。
@@ -15,7 +16,7 @@ const { t: t } = useI18n();
  * 分节 + 通栏行（IoT 设置页那套语言）：
  *   · 节标题是灰字小标题，节尾给一句注释（iOS 的 footer caption，不是标题副文案）；
  *   · 应用行 = 图标 + 名称 / appId + （桌面）量条 + 状态胶囊 + 箭头；
- *   · 右侧**只留一枚状态胶囊**：内置与否由分组本身表达（「平台能力」整组都是内置），
+ *   · 右侧**只留一枚状态胶囊**：内置与否由分组本身表达（「平台应用」整组都是内置），
  *     再叠一枚「内置」只会让每行两枚胶囊抢同一块位置；
  *   · 箭头 = "点了会进下一页"。本页每一行都真能跳，所以都有箭头。
  *
@@ -117,30 +118,34 @@ const filtered = computed(() => {
 });
 
 /**
- * 应用分组：平台核心 / 业务应用 / 平台能力
+ * 应用分组：平台应用 / 业务应用（业务应用排在最后）
  *
- * 判据是「**能不能授权给业务用户**」，而不是"是不是内置的" —— 分两层时
- * `admin`（后台自身）被塞进"平台内置"里和认证、通知排在一起，读起来像
- * "后台也是一个可选装的基础设施"，但它其实是**这一层后台的宿主**：不可停用、
- * 不可卸载，也和其他应用不构成同类。所以先把它单列出来当"当前所在系统"。
- *
- * - 平台核心：`appId === 'admin'`。唯一，且一定存在（没有它就没有这个页面）。
+ * 判据是「**是不是这一层后台自己的东西**」：
+ * - 平台应用：`admin` + 所有 `builtin`。前者是这一层后台的宿主（不可停用、不可卸载），
+ *   后者是认证 / 通知 / 守卫 / 防火墙这类基础设施。它们都**不可停用 / 卸载**、
+ *   都不参与"授权给业务用户"，是同一类，所以合成一组放在最前。
  * - 业务应用：非内置。可授权给业务用户、有独立角色与菜单 —— 这是管理员真正要打理的
- *   一类，**空组也保留**并给出导入入口：否则新部署上这个组整段消失，用户会以为
- *   平台不支持自建应用，而不会意识到"只是还没导入过"。
- * - 平台能力：内置但非 admin。认证 / 通知 / 守卫 / 防火墙。它们不是可选装应用，
- *   却是管理入口（防火墙、通知都有自己的控制台），所以 note 里点明"有控制台的从这里进"。
+ *   一类，所以**排在最后**（目录里越靠上越是"平台自带的，不用管"）。
+ *   **空组也保留**并给出导入入口：否则新部署上这个组整段消失，用户会以为平台不支持
+ *   自建应用，而不会意识到"只是还没导入过"。
+ *
+ * 🔴 组内 `admin` 必须排第一：它是宿主，混在认证 / 通知中间会让人以为"后台也能被停用"。
+ *    `filter` 已经返回新数组，就地排序不会动到 `apps` 原顺序。
  */
 const CORE_APP_ID = 'admin';
 
 const appGroups = computed(() => {
   const searching = keyword.value.trim().length > 0;
+  const platform = filtered.value
+    .filter(app => app.appId === CORE_APP_ID || app.builtin)
+    .sort((a, b) => Number(b.appId === CORE_APP_ID) - Number(a.appId === CORE_APP_ID));
+
   const groups = [
     {
-      key: 'core' as const,
-      label: t('平台核心'),
-      note: t('后台自身，不可停用 / 卸载'),
-      apps: filtered.value.filter(app => app.appId === CORE_APP_ID),
+      key: 'platform' as const,
+      label: t('平台应用'),
+      note: t('后台自身与认证 / 通知 / 守卫等基础设施，不可停用 / 卸载；有控制台的可从这里进'),
+      apps: platform,
       keepEmpty: false
     },
     {
@@ -150,13 +155,6 @@ const appGroups = computed(() => {
       apps: filtered.value.filter(app => app.appId !== CORE_APP_ID && !app.builtin),
       // 搜索时不保留空组：否则每组都挂一条"暂无"，把真实命中结果挤到屏幕外
       keepEmpty: !searching
-    },
-    {
-      key: 'capability' as const,
-      label: t('平台能力'),
-      note: t('认证 / 通知 / 守卫等基础设施，不作为可授权应用；有控制台的可从这里进'),
-      apps: filtered.value.filter(app => app.appId !== CORE_APP_ID && app.builtin),
-      keepEmpty: false
     }
   ];
   return groups.filter(group => group.apps.length > 0 || group.keepEmpty);
