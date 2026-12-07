@@ -118,9 +118,18 @@ describe('SessionToken 模型', () => {
   it('关键查询索引齐全（删任一条都会退化成全表扫）', () => {
     expect(indexByName(sessionDef, 'idx_session_token_identifier')).toMatchObject({ fields: ['token'] });
     expect(indexByName(sessionDef, 'idx_session_token_family')).toMatchObject({ fields: ['family_id'] });
-    expect(indexByName(sessionDef, 'idx_user_app_device')).toMatchObject({
+    expect(indexByName(sessionDef, 'uk_user_app_device')).toMatchObject({
       fields: ['user_id', 'app_id', 'device_id']
     });
+  });
+
+  it('(user_id, app_id, device_id) 必须是唯一索引 —— 它是 findOrCreate 的幂等锚点', () => {
+    // 非唯一时 findOrCreate 会退化成「find → 查不到就 create」：并发登录、以及
+    // 20261122000002 那种把存量行改号的迁移，都会插出同 key 多行（真实事故：
+    // id 87 / 118 同为用户 1 / admin / 同一台设备，界面上显示两台一样的设备）。
+    // 注意 device_id 可空，MySQL 唯一索引允许多个 NULL，所以「无设备会话」不受影响。
+    expect(indexByName(sessionDef, 'uk_user_app_device').unique).toBe(true);
+    expect(sessionDef.attributes.device_id.allowNull).not.toBe(false);
   });
 
   it('revoked / remember_me 默认值决定"新会话默认有效且短期"', () => {

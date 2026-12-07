@@ -310,15 +310,24 @@ async function createSession(params) {
               await pruneActiveDevices(userId, { transaction });
             }
           } catch (err) {
-            log.warn('[Session] upsert token 失败，在同一事务内回退 destroy+create:', err);
-            await SessionToken.destroy({
-              where: { user_id: userId, app_id: appId, device_id: deviceId, revoked: false },
+            // (user_id, app_id, device_id) 上有唯一索引 uk_user_app_device，findOrCreate 在并发
+            // 登录时可能因唯一冲突抛错。此处**不允许 destroy**：并发请求 A/B 同时登录，A 先插入
+            // 活跃行，B 报唯一冲突后若 destroy(revoked=false) 就会把 A 刚写入的会话抹掉（等于把
+            // 别人刚登录的会话踢下线）。改为「先重查，查到就 update，查不到才 create」。
+            log.warn('[Session] findOrCreate 失败，重查同一 (user, app, device) 行后复用:', err);
+            const existing = await SessionToken.findOne({
+              where: { user_id: userId, app_id: appId, device_id: deviceId },
               transaction
             });
-            await SessionToken.create(
-              { user_id: userId, ...tokenValues, device_id_original: deviceId },
-              { transaction }
-            );
+            if (existing) {
+              await existing.update(tokenValues, { transaction });
+            } else {
+              // 重查仍没有才 create；若这里再次撞唯一冲突，应当抛出去让事务回滚，**不要吞掉**
+              await SessionToken.create(
+                { user_id: userId, ...tokenValues, device_id_original: deviceId },
+                { transaction }
+              );
+            }
           }
         } else {
           await SessionToken.create({ user_id: userId, ...tokenValues }, { transaction });

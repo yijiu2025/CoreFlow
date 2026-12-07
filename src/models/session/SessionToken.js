@@ -81,7 +81,11 @@ const defineSessionToken = (sequelize, DataTypes) => {
         { fields: ['device_id'] },
         { fields: ['token'], name: 'idx_session_token_identifier' }, // 增加索引，以便黑名单/吊销查询时实现 O(1) 速度
         { fields: ['family_id'], name: 'idx_session_token_family' }, // 登录链整链吊销（revokeFamily DB 兜底）
-        { fields: ['user_id', 'app_id', 'device_id'], name: 'idx_user_app_device' } // 高频：多端互踢查询
+        // 高频：多端互踢查询；同时是 findOrCreate 的幂等锚点。
+        // unique 保证「一台设备在一个应用下只有一行」——没有它 findOrCreate 会退化成
+        // 「find → 查不到就 create」，并发时会插出同 key 多行。
+        // device_id 为 NULL（无设备会话）不参与唯一性：MySQL 唯一索引允许多个 NULL。
+        { fields: ['user_id', 'app_id', 'device_id'], unique: true, name: 'uk_user_app_device' }
       ]
     }
   );
