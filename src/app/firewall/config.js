@@ -17,6 +17,25 @@
  */
 const firewallConfig = {
   app_id: 'firewall',
+
+  /**
+   * 权限命名空间映射：登录 appId 是 `firewall`，但权限码住在 `admin` 域
+   *
+   * 🔴 这一行是**必需**的，不是可选优化。防火墙的权限码是 `admin:firewall:*`
+   *    （注册在 `ADMIN_PERMISSIONS.FIREWALL`，见 `permission/index.js` 文件头），
+   *    而 `src/api/firewall/system.json` 的 `app_id` 是 `firewall`。两者不映射的后果：
+   *      · `resolveRequestApp('/api/firewall/...')` → `firewall`，只认 `sid_firewall`；
+   *      · 换签建会话时按 `getPermissions(userId, resolvePermissionAppId('firewall'))`
+   *        加载快照，没有本字段就落到 `app_id IN ('firewall','GLOBAL')` 查角色 ——
+   *        而角色全住在 `admin` 域，结果拿到**空权限集**。
+   *    表现是「控制台能进，但里面每个接口都 403」，日志上看不出是权限没加载。
+   *
+   * 🔴 不要反过来把码迁到 `firewall:*` 域：那是破坏性迁移，存量授权
+   *    （`iam_role` 策略里的 `admin:firewall:*`）会全部失效。
+   *    映射是声明式的，`app-registry.js` 的 `resolvePermissionAppId` 统一读它。
+   */
+  permission_app_id: 'admin',
+
   name: '防火墙',
   /** 平台内置：防护与审计属于基础设施，不允许在应用管理里停用或卸载 */
   builtin: true,
@@ -37,6 +56,30 @@ const firewallConfig = {
    * 不能因为装了这个 app 就给每个授权者开能关闭防护的高危权限。
    */
   default_role: null,
+
+  /**
+   * 控制台准入闸门：谁能进入这个应用的管理控制台
+   *
+   * 🔴 不声明 `access` 等于**不设闸**。`getAccessPolicy` 对未声明的应用返回空策略，
+   *    而 `checkAppAccess` 见两条都为空就直接放行（`framework/security/auth/
+   *    permission/app-access.js:164`）。也就是说任何能打开「应用管理」页的后台账号
+   *    都能换签拿到 `sid_firewall`，控制台入口形同虚设。
+   *
+   * 判据取**读权限**而不是写权限：能看防护概览与操作审计，就有理由进去看；
+   * 写操作由控制台内部各接口的 `admin:firewall:write` 再拦一道 ——
+   * 准入与操作权是两件事，用一个更严的码去当准入会把只读运维挡在门外。
+   * 若确实只想让「能改配置的人」进，把 anyPermission 换成 `['admin:firewall:write']`。
+   *
+   * `selfService` 显式写 false：防火墙是安全运维面，没有「登录即有的个人设置」
+   * 这种自助区语义，这一项在本题上不存在「顺手打开」的合理场景。
+   * `anyRole` 留 `superadmin` 是历史账号兜底（与 `admin/config.js` 同口径）。
+   */
+  access: {
+    anyPermission: ['admin:firewall:read'],
+    anyRole: ['superadmin'],
+    selfService: false,
+    denyMessage: '该账号没有防火墙管理权限，无法进入控制台'
+  },
 
   /**
    * 前端产物挂载：**只挂控制台，没有用户端前端**。
