@@ -87,9 +87,12 @@ async function findOwnedDeviceRow(id, userId) {
  * 自助视角：某用户自己的设备行
  *
  * 与 `listDeviceRows` **刻意不合并**：管理员要 11 个字段（含设备指纹与 updated_at），
- * 自助页只要 8 个（含 token 用来算当前设备）。合成一个带 `attributes` 参数的函数，
+ * 自助页只要 9 个（含 token 用来算当前设备）。合成一个带 `attributes` 参数的函数，
  * 就会有人顺手传个空数组或全字段 —— 前者查不出来，后者把指纹也发给用户自己，
  * 都属于"参数化带来的可误用空间"。
+ *
+ * `device_id_original` 是给 `mergeSameDeviceRows` 当合并键兜底用的（去重迁移会把
+ * 已撤销重复行的 `device_id` 置 NULL，只留 `device_id_original`），**不投影给前端**。
  *
  * @param {number} userId 用户内部 ID
  * @returns {Promise<Array<object>>} 原始行（按最后活跃倒序）
@@ -102,7 +105,7 @@ async function listUserDeviceRows(userId) {
   return SessionToken.findAll({
     where: { user_id: uid },
     order: [['last_active', 'DESC']],
-    attributes: ['id', 'app_id', 'device_id', 'token', 'ip', 'user_agent', 'last_active', 'revoked'],
+    attributes: ['id', 'app_id', 'device_id', 'device_id_original', 'token', 'ip', 'user_agent', 'last_active', 'revoked'],
     raw: true
   });
 }
@@ -137,6 +140,7 @@ async function listDeviceRows({ userId, appId, revoked }) {
       'user_id',
       'app_id',
       'device_id',
+      'device_id_original',
       'device_fingerprint',
       'ip',
       'user_agent',

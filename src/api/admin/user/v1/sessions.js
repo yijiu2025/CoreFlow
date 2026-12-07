@@ -96,8 +96,10 @@ async function registerSessionsRoutes(fastify) {
       return reply.result.success(
         '获取成功',
         merged.map(row => {
-          const { token, ...plain } = row;
           // token 是会话凭证的哈希，不能出接口：只拿它算出 is_current 后丢掉
+          // device_id_original 只是 mergeSameDeviceRows 的合并键兜底（去重迁移会把已撤销
+          // 重复行的 device_id 置 NULL、原值留在这一列），不是这一屏要展示的东西，一并摘掉
+          const { token, device_id_original, ...plain } = row;
           // stale 的口径见 framework 的 isStaleSession（超过最长会话 TTL 即视为过期）
           return {
             ...plain,

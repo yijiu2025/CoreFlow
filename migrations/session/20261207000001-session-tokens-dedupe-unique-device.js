@@ -40,9 +40,16 @@
  * 而且 `session-governance` 本来就有「revoked 行超过 STALE_TOKEN_RETENTION 天才物理删」
  * 的治理逻辑 —— 保留但不可见，正是这张表既有的策略。
  *
- * 同理，所有读活跃行的地方都带 `revoked: false`（`pruneActiveDevices`、
+ * 同理，所有**判定活跃**的地方都带 `revoked: false`（`pruneActiveDevices`、
  * `session-refresh`、`user-danger.service`、`anomaly-detector`），NULL 的 device_id
- * 不会被任何一处读到。
+ * 不会被任何一处误当成活跃设备。
+ *
+ * === 🔴 前端有一个依赖：`mergeSameDeviceRows` 的合并键 ===
+ * 「个人资料 → 登录设备」与「设备管理」**会**渲染 revoked 行（标「已下线」），
+ * 它们的查询不带 `revoked: false`。合并键必须写成 `device_id || device_id_original`，
+ * 否则被本迁移清空 `device_id` 的那行会掉进「无设备」分支单独成条 ——
+ * 表现就是"两台一样的设备"变成"一台真设备 + 一条空白设备"，比不合并更糟。
+ * 改本迁移的置空逻辑时，务必同步检查 `session-view.js` 的合并键。
  *
  * === 保留哪一行：未撤销优先 → 最近活跃 → id 最大 ===
  * 被保留的那行很可能就是浏览器当前持有的会话（cookie 里的 sid 对应

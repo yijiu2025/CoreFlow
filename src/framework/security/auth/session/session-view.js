@@ -41,8 +41,12 @@ function timeOf(value) {
  * 会留下同一 key 两行，直接投影就会在「登录设备」里出现两条一模一样的记录。
  *
  * 规则：
- * - 分组键 `app_id + device_id`；`device_id` 为空的行走独立 key（各自保留），
- *   否则所有"没有设备码"的行会被并成一条，反而丢数据。
+ * - 分组键 `app_id + 设备身份`；**设备身份 = `device_id || device_id_original`**。
+ *   为什么不能只看 `device_id`：去重迁移（`20261207000001-session-tokens-dedupe-unique-device`）
+ *   为了让三列唯一索引能建起来，会把已撤销重复行的 `device_id` 置 NULL，原值留在
+ *   `device_id_original`。只看 `device_id` 的话那行会掉进「无设备」分支、单独成一条，
+ *   于是"两条一样的设备"变成"一台真设备 + 一条空白设备"，比不合并更糟。
+ *   两列都为空才走独立 key（各自保留），否则所有"没有设备码"的行会被并成一条，反而丢数据。
  * - 代表行：`isCurrent(row)` 为真的优先（当前设备必须留在列表里且认得出来），
  *   否则最后活跃时间最大者，再平局取 `id` 大的。
  * - 覆盖三个字段：`id`（自助端"踢这台设备"用行 id，必须是代表行的）、
@@ -52,7 +56,7 @@ function timeOf(value) {
  *
  * 输出保持传入顺序（上游 SQL 是 `ORDER BY last_active DESC`）。
  *
- * @param {Array<object>} rows 原始设备行
+ * @param {Array<object>} rows 原始设备行（需含 `device_id_original`，缺了也不报错，只是合并粒度变粗）
  * @param {{isCurrent?: (row: object) => boolean}} [options] 当前设备判定
  * @returns {Array<object>} 合并后的代表行（浅拷贝）
  */
@@ -64,9 +68,8 @@ function mergeSameDeviceRows(rows, { isCurrent } = {}) {
 
   for (const row of rows) {
     if (!row) continue;
-    const key = row.device_id
-      ? `${row.app_id}\u0000${row.device_id}`
-      : `\u0000no-device\u0000${row.id}`;
+    const identity = row.device_id || row.device_id_original;
+    const key = identity ? `${row.app_id}\u0000${identity}` : `\u0000no-device\u0000${row.id}`;
     const group = groups.get(key);
     if (group) group.push(row);
     else groups.set(key, [row]);
