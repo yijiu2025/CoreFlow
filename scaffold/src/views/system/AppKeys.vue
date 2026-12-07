@@ -25,7 +25,7 @@ const { t } = useI18n();
  * @author yijiu2025
  * @since 2026-12-06
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   AlertTriangle,
@@ -33,8 +33,10 @@ import {
   Check,
   Copy,
   Download,
+  Eraser,
   KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
   RotateCcw,
   ShieldOff,
@@ -95,6 +97,56 @@ const issued = ref<AppImportKeyIssued | null>(null);
 /** 私钥是否已被复制或下载过（用于提示，不是权限判定） */
 const issuedTouched = ref(false);
 
+/**
+ * 私钥口令
+ *
+ * 🔴 平台**不保存**这个口令：它只用来把私钥 PEM 加密一次，然后就随请求丢弃。
+ *    所以忘了口令等于丢了私钥，页面上必须让用户当回事。
+ */
+const passphrase = ref('');
+const passphraseConfirm = ref('');
+
+/** 口令最小长度，与后端 `key-store.js` 的 PRIVATE_KEY_MIN_PASSPHRASE 保持一致 */
+const MIN_PASSPHRASE = 12;
+
+/** 口令校验：只对「生成」这一支生效（退休/撤销不需要口令） */
+const passphraseError = computed(() => {
+  if (dialog.value?.mode !== 'generate') return '';
+  const p = passphrase.value;
+  if (!p) return '';
+  if (p.length < MIN_PASSPHRASE) return t('至少 {n} 个字符', { n: MIN_PASSPHRASE });
+  if (/^(.)\1+$/u.test(p)) return t('不能是同一个字符重复');
+  if (passphraseConfirm.value && p !== passphraseConfirm.value) return t('两次输入不一致');
+  return '';
+});
+
+const passphraseReady = computed(() => {
+  if (dialog.value?.mode !== 'generate') return true;
+  const p = passphrase.value;
+  return p.length >= MIN_PASSPHRASE && !/^(.)\1+$/u.test(p) && p === passphraseConfirm.value;
+});
+
+/** 复制私钥后的自动清理倒计时（秒）；0 = 没在计时 */
+const clipLeft = ref(0);
+let clipTimer: number | undefined;
+
+/**
+ * 剪贴板里此刻是不是我们放进去的私钥
+ *
+ * 🔴 只用「复制私钥」置 true，下载不置 —— 下载不经过剪贴板，没有东西需要清。
+ *    这个标记存在的意义是：关弹窗时 `issued` 会被置空，之后就再也说不清
+ *    「剪贴板里那段到底是不是我们的」，所以必须提前记下来。
+ */
+const clipboardHeld = ref(false);
+
+function stopClipTimer(): void {
+  if (clipTimer !== undefined) {
+    window.clearInterval(clipTimer);
+    clipTimer = undefined;
+  }
+  clipLeft.value = 0;
+}
+
 /** 公钥全文查看 */
 const pemView = ref<AppImportKeyItem | null>(null);
 
@@ -105,7 +157,8 @@ const DIALOG_TITLE: Record<AppImportKeyAction, string> = {
 };
 
 const DIALOG_DESC: Record<AppImportKeyAction, string> = {
-  generate: '将生成一对 Ed25519 密钥。公钥自动配置到服务器并立即生效，私钥只在本页显示一次 —— 关掉就没了。',
+  generate:
+    '将生成一对 Ed25519 密钥。公钥自动配置到服务器并立即生效；私钥会用你下面输入的口令加密，只在本页显示一次 —— 关掉就没了，口令也找不回。',
   retire: '退休后这把密钥不能再用它签新包，但用它是签过的旧包仍可正常验签。撤销才会让旧包失效。',
   revoke: '撤销后，用这把密钥签名的安装包会立刻验不过。这个动作不可逆，请确认已无可用的旧包。'
 };
@@ -201,6 +254,10 @@ function openDialog(mode: AppImportKeyAction, keyId = ''): void {
   dialogError.value = '';
   issued.value = null;
   issuedTouched.value = false;
+  clipboardHeld.value = false;
+  passphrase.value = '';
+  passphraseConfirm.value = '';
+  stopClipTimer();
   stepUpRef.value?.reset();
 }
 
@@ -270,7 +327,14 @@ async function submit(): Promise<void> {
     const trimmed = reason.value.trim();
 
     if (ctx.mode === 'generate') {
-      issued.value = await generateImportKey({ ticket, reason: trimmed });
+      issued.value = await generateImportKey({
+        ticket,
+        reason: trimmed,
+        passphrase: passphrase.value
+      });
+      // 私钥已经是加密的了，口令留在内存里再没有任何用处
+      passphrase.value = '';
+      passphraseConfirm.value = '';
       toast.push('密钥已生成，请立即保存私钥', 'info');
       await load();
       return;
@@ -313,7 +377,75 @@ function downloadPrivateKey(): void {
 async function copyPrivateKey(): Promise<void> {
   const key = issued.value;
   if (!key) return;
-  if (await copy(key.privateKeyPem, '私钥已复制到剪贴板')) issuedTouched.value = true;
+  if (!(await copy(key.privateKeyPem, '私钥已复制，60 秒后自动清除剪贴板'))) return;
+  issuedTouched.value = true;
+  clipboardHeld.value = true;
+  stopClipTimer();
+  clipLeft.value = 60;
+  clipTimer = window.setInterval(() => {
+    clipLeft.value -= 1;
+    if (clipLeft.value <= 0) {
+      stopClipTimer();
+      void clearClipboardIfOwn();
+    }
+  }, 1000);
+}
+
+/**
+ * 只在剪贴板里仍是这把私钥时才清空
+ *
+ * 🔴 无条件清空会误伤：用户复制完私钥去粘别的文本，我们一把清掉就是把他的东西弄丢了。
+ *    读剪贴板可能被浏览器拒绝（非安全上下文 / 用户没授权）—— 拒绝就什么都不做，
+ *    宁可不自动清，也不做危险动作。
+ *
+ * 🔴 `pem` 必须由调用方显式传：关弹窗的路径会先清剪贴板再把 `issued` 置空，
+ *    如果这里去读 `issued.value`，异步执行时那个值早就是 null，清理会被静默跳过 ——
+ *    表现就是「关窗口很快，私钥一直留在剪贴板里」。
+ *
+ * @param pem 待比对的私钥文本
+ */
+async function clearClipboardIfOwn(pem = issued.value?.privateKeyPem): Promise<void> {
+  if (!pem) return;
+  try {
+    const current = await navigator.clipboard.readText();
+    if (current !== pem) return;
+    await navigator.clipboard.writeText('');
+    clipboardHeld.value = false;
+    toast.push('剪贴板里的私钥已清除', 'info');
+  } catch {
+    // 读不到就交给用户手动清（页面上有「清空剪贴板」按钮），标记保持不变
+  }
+}
+
+/** 手动清空剪贴板（不判断内容，用户显式要求） */
+async function clearClipboard(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText('');
+    clipboardHeld.value = false;
+    stopClipTimer();
+    toast.push('剪贴板已清空', 'info');
+  } catch {
+    toast.push('清空失败，请手动覆盖剪贴板', 'danger');
+  }
+}
+
+/**
+ * 关闭「保存私钥」画面之前的收尾
+ *
+ * 🔴 顺序不能反：先拿住私钥文本、尝试清剪贴板，再置空 `issued`。
+ *    反过来的话，清理逻辑手里已经没有可比对的内容了，等于放任私钥留在剪贴板。
+ *
+ * @param pem 屏上这把私钥（调用时仍有效）
+ */
+function releaseIssued(pem: string | undefined): void {
+  if (clipboardHeld.value && pem) void clearClipboardIfOwn(pem);
+  stopClipTimer();
+  issued.value = null;
+  issuedTouched.value = false;
+  // 画面已经关掉了：这个标记再留着也没有作用对象，下次打开弹窗会重新从 false 开始
+  clipboardHeld.value = false;
+  passphrase.value = '';
+  passphraseConfirm.value = '';
 }
 
 /**
@@ -330,16 +462,14 @@ async function ackAndClose(): Promise<void> {
   } catch {
     // 静默：确认失败不影响密钥本身，下次进页还会再提示一次
   }
-  issued.value = null;
-  issuedTouched.value = false;
+  releaseIssued(key.privateKeyPem);
   dialog.value = null;
   await load();
 }
 
 /** 不确认直接关：保留「私钥未确认」警告，这是用户应得的提醒 */
 function closeIssued(): void {
-  issued.value = null;
-  issuedTouched.value = false;
+  releaseIssued(issued.value?.privateKeyPem);
   dialog.value = null;
 }
 
@@ -350,6 +480,21 @@ function goGuide(): void {
 
 onMounted(() => {
   void load();
+});
+
+/**
+ * 离开本页时把屏上的私钥抹掉
+ *
+ * 组件被销毁不代表那块内存立刻不可达（热更新、KeepAlive、快照都会留住它），
+ * 而私钥一旦留在堆上就没有"它还在不在"的判断依据了。
+ *
+ * 顺带把剪贴板也收干净：用户可能复制完私钥就直接切到别的页面去了，
+ * 那时候倒计时还在跑，而组件一销毁整个计时器就没了 —— 剪贴板会一直留着那段文本。
+ */
+onBeforeUnmount(() => {
+  if (clipboardHeld.value) void clearClipboardIfOwn(issued.value?.privateKeyPem);
+  stopClipTimer();
+  issued.value = null;
 });
 </script>
 
@@ -476,7 +621,16 @@ onMounted(() => {
                 </span>
               </td>
               <td><span class="appkeys__who">{{ actorOf(item) }}</span></td>
-              <td><span class="mono appkeys__time">{{ fmt(item.createdAt) }}</span></td>
+              <td>
+                <span class="mono appkeys__time">{{ fmt(item.createdAt) }}</span>
+                <span
+                  v-if="item.ageLevel === 'warn' || item.ageLevel === 'stale'"
+                  class="appkeys__age"
+                  :class="item.ageLevel === 'stale' ? 'is-stale' : 'is-warn'"
+                >
+                  {{ t('已使用 {n} 天', { n: item.ageDays }) }}
+                </span>
+              </td>
               <td>
                 <span v-if="item.confirmedAt" class="appkeys__ok">{{ t('已确认') }}</span>
                 <span v-else class="appkeys__warn">{{ t('未确认') }}</span>
@@ -544,9 +698,9 @@ onMounted(() => {
             <div class="appkeys-issued__warn" role="alert">
               <AlertTriangle :size="18" aria-hidden="true" />
               <div>
-                <strong>{{ t('这是私钥唯一一次出现') }}</strong>
+                <strong>{{ t('这是私钥唯一一次出现（已用你的口令加密）') }}</strong>
                 <p>
-                  {{ t('服务器不保存私钥，关闭后任何人也无法再取回。丢了只能重新生成（旧密钥会退休，已发布的旧包仍可验签）。') }}
+                  {{ t('服务端不保存私钥，也不保存口令。关掉窗口后既取不回文件、也无法重设口令 —— 丢了只能重新生成（旧密钥会退休，已发布的旧包仍可验签）。') }}
                 </p>
               </div>
             </div>
@@ -571,7 +725,7 @@ onMounted(() => {
             </dl>
 
             <label class="field">
-              <span class="field__label">{{ t('私钥（PKCS#8 PEM）') }}</span>
+              <span class="field__label">{{ t('私钥（加密 PEM · AES-256-CBC）') }}</span>
               <textarea class="input mono appkeys-issued__pem" rows="7" readonly :value="issued.privateKeyPem" />
             </label>
 
@@ -582,8 +736,19 @@ onMounted(() => {
               <button class="btn btn--sm" type="button" @click="downloadPrivateKey">
                 <Download :size="14" aria-hidden="true" /> {{ t('下载 .pem') }}
               </button>
-              <span class="appkeys-issued__hint">{{ t('保存到只有你能访问的机器上，别放进仓库、别贴聊天工具。') }}</span>
+              <button class="btn btn--ghost btn--sm" type="button" @click="clearClipboard">
+                <Eraser :size="14" aria-hidden="true" /> {{ t('清空剪贴板') }}
+              </button>
             </div>
+
+            <p v-if="clipLeft > 0" class="appkeys-issued__countdown" role="status">
+              <Lock :size="12" aria-hidden="true" />
+              {{ t('剪贴板 {n} 秒后自动清除', { n: clipLeft }) }}
+            </p>
+
+            <p class="appkeys-issued__hint">
+              {{ t('剪贴板可能被同机其它程序读取：粘贴进密码管理器后请立刻清空。文件放在只有你能访问的机器上，别进仓库、别贴聊天工具。') }}
+            </p>
           </div>
 
           <!-- 动作确认 + 二次验证 -->
@@ -610,14 +775,50 @@ onMounted(() => {
             </label>
             <p v-if="!reasonReady" class="appkeys-dlg__hint">{{ t('至少 4 个字 —— 原因要能让人事后看懂为什么动了信任根。') }}</p>
 
+            <!-- 口令：只在生成时有。它决定私钥文件被偷走后还能不能用 -->
+            <template v-if="dialog.mode === 'generate'">
+              <label class="field">
+                <span class="field__label">{{ t('私钥口令（至少 12 位）') }}</span>
+                <input
+                  v-model="passphrase"
+                  class="input"
+                  type="password"
+                  autocomplete="new-password"
+                  :maxlength="128"
+                  :placeholder="t('用一个只有你知道、能长期记住的口令')"
+                  :disabled="busy"
+                />
+              </label>
+              <label class="field">
+                <span class="field__label">{{ t('再输一次') }}</span>
+                <input
+                  v-model="passphraseConfirm"
+                  class="input"
+                  type="password"
+                  autocomplete="new-password"
+                  :maxlength="128"
+                  :disabled="busy"
+                />
+              </label>
+              <p v-if="passphraseError" class="appkeys-dlg__hint">{{ passphraseError }}</p>
+              <p v-else-if="!passphraseReady" class="appkeys-dlg__hint">
+                {{ t('平台不保存这个口令，忘了就等于丢了私钥。请存进密码管理器。') }}
+              </p>
+            </template>
+
             <StepUpField
               ref="stepUpRef"
               action="app.import-key"
               :target-id="null"
               :target-key="`${dialog.mode}:${dialog.keyId || '-'}`"
               :issue="issueChallenge"
-              :disabled="busy || !reasonReady"
+              :disabled="busy || !reasonReady || !passphraseReady"
             />
+            <!--
+              🔴 这里必须含 !passphraseReady：发码是一次有成本的副作用（真的会有邮件、
+                  真的会占限流额度）。等口令填完再让人要验证码，避免「码到了、口令还没填对」。
+                  passphraseReady 在 retire / revoke 分支恒为 true，不影响那两个动作。
+            -->
 
             <p v-if="dialogError" class="appkeys-dlg__error" role="alert">{{ dialogError }}</p>
           </div>
@@ -639,7 +840,7 @@ onMounted(() => {
                 class="btn btn--sm"
                 :class="dialog.mode === 'revoke' ? 'btn--danger' : 'btn--primary'"
                 type="button"
-                :disabled="busy || !reasonReady || !stepUpRef?.ready"
+                :disabled="busy || !reasonReady || !passphraseReady || !stepUpRef?.ready"
                 @click="submit"
               >
                 <Loader2 v-if="busy" :size="14" class="is-spin" aria-hidden="true" />
@@ -1008,6 +1209,31 @@ onMounted(() => {
   gap: 10px;
   margin: 0 0 8px;
   font-size: 12px;
+}
+
+/* ── 密钥天龄（轮换提醒）───────────────────────────────────── */
+.appkeys__age {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.appkeys__age.is-warn {
+  color: var(--mauth-warning);
+}
+
+.appkeys__age.is-stale {
+  color: var(--mauth-danger);
+}
+
+.appkeys-issued__countdown {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--mauth-warning);
 }
 
 .is-spin {

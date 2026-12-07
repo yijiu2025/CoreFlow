@@ -56,11 +56,12 @@ export interface KeyReadiness {
   /**
    * ready        就绪，可以导包
    * unconfirmed  就绪，但操作者没点过「已保存私钥」（可能是丢私钥，也可能是忘了点）
+   * stale        就绪，但生效密钥用得太久，建议轮换
    * no-key       一把密钥都没有（**默认状态**：平台初始化后就是这样）
    * no-active    有密钥，但没有当前生效的那把
    * unknown      状态读取失败（**不拦截**：验签仍在服务端进行）
    */
-  code: 'ready' | 'unconfirmed' | 'no-key' | 'no-active' | 'unknown';
+  code: 'ready' | 'unconfirmed' | 'stale' | 'no-key' | 'no-active' | 'unknown';
   /** 当前生效密钥的短标识（列表里对眼睛友好，不展示全指纹） */
   keyIdShort: string;
 }
@@ -74,6 +75,7 @@ export interface KeyReadiness {
 export const KEY_READINESS_TEXT: Record<KeyReadiness['code'], string> = {
   ready: '已就绪',
   unconfirmed: '已就绪，但私钥未确认保存',
+  stale: '已就绪，但签名密钥已使用较久',
   'no-key': '尚未生成，无法导入安装包',
   'no-active': '没有生效的密钥，无法导入安装包',
   unknown: '状态读取失败，导入时以服务端校验为准'
@@ -83,6 +85,7 @@ export const KEY_READINESS_TEXT: Record<KeyReadiness['code'], string> = {
 export const KEY_READINESS_HINT: Record<KeyReadiness['code'], string> = {
   ready: '',
   unconfirmed: '私钥只在生成时出现一次。当时没保存就只能重新生成 —— 新密钥会接管，已发布的旧包仍可验。',
+  stale: '签名密钥没有有效期，长期不轮换会扩大泄露窗口。建议去生成一把新密钥 —— 旧密钥会自动退休，已发布的旧包仍可验签。',
   'no-key': '导入前必须有一把生效的验签密钥：由超管在这里生成，公钥自动配置到服务器，私钥只下发一次。',
   'no-active': '当前没有生效的密钥（都已被撤销，或生效指向了不存在的密钥）。生成一把新密钥即可恢复导入。',
   unknown: '状态读不到不等于密钥有问题：验签仍由服务端完成，可以直接试着导入。'
@@ -113,6 +116,13 @@ export function keyReadinessOf(status: AppImportKeyStatus | null, failed = false
   }
   const warnings = status.warnings || [];
   if (warnings.includes('private-key-unconfirmed')) return { tone: 'warn', code: 'unconfirmed', keyIdShort };
+  /*
+   * 天龄提示排在被确认之后：没确认说明「可能根本签不出包」，比"该轮换了"更急。
+   * 两者都只是 warn —— 服务端验签不受影响，绝不能拦上传。
+   */
+  if (warnings.includes('key-age-stale') || warnings.includes('key-age-warn')) {
+    return { tone: 'warn', code: 'stale', keyIdShort };
+  }
   return { tone: 'ok', code: 'ready', keyIdShort };
 }
 

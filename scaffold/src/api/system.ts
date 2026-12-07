@@ -998,10 +998,12 @@ export interface AppImportKeyStatus {
   activeKeyId: string | null;
   fingerprint: string | null;
   createdAt: string | null;
+  /** 当前生效密钥已使用天数（后端算好；无可解析 createdAt 时为 null） */
+  ageDays: number | null;
   /** 操作者是否点过「我已保存私钥」；只影响提示，不影响 ready */
   privateKeyConfirmed: boolean;
   total: number;
-  warnings: Array<'private-key-unconfirmed'>;
+  warnings: Array<'private-key-unconfirmed' | 'key-age-warn' | 'key-age-stale'>;
 }
 
 /** 一把验签密钥（管理页列表行） */
@@ -1019,6 +1021,10 @@ export interface AppImportKeyItem {
   retiredAt: string | null;
   revokedAt: string | null;
   note: string;
+  /** 这把密钥已使用天数（后端算好） */
+  ageDays: number | null;
+  /** 天龄档位：后端按 180 / 365 天判定，前端只做样式映射 */
+  ageLevel: 'ok' | 'warn' | 'stale' | null;
 }
 
 /** 密钥管理页数据 */
@@ -1227,7 +1233,12 @@ export function verifyImportKeyStepup(body: StepUpPayload): Promise<{ ticket: st
 }
 
 /** 生成（或轮换）密钥对；响应里的 privateKeyPem 只此一次 */
-export function generateImportKey(body: { ticket: string; reason: string; note?: string }): Promise<AppImportKeyIssued> {
+export function generateImportKey(body: {
+  ticket: string;
+  reason: string;
+  note?: string;
+  passphrase: string;
+}): Promise<AppImportKeyIssued> {
   return post(`${BASE}/apps/import/keys/generate`, body);
 }
 
