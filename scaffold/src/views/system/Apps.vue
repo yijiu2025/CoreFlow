@@ -31,7 +31,7 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-21
  */
-import { computed, onMounted, ref, defineAsyncComponent } from 'vue';
+import { computed, defineAsyncComponent, onActivated, onMounted, ref } from 'vue';
 import {
   AlertTriangle,
   BookOpen,
@@ -53,7 +53,6 @@ import AppStateTag from '@/components/business/AppStateTag.vue';
 /** 导入弹窗只在超管点击时加载，不进应用列表首屏 chunk */
 const AppImportDialog = defineAsyncComponent(() => import('@/components/business/AppImportDialog.vue'));
 import { useAppActions, pendingCountOf } from '@/composables/useAppActions';
-import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 import { invalidateCache } from '@/utils/requestCache';
 import { apisOf, appStatusOf, metricsOf } from '@/utils/appMeta';
 import { appVisual } from '@/utils/appVisual';
@@ -191,8 +190,27 @@ onMounted(() => {
   /* 首次失败由 `error` 渲染成整块提示；这里吞掉拒绝，避免控制台出现未捕获异常 */
   void load().catch(() => undefined);
 });
-/* 被 KeepAlive 缓存后 onMounted 只跑一次；带不同 query 进来时才重新取数 */
-useActivatedRefresh(() => load().catch(() => undefined));
+
+/**
+ * 回到这一页时重新取数
+ *
+ * 🔴 **不用 `useActivatedRefresh`**：那个 composable 的判据是「query 变了才重取」，
+ *    它假设回来的路上没人动过这份数据。但本页的子路由（`system/app/:appId` 详情）
+ *    能停用、卸载、改名字 —— 缓存里的旧 `status` 会让用户以为"我刚点的停用没生效"，
+ *    甚至以为按钮坏了。原先是弹窗，靠 `@changed` 即时刷新躲过了这个问题；改成整页
+ *    子路由之后必须显式补上。
+ * 🔴 首屏由 `onMounted` 取，`onActivated` 首挂载也会触发一次，所以用 `entered` 跳过
+ *    第一回，避免进页面就打两次同一个接口。
+ * 🔴 刷新不清空 `apps`：`loading` 只驱动按钮转圈，列表保持原样（否则每回一次就白闪）。
+ */
+let entered = false;
+onActivated(() => {
+  if (!entered) {
+    entered = true;
+    return;
+  }
+  void load().catch(() => undefined);
+});
 
 /* ── 二级页入口 ─────────────────────────────────────────────── */
 
