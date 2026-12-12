@@ -180,14 +180,38 @@ const routes: RouteRecordRaw[] = [
         path: 'system/app/:appId/apis',
         name: 'system-app-apis',
         component: () => import('@/views/system/AppApis.vue'),
-        meta: { title: '接口开关', permission: 'admin:app:read', stack: true },
+        /*
+         * `backTo`：这一页的返回**不许走 history**，固定回应用详情。
+         *
+         * 为什么不能用 history：桌面端父级（本路由）与子级（`:systemKey/:groupKey`）
+         * 共用同一屏 —— 左栏模块树常驻，点模块只换右栏。于是从子级 `back()` 到父级
+         * 在视觉上只是"撤销一次选中"，用户看到的现象就是**「返回在返回上一步，没离开这页」**
+         * （实测反馈）。整页的返回应该是"离开接口开关"，回到它挂在的那个应用。
+         *
+         * 手机端例外见子路由的 `backToMobile`。
+         */
+        meta: { title: '接口开关', permission: 'admin:app:read', stack: true, backTo: 'system-app-detail' },
         children: [
           {
             /* 模块接口（三级）：桌面渲染在右栏，手机渲染成整屏二级页 */
             path: ':systemKey/:groupKey',
             name: 'system-app-apis-module',
             component: () => import('@/views/system/AppApiModule.vue'),
-            meta: { title: '模块接口', permission: 'admin:app:read', stack: true }
+            /*
+             * 🔴 同一页在两种设备上的「返回」是两件事，所以拆成两个键：
+             *   · 手机：父级（模块列表）是整屏第一页、子级（接口列表）是整屏第二页，
+             *     子级返回**该回父级** —— 这是真的翻页，用 `backToMobile`。
+             *   · 桌面：两者同屏，回父级等于没反应（见父路由注释），所以走 `backTo`
+             *     直接离开整页回应用详情。
+             * 判据在 `AppShell` 的 `goBack()`：mobile 优先 `backToMobile`，其余取 `backTo`。
+             */
+            meta: {
+              title: '模块接口',
+              permission: 'admin:app:read',
+              stack: true,
+              backTo: 'system-app-detail',
+              backToMobile: 'system-app-apis'
+            }
           }
         ]
       },

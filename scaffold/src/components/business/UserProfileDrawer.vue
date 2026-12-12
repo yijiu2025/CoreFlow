@@ -1326,7 +1326,7 @@ watch(
                 <p v-else-if="sessionsError" class="tag tag--off">{{ sessionsError }}</p>
                 <div v-else-if="!sessions.length" class="table-empty">
                   <MonitorSmartphone :size="24" aria-hidden="true" />
-                  <p class="table-empty__title">这个账号没有任何设备会话</p>
+                  <p class="table-empty__title">这个账号当前没有登录中的设备</p>
                   <span class="table-empty__sub">登录任意应用后，设备、IP 与最后活跃时间会出现在这里</span>
                 </div>
 

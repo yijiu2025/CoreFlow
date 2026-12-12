@@ -1,6 +1,17 @@
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n';
-const { t: t } = useI18n();
+/**
+ * 🔴 本组件由 `api/http.ts` 用 `createApp()` **独立挂载**（拦截器里动态弹窗，拿不到
+ *    主应用上下文），那个 app **没有装任何插件**。所以这里**不能用 `useI18n()`** ——
+ *    它要求当前组件树上有 i18n 插件实例，缺了就在 setup 阶段抛
+ *    「Not found parent scope」，整个弹窗白屏（控制台只留一句
+ *    `[Vue warn]: Unhandled error during execution of setup function`，
+ *    而用户侧表现为「设备环境变更」时验证框根本不出现、写操作永远 403）。
+ *
+ *    改用全局实例上的 `t`：`i18n.global.t` 自己会读 `locale` ref，放在 computed
+ *    里依然随语言切换更新，同时不依赖插件安装。
+ */
+import { i18n } from '@/i18n';
+const t = i18n.global.t;
 
 /**
  * 风险拦截人机验证弹窗
