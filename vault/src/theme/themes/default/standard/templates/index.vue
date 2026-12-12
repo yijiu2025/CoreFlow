@@ -24,6 +24,9 @@ import {
   coverFlowStyleOf,
   COVER_FLOW_STYLES
 } from '@/utils/template-blocks';
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:theme-themes-default-standard-templates-index-vue');
 
 const props = defineProps<{ ctx: TemplatesViewContext }>();
 
@@ -134,7 +137,8 @@ const defaultsMetaText = computed({
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         editorDraft.value.defaults = { ...(editorDraft.value.defaults ?? {}), meta: parsed };
       }
-    } catch {
+    } catch (err) {
+    log.warn('默认 meta JSON 解析失败（录入中），保留输入态', { err });
       // 保留输入过程态，切换到 JSON tab 或保存时统一提示
     }
   }
@@ -457,7 +461,8 @@ function parseJsonObject(raw: string, fallback: Record<string, unknown>): Record
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return parsed as Record<string, unknown>;
     }
-  } catch {
+  } catch (err) {
+    log.warn('meta JSON 解析失败（录入中），保留草稿', { err });
     // 输入过程态：保留草稿，不打断编辑
   }
   return fallback;

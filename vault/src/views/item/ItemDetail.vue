@@ -837,7 +837,8 @@ const apiPayloadJson = computed(() => {
   if (!raw) return '';
   try {
     return JSON.stringify(raw, null, 2);
-  } catch {
+  } catch (err) {
+    log.warn('meta 序列化失败，返回空串', { err });
     return '';
   }
 });
@@ -1857,7 +1858,8 @@ let promptBaseline = '';
 function metaToText(value: unknown): string {
   try {
     return JSON.stringify(value ?? {}, null, 2);
-  } catch {
+  } catch (err) {
+    log.warn('meta 序列化失败，返回空对象', { err });
     return '{}';
   }
 }

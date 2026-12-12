@@ -9,6 +9,9 @@
  * @since 2026-12-11
  */
 import { getModel } from '../../../framework/persistence/db/index.js';
+import { createLogger } from '../../../framework/support/log/index.js';
+
+const log = createLogger('app.dao-template-dao-js');
 
 /**
  * 取模型（单元测试无 DB 时允许返回 null）
@@ -17,7 +20,8 @@ import { getModel } from '../../../framework/persistence/db/index.js';
 function model() {
   try {
     return getModel('VaultTemplate');
-  } catch {
+  } catch (err) {
+    log.warn('VaultTemplate 模型未就绪，返回 null', { err });
     return null;
   }
 }

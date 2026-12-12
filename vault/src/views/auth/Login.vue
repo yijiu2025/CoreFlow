@@ -26,6 +26,9 @@ import { useSsoLogin } from '@/composables/useSsoLogin';
 import { isSignedOut } from '@/api/http';
 import { historyBase } from '@/utils/base';
 import type { LoginViewContext } from '@/theme/views/login';
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:views-auth-Login-vue');
 
 const route = useRoute();
 const router = useRouter();
@@ -57,7 +60,8 @@ function resolveRedirect(): string | null {
     // 回到登录页自己没有意义，还会把刚建好的 iframe 再重建一次
     if (target.pathname.endsWith('/login')) return null;
     return target.toString();
-  } catch {
+  } catch (err) {
+    log.warn('redirect 参数解析失败，忽略', { err });
     return null;
   }
 }

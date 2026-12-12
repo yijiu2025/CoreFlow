@@ -8,11 +8,15 @@
  * @since 2026-12-11
  */
 import { getModel } from '../../../framework/persistence/db/index.js';
+import { createLogger } from '../../../framework/support/log/index.js';
+
+const log = createLogger('app.dao-block-dao-js');
 
 function model() {
   try {
     return getModel('VaultBlock');
-  } catch {
+  } catch (err) {
+    log.warn('VaultBlock 模型未就绪，返回 null', { err });
     return null;
   }
 }

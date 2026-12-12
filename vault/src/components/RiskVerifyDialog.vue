@@ -20,6 +20,9 @@
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { verifyRisk, type RiskPayload } from '@/api/http';
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:components-RiskVerifyDialog-vue');
 
 const props = defineProps<{
   /** 后端 `__risk__` 载荷（含 verifyToken / verifyUrl / verifyHeader） */
@@ -82,7 +85,8 @@ function onPointerDown(event: PointerEvent): void {
   window.addEventListener('pointercancel', onPointerUp);
   try {
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  } catch {
+  } catch (err) {
+    log.warn('指针捕获失败，依赖 window 监听兜底', { err });
     /* 合成指针无法捕获，靠上面的 window 监听兜底 */
   }
 }

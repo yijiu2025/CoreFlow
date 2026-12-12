@@ -6,6 +6,9 @@
  * 三处必须一一对应；本文件是三端（模板编辑 / 新建编辑 / 详情）共用的展示来源。
  *
  * 适用积木（usage）已按需求删除，不在其中。
+ *
+ * @author yijiu2025
+ * @since 2026-12-12
  */
 import type { TemplateBlockCode } from '@/api/types';
 

@@ -26,6 +26,9 @@ import type {
   PreviewItem
 } from '@/theme/views/collections';
 import { buildCoverPrompt, COVER_BRIEF_PLACEHOLDER } from '@/utils/cover-prompt';
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:theme-themes-default-standard-collections-index-vue');
 
 const props = defineProps<{ ctx: CollectionsViewContext }>();
 
@@ -133,7 +136,8 @@ async function copyPrompt(): Promise<void> {
     copyTimer = setTimeout(() => {
       promptCopied.value = false;
     }, 1800);
-  } catch {
+  } catch (err) {
+    log.warn('复制提示词失败，降级到手动复制', { err });
     window.prompt('复制下面的提示词，贴给 AI 生成封面代码：', text);
   }
 }

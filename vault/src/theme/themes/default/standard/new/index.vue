@@ -20,6 +20,9 @@
 import { computed, ref } from 'vue';
 import BlockIcon from '@/components/BlockIcon.vue';
 import type { CreateViewContext, SlotState } from '@/theme/views/new';
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:theme-themes-default-standard-new-index-vue');
 
 const props = defineProps<{ ctx: CreateViewContext }>();
 
@@ -263,7 +266,8 @@ function objectFieldText(val: unknown): string {
   if (typeof val === 'string') return val;
   try {
     return JSON.stringify(val, null, 2);
-  } catch {
+  } catch (err) {
+    log.warn('meta 值序列化失败，返回空串', { err });
     return '';
   }
 }
@@ -275,7 +279,8 @@ function onObjectFieldInput(key: string, raw: string): void {
   }
   try {
     updateMetaField(key, JSON.parse(raw));
-  } catch {
+  } catch (err) {
+    log.warn('meta 字段 JSON 解析失败（录入中），保留原值', { err });
     // 录入过程中语法未闭合时不强行覆写 JSON
   }
 }

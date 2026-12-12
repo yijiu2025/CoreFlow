@@ -83,7 +83,8 @@ function probeImageSize(buffer, mime) {
         offset += 2 + length;
       }
     }
-  } catch {
+  } catch (err) {
+    log.warn('图片尺寸解析失败，返回 null', { err });
     /* 尺寸只是锦上添花：解析失败返回 null，不让上传失败 */
     return null;
   }

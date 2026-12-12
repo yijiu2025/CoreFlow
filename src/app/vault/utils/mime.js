@@ -14,6 +14,9 @@
  * @since 2026-12-10
  */
 import { isAcceptableRole, isRole } from './kind.js';
+import { createLogger } from '../../../framework/support/log/index.js';
+
+const log = createLogger('app.utils-mime-js');
 
 /** 通配：role 接受任意嗅探结果（仅 attachment 使用） */
 const ANY_MIME = '*';
@@ -179,7 +182,8 @@ function sniffTextMime(buffer) {
     try {
       JSON.parse(text);
       return 'application/json';
-    } catch {
+    } catch (err) {
+      log.warn('疑似 JSON 解析失败，按纯文本记录', { err });
       /* 看着像 JSON 但解析不了：按纯文本记，别把合法 data 文件拦在门外 */
       return 'text/plain';
     }

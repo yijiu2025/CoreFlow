@@ -17,6 +17,9 @@ import type { VaultTemplate } from '@/api/types';
 import { DEFAULT_TEMPLATES, KINDS, KIND_META } from '@/constants/vault';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import type { SpecKindRow, SpecViewContext } from '@/theme/views/spec';
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:views-spec-Spec-vue');
 
 const router = useRouter();
 const device = useRenderDevice();
@@ -49,7 +52,8 @@ onMounted(async () => {
   try {
     const res = await fetchTemplates(false);
     if (res.templates.length) templates.value = res.templates;
-  } catch {
+  } catch (err) {
+    log.warn('模板清单加载失败，保留兜底清单', { err });
     // 离线 / 未登录时保留兜底清单
   }
 });

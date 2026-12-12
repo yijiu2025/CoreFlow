@@ -80,7 +80,8 @@ function loadBuiltinBlockManifests() {
         .trim()
         .toLowerCase();
       if (code) out.push(parsed);
-    } catch {
+    } catch (err) {
+      log.warn('坏 manifest 跳过', { err });
       // 坏文件跳过：不让一个损坏的 manifest 影响模板写入
     }
   }
@@ -615,7 +616,8 @@ async function fetchBlockManifests() {
         display: row.display
       });
     }
-  } catch {
+  } catch (err) {
+    log.warn('内置 Manifest 读取失败，降级只用内存清单', { err });
     // 读失败降级只用内置 Manifest：不阻塞模板写入
   }
   return [...map.values()];

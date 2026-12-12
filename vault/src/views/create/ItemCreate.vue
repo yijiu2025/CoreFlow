@@ -239,7 +239,8 @@ function parseMetaObject(raw: string): Record<string, unknown> {
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : {};
-  } catch {
+  } catch (err) {
+    log.warn('meta 解析失败，返回空对象', { err });
     return {};
   }
 }
@@ -623,7 +624,8 @@ const warnings = computed<string[]>(() => {
   if (metaText.value.trim()) {
     try {
       JSON.parse(metaText.value);
-    } catch {
+    } catch (err) {
+    log.warn('专属字段 JSON 解析失败，提交时拦下', { err });
       list.push('专属字段不是合法 JSON，提交时会被拦下');
     }
   }
@@ -637,7 +639,8 @@ const canSubmit = computed(() => {
   if (metaText.value.trim()) {
     try {
       JSON.parse(metaText.value);
-    } catch {
+    } catch (err) {
+    log.warn('meta JSON 解析失败，校验不通过', { err });
       return false;
     }
   }
@@ -714,7 +717,8 @@ async function copyKindPrompt(): Promise<void> {
       await navigator.clipboard.writeText(text);
       ok = true;
     }
-  } catch {
+  } catch (err) {
+    log.warn('剪贴板写入失败，保留原行为', { err });
     // 兼容无剪贴板权限环境
   }
   if (!ok) {

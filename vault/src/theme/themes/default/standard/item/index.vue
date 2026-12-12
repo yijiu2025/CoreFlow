@@ -34,6 +34,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import BlockIcon from '@/components/BlockIcon.vue';
 import type { ItemEditSlot, ItemPlaceNode, ItemRoleOption, ItemSpecAssert, ItemViewContext } from '@/theme/views/item';
 import { buildCoverPrompt, COVER_BRIEF_PLACEHOLDER } from '@/utils/cover-prompt';
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:theme-themes-default-standard-item-index-vue');
 
 const props = defineProps<{ ctx: ItemViewContext }>();
 
@@ -524,7 +527,8 @@ const specBar = computed(() => {
         if (rows.length) return rows;
       }
     }
-  } catch {
+  } catch (err) {
+    log.warn('meta 原文解析失败，使用默认派生', { err });
     // meta 原文还在输入过程中：回落默认派生
   }
   // 老条目没有 specbar：从 canvas / grid 派生原来的 4 项
@@ -824,7 +828,8 @@ async function copyCoverPrompt(): Promise<void> {
   const text = coverCodePrompt.value;
   try {
     await navigator.clipboard.writeText(text);
-  } catch {
+  } catch (err) {
+    log.warn('clipboard 写入失败，降级到 prompt 手动复制', { err });
     // 内网 http 下 clipboard API 不可用：降级成让用户在 prompt 里手动复制
     window.prompt('复制提示词，贴给 AI 生成封面代码：', text);
     return;
@@ -875,7 +880,8 @@ async function copyToClipboard(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       ok = true;
     }
-  } catch {
+  } catch (err) {
+    log.warn('复制操作失败（1）', { err });
     ok = false;
   }
   if (!ok) {
@@ -888,7 +894,8 @@ async function copyToClipboard(text: string): Promise<boolean> {
     area.select();
     try {
       ok = document.execCommand('copy');
-    } catch {
+    } catch (err) {
+    log.warn('execCommand 复制失败（1）', { err });
       ok = false;
     }
     document.body.removeChild(area);
@@ -916,7 +923,8 @@ function formatDraftMeta(): void {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       draft.meta = JSON.stringify(parsed, null, 2);
     }
-  } catch {
+  } catch (err) {
+    log.warn('meta 编辑态解析失败，交由 saveEdit 提示', { err });
     /* 交给 saveEdit 的 metaError 提示，这里不重复造话术 */
   }
 }
@@ -1016,7 +1024,8 @@ async function copyMetaJson() {
       await navigator.clipboard.writeText(text);
       ok = true;
     }
-  } catch {
+  } catch (err) {
+    log.warn('复制操作失败（2）', { err });
     ok = false;
   }
 
@@ -1030,7 +1039,8 @@ async function copyMetaJson() {
     area.select();
     try {
       ok = document.execCommand('copy');
-    } catch {
+    } catch (err) {
+    log.warn('execCommand 复制失败（2）', { err });
       ok = false;
     }
     document.body.removeChild(area);

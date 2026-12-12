@@ -87,7 +87,8 @@ export function isAllowedResourceUrl(raw: unknown): boolean {
       const normalized = value.startsWith('//') ? `${location.protocol}${value}` : value;
       const url = new URL(normalized, location.href);
       return url.protocol === 'http:' || url.protocol === 'https:';
-    } catch {
+    } catch (err) {
+    log.warn('URL 白名单校验解析失败，按不安全处理', { err });
       return false;
     }
   }
@@ -180,3 +181,7 @@ export function buildSandboxBootstrap(options: SandboxBootstrapOptions): string 
 
   return bootstrap;
 }
+
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:utils-block-protocol-ts');

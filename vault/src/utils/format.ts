@@ -4,6 +4,9 @@
  * @author yijiu2025
  * @since 2026-12-07
  */
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:utils-format-ts');
 
 /**
  * 字节数转可读体积
@@ -86,7 +89,8 @@ export async function copyText(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     }
-  } catch {
+  } catch (err) {
+    log.warn('剪贴板 API 写入失败，降级到 execCommand', { err });
     /* 走降级分支 */
   }
   try {
@@ -100,7 +104,8 @@ export async function copyText(text: string): Promise<boolean> {
     const ok = document.execCommand('copy');
     document.body.removeChild(area);
     return ok;
-  } catch {
+  } catch (err) {
+    log.warn('execCommand 复制失败', { err });
     return false;
   }
 }

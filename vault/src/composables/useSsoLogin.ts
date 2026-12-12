@@ -31,6 +31,9 @@ import { computed, onMounted, onUnmounted, ref, type Ref } from 'vue';
 import { adoptDeviceId } from 'stable-deviceid';
 import { bindSession } from '@/api/session';
 import { ApiError } from '@/api/http';
+import { createLogger } from 'wb-logkit';
+
+const log = createLogger('vault:composables-useSsoLogin-ts');
 
 /**
  * SSO 服务地址（必须浏览器可直达；vite 代理只代理 API，iframe 是整页导航）
@@ -58,7 +61,8 @@ const SSO_ORIGIN = (() => {
   try {
     if (SSO_URL) return new URL(SSO_URL).origin;
     return typeof window !== 'undefined' ? window.location.origin : '';
-  } catch {
+  } catch (err) {
+    log.warn('SSO origin 解析失败，回落当前 origin', { err });
     return '';
   }
 })();

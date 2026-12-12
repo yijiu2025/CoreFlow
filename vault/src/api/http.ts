@@ -185,7 +185,8 @@ function readSignedOutAt(): number {
   try {
     const raw = Number(window.sessionStorage.getItem(SIGNED_OUT_KEY));
     return Number.isFinite(raw) && raw > 0 ? raw : 0;
-  } catch {
+  } catch (err) {
+    log.warn('signedOutAt 解析失败，回落 0', { err });
     return 0;
   }
 }
@@ -197,7 +198,8 @@ export function markSignedOut(): void {
   signedOutAt = Date.now();
   try {
     window.sessionStorage.setItem(SIGNED_OUT_KEY, String(signedOutAt));
-  } catch {
+  } catch (err) {
+    log.warn('sessionStorage 写入失败，仅保留内存标记', { err });
     /* 存储不可用就只保留内存标记，退化为"本次文档加载内有效" */
   }
 }
@@ -217,7 +219,8 @@ export function markSignedIn(): void {
   signedOutAt = 0;
   try {
     window.sessionStorage.removeItem(SIGNED_OUT_KEY);
-  } catch {
+  } catch (err) {
+    log.warn('sessionStorage 清除失败，仅保留内存标记', { err });
     /* 同上 */
   }
 }
@@ -265,7 +268,8 @@ async function readErrorBody(error: AxiosError<unknown>): Promise<Envelope<unkno
   if (typeof Blob !== 'undefined' && data instanceof Blob) {
     try {
       return JSON.parse(await data.text()) as Envelope<unknown>;
-    } catch {
+    } catch (err) {
+    log.warn('风险响应体解析失败，按普通错误处理', { err });
       return undefined;
     }
   }
@@ -325,7 +329,8 @@ export async function verifyRisk(payload: RiskPayload): Promise<void> {
 function disposeRiskDialog(app: { unmount: () => void }, container: HTMLElement): void {
   try {
     app.unmount();
-  } catch {
+  } catch (err) {
+    log.warn('风险弹窗已卸载，忽略后续操作', { err });
     /* 已卸载 */
   }
   container.remove();
