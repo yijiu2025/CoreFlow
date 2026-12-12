@@ -77,14 +77,14 @@ export interface LibraryCard {
   /**
    * 入口卡片封面是不是自包含 HTML（来自条目 meta.coverIsHtml）。
    *
-   * 🔴 这是 **`cover` role**（入口卡片封面），不是详情页展示图 `source`。
+   * [!] 这是 **`cover` role**（入口卡片封面），不是详情页展示图 `source`。
    *    true → 版式把 animatedSrc 塞进 iframe 跑动效封面；false → 走 coverUrl 的 <img>。
    */
   animatedCover: boolean;
   /**
    * HTML 封面封面的预览地址（iframe src 直连 cover 文件接口；空串 = 封面是图片）
    *
-   * 🔴 这里**不是** HTML 源码：容器只给一个 `?inline=1` 的 URL，浏览器自己流式
+   * [!] 这里**不是** HTML 源码：容器只给一个 `?inline=1` 的 URL，浏览器自己流式
    *    加载并缓存。版式只管把它塞进 `<iframe :src="..." sandbox="allow-scripts">`。
    *    详情页展示图走另一条（source role），与此严格分开。
    */
@@ -153,7 +153,7 @@ export interface LibraryViewContext {
   /**
    * 是否处于搜索/筛选态（关键词 / 品类 / 标签任一命中）。
    *
-   * 🔴 普通浏览时画廊只画**集合入口**，条目不直接铺（用户口径：内容靠搜索）；
+   * [!] 普通浏览时画廊只画**集合入口**，条目不直接铺（用户口径：内容靠搜索）；
    *    只有搜索态、或当前层是没有子集合的叶子集合，才画条目格子。版式据此切换，
    *    不在版式里自己读 q / kinds / tags。
    */
@@ -186,12 +186,12 @@ export interface LibraryViewContext {
   /**
    * 「未归类」的条数（`collectionId IS NULL`）
    *
-   * 🔴 以前侧栏这一行写的是 `unfiled ? total : '—'`：没选中时画一个横杠，选中时
+   * [!] 以前侧栏这一行写的是 `unfiled ? total : '—'`：没选中时画一个横杠，选中时
    *    又变成**筛选后**的总数 —— 同一个位置在两种状态下是两个含义，而且一列数字里
    *    夹一个 `—` 看起来像"这一行坏了"。条数来自 `catalog.totals.unfiled`，
    *    与集合行的 `itemCount` 同源（都是全库口径，不受当前筛选影响）。
    *
-   * 🔴 是 `number | null` 而不是 `number`：后端没发这个字段时（旧版本 / 接口降级）
+   * [!] 是 `number | null` 而不是 `number`：后端没发这个字段时（旧版本 / 接口降级）
    *    必须画 `—`。兜底成 0 就是在说「一条都没漏」，而真实情况可能是二十条没归位。
    */
   unfiledCount: ComputedRef<number | null>;

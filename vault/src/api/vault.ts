@@ -38,7 +38,7 @@ const BASE = '/api/vault/v1';
  * 后端读接口的列表形态在文档里没钉死（§5 只写字段名），前端在这里收口一次，
  * 页面不做兼容分支 —— 等后端定了形状，只改这一个函数。
  *
- * 🔴 `tree` 必须在名单里：`GET /collections` 发的是 `{ tree }`（`collections.js:42`）。
+ * [!] `tree` 必须在名单里：`GET /collections` 发的是 `{ tree }`（`collections.js:42`）。
  *    漏掉它的后果不是报错，而是**恒返回空数组** —— 集合管理页永远显示「还没有集合」、
  *    上传页的集合下拉永远是空的，看起来像"建不上集合"，其实是读不到。
  *
@@ -121,7 +121,7 @@ export async function fetchItemEnvelope(
   publicId: string
 ): Promise<{ item: VaultItem; envelope: Envelope<unknown> }> {
   /*
-   * 🔴 后端这个端点**包了一层**：`{ item, files, collection, missingRequiredRoles }`
+   * [!] 后端这个端点**包了一层**：`{ item, files, collection, missingRequiredRoles }`
    *    （`item.service.js#getByPublicId`）。这里曾经直接 `{ ...raw, files }` 摊开，
    *    于是 `item.title` / `item.kind` / `item.summary` 全是 undefined —— 详情页
    *    表现为「有文件、没标题、品类显示 undefined」，而 TypeScript 因为类型是手写的
@@ -199,7 +199,7 @@ export async function uploadItemFile(
   const form = new FormData();
   form.append('role', role);
   form.append('file', file, file.name);
-  // 🔴 后端包了一层 `{ file: view }`（`files.js:93`）；直接当 `VaultFile` 用会让
+  // [!] 后端包了一层 `{ file: view }`（`files.js:93`）；直接当 `VaultFile` 用会让
   //    `res.role` / `res.mime` 恒 undefined —— 当前调用方不读返回值，所以这个谎还没炸。
   const raw = await upload<{ file?: VaultFile } & VaultFile>(
     `${BASE}/items/${encodeURIComponent(publicId)}/files`,
@@ -248,11 +248,11 @@ export function fileUrl(publicId: string, role: string, index = 0, version = 0):
 /**
  * 动态封面预览地址 —— iframe 直接 src，浏览器自己流式加载（跟 `<img src="gif">` 一样）
  *
- * 🔴 后端对 `text/html` 默认是 `attachment`（下载），这里带 `inline=1` 让它渲染。
+ * [!] 后端对 `text/html` 默认是 `attachment`（下载），这里带 `inline=1` 让它渲染。
  *    预览 iframe 必须带 `sandbox="allow-scripts"`（**不给** allow-same-origin）：
  *    动效脚本照跑，但拿不到父页 cookie/DOM、无法以当前用户身份调同源 API。
  *
- * 🔴 这样前端不再 `fetch` 整份 HTML、不把几十 KB 源码塞进 DOM 属性 ——
+ * [!] 这样前端不再 `fetch` 整份 HTML、不把几十 KB 源码塞进 DOM 属性 ——
  *    翻页/刷新由浏览器自行缓存，不再每次重复拉取。
  *
  * @param publicId 条目对外标识

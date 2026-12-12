@@ -6,7 +6,7 @@
  * 资料、头像、登录设备都是"人"的属性，不属于任何一个库。共享系统在服务端
  * 对 `sid_*` 全候选，`sid_vault` 一样能认出来，所以不需要额外换签。
  *
- * 🔴 头像上传是 multipart，字段名 `file`；服务端 `request.file()` 取第一个文件。
+ * [!] 头像上传是 multipart，字段名 `file`；服务端 `request.file()` 取第一个文件。
  *    手写 `Content-Type` 会丢掉 boundary，必须交给浏览器（见 `upload()`）。
  *
  * @author yijiu2025
@@ -33,7 +33,7 @@ export interface UserProfile {
 /**
  * 一台登录设备（`GET /api/user/v1/sessions/devices` 的一行）
  *
- * 🔴 `deviceId` 是**打码值**，只能显示不能当键；踢设备要用 `id`（行主键）。
+ * [!] `deviceId` 是**打码值**，只能显示不能当键；踢设备要用 `id`（行主键）。
  */
 export interface DeviceRow {
   id: number;

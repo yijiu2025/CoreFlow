@@ -6,10 +6,10 @@
  * 数据全部来自平台自服务接口（`/api/user/v1/*`）：账号是平台账号，
  * 藏宝阁没有自己的账号体系，所以这里不做任何本地副本。
  *
- * 🔴 设备行的键是 `id`（行主键），不是 `deviceId`（打码值）。
+ * [!] 设备行的键是 `id`（行主键），不是 `deviceId`（打码值）。
  *    拿打码值去踢，服务端按完整设备码比对，恒不相等 —— 表现为"点了没反应"。
  *
- * 🔴 保存资料后要 `session.load(true)`：顶栏的称呼/头像都在那个 store 里，
+ * [!] 保存资料后要 `session.load(true)`：顶栏的称呼/头像都在那个 store 里，
  *    不重取的话页面上改了、右上角还是旧名字，看起来像没保存。
  *
  * @author yijiu2025
@@ -174,7 +174,7 @@ async function saveProfile(): Promise<void> {
   busy.value = true;
   try {
     const updated = await updateProfile({ username: trimmed, bio: bio.value });
-    // 🔴 合并而不是替换：`PUT /user/v1/update` 只回写它管得着的字段
+    // [!] 合并而不是替换：`PUT /user/v1/update` 只回写它管得着的字段
     //    （username/avatar/gender/age/city/bio/personal_id），**没有 `uid` 与 `email`**。
     //    直接赋值会把这两项抹成 undefined，头像与邮箱只剩 session store 那一路兜底。
     profile.value = profile.value ? { ...profile.value, ...updated } : updated;
@@ -259,7 +259,7 @@ async function kickOthers(): Promise<void> {
 /**
  * 退出登录
  *
- * 🔴 与顶栏那个按钮走同一条链：`session.logout()` 打 `/api/auth/v1/logout`
+ * [!] 与顶栏那个按钮走同一条链：`session.logout()` 打 `/api/auth/v1/logout`
  *    真销毁服务端会话，并在本应用进入登出抑制期（否则登录页探活会把人又换签回来）。
  *
  * @returns 无

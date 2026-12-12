@@ -9,7 +9,7 @@
  * 为什么是滑块而不是图形码：本场景的用户**已经登录**，要证明的是「你还在这个设备上」，
  * 而不是「你能认出字符」。滑块一步完成，认知成本最低。
  *
- * 🔴 本组件由 `api/http.ts` 用 `createApp()` **独立挂载**（拦截器里动态弹窗，拿不到
+ * [!] 本组件由 `api/http.ts` 用 `createApp()` **独立挂载**（拦截器里动态弹窗，拿不到
  *    主应用上下文）。所以：
  *    · **不能用任何需要插件的东西**（i18n / pinia / router）—— 那个 app 一个插件都没装；
  *    · **不要 import 业务 store**，只用 props + emit；
@@ -239,7 +239,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* 🔴 z-index 4000：本应用现有最高是个人信息浮层的 3000（AppShell.vue），
+/* [!] z-index 4000：本应用现有最高是个人信息浮层的 3000（AppShell.vue），
    验证框必须高于一切 —— 它出现时其它交互都该被挡住。 */
 .risk-mask {
   position: fixed;

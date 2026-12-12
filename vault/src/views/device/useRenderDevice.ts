@@ -5,7 +5,7 @@
  *   1. `?device=mobile|std` 显式锁定（真机排障 / 视觉走查）；
  *   2. 否则视口宽度 <= 820px 视为手机端。
  *
- * 🔴 阈值有两个消费方：本文件与 `assets/styles/main.css` 的 `@media (max-width: 820px)`
+ * [!] 阈值有两个消费方：本文件与 `assets/styles/main.css` 的 `@media (max-width: 820px)`
  *    —— CSS 读不到 JS 状态，改一处必须同步另一处。
  *
  * @author yijiu2025

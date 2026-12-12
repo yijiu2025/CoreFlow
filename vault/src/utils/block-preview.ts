@@ -239,7 +239,7 @@ function declarativeDisplayHtml(block: VaultBlock, data: PreviewData): string {
   }
   if (renderer === 'files' || renderer === 'document') {
     const items = data.files
-      .map(f => `<li style="font:13px system-ui,sans-serif;color:#475569">📎 ${escapeXml(f.name)}</li>`)
+      .map(f => `<li style="font:13px system-ui,sans-serif;color:#475569"> ${escapeXml(f.name)}</li>`)
       .join('');
     return `<ul style="list-style:none;margin:0;padding:8px">${items}</ul>`;
   }

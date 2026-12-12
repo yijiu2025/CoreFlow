@@ -11,16 +11,16 @@
  *   ④ 用法 —— 适用 / 缩放方式 / 技术标签独立成一条横带。
  *   ⑤ 附件 —— 文件与 meta 原文默认折叠，收尾轻，不拖长页面。
  *
- * 🔴 两段容易被误改的地方：
+ * [!] 两段容易被误改的地方：
  *   · 规格条里的「断点」只给数字；结构卡里的断点讲「哪条轨道在 820px 怎么收」，
  *     两者粒度不同，不是同一个数字说两遍。
  *   · 预览图不按 `canvas.ratio` 定舞台：那是资产画布比例，不等于 preview 文件尺寸。
  *     硬套过一次，一张 4:1 的截图被塞进 2.26:1 的框，上下各一条灰带。
  *
- * 🔴 字号只有五级：22 标题 / 17 规格值 / 14 正文 / 12.5 段标题 / 11 元信息。
+ * [!] 字号只有五级：22 标题 / 17 规格值 / 14 正文 / 12.5 段标题 / 11 元信息。
  * 要强调请用颜色与字重，不新增字号。
  *
- * 🔴 JSON 高亮不走 `v-html`：meta 是用户数据，拼 HTML 就有 XSS 面。这里用正则
+ * [!] JSON 高亮不走 `v-html`：meta 是用户数据，拼 HTML 就有 XSS 面。这里用正则
  * 切成扁平 token 列表，交给 Vue 的文本插值自动转义。
  *
  * 所有取值都来自 `ctx`；本文件不判断 role 优先级、不拼接口地址、不读 `meta`、
@@ -31,6 +31,7 @@
  * @since 2026-12-07
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import BlockIcon from '@/components/BlockIcon.vue';
 import type { ItemEditSlot, ItemPlaceNode, ItemRoleOption, ItemSpecAssert, ItemViewContext } from '@/theme/views/item';
 import { buildCoverPrompt, COVER_BRIEF_PLACEHOLDER } from '@/utils/cover-prompt';
 
@@ -241,11 +242,11 @@ watch(previewUrl, () => {
  * `offset = index - activeIndex` 算出 translateX / translateZ / rotateY / scale，
  * 靠 CSS transition 播物理阻尼滑入。激活卡片往前突出，两侧依次后退并绕 Y 轴翻转。
  *
- * 🔴 变换里带 `translate(-50%, -50%)`：卡片用 `left/top:50%` 钉到舞台中心，
+ * [!] 变换里带 `translate(-50%, -50%)`：卡片用 `left/top:50%` 钉到舞台中心，
  *    少了这两项所有卡片都偏到右下角。
- * 🔴 不重建卡片 DOM：`v-for` 的 key 用 `image.key`，切换只改内联 transform，
+ * [!] 不重建卡片 DOM：`v-for` 的 key 用 `image.key`，切换只改内联 transform，
  *    transition 才能接着播；重建会让动画从零开始、闪一下。
- * 🔴 远端卡片只降 opacity / pointer-events，不 `display:none`：
+ * [!] 远端卡片只降 opacity / pointer-events，不 `display:none`：
  *    隐藏再显示会跳过 transition，切回来时是「啪」地跳出来而不是滑进来。
  */
 /**
@@ -258,7 +259,7 @@ const CF = { baseCard: 290, rotateY: 52, spacing: 115, centerOffset: 65, zDepth:
 const cfViewportW = ref(typeof window === 'undefined' ? 1400 : window.innerWidth);
 
 /** 卡片宽度（与 CSS 的 clamp 公式同源；JS 侧据此算间距）
- *  🔴 单条连续公式，不在 820 处分叉 —— 分叉会让窗口拖过断点时卡片突然缩 30px。
+ *  [!] 单条连续公式，不在 820 处分叉 —— 分叉会让窗口拖过断点时卡片突然缩 30px。
  *     1400 档 400px（原来被 max 276 卡住），390 档 170px（与原来基本一致）。 */
 function coverCardWidth(viewportW: number): number {
   return Math.min(400, Math.max(170, viewportW * 0.3));
@@ -373,7 +374,7 @@ function onCoverTouchEnd(event: TouchEvent): void {
 
 /**
  * 滚轮切图：只在封面流舞台内 `preventDefault`，页面其他区域照常滚动。
- * 🔴 带 220ms 锁：触控板/鼠标滚轮一次会喷出一串事件，不锁的话一下翻十几张。
+ * [!] 带 220ms 锁：触控板/鼠标滚轮一次会喷出一串事件，不锁的话一下翻十几张。
  */
 let coverWheelLock = false;
 function onCoverWheel(event: WheelEvent): void {
@@ -394,13 +395,13 @@ function onCoverWheel(event: WheelEvent): void {
 /**
  * 单行省略的摘要到底占了几行
  *
- * 🔴 不能用字数判（`length > 72`）：中英混排、标点、容器宽度都会让同一段字在
+ * [!] 不能用字数判（`length > 72`）：中英混排、标点、容器宽度都会让同一段字在
  *    1400 档占 2 行、在 390 档占 5 行。用户要的是「超过 3 行才给展开」，
  *    那就只能量渲染结果。
- * 🔴 被 `-webkit-line-clamp` 截断后 `scrollHeight` 拿不到原始高度（Chrome 里它等于
+ * [!] 被 `-webkit-line-clamp` 截断后 `scrollHeight` 拿不到原始高度（Chrome 里它等于
  *    截断后的高度），所以量的是**同一段文字的隐藏副本** —— 副本不 clamp、
  *    与正文同宽同字号，`scrollHeight / lineHeight` 就是真实行数。
- * 🔴 展开态不量：展开后副本与正文一样高，量出来恒 ≤ 3，会把「收起」键自己弄没。
+ * [!] 展开态不量：展开后副本与正文一样高，量出来恒 ≤ 3，会把「收起」键自己弄没。
  *    所以判定只在收起态刷新，展开期间沿用上一次的结论。
  */
 const summaryEl = ref<HTMLElement | null>(null);
@@ -468,7 +469,7 @@ async function toggleSummary(): Promise<void> {
 /**
  * 图集里选完一张图
  *
- * 🔴 读完 `files` 必须把 `input.value` 清空：不清的话「再选同一张」不会触发
+ * [!] 读完 `files` 必须把 `input.value` 清空：不清的话「再选同一张」不会触发
  *    `change`（值没变），表现为加号点了没反应 —— 而删除后重传同一张是很常见的动作。
  */
 function onPickImage(event: Event): void {
@@ -708,7 +709,7 @@ function onModalKeydown(event: KeyboardEvent): void {
 }
 
 /*
- * 🔴 `immediate: true` 不能省：开关在挂载时可能就是 true（比如直接从
+ * [!] `immediate: true` 不能省：开关在挂载时可能就是 true（比如直接从
  *    「上传文件」入口进来），没有它，锁滚动与 Esc 监听都要等第一次状态翻转才生效 ——
  *    表现为「Esc 关不掉、背景还能滚」。这个坑是截完图用 PROBE 探出来的。
  */
@@ -1466,7 +1467,7 @@ onBeforeUnmount(() => {
             <div class="mdl__head">
               <h2 id="item-edit-title" class="mdl__title">编辑资料</h2>
               <button class="mdl__x" type="button" :disabled="saving" aria-label="关闭" @click="cancelEdit">
-                ✕
+                <BlockIcon name="x" />
               </button>
             </div>
 
@@ -2161,7 +2162,7 @@ onBeforeUnmount(() => {
       <details v-if="promptText && blockOn('layout-prompt')" class="panel fold prompt" :style="{ order: blockOrder('layout-prompt') }">
         <summary class="fold__sum">
           <span class="fold__title">
-            ✍️ 提示词积木 · 复刻提示词
+            <BlockIcon name="pen" /> 提示词积木 · 复刻提示词
             <span class="fold__sub">整段复制给其他模型，可生成同构结构</span>
           </span>
           <!-- `@click.stop.prevent` 不能省：summary 里点任何东西都会连带展开/收起 -->
@@ -2278,7 +2279,7 @@ onBeforeUnmount(() => {
            文件与 meta 各是一块积木，独立开关与排序（CSS order），不共用包装层。 -->
         <details v-if="blockOn('layout-files')" class="panel fold" :style="{ order: blockOrder('layout-files') }">
           <summary class="fold__sum">
-            <span class="fold__title">📎 文件积木 · 文件 <span class="fold__sub">{{ filesSummary }}</span></span>
+            <span class="fold__title"><BlockIcon name="paperclip" /> 文件积木 · 文件 <span class="fold__sub">{{ filesSummary }}</span></span>
             <span class="fold__chev">
               <span class="fold__word">展开查看</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -2334,7 +2335,7 @@ onBeforeUnmount(() => {
 
         <details v-if="metaJson && blockOn('layout-meta')" class="panel fold" :style="{ order: blockOrder('layout-meta') }">
           <summary class="fold__sum">
-            <span class="fold__title">🧾 meta 积木 · meta 原文（JSON）</span>
+            <span class="fold__title"><BlockIcon name="file-json" /> meta 积木 · meta 原文（JSON）</span>
             <span class="fold__chev">
               <span class="fold__word">AI 结构化配置</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -2367,7 +2368,7 @@ onBeforeUnmount(() => {
           :style="{ order: extra.order * 10 }"
         >
           <header class="fold__head">
-            <span class="fold__title">🧩 {{ extra.name }}</span>
+            <span class="fold__title"><BlockIcon name="puzzle" /> {{ extra.name }}</span>
           </header>
           <div class="extrablock__body">
             <iframe

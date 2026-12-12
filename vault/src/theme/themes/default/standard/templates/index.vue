@@ -9,6 +9,7 @@
  * @since 2026-12-11
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import BlockIcon from '@/components/BlockIcon.vue';
 import type { TemplatesViewContext } from '@/theme/views/templates';
 import type {
   VaultBlock,
@@ -215,7 +216,7 @@ function rowBlockIcon(code: string): string {
 /**
  * 积木候选：直接取容器给的 `blocks`，不再二次过滤 `enabled`。
  *
- * 🔴 「显示已停用积木」是唯一的开关，归容器 `Templates.vue` 管：
+ * [!] 「显示已停用积木」是唯一的开关，归容器 `Templates.vue` 管：
  *    容器开着时把停用项一并传进来，主题这里再过滤一次 ⇒ 勾选了却看不到，
  *    表现为「能选的积木不全」。停用项在选项里标「已停用」，决定权交给用户。
  *    已加入的标记「已加入」并禁用 —— 用户能看到完整清单，不会以为布局六块不存在。
@@ -504,7 +505,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 /**
- * 🔴 必须监听「是否有任一弹窗打开」的聚合值，而不是监听数组里每个 ref。
+ * [!] 必须监听「是否有任一弹窗打开」的聚合值，而不是监听数组里每个 ref。
  * 直接 watch 数组时，弹窗嵌套（编辑弹窗里点预览 / 编排行里点设置）会让
  * 聚合判断不变却重复 lockScroll() 累加，关闭时只解锁一次 ⇒ scrollLocks 残留
  * ⇒ body 永远 overflow:hidden，页面再也滚不动。聚合值只在 false↔true 翻转时触发。
@@ -853,7 +854,7 @@ function blockSourceBadge(block: VaultBlock): string {
               </div>
               <div class="tpl-slot-card__body">
                 <span class="tpl-slot-chip" title="积木配置请到「积木库」编辑">
-                  <b>🧩 {{ slotBlockLabel(coverSlot) }}</b>
+                  <b><BlockIcon name="puzzle" /> {{ slotBlockLabel(coverSlot) }}</b>
                   <code>{{ slotBlockValue(coverSlot) }}</code>
                 </span>
               </div>
@@ -931,7 +932,7 @@ function blockSourceBadge(block: VaultBlock): string {
                   title="设置这块积木"
                   @click="openBlockSettings(blk.code)"
                 >
-                  ⚙ 设置
+                  <BlockIcon name="settings" /> 设置
                 </button>
                 <button
                   class="btn btn--ghost btn--sm"
@@ -957,7 +958,7 @@ function blockSourceBadge(block: VaultBlock): string {
                   title="从本模板移除这块积木"
                   @click="removeTemplateBlock(idx)"
                 >
-                  ✕
+                  <BlockIcon name="x" />
                 </button>
               </div>
               </div>
@@ -1045,7 +1046,7 @@ function blockSourceBadge(block: VaultBlock): string {
       </div>
     </Teleport>
 
-    <!-- 积木设置弹窗：编排行 ⚙ 进入；板块开关只在这里配，不占模板编辑正文 -->
+    <!-- 积木设置弹窗：编排行 设置 进入；板块开关只在这里配，不占模板编辑正文 -->
     <Teleport to="body">
       <div v-if="blockSettingsOpen" class="tpl-mask tpl-mask--settings" @click="onMaskClick($event, closeBlockSettings)">
         <section class="panel tpl-dialog tpl-settingsdialog" role="dialog" aria-modal="true" aria-label="积木设置">
@@ -1054,7 +1055,7 @@ function blockSourceBadge(block: VaultBlock): string {
               <h2>积木设置 · {{ settingsBlockName }}</h2>
               <p class="faint">{{ blockSettingsCode }} · 只影响当前模板</p>
             </div>
-            <button class="btn btn--ghost btn--sm" type="button" title="关闭设置" @click="closeBlockSettings">❌</button>
+            <button class="btn btn--ghost btn--sm" type="button" title="关闭设置" @click="closeBlockSettings"><BlockIcon name="x" /></button>
           </header>
           <div class="tpl-dialog__body">
             <div v-if="settingsDoc" class="tpl-subsec">
@@ -1186,7 +1187,7 @@ function blockSourceBadge(block: VaultBlock): string {
               <h2>积木预览 · {{ blockPreviewBlock?.name || '未命名' }}</h2>
               <p class="faint">用假数据填入积木组件渲染，不写入数据库</p>
             </div>
-            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="closeBlockPreview">❌</button>
+            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="closeBlockPreview"><BlockIcon name="x" /></button>
           </header>
           <div class="tpl-previewdialog__tabs">
             <button
@@ -1237,7 +1238,7 @@ function blockSourceBadge(block: VaultBlock): string {
               <h2>展示页预览 · {{ editorDraft.name || editorDraft.code || '未命名模板' }}</h2>
               <p class="faint">草稿积木逐块填假数据渲染；不嵌真实条目，不写入数据库</p>
             </div>
-            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="closeTemplatePreview">❌</button>
+            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="closeTemplatePreview"><BlockIcon name="x" /></button>
           </header>
           <div class="tpl-tplpreview__body">
             <iframe

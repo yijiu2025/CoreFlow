@@ -1,14 +1,14 @@
 /**
  * 封面替换（库页卡片右键 / 详情页编辑弹窗共用）
  *
- * 🔴 后端文件服务对同一个 role 是**追加**，不是替换（`file.service.js` 里
+ * [!] 后端文件服务对同一个 role 是**追加**，不是替换（`file.service.js` 里
  *    `index = siblings.length`）。所以「换封面」不是一个接口能做完的：
  *    1. 拉详情拿到现有文件；
  *    2. 删掉全部旧文件（每次都删第 0 张，循环到清空 —— 不依赖原始 index，
  *       避免中途删过导致 index 不连续时越界）；
  *    3. 上传新文件，后端把它排成第 0 张 = 主图。
  *
- * 🔴 role 语义（用户反复强调，务必分清，别再搞混）：
+ * [!] role 语义（用户反复强调，务必分清，别再搞混）：
  *    · `cover`   = **入口卡片封面**（库页密集格子卡片上显示的那张，右键「更换封面」换的就是它）；
  *    · `source`  = **详情页展示图**（详情页 iframe 跑的那份 HTML 源码，跟封面是两回事）。
  *    「更换封面」永远只动 `cover`，**绝不碰 `source`** —— 之前让 HTML 走 source，
@@ -29,11 +29,11 @@ import { deleteItemFile, fetchItem, updateItem, uploadItemFile } from '@/api/vau
 /**
  * 文件版本戳（按「条目 + role」隔离）
  *
- * 🔴 换封面后必须让封面 URL 变化，否则 `<img src>` / `<iframe src>` 字符串一模一样，
+ * [!] 换封面后必须让封面 URL 变化，否则 `<img src>` / `<iframe src>` 字符串一模一样，
  *    Vue 的 patch 判定 props 相等就不更新 DOM，浏览器压根不会重新发请求 —— 表现成
  *    「换了没反应」。用 Date.now() 而非自增序号：刷新页面后序号会重置，时间戳不会。
  *
- * 🔴 **按 role 隔离**：换 `cover` 只 bump `cover`，绝不连带 `source`（详情页展示图）。
+ * [!] **按 role 隔离**：换 `cover` 只 bump `cover`，绝不连带 `source`（详情页展示图）。
  *    早期只有一份全局版本戳，换封面会顺手重载展示图，被用户骂「我换的不是这里」。
  */
 const fileVersions = reactive<Record<string, number>>({});
@@ -92,7 +92,7 @@ export async function replaceItemRoleFiles(
     await deleteItemFile(publicId, role, 0);
   }
   await uploadItemFile(publicId, role, file);
-  // 🔴 所有字节落库后才 bump：早一步 bump 会让 <img>/<iframe> 去拉还没传完的旧文件。
+  // [!] 所有字节落库后才 bump：早一步 bump 会让 <img>/<iframe> 去拉还没传完的旧文件。
   //    只 bump 这一个 role —— 换封面不会让详情页展示图跟着重载。
   if (bump) touchFileVersion(publicId, role);
 }
@@ -100,7 +100,7 @@ export async function replaceItemRoleFiles(
 /**
  * 换封面后同步卡片渲染所需的 meta 字段
  *
- * 🔴 必须**回读再合**：meta 里还有 tech / canvas / grid / place / assert 等
+ * [!] 必须**回读再合**：meta 里还有 tech / canvas / grid / place / assert 等
  *    结构化字段，直接覆盖会把整片洗掉（已多次踩坑）。
  *
  * 做三件事：
@@ -127,7 +127,7 @@ async function syncCoverMeta(publicId: string, isHtml: boolean): Promise<void> {
 /**
  * 替换条目封面 = 只换 `cover` role（库页入口卡片封面）
  *
- * 🔴 图片、HTML **都替换 `cover`**，绝不碰 `source`（详情页展示图）。
+ * [!] 图片、HTML **都替换 `cover`**，绝不碰 `source`（详情页展示图）。
  *    HTML 封面在库页卡片里用 iframe inline 跑动效；图片封面用 `<img>`。
  *    详情页展示图是独立的一块，换封面不该动它。
  *

@@ -7,7 +7,7 @@
  *   • 401 统一收口：**只有这一处**处理登录失效 —— 先静默换签（拿本应用自己的
  *     `sid_vault`），换不到才跳本应用登录页 `/vault/login?redirect=<当前完整地址>`。
  *
- * 🔴 藏宝阁有**自己的 cookie**，不与后台共用。
+ * [!] 藏宝阁有**自己的 cookie**，不与后台共用。
  *    `session.cookieScopedByApp` 已开 ⇒ cookie 名是 `sid_<appId>`，同源也不共享会话。
  *    本应用在 oauth21 注册了自己的客户端（`src/app/vault/config.js` 的
  *    `oauth_client`，client_id = `vault`），登录页的 iframe 用 `appName=vault`
@@ -18,7 +18,7 @@
  *    `grantAppSession`）。早先这里就是"直接复用 `sid_admin`"——那等于所有应用
  *    共用一份凭证，一个应用被登出/顶号，其他应用一起掉线，也无法按应用单独吊销。
  *
- * 🔴 401 必须有 `_scopeTried` / `_retry` 两个标记：一次页面加载里列表 + 目录 + 详情
+ * [!] 401 必须有 `_scopeTried` / `_retry` 两个标记：一次页面加载里列表 + 目录 + 详情
  *    常常并发，三条请求同时 401 会各跳一次登录页（地址栏刷新两三下），也会各换一次签
  *    （后一次把前一次刚拿到的会话顶掉）。标记 + 模块级 `redirecting` / `scoped`
  *    双保险，且禁止同一条请求被无限重放。
@@ -77,7 +77,7 @@ type RetryAwareConfig = InternalAxiosRequestConfig & {
 /**
  * 本应用的 appId —— 换签端点要用它，且它决定 cookie 名（`sid_vault`）
  *
- * 🔴 与 `src/app/vault/config.js` 的 `app_id` 必须逐字一致。写错的后果不是报错，
+ * [!] 与 `src/app/vault/config.js` 的 `app_id` 必须逐字一致。写错的后果不是报错，
  *    而是"换签成功但读不到"：服务端给 `sid_<你写的>` 发了 cookie，而
  *    `/api/vault/*` 只读 `sid_vault`，表现成登录后仍然 401。
  */
@@ -157,7 +157,7 @@ let scoping: Promise<boolean> | null = null;
 /**
  * 登出抑制期：从用户点「退出登录」到下一次**显式**登录之间，禁止静默换签
  *
- * 🔴 为什么需要这个东西：用户点了退出，服务端会话已经销毁、cookie 也清了，
+ * [!] 为什么需要这个东西：用户点了退出，服务端会话已经销毁、cookie 也清了，
  *    前端把他送到登录页 —— 登录页挂载就探一次 `GET /me`，拿 401，
  *    拦截器于是调 `ensureAppSession()` 用仍然活着的 `sid_admin` 换了一份新的
  *    `sid_vault`，401 重放变 200 …… 用户眼睁睁看着自己被"退"出去又被拉回来。
@@ -168,7 +168,7 @@ let scoping: Promise<boolean> | null = null;
  *    所以"退出"只能在**本应用**的语义里成立 —— 必须有一个窗口期明确禁止静默重建，
  *    用户想回来就得显式走一次登录（iframe 表单或授权页，动一次手）。
  *
- * 🔴 状态落在 `sessionStorage` 而不只是模块变量：退出失败时拦截器可能用
+ * [!] 状态落在 `sessionStorage` 而不只是模块变量：退出失败时拦截器可能用
  *    `window.location.replace` 整页跳登录，模块变量随之清空 —— 标记等于没设。
  *    从存储里恢复它，才能覆盖"整页刷新"这条路径。同一个标签页有效，换标签页不受影响。
  *
@@ -230,12 +230,12 @@ export function markSignedIn(): void {
  * （`/admin/`）登录过，手上有 `sid_admin` 但没登录过藏宝阁。此时不该让人再输
  * 一次密码，拿现有后台会话换一份过来即可。
  *
- * 🔴 一次文档加载里**只换一次**（`scoped` 标志 + `scoping` 共享 Promise）。
+ * [!] 一次文档加载里**只换一次**（`scoped` 标志 + `scoping` 共享 Promise）。
  *    理由不是省请求：`createSession` 会按 `(userId, appId, deviceType)` 顶掉同类型
  *    的旧会话，连换两次会把刚拿到的那份顶下线，表现成"刷新一下就掉线"。
  *    失败后不清 `scoped`，下一次页面导航可以再试。
  *
- * 🔴 登出抑制期内直接返回 `false`，**连请求都不发**（见 `markSignedOut` 的注释）。
+ * [!] 登出抑制期内直接返回 `false`，**连请求都不发**（见 `markSignedOut` 的注释）。
  *
  * @returns 是否拿到了本应用会话
  */
@@ -290,7 +290,7 @@ let riskGate: Promise<boolean> | null = null;
  * 「顺手提醒」；用户关掉之后如果下一个 GET 又弹，就变成骚扰。所以**自动**弹窗被
  * 取消后静默 60 秒。
  *
- * 🔴 写操作触发的 403 **不受冷却影响**：那是用户刚点的按钮，必须每次都给出路，
+ * [!] 写操作触发的 403 **不受冷却影响**：那是用户刚点的按钮，必须每次都给出路，
  *    否则会出现「点了保存，什么也没发生」—— 比弹窗烦人得多。
  */
 const AUTO_SUPPRESS_MS = 60_000;
@@ -302,7 +302,7 @@ let autoSuppressedUntil = 0;
  * 端点与头名都取后端下发的 `verifyUrl` / `verifyHeader`，不硬编码：系统前缀一变，
  * 硬编码地址就会 404 —— 而那正是用户卡在验证里出不来的时刻。
  *
- * 🔴 `/api/auth/*` 是**共享系统**（`src/api/auth/system.json` 没有 `app_id`），
+ * [!] `/api/auth/*` 是**共享系统**（`src/api/auth/system.json` 没有 `app_id`），
  *    所以本应用没有 `sid_auth` 也能通过：共享系统会把请求里实际存在的 `sid_*`
  *    全部列为候选（`context/cookie.js` 的 `sidCookieCandidates`）。
  *
@@ -404,7 +404,7 @@ http.interceptors.response.use(
        *      账号。此时后台会话（`sid_admin`）是好的，换一份过来即可，不该打扰用户；
        *   ② **后台会话本身也没了** —— 换签会失败，这时才该去登录页。
        *
-       * 🔴 三个条件缺一不可：
+       * [!] 三个条件缺一不可：
        *   • `config.url !== SCOPE_URL` —— 换签请求自己 401 时不能再触发换签（死锁，
        *     见 `SCOPE_URL` 注释）；
        *   • `_scopeTried` —— 每条请求只试一次，防止"换签 → 401 → 换签"打转；
@@ -496,7 +496,7 @@ function unwrap<T>(payload: unknown): T {
 /**
  * 分页信封（后端 `reply.result.paginated` 的形状）
  *
- * 🔴 列表页必须走这个口，不能用 `get`：`unwrap` 只取 `data`，
+ * [!] 列表页必须走这个口，不能用 `get`：`unwrap` 只取 `data`，
  *    而 `total / page / pageSize` 是 `data` 的**兄弟字段**（在 `pagination` 里），
  *    解包时会被一起丢掉 —— 结果就是「列表有数据但总数恒 0、翻页器消失」。
  */
@@ -579,7 +579,7 @@ export async function del<T>(url: string): Promise<T> {
 /**
  * multipart 上传（带进度回调）
  *
- * 🔴 不显式设 `Content-Type`：交给浏览器填 boundary，手写会直接坏包。
+ * [!] 不显式设 `Content-Type`：交给浏览器填 boundary，手写会直接坏包。
  *
  * @param url 上传地址
  * @param form 已装好的 FormData

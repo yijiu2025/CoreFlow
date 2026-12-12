@@ -2,8 +2,8 @@
  * 内置积木「显示组件」预览渲染器
  *
  * 只吃假数据，输出与详情页积木同一套结构/类名的 HTML 片段，供 sandbox srcdoc 使用。
- * 🔴 不是整页：每个函数只渲染一块积木，模板预览按 blocks 顺序逐块拼装。
- * 🔴 样式变量都带 fallback：srcdoc iframe 不继承父页 CSS 变量。
+ * [!] 不是整页：每个函数只渲染一块积木，模板预览按 blocks 顺序逐块拼装。
+ * [!] 样式变量都带 fallback：srcdoc iframe 不继承父页 CSS 变量。
  */
 import { templateBlockName, templateBlockIcon } from './template-blocks';
 
@@ -169,7 +169,7 @@ function renderPrompt(data: BlockDisplayData): string {
 function renderFiles(data: BlockDisplayData): string {
   return data.files.length
     ? `<ul class="bd-files">${data.files
-        .map(f => `<li>📎 ${esc(f.name)} <em>${esc(f.role)}</em></li>`)
+        .map(f => `<li> ${esc(f.name)} <em>${esc(f.role)}</em></li>`)
         .join('')}</ul>`
     : '<p class="bd-empty">（示例：暂无文件）</p>';
 }

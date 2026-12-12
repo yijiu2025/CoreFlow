@@ -9,14 +9,14 @@
  *   · 宽屏下 `justify-content: center` + 上限宽度，不把内容拉成一条横线；
  *   · ≤1080px 收成单列居中，与后台登录页的观感一致（同一套产品语言）。
  *
- * 🔴 卡片高度固定 484px：iframe 里是 oauth21 的 `/mini-login`，它的表单高度
+ * [!] 卡片高度固定 484px：iframe 里是 oauth21 的 `/mini-login`，它的表单高度
  *    是按这个尺寸设计的。用 `height: auto` 会让 iframe 塌成 150px 的默认高度。
  *
- * 🔴 图标一律**内联 SVG**：藏宝阁的依赖里没有图标库（`package.json` 只有
+ * [!] 图标一律**内联 SVG**：藏宝阁的依赖里没有图标库（`package.json` 只有
  *    axios / pinia / vue / vue-router / skinsuite / deviceid / logkit），为四个
  *    图标引一个包进来，等于给一个 190KB 的产物加一份用不完的图标表。
  *
- * 🔴 不用 `--mauth-primary-soft` 之类的"柔和色"token：藏宝阁的配色表里没有它们
+ * [!] 不用 `--mauth-primary-soft` 之类的"柔和色"token：藏宝阁的配色表里没有它们
  *    （见 `colors/white/index.ts` 的说明，只对齐已有 token）。需要柔光就用
  *    `color-mix` 从主色派生，换配色时跟着变。
  *

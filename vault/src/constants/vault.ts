@@ -323,7 +323,7 @@ export type RoleUi = 'image' | 'code' | 'video' | 'audio' | 'model3d' | 'documen
 
 /**
  * 一块「积木」：role 是积木的名字，选中它就同时确定了文件格式与展示控件。
- * 🔴 accept 与后端 `utils/mime.js` 的 ROLE_MIME 同口径，改这里必须同步后端白名单。
+ * [!] accept 与后端 `utils/mime.js` 的 ROLE_MIME 同口径，改这里必须同步后端白名单。
  */
 export interface RoleBlock {
   name: string;
@@ -438,14 +438,14 @@ export function guessRole(filename: string, kind: string): string {
 /**
  * 框架模板：上传页「上传类型」的唯一来源
  *
- * 🔴 用户诉求：前端以框架为主，内容是填充。不同框架要填的内容不同，当前只有
+ * [!] 用户诉求：前端以框架为主，内容是填充。不同框架要填的内容不同，当前只有
  *    「版式」「组件」两套，以后慢慢加。所以把每套框架固定要哪些内容槽位写成
  *    配置 —— 加一套框架 = 加一项配置，不改版式结构、不改容器状态机。
  *
  * 槽位 role 与后端闭集一致；`meta` 是特殊槽位（写进「专属字段」JSON，不是文件）。
  * `accept` 用原生 input 的写法；`required` 决定是否卡住「开始上传」。
  *
- * 🔴 封面槽位（`cover`）既收图片/GIF，也收自包含 HTML：
+ * [!] 封面槽位（`cover`）既收图片/GIF，也收自包含 HTML：
  *    前者库页卡片直接 `<img>`，后者靠 `meta.coverIsHtml` 用 iframe inline 跑动效封面。
  *    HTML 作为 `source` 上传 + `meta.animatedCover` 走的是**详情页展示图**，是另一块，
  *    换入口卡片封面时绝不碰它（用户明确纠正过）。

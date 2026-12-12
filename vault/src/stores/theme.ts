@@ -4,7 +4,7 @@
  * 状态机本体在 `skinsuite/vue` 的 `createThemeState`：明暗三态、系统偏好监听、
  * 持久化（`mauth:mode` / `mauth:theme`）、URL 参数意图、token 注入。
  *
- * 🔴 `import 'virtual:theme'` 不能漏：它装注册表 + 清单 + 版式加载表。漏了的表现是
+ * [!] `import 'virtual:theme'` 不能漏：它装注册表 + 清单 + 版式加载表。漏了的表现是
  *    「页面能渲染但完全没有配色」，dev 下只有一条 console.warn（最难归因的失败形态）。
  *
  * `defaultPage: 'library'`：壳页是配色作用域锚点（配色只声明在 `library` 页下），

@@ -1,7 +1,7 @@
 /**
  * 积木沙箱通信协议（editor / display 双入口共用）
  *
- * 🔴 设计目标：代码片段积木跑在 `sandbox="allow-scripts"` 的 srcdoc iframe 里，
+ * [!] 设计目标：代码片段积木跑在 `sandbox="allow-scripts"` 的 srcdoc iframe 里，
  *    没有 allow-same-origin —— 拿不到父页 cookie / DOM，只能通过 postMessage 通信。
  *    本模块把「消息信封 + 版本 + 类型白名单 + token + 数据 shape」收敛成单一来源，
  *    父页校验通过后才回写表单/详情，避免任意脚本伪造消息污染业务状态。
@@ -22,7 +22,7 @@ export const BLOCK_PROTOCOL_VERSION = 1;
 
 /**
  * 生成一次性随机 token（16 字节 hex）。
- * 🔴 必须用 crypto.getRandomValues：`Math.random()` 熵弱，可被同窗口脚本预测，
+ * [!] 必须用 crypto.getRandomValues：`Math.random()` 熵弱，可被同窗口脚本预测，
  *    伪造 postMessage 绕过沙箱消息校验。
  */
 export function randomToken(): string {
@@ -137,11 +137,11 @@ export interface SandboxBootstrapOptions {
  * 生成沙箱 bootstrap 脚本字符串（拼在 codeHtml 前面）。
  * 注入主题 CSS、数据、一次性 token 与标准 API；iframe 内错误统一 postMessage 给父页。
  *
- * 🔴 在 SFC 里调用本函数时，`</script>` 由函数内部返回，不会提前闭合 <script setup>。
+ * [!] 在 SFC 里调用本函数时，`</script>` 由函数内部返回，不会提前闭合 <script setup>。
  */
 export function buildSandboxBootstrap(options: SandboxBootstrapOptions): string {
   const { data, token, blockCode, blockVersion = 1, mode } = options;
-  // 🔴 JSON.stringify 不转义 `<`：meta/slotContents 里的 `</script>` 会提前闭合脚本标签，
+  // [!] JSON.stringify 不转义 `<`：meta/slotContents 里的 `</script>` 会提前闭合脚本标签，
   //    在 sandbox="allow-scripts" 的 iframe 里执行任意脚本（还能从 DOM 残文抠出 token 伪造消息）。
   //    把 `<` 编成 JSON 转义序列（反斜杠 u003c，JSON 字符串字面量里合法），语义不变、标签闭合被阻断。
   const seed = JSON.stringify(data).replace(/</g, '\\u003c');

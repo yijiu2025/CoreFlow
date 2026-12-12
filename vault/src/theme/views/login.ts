@@ -31,7 +31,7 @@ import { defineThemePage } from 'skinsuite/vue';
  *
  * 所有字段都是"容器算好的结论"，版式不再做二次判断。
  *
- * 🔴 字段全部是 **getter 形态**（容器用 `reactive` + `get`），不是快照：
+ * [!] 字段全部是 **getter 形态**（容器用 `reactive` + `get`），不是快照：
  *    `loading` 从 true 变 false 时版式必须跟着重绘。传 `{ loading: loading.value }`
  *    会把初值钉死，表现为"骨架永远在"或"错误提示永远不出现"。
  */

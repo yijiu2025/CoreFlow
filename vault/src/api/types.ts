@@ -70,7 +70,7 @@ export interface VaultItem extends VaultItemSummary {
   /**
    * 归属与写权限（**只有详情接口下发**，列表/搜索不带）
    *
-   * 🔴 由服务端算好，前端不自己判：管理员身份是会话里自动展开的 `vault_admin`
+   * [!] 由服务端算好，前端不自己判：管理员身份是会话里自动展开的 `vault_admin`
    *    隐式角色，前端既拿不到也不该拿完整角色表。缺字段时按「无权限」处理 ——
    *    藏掉编辑入口的代价，远小于让访客看见一个按了会 403 的按钮。
    */
@@ -104,7 +104,7 @@ export interface VaultCatalog {
   /**
    * 各品类计数。
    *
-   * 🔴 字段是 **`key`**，不是 `kind` —— 后端 `api/vault/v1/catalog.js:52` 发的是
+   * [!] 字段是 **`key`**，不是 `kind` —— 后端 `api/vault/v1/catalog.js:52` 发的是
    *    `{ key, label, description, count }`（9 个品类全列，含 0）。这里曾经写成
    *    `{ kind, count }`，TypeScript 因为类型是手写的而毫无知觉，运行期
    *    `row.kind === kind` 恒为 false ⇒ 每个品类都显示 0，而库里其实有条目。
@@ -168,7 +168,7 @@ export interface VaultSearchParams {
 /**
  * `GET /taxonomy`：AI 冷启动读的权威枚举
  *
- * 🔴 这份类型曾经写的是 `kinds: string[]` / `roles: string[]` —— 而后端
+ * [!] 这份类型曾经写的是 `kinds: string[]` / `roles: string[]` —— 而后端
  *    `taxonomy.service.js#buildTaxonomy` 发的是**对象数组**（`kinds: KINDS.map(buildKind)`，
  *    每项 `{ key, label, description, requiredRoleGroups, requiredRoles, optionalRoles, metaSchema }`）。
  *    TypeScript 对"后端发什么"完全无感，所以这个谎一直没有报错：谁按 `string[]` 去
@@ -278,7 +278,7 @@ export interface VaultTemplateDefaults {
  * 模板积木编排：固定封面之外的积木清单（可增删、排序）。
  * 新建/编辑页按它分组收集数据，详情页按它渲染；固定封面不在其中。
  *
- * 🔴 code 不再是闭集：内置布局六块之外，积木库里任意已装积木（含自定义代码片段积木）
+ * [!] code 不再是闭集：内置布局六块之外，积木库里任意已装积木（含自定义代码片段积木）
  *    都可以加入编排，所以这里是 string；`TemplateBlockCode` 只作内置六块的提示。
  */
 export type TemplateBlockCode =

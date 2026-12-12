@@ -11,7 +11,7 @@
  *   1. 后端注入的 `<base href="/vault/">`（生产挂子路径时唯一可靠来源）；
  *   2. 构建期 `BASE_URL`：`base: './'` 时是 `'./'`，在根路径部署的语义就是 `/`。
  *
- * 🔴 不能直接读 `document.baseURI`：没有 `<base>` 标签时它会退化成**当前文档 URL**，
+ * [!] 不能直接读 `document.baseURI`：没有 `<base>` 标签时它会退化成**当前文档 URL**，
  *    于是深链 `/item/itm_x` 得到 base `/item/`、路由被解析成 `/` —— 详情页会静默
  *    渲染成库浏览（dev 下必然发生，因为 Vite 的 index.html 没有 base 标签）。
  *

@@ -47,42 +47,42 @@ export const TEMPLATE_BLOCK_META: Record<TemplateBlockCode, TemplateBlockMeta> =
     name: '版式概况积木',
     short: '概况',
     desc: '版式概况：名字 · 简介 · 标签 · 预览图封面流 · publicId。数据来自条目 title/summary/tags 与预览图文件，不单独收集',
-    icon: '🖼️'
+    icon: 'image'
   },
   'layout-specbar': {
     code: 'layout-specbar',
     name: '规格速览积木',
     short: '规格速览',
     desc: '版式规格速览：比例 / 断点 / 列行 / 配色 4 张指标卡，数据读 meta.specbar（缺省时从 canvas/grid 派生）',
-    icon: '📊'
+    icon: 'bar-chart'
   },
   'layout-structure': {
     code: 'layout-structure',
     name: '结构图积木',
     short: '结构图',
     desc: '版式结构图：画布比例 · 轨道树 place · 尺寸 ratios · 断点 collapse · 相对关系 rel · 验收框 assert，数据读 meta 结构化字段',
-    icon: '🧱'
+    icon: 'boxes'
   },
   'layout-prompt': {
     code: 'layout-prompt',
     name: '提示词积木',
     short: '提示词',
     desc: '版式复刻提示词：把结构化字段反写成可复制的复刻说明（画布→轨道树→尺寸→验收坐标→输出要求），作者可手改存 meta.prompt',
-    icon: '✍️'
+    icon: 'pen'
   },
   'layout-files': {
     code: 'layout-files',
     name: '文件积木',
     short: '文件',
     desc: '文件清单：条目全部文件按 role 分组；额外上传的文件不进预览图',
-    icon: '📎'
+    icon: 'paperclip'
   },
   'layout-meta': {
     code: 'layout-meta',
     name: 'meta 积木',
     short: 'meta',
     desc: 'meta 原文：结构化字段的原始 JSON（tech / canvas / grid / place / rel / assert 等），折叠只读',
-    icon: '🧾'
+    icon: 'file-json'
   }
 };
 
@@ -101,7 +101,7 @@ export function templateBlockDesc(code: string): string {
 
 /** 按编码取图标；未知编码回退通用积木图标 */
 export function templateBlockIcon(code: string): string {
-  return TEMPLATE_BLOCK_META[code as TemplateBlockCode]?.icon ?? '🧩';
+  return TEMPLATE_BLOCK_META[code as TemplateBlockCode]?.icon ?? '';
 }
 
 /**

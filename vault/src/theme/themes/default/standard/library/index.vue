@@ -39,6 +39,7 @@
  * @since 2026-12-07
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import BlockIcon from '@/components/BlockIcon.vue';
 import type { LibraryCard, LibraryViewContext } from '@/theme/views/library';
 const props = defineProps<{ ctx: LibraryViewContext }>();
 
@@ -149,7 +150,7 @@ const hasChildren = computed(() => childCollections.value.length > 0);
 /**
  * 结果区口径切换
  *
- * 🔴 普通浏览 + 当前层有子集合 → **只画集合小格子**，条目一律不直接铺
+ * [!] 普通浏览 + 当前层有子集合 → **只画集合小格子**，条目一律不直接铺
  *    （用户口径：顶层只显示集合，内容通过搜索展示，一般不直接展示）。
  *    搜索态 / 没有子集合的叶子集合 / 未归类 → 才画条目小格子。
  *    这样「卡片滑动」的条目只会在下钻到它自己那一层、或搜索命中时出现，
@@ -254,7 +255,7 @@ const coverInput = ref<HTMLInputElement | null>(null);
 /**
  * 待替换目标的 publicId —— 与菜单状态解耦
  *
- * 🔴 不能依赖 `coverMenu.value`：点「更换封面」时 `coverInput.click()` 派发的 synthetic
+ * [!] 不能依赖 `coverMenu.value`：点「更换封面」时 `coverInput.click()` 派发的 synthetic
  *    click（bubbles=true）会冒泡到 document 上的 `onDocClick`，把菜单关掉。等用户选完
  *    文件、change 触发时 `coverMenu.value` 已经是 null —— 这就是「换了没反应」的根因。
  *    菜单项自己的 `@click.stop` 只挡真实用户点击的冒泡，挡不住 input 那次 synthetic
@@ -639,7 +640,7 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
           </button>
 
           <!-- 当前位置：箭头串起集合路径。
-               🔴 精选与一级集合（前端开发等）是**并列**视图，不是它的祖先。
+               [!] 精选与一级集合（前端开发等）是**并列**视图，不是它的祖先。
                原来这里把「精选」写死成第一节点，于是「精选 › 前端开发 › 组件」
                把精选伪装成前端开发的父级 —— 点它却跳到全库热门，语义全错。
                现在：在集合里只画集合自己的路径；精选态单独画一枚「精选」。
@@ -715,7 +716,7 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
 
         <!-- 下面三条都带 `!error`：失败块在上面已经画过，这里再画一次"空库"就是
              把"没请求到"说成"你筛空了"。
-             🔴 空/骨架一律看 `galleryItems`，不能看 `cards`：普通浏览只画集合格子，
+             [!] 空/骨架一律看 `galleryItems`，不能看 `cards`：普通浏览只画集合格子，
                 当前层直属条目本来就是空的（如「动效」），拿 `cards` 判空会把集合格子
                 整个跳过，直接显示"这个口径下没有条目"。 -->
         <div v-if="!error && loading && !galleryItems.length" class="lib__grid">
@@ -906,7 +907,7 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
               aria-label="关闭"
               title="关闭"
               @click="closeEdit"
-            >❌</button>
+            ><BlockIcon name="x" /></button>
           </div>
           <div class="lib__editmodal-body">
             <label class="lib__editlabel" for="lib-edit-name">集合名</label>

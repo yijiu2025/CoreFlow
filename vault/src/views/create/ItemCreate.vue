@@ -2,7 +2,7 @@
 /**
  * 上传 / 新建 —— 业务容器（内容模板槽位 + 动态字段 + 统一上传）
  *
- * 🔴 先选一起上传，不留残留。用户在填表阶段不创建条目，点「开始上传」时才：
+ * [!] 先选一起上传，不留残留。用户在填表阶段不创建条目，点「开始上传」时才：
  *      ① 校验标题 + 必填槽位齐了；
  *      ② `POST /items` 落元数据拿 publicId（携带 kind 与 templateCode）；
  *      ③ 立即串行上传所有已选槽位文件与额外文件。
@@ -373,7 +373,7 @@ const blockGroups = computed<BlockGroup[]>(() => {
       name: entry.code,
       short: entry.code,
       desc: '',
-      icon: '🧩',
+      icon: 'puzzle',
       enabled: Boolean(entry.enabled),
       order: entry.order,
       slots: []

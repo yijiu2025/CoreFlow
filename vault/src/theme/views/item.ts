@@ -339,7 +339,7 @@ export interface ItemEditSlotFile {  /** `role#index`，删除时用它定位 */
 /**
  * 编辑弹窗里按模板声明渲染的一个槽位
  *
- * 🔴 与新建页的 `SlotState` 同构：容器已经把 role 翻成积木名、把 ui 翻成控件名，
+ * [!] 与新建页的 `SlotState` 同构：容器已经把 role 翻成积木名、把 ui 翻成控件名，
  *    版式只渲染这两个文案，不认识 constants、不拼格式串。
  */
 export interface ItemEditSlot {
@@ -375,7 +375,7 @@ export interface ItemViewContext {
   /**
    * 动态预览下方的交互提示 —— 文案来自条目 `meta.interactions`（数据库内容）
    *
-   * 🔴 框架只负责摆这行字的位置，**不持有文案本身**：以前版式里写死
+   * [!] 框架只负责摆这行字的位置，**不持有文案本身**：以前版式里写死
    *    「动态封面预览 · 点击卡片 / 方向键 / …」，所有条目都显示同一句，
    *    其他 AI 读接口也读不到。现在空串时整行不渲染。
    */
@@ -384,7 +384,7 @@ export interface ItemViewContext {
    * 详情页展示图（可运行 HTML）地址（空串 = 照常走图片图集）
    *
    * 容器优先给条目自己 `source` 的 `?inline=1` 地址，老条目才回落到同源静态副本。
-   * 🔴 这是 **source role**（详情页展示图），与入口卡片封面 `cover` 严格分工 ——
+   * [!] 这是 **source role**（详情页展示图），与入口卡片封面 `cover` 严格分工 ——
    *    换封面只改 cover，这里的地址不受影响。版式把它塞进
    *    `<iframe src sandbox="allow-scripts">`，浏览器自己流式加载 —— 前端不 fetch
    *    源码、不把大字符串塞进 DOM。
@@ -419,7 +419,7 @@ export interface ItemViewContext {
   /**
    * 能不能改这个条目（上传者本人 / 超管 / 应用管理员）
    *
-   * 🔴 由**服务端**算好下发，前端不做权限判断：管理员身份是会话里自动展开的
+   * [!] 由**服务端**算好下发，前端不做权限判断：管理员身份是会话里自动展开的
    *    `vault_admin` 隐式角色，前端既拿不到也不该拿完整角色表。这里只是一个布尔。
    */
   canEdit: ComputedRef<boolean>;
@@ -517,7 +517,7 @@ export interface ItemViewContext {
    * role 闭集、必需文件、`meta` 结构约定、两个接口的顺序拼成，**不是**这份条目的
    * 具体数值（那份在 `promptText` 里）。
    *
-   * 🔴 只在编辑弹窗里渲染，不进页面正文：它的读者是「要往库里写数据的人」，
+   * [!] 只在编辑弹窗里渲染，不进页面正文：它的读者是「要往库里写数据的人」，
    *    不是来看这个条目的访客。页面正文那份（`promptText`）才是公开内容。
    */
   uploadPromptText: ComputedRef<string>;

@@ -15,7 +15,7 @@
  * `oauth_client`，client_id = `vault`），所以这里用 `appName=vault`：
  * `bind-session` **直接写 `sid_vault`**，不需要再拿后台会话换签一次。
  *
- * 🔴 不要图省事改成 `appName=admin`：`admin` 声明了 `access.anyPermission: ['admin:*']`，
+ * [!] 不要图省事改成 `appName=admin`：`admin` 声明了 `access.anyPermission: ['admin:*']`，
  *    借它登录等于「只有管理员能打开自己的库」；而且会顺带在浏览器里留下一份
  *    `sid_admin`，退藏宝阁时后台跟着掉线。
  *
@@ -35,7 +35,7 @@ import { ApiError } from '@/api/http';
 /**
  * SSO 服务地址（必须浏览器可直达；vite 代理只代理 API，iframe 是整页导航）
  *
- * 🔴 同源部署（默认）：留空 ⇒ iframe 走当前 origin 的 `${SSO_PREFIX}/mini-login`，
+ * [!] 同源部署（默认）：留空 ⇒ iframe 走当前 origin 的 `${SSO_PREFIX}/mini-login`，
  *    与后端挂载前缀一致；postMessage 的 origin 校验用 `window.location.origin`。
  *    产物挂在 `/vault/`、登录页挂在 `/auth/` 时就是这种模式，无需任何域名配置。
  *
@@ -122,7 +122,7 @@ export function useSsoLogin(onSuccess: () => Promise<void> | void) {
    * 做成 ref 而不是常量：重载要换一个 `rnd`，否则浏览器可能直接复用旧页面
    * （oauth21 那边还带着上一次的错误提示，用户会以为"点了没反应"）。
    *
-   * 🔴 初值 `about:blank`、真正地址在 `onMounted` 里算：`buildSsoLoginUrl` 要读
+   * [!] 初值 `about:blank`、真正地址在 `onMounted` 里算：`buildSsoLoginUrl` 要读
    *    宿主当前配色（`data-mauth-theme`），而该属性由主题运行期在挂载时才写上 ——
    *    setup 阶段读只会拿到 null，"跟随宿主配色"就静默失效。`about:blank`
    *    不产生网络请求，也不会让 iframe 缺位（`bindIframe` 需要元素先存在）。

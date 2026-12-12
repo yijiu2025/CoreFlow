@@ -97,11 +97,11 @@ const unfiled = ref(false);
 /**
  * 「精选」视图：按访问量降序展示全库资源。
  *
- * 🔴 它替代了原来「全部资源」这个顶层菜单 —— 顶层不再有「啥都铺出来」的入口，
+ * [!] 它替代了原来「全部资源」这个顶层菜单 —— 顶层不再有「啥都铺出来」的入口，
  *    只有热门精选；想找具体内容走搜索，想按分类看走集合下钻。
  */
 /**
- * 🔴 带 `?collection=` 进来（详情页面包屑「4卡滑动」就是这条路径）时，
+ * [!] 带 `?collection=` 进来（详情页面包屑「4卡滑动」就是这条路径）时，
  *    **不能停在精选态**：版式的 `showCollectionTiles` 要求 `!featured`，否则当前层
  *    即使有子集合也不画集合格子；而不少集合自己不挂条目、只有子集合，于是结果区
  *    一片空白 —— 用户说的「点这里打开内容空白」正是这个。
@@ -192,7 +192,7 @@ async function loadCatalog(): Promise<void> {
 /**
  * 首次进入 / 刷新
  *
- * 🔴 必须**先目录、后结果**，不能 `Promise.all` 并发：
+ * [!] 必须**先目录、后结果**，不能 `Promise.all` 并发：
  *    `selectedCollectionIds()` 要靠分类树把「选中一级分类」展开成整棵子树的 id 串。
  *    并发时 search 往往抢在 catalog 之前发出（实测两个请求同时起飞、search 先回），
  *    那一刻树还是空的 → `findNode` 找不到 → 退回单值父级 id → 子集合里的条目一条都查不到，
@@ -243,7 +243,7 @@ watch(
 const kinds = computed<LibraryKindFacet[]>(() => {
   const counts = new Map<VaultKind, number>();
   for (const row of catalog.value.kinds ?? []) {
-    // 🔴 后端这里的字段叫 `key`（不是 `kind`），见 `api/types.ts` 的同名注释
+    // [!] 后端这里的字段叫 `key`（不是 `kind`），见 `api/types.ts` 的同名注释
     if (!isVaultKind(row.key)) continue;
     const count = Number(row.count) || 0;
     if (count > 0) counts.set(row.key, count);
@@ -312,7 +312,7 @@ const collectionCount = computed(() => Math.max(0, tree.value.length - 1));
 /**
  * 是否处于搜索/筛选态
  *
- * 🔴 普通浏览时画廊只画集合入口，条目不直接铺（用户口径：内容通过搜索展示，
+ * [!] 普通浏览时画廊只画集合入口，条目不直接铺（用户口径：内容通过搜索展示，
  *    一般不直接展示）。只有关键词 / 品类 / 标签任一命中时才算搜索态，
  *    此时结果区才显示条目，且查询允许跨层。
  */
@@ -323,7 +323,7 @@ const searching = computed(
 /**
  * 当前选中集合要查哪些 id
  *
- * 🔴 普通浏览只查**当前集合直属**条目，不展开子树。选中「动效」时如果展开整棵子树，
+ * [!] 普通浏览只查**当前集合直属**条目，不展开子树。选中「动效」时如果展开整棵子树，
  *    会把「卡片滑动」里的条目也查出来 → 深层内容上浮到父层、而且一直跟着父层显示。
  *    搜索态才展开整棵子树，保证「内容通过搜索展示」能跨层命中。
  *
@@ -454,10 +454,10 @@ const cards = computed<LibraryCard[]>(() =>
     const roles = item.roles ?? [];
     const coverRole = roles.find(role => role === 'cover') ?? (roles.includes('preview') ? 'preview' : roles.includes('thumb') ? 'thumb' : null);
     const meta = item.meta && typeof item.meta === 'object' ? item.meta : {};
-    // 🔴 换封面后版本戳变化 → URL 变化 → <img>/<iframe> 的 src 真的更新，浏览器重发请求。
+    // [!] 换封面后版本戳变化 → URL 变化 → <img>/<iframe> 的 src 真的更新，浏览器重发请求。
     //    不加这个，src 字符串一模一样，Vue 不更新 DOM，用户看到的就是「换了没反应」。
     const cv = getCoverVersion(item.publicId);
-    // 🔴 入口卡片封面只读 `cover` role —— 与详情页展示图（source）严格分开。
+    // [!] 入口卡片封面只读 `cover` role —— 与详情页展示图（source）严格分开。
     //    cover 是 HTML（meta.coverIsHtml）→ iframe inline 跑动效；是图片 → <img>。
     const hasCover = roles.includes('cover');
     const coverIsHtml = hasCover && meta.coverIsHtml === true;
@@ -617,7 +617,7 @@ function copyPublicId(publicId: string): void {
  * `@/utils/cover`，与详情页编辑弹窗共用同一套 —— 这正是用户说的「编辑和上传
  * 不同步」的根因：两边各写一套，一边改了另一边没改。
  *
- * 🔴 图片和 HTML 都收，但**都只替换 `cover` role**（库页入口卡片封面）：
+ * [!] 图片和 HTML 都收，但**都只替换 `cover` role**（库页入口卡片封面）：
  *    HTML 是动态封面形态，库页卡片用 iframe inline 跑它；详情页展示图 `source`
  *    是另一块，换封面绝不碰。分流在 util 里做，这里不拦文件类型 ——
  *    早期在这里把 HTML 拒掉是错的，已撤销。
@@ -646,7 +646,7 @@ async function replaceCover(publicId: string, file: File): Promise<void> {
 /**
  * 改集合名字 / 说明（库页集合卡片右键编辑）
  *
- * 🔴 只提交这两项：封面编辑留在集合管理页，避免这里误把别处的封面洗掉。
+ * [!] 只提交这两项：封面编辑留在集合管理页，避免这里误把别处的封面洗掉。
  *    成功后重拉目录，侧栏与卡片上的名字/说明立刻同步，不用刷新整页。
  */
 async function updateCollection(id: number, patch: { name?: string; docMd?: string }): Promise<boolean> {

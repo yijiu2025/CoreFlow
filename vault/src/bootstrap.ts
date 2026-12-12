@@ -4,7 +4,7 @@
  * 顺序：设备 ID 同步 → createApp → 全局错误处理 → pinia → router → 主题域
  * → 路由就绪 → 挂载。
  *
- * 🔴 设备 ID 必须在首次请求之前同步：axios 实例创建时就会读它注入 `x-device-id`
+ * [!] 设备 ID 必须在首次请求之前同步：axios 实例创建时就会读它注入 `x-device-id`
  *    （`api/http.ts` 的 `setupDeviceSync`），晚一步首个请求就缺头。
  *
  * @author yijiu2025
@@ -44,7 +44,7 @@ app.config.errorHandler = (err, instance, info) => {
 app.use(pinia);
 app.use(router);
 // 主题域：只传 router（版式意图从 query 读）；明暗 / 配色状态机在 skinsuite 内核
-// ⚠️ 必须在 `app.use(pinia)` 之后：主题 store 实例化依赖 activePinia
+// [!] 必须在 `app.use(pinia)` 之后：主题 store 实例化依赖 activePinia
 // 类型桥接：库的插件声明带可选 options 泛型，与 Vue 的 Plugin 重载不完全同形
 app.use(theme as unknown as Plugin, { router });
 

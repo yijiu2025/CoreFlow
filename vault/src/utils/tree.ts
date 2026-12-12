@@ -23,7 +23,7 @@ export function toTree(list: VaultCollection[]): VaultCollection[] {
   const hasNested = list.some(node => Array.isArray(node.children) && (node.children?.length ?? 0) > 0);
 
   /*
-   * 🔴 必须保留后端给的真实 children：早先这里先 `nodes = list.map(n => ({...n, children: []}))`
+   * [!] 必须保留后端给的真实 children：早先这里先 `nodes = list.map(n => ({...n, children: []}))`
    *    把每行的 children 覆盖成空，嵌套分支再做 `node.children ?? []` 拿到的是被清空后的空数组
    *    —— 结果整棵树只剩根节点，集合管理页只显示一行「前端开发」，子集合全丢。
    *    判据：`/collections` 返回嵌套树时，页面行数必须等于树的节点总数（不是根节点数）。
@@ -101,7 +101,7 @@ export function subtreeIds(node: VaultCollection): number[] {
 /**
  * 某节点整棵子树的条目数（含自己这一层）
  *
- * 🔴 别用 `node.itemCount` 当分类的条目数：那是**只属于该层**的直接计数。
+ * [!] 别用 `node.itemCount` 当分类的条目数：那是**只属于该层**的直接计数。
  *    父集合本身通常不直接挂条目（条目都归在最下面那层），于是父级 tab 上会写着 0，
  *    而点进去明明有 5 条 —— 用户会以为分类是空的。tab / 侧栏上的数字一律用这个。
  *
@@ -110,7 +110,7 @@ export function subtreeIds(node: VaultCollection): number[] {
  */
 export function subtreeItemCount(node: VaultCollection): number {
   /*
-   * 🔴 后端 tree() 已按 vault_items 实时算出「子树合计」并写进 itemCount（不信冗余列）。
+   * [!] 后端 tree() 已按 vault_items 实时算出「子树合计」并写进 itemCount（不信冗余列）。
    *    这里若再递归 sum 会翻倍。早先配合「直属计数」冗余列才需要递归求和；现在
    *    口径统一为后端给合计，前端直接读。判据：侧栏「组件」=1、「前端开发」=5。
    */

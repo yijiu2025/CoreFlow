@@ -6,7 +6,7 @@
  * 概况（身份 + 预览图封面流）/ 规格速览 / 结构图 / 提示词 / 文件 / meta。
  * 未声明 blocks 的老模板回落 detailSections 白名单，与详情页零回归。
  *
- * 🔴 预览只读、不写库；页面整体塞进 sandbox iframe，与真实渲染同一套协议。
+ * [!] 预览只读、不写库；页面整体塞进 sandbox iframe，与真实渲染同一套协议。
  *
  * @author yijiu2025
  * @since 2026-12-11
@@ -183,7 +183,7 @@ function renderDetailSection(key: string, tpl: VaultTemplate, data: TemplatePrev
   if (key === 'files') {
     return data.files.length
       ? `<ul class="pv-filelist">${data.files
-          .map(f => `<li>📎 ${escapeHtml(f.name)} <em>${escapeHtml(f.role)}</em></li>`)
+          .map(f => `<li> ${escapeHtml(f.name)} <em>${escapeHtml(f.role)}</em></li>`)
           .join('')}</ul>`
       : '<p class="pv-empty">（无文件）</p>';
   }
@@ -277,7 +277,7 @@ export function buildTemplateDisplayPreview(tpl: VaultTemplate): string {
 
   let html = PREVIEW_CSS + BLOCK_DISPLAY_CSS + '<div class="pv">';
   html += renderHero(tpl, data);
-  html += '<div class="pv-note">⚠ 这是用假数据渲染的展示页预览，不会写入数据库；实际效果以条目详情页为准。</div>';
+  html += '<div class="pv-note">[提示] 这是用假数据渲染的展示页预览，不会写入数据库；实际效果以条目详情页为准。</div>';
 
   if (blocks) {
     for (const block of blocks) {

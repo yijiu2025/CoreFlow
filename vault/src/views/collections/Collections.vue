@@ -11,7 +11,7 @@
  * 拖拽只搬运 `parentId`：跨层移动就是改父级，同级排序就是改 `sortOrder`，两件事
  * 用两个接口，不造第三套语义。
  *
- * 🔴 弹窗（新建 / 子集 / 预览）的开关与表单草稿都在版式里，是纯 UI 状态；
+ * [!] 弹窗（新建 / 子集 / 预览）的开关与表单草稿都在版式里，是纯 UI 状态；
  *    容器只暴露动作：createCollection(draft) / updateCollection / loadPreview。
  *
  * @author yijiu2025
@@ -304,7 +304,7 @@ async function reorder(row: CollectionRow, delta: number): Promise<void> {
 /**
  * 取预览弹窗的条目列表
  *
- * 🔴 集合计数是「子树合计」（后端 tree 已累加），所以预览要连子集合一起查，
+ * [!] 集合计数是「子树合计」（后端 tree 已累加），所以预览要连子集合一起查，
  *    否则父集合的预览里永远是空列表 —— 与库页「一级集合」同一套口径。
  *
  * @param row 目标集合行

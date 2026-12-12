@@ -10,7 +10,7 @@
  *   ③ `LOGIN_SUCCESS` → 绑定会话（写 `sid_vault`）→ 重取账号；
  *   ④ 回到 `?redirect=` 指的原页面（校验同源 + 落在本应用前缀内，防开放重定向）。
  *
- * 🔴 `device` 在挂载时**定格**（`ref(useRenderDevice().value)`），不跟随视口变化：
+ * [!] `device` 在挂载时**定格**（`ref(useRenderDevice().value)`），不跟随视口变化：
  *    device 一变就换版式组件 ⇒ iframe 被重建 ⇒ SSO 重新握手、用户输入全丢。
  *    这是 scaffold 登录页踩过的同一个坑，口径保持一致。
  *
@@ -42,7 +42,7 @@ const device = ref(useRenderDevice().value);
  * 这里统一解析成绝对地址后整页跳转 —— 登录刚换了 cookie，整页加载能保证
  * 所有状态（包括 `sid_vault` 的可见性）都是新的。
  *
- * 🔴 只接受「同源 + 落在本应用挂载前缀内」的地址：`?redirect=` 是用户可改的
+ * [!] 只接受「同源 + 落在本应用挂载前缀内」的地址：`?redirect=` 是用户可改的
  *    输入，不校验就是开放重定向（把人从登录页送到任意站点）。
  *
  * @returns 可整页跳转的地址；不合法返回 null
@@ -116,7 +116,7 @@ const ctx = reactive<LoginViewContext>({
 
 onMounted(async () => {
   /*
-   * 🔴 刚退出登录（抑制期内）**不探活、也不换签**。
+   * [!] 刚退出登录（抑制期内）**不探活、也不换签**。
    *
    * 探活这条请求本身就是"三种情况一次判完"——
    *   · 已有 `sid_vault` → 200，直接进；

@@ -85,7 +85,7 @@ const collections = ref<VaultCollection[]>([]);
 /**
  * GET /items/:id 的原始响应信封（编辑弹窗「API 返回的数据」直接显示它）
  *
- * 🔴 不用前端拼：`fetchItemEnvelope` 原样保留 `{ code, message, data }`，后端多给/少给
+ * [!] 不用前端拼：`fetchItemEnvelope` 原样保留 `{ code, message, data }`，后端多给/少给
  *    一个字段（比如 `data.missingRequiredRoles`）这里立刻看得见。用 `fetchItem` 摊平后
  *    再还原，等于自己编一份返回体 —— 用户问「返回的全不全」时就骗过去了。
  */
@@ -152,15 +152,15 @@ const LIVE_HTML_ASSET = 'vault-live/3d-cover-flow.html';
 /**
  * 可交互详情页展示图地址（空串 = 普通图片图集）
  *
- * 🔴 优先跑**条目自己的** source：`meta.animatedCover === true` 且有 source role 时
+ * [!] 优先跑**条目自己的** source：`meta.animatedCover === true` 且有 source role 时
  *    直接给 `?inline=1` 的文件地址，浏览器像加载 GIF 一样自己流式加载 ——
  *    不再 fetch 整份 HTML 塞进 srcdoc（那既臃肿、翻页还重复拉）。
  *
- * 🔴 这是**详情页展示图**（source role），跟入口卡片封面（cover）严格分开：
+ * [!] 这是**详情页展示图**（source role），跟入口卡片封面（cover）严格分开：
  *    换封面只 bump cover 版本，这里的 URL 绝不能跟着变，否则用户会看到
  *    「我换的是卡片封面，详情页展示图却被重载/改掉」—— 已踩过一次。
  *
- * 🔴 静态副本只作老条目兜底：挂在源站根 `/vault-live/`（后端 `web-apps.js` 的
+ * [!] 静态副本只作老条目兜底：挂在源站根 `/vault-live/`（后端 `web-apps.js` 的
  *    public/ 兜底直出，dev 由 Vite 代理）。绝不能相对 `<base href="/vault/">` 拼：
  *    那样会得到 `/vault/vault-live/…`，命中 vault 的 SPA mount、iframe 套娃白屏。
  */
@@ -179,9 +179,9 @@ function hasDetailSection(key: string): boolean {
  * blocks 声明优先（enabled / order），未声明 blocks 的老模板全部启用、
  * 用默认顺序，旧板块仍由 detailSections 白名单控制，零回归。
  *
- * 🔴 积木库是开关源：库里停用 / 删除的积木全端消失（模板里不见、内容里不渲染），
+ * [!] 积木库是开关源：库里停用 / 删除的积木全端消失（模板里不见、内容里不渲染），
  *    库清单没加载成功时降级放行，不让一次接口失败把整页板块藏没。
- * 🔴 编排里没声明的积木板块不渲染（老模板 blocks=null 才全开）：从模板 ✕ 移除
+ * [!] 编排里没声明的积木板块不渲染（老模板 blocks=null 才全开）：从模板 x 移除
  *    一块积木 = 内容里这块消失，与新建页「未声明即停用」同一判据。
  */
 function blockOn(code: string): boolean {
@@ -479,7 +479,7 @@ const previewCaption = computed(() => {
 /**
  * 动态预览下方的交互提示 —— 内容**全部来自数据库的 `meta.interactions`**
  *
- * 🔴 之前这行字是写死在版式里的「动态封面预览 · 点击卡片 / 方向键 / 滚轮 / 拖动滑块」，
+ * [!] 之前这行字是写死在版式里的「动态封面预览 · 点击卡片 / 方向键 / 滚轮 / 拖动滑块」，
  *    等于把「这件东西怎么玩」这种内容塞进框架：换个条目还是同一句话，其他 AI 通过
  *    接口也读不到、改不了。现在框架只负责摆位置，文案取自条目自己的 `meta.interactions`
  *    （数组原样拼），没有就是空串、整行不渲染。
@@ -501,7 +501,7 @@ const previewFileName = computed(() => galleryCurrent.value?.name ?? '');
 /**
  * 能不能改 / 能不能删
  *
- * 🔴 由服务端下发（`item.canEdit` / `item.canDelete`），前端不自己判管理员 ——
+ * [!] 由服务端下发（`item.canEdit` / `item.canDelete`），前端不自己判管理员 ——
  *    管理员身份是会话里自动展开的 `vault_admin` 隐式角色，前端拿不到完整角色表。
  *    缺字段一律按「没有权限」处理：藏掉编辑入口的代价，远小于让访客看见一个按了会 403 的键。
  */
@@ -535,7 +535,7 @@ const statusText = computed(() => {
 /**
  * 可见性文案
  *
- * 🔴 别写「可匿名读」：public 的语义是**跨用户可读**，取文件仍然要登录
+ * [!] 别写「可匿名读」：public 的语义是**跨用户可读**，取文件仍然要登录
  *    （`files.js` 已裁决永不落副本、永不匿名）。旧文案是从废弃方案里带过来的，
  *    写着会让用户以为可以拿链接贴到公网。
  */
@@ -563,7 +563,7 @@ const updatedText = computed(() => formatDateTime(item.value?.updatedAt));
  * 「标签」「所属集合」「体积」三个不同层级的信息拉到同一权重 —— 而
  * 所属集合在面包屑末尾、体积在文件区标题，各自都有更合适的位置。
  *
- * 🔴 不写「N 个文件」：它出现在 `文件` 这个标题右边，写成「文件 2 个文件 · 126 KB」
+ * [!] 不写「N 个文件」：它出现在 `文件` 这个标题右边，写成「文件 2 个文件 · 126 KB」
  *    是把同一个词说了两遍。判据见 `docs/standards/ui-copy-density.md` §4。
  */
 const filesSummary = computed(() => {
@@ -631,17 +631,17 @@ const metaJson = computed(() => {
 
 /* ── Markdown 文档板块（模板 detailSections 含 'doc' 才启用） ──────────────
  *
- * 🔴 内容存 `item.meta.docMd`，不新增数据库列：meta 已是自由 JSON object，
+ * [!] 内容存 `item.meta.docMd`，不新增数据库列：meta 已是自由 JSON object，
  *    模板板块又没有独立的存储通道，塞这里最省事，也天然跟着条目一起发布/导出。
- * 🔴 保存必须**回读再合**：meta 里还有 tech/canvas/grid/ratios/assert 等结构化字段，
+ * [!] 保存必须**回读再合**：meta 里还有 tech/canvas/grid/ratios/assert 等结构化字段，
  *    拿旧快照整份写回会把它们洗掉（已四踩）。saveDoc 里重新拉详情再合 docMd。
- * 🔴 内置模板默认不含 'doc'，只有模板管理里显式勾选的模板，其条目才显示这一块。
+ * [!] 内置模板默认不含 'doc'，只有模板管理里显式勾选的模板，其条目才显示这一块。
  */
 
 /**
  * 模板是否启用了文档板块
  *
- * 🔴 必须 itemTemplate 已加载才判：hasDetailSection 在模板未加载/加载失败（null）时
+ * [!] 必须 itemTemplate 已加载才判：hasDetailSection 在模板未加载/加载失败（null）时
  *    返回 true（其余板块靠各自内容条件兜着），doc 板块若照用会在模板到位前闪一下，
  *    违背「不显式挂 doc 板块就不渲染」的约定。
  */
@@ -705,7 +705,7 @@ async function saveDoc(): Promise<void> {
 /**
  * Markdown 槽位：模板里声明 `type: 'markdown'` 的槽位，原文在 `item.slotContents[slot.key]`。
  *
- * 🔴 与 doc 板块（meta.docMd）彻底分开：槽位内容走独立列，一块 slot 一段，
+ * [!] 与 doc 板块（meta.docMd）彻底分开：槽位内容走独立列，一块 slot 一段，
  *    这里只做只读展示；编辑入口在新建页，排版编辑后续再做。
  */
 const mdSlotSections = computed(() => {
@@ -728,10 +728,10 @@ const mdSlotSections = computed(() => {
 
 /* ── 编辑弹窗：按模板槽位编辑 ─────────────────────────────────────────────
  *
- * 🔴 编辑弹窗的文件槽位不是「选 role 上传」的通用表单，而是跟着模板 slots 走：
+ * [!] 编辑弹窗的文件槽位不是「选 role 上传」的通用表单，而是跟着模板 slots 走：
  *    slots 由积木 Manifest（editor.fields / accept / display）自动派生，
  *    模板作者不再手配；role 由槽位给定，用户不需要（也不应该）再手填。
- * 🔴 Markdown 槽位原文走 item.slotContents（独立于 meta.docMd），保存时写回同一列。
+ * [!] Markdown 槽位原文走 item.slotContents（独立于 meta.docMd），保存时写回同一列。
  */
 
 /** 展示控件中文名（与新建页同一套映射，模板里的 ui 是英文 id） */
@@ -1085,7 +1085,7 @@ function flattenPlace(raw: unknown, assertKeys: Set<string> = new Set()): ItemPl
 /**
  * 规格（画布 / 轨道树 / 关系 / 断点 / 验收框）
  *
- * 🔴 全部在这里算完再交给版式：版式不读 `meta`、不做单位换算、不遍历树。
+ * [!] 全部在这里算完再交给版式：版式不读 `meta`、不做单位换算、不遍历树。
  *    「一件资产长什么样」是业务语义，不是排版。
  */
 const spec = computed<ItemSpec>(() => {
@@ -1342,9 +1342,9 @@ const structuredMetaKeys = computed(() =>
  * 这一段是「让别的模型照着生成同构结构」的唯一入口：把已经解好的 `spec` 反过来
  * 写成一份自洽的说明书（画布 → 轨道树 → 尺寸 → 验收坐标 → 断点 → 流外约束 → 输出要求）。
  *
- * 🔴 内容全部来自 `spec`，不写死任何字段名或模板字面量 —— 换一套 `meta` 字段命名
+ * [!] 内容全部来自 `spec`，不写死任何字段名或模板字面量 —— 换一套 `meta` 字段命名
  *    完全不同的模板，这段仍然成立（空的那一节直接不出现）。
- * 🔴 验收坐标那一节必须留：没有可核对的数字，生成方只能"看着像"，
+ * [!] 验收坐标那一节必须留：没有可核对的数字，生成方只能"看着像"，
  *    结果尺寸比例全靠猜，复刻出来的东西对不上一处。
  */
 
@@ -1451,18 +1451,18 @@ const promptText = computed<string>(() => {
  * 自己再灌进库 —— 所以它必须把**两个接口的顺序、字段上限、kind/role 闭集、
  * meta 的结构约定、跨字段的一致性硬约束**全讲清楚。
  *
- * 🔴 品类与 role 清单从 `KIND_META` / `ROLE_GROUPS` / `ROLE_META` 生成，不手抄 ——
+ * [!] 品类与 role 清单从 `KIND_META` / `ROLE_GROUPS` / `ROLE_META` 生成，不手抄 ——
  *    后端加一个 kind 或 role，这段话跟着变，否则就成了教 AI 写一个传不上去的结构。
- * 🔴 `meta` 的键名必须写死：服务端只校验 meta 是 object（`items.js` 的 `META_BODY`），
+ * [!] `meta` 的键名必须写死：服务端只校验 meta 是 object（`items.js` 的 `META_BODY`），
  *    结构对不对全靠这份约定，后端不会替你拦。
- * 🔴 分母差异那一条不能删：`ratios` 按父轨道、`assert` 按舞台，同一块两处数值不等，
+ * [!] 分母差异那一条不能删：`ratios` 按父轨道、`assert` 按舞台，同一块两处数值不等，
  *    不先说明，收到的数据里这两组数一定互相打架。
  */
 
 /**
  * 入库说明（给**作者**的，不渲染在页面上）
  *
- * 🔴 这份不是页面内容：它教的是「AI 该往库里写什么」，读者是拿着这份说明去喂模型的人，
+ * [!] 这份不是页面内容：它教的是「AI 该往库里写什么」，读者是拿着这份说明去喂模型的人，
  *    不是浏览这个条目的访客。所以只出现在编辑弹窗（作者自己的工具位）里，
  *    页面上只留「复刻结构」那一份 —— 那份是给访客/其他 AI 复现用的，属于页面内容。
  */
@@ -1526,7 +1526,7 @@ const uploadPromptText = computed<string>(() => {
   out.push('  type 取 equal（等量）/ align（对齐）/ ratio（占父轨道比例）/ pin（贴边）/ overhang（故意越界）');
   out.push('- collapse：[{ at, track, change, note }]，断点处这棵树怎么收：');
   out.push('  change 取 stack（竖排堆叠）/ drawer（收成抽屉）/ hide（隐藏）/ wrap（换行）');
-  // 🔴 字段名是 **box**，不是 rect：详情页读的是 `row.box`（`spec` 那段 `Array.isArray(row.box)`）。
+  // [!] 字段名是 **box**，不是 rect：详情页读的是 `row.box`（`spec` 那段 `Array.isArray(row.box)`）。
   //    这里曾经写成 rect，AI 照提示词写出来的框一个都不画 —— 数据合法、页面空白，最难查的那种。
   out.push('- assert：[{ id, label, box }]，box 是 [x, y, w, h]，0–1 归一化，相对**舞台**左上角；');
   out.push('  id 必须与 place 的名字路径逐字一致，对不上的那块不画框也不参与联动');
@@ -1585,7 +1585,7 @@ async function doCopyIngestGuide(): Promise<void> {
  * 同一个 role 可以挂多个文件，所以「多传几张图」只要选同一个 role 再传一次。
  * `taken` 只表示这个 role 上已经有文件，界面上标一句「已有」，不是「将覆盖」。
  *
- * 🔴 只给**这一条用得上**的角色，不摊 22 个闭集全集。摊全集的后果是：一条版式条目在
+ * [!] 只给**这一条用得上**的角色，不摊 22 个闭集全集。摊全集的后果是：一条版式条目在
  *    「挂到哪个角色」里看见 3D 的正/后/左/右/顶/底视图、短剧的剧本/分镜 —— 这库根本
  *    没有的东西。候选 = 本品类必需 ∪ 这条已在用 ∪ 三张图门面（效果图/封面/缩略图）∪ 附件。
  *    用户仍可从这份短表里挑，需要新角色就换品类传，不再拿一份泛用清单糊上来。
@@ -1616,7 +1616,7 @@ const uploadRoles = computed<ItemRoleOption[]>(() => {
  * 默认选中「这个品类必需、但还没传」的第一个 role —— 用户点「上传文件」多半就是来补
  * 这个缺口的，默认值就该落在那儿；都齐了就落 `attachment`（额外资料）。
  *
- * 🔴 但**没有封面时优先落 `cover`**：库页卡片只读 cover，落到 attachment 会让人
+ * [!] 但**没有封面时优先落 `cover`**：库页卡片只读 cover，落到 attachment 会让人
  *    以为「我传了图却没同步到封面」。显式「更换封面」按钮解决主动换图，这个默认值
  *    解决第一次补图时的困惑 —— 两处口径一致，才不会再出现「编辑和上传不同步」。
  *
@@ -1640,9 +1640,9 @@ function openUpload(): void {
 /**
  * 传一个文件到指定 role
  *
- * 🔴 同一个 role 可以有多个文件（后端按自增 id 排序），所以这里是**追加**，不是覆盖 ——
+ * [!] 同一个 role 可以有多个文件（后端按自增 id 排序），所以这里是**追加**，不是覆盖 ——
  *    前端不另做「已存在就拦下」的判断，界面上只标「已有 N 个」。
- * 🔴 成功后**不关**弹窗：文件区就在这块底下，传完立刻能看到那一行多出来；
+ * [!] 成功后**不关**弹窗：文件区就在这块底下，传完立刻能看到那一行多出来；
  *    关掉再让用户重新打开一次只是为了确认，反而多两步。
  *
  * @param role 目标角色（闭集，后端会校验与品类是否匹配）
@@ -1697,7 +1697,7 @@ async function uploadGalleryImage(file: File): Promise<void> {
  * 用户之前「在编辑里传了图却看不到封面变化」，根因是上传默认落到 `attachment`
  * 角色，而库页只读 cover。这个动作把「换封面」变成显式按钮，不再靠用户猜 role。
  *
- * 🔴 图片、HTML **都只替换 cover**，绝不碰 `source`（详情页展示图）。
+ * [!] 图片、HTML **都只替换 cover**，绝不碰 `source`（详情页展示图）。
  *    HTML 封面在库页卡片里用 iframe inline 跑动效，靠 `meta.coverIsHtml` 区分；
  *    `meta.animatedCover` 是展示图语义，换封面时绝不在本函数里改它。
  *    分流与版本戳都收在 `@/utils/cover`，与库页右键共用同一套。
@@ -1801,7 +1801,7 @@ async function doPublish(): Promise<void> {
  * 走 `PATCH /items/:publicId` 的 `visibility`，不另开端点 —— 后端 schema 收
  * `private|public` 两值，`item.service` 只把它写进 `patch.visibility`。
  *
- * 🔴 与 `publish` 的区别要清楚：`publish` 是专用端点，会顺带把 `status` 置 `ready`；
+ * [!] 与 `publish` 的区别要清楚：`publish` 是专用端点，会顺带把 `status` 置 `ready`；
  *    收回只翻可见性，**不动状态**。已就绪的资产收回私密后仍然是就绪的，
  *    文件与 `meta` 一个字节都不碰，所以来回切是无损的。
  */
@@ -1915,7 +1915,7 @@ function parseMetaText(text: string): Record<string, unknown> | null {
 /**
  * 进编辑态
  *
- * 🔴 每次都从 `item` 重填草稿，不要"保留上次没保存的内容"：
+ * [!] 每次都从 `item` 重填草稿，不要"保留上次没保存的内容"：
  *    用户点了取消就是不要了；下次进来还看到上次改了一半的标题，会以为已经保存过。
  */
 function startEdit(): void {

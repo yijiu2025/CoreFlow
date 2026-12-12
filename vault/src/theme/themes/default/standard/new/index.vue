@@ -2,7 +2,7 @@
 /**
  * 上传 / 新建 · 版式（桌面端）
  *
- * 🔴 用户诉求：当前 UI 难看、结构混乱，重写成「框架为主、内容为填充」：
+ * [!] 用户诉求：当前 UI 难看、结构混乱，重写成「框架为主、内容为填充」：
  *    ① 存放路径（框架区，两种模式共用）
  *    ② 基础信息（标题 / 简介 / 标签 / 可见性）
  *    ③ 框架模板选择（版式 / 组件两套，决定要填哪些槽位）
@@ -18,6 +18,7 @@
  * @since 2026-12-07
  */
 import { computed, ref } from 'vue';
+import BlockIcon from '@/components/BlockIcon.vue';
 import type { CreateViewContext, SlotState } from '@/theme/views/new';
 
 const props = defineProps<{ ctx: CreateViewContext }>();
@@ -538,7 +539,7 @@ function extraRoleLabel(role: string): string {
         <template v-for="group in blockGroups" :key="group.code">
         <div v-if="group.slots.length" class="slot-group" :class="{ 'slot-group--off': !group.enabled }">
           <div class="slot-group__head">
-            <strong>{{ group.icon }} {{ group.name }}</strong>
+            <strong><BlockIcon :name="group.icon" /> {{ group.name }}</strong>
             <span class="hint">{{ group.desc }}</span>
             <em v-if="!group.enabled">已停用</em>
           </div>
@@ -668,7 +669,7 @@ function extraRoleLabel(role: string): string {
         <!-- 规格速览积木：4 个指标（数据存 meta.specbar，原「4 个未知积木」）；积木停用/删除则整段消失 -->
         <div v-if="blockUsable('layout-specbar')" class="slot-group">
           <div class="slot-group__head">
-            <strong>📊 规格速览积木</strong>
+            <strong><BlockIcon name="bar-chart" /> 规格速览积木</strong>
             <span class="hint">4 个关键指标；留空时自动从画布 / 栅格字段派生</span>
           </div>
           <div class="specbar-grid">
@@ -687,7 +688,7 @@ function extraRoleLabel(role: string): string {
         <!-- 提示词积木：复刻提示词（数据存 meta.prompt）；积木停用/删除则整段消失 -->
         <div v-if="blockUsable('layout-prompt')" class="slot-group">
           <div class="slot-group__head">
-            <strong>✍️ 提示词积木</strong>
+            <strong><BlockIcon name="pen" /> 提示词积木</strong>
             <span class="hint">这条内容的复刻提示词</span>
           </div>
           <textarea
@@ -705,7 +706,7 @@ function extraRoleLabel(role: string): string {
         <div v-if="blockUsable('layout-files')" class="extra">
           <div class="extra__head">
             <div class="extra__intro">
-              <strong class="extra__title">📎 文件积木 · 其他文件</strong>
+              <strong class="extra__title"><BlockIcon name="paperclip" /> 文件积木 · 其他文件</strong>
               <span class="hint">框架没覆盖到的资料在这里补：role 可选预设或自定义（如三视图），一次可多选</span>
             </div>
             <div class="extra__pick">
@@ -860,7 +861,7 @@ function extraRoleLabel(role: string): string {
           </ul>
           <div class="make__ai-actions">
             <button class="btn btn--sm" type="button" @click="copyKindPrompt">
-              {{ kindPromptCopied ? '已复制 ✓' : '复制该框架 AI 提示词' }}
+              {{ kindPromptCopied ? '已复制' : '复制该框架 AI 提示词' }}
             </button>
             <button class="btn btn--ghost btn--sm" type="button" @click="fillMetaTemplate">填入 meta 模板</button>
           </div>

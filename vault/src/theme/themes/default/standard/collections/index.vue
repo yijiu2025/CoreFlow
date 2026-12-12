@@ -10,7 +10,7 @@
  *   · 查看：只读弹窗（封面大图 + 条目列表），不直接跳库浏览。
  * 弹窗的开关与表单草稿是**纯 UI 状态**，留在版式里；提交走 ctx。
  *
- * 🔴 弹窗三条（item 版式同款，别漏）：
+ * [!] 弹窗三条（item 版式同款，别漏）：
  *   ① `<Teleport to="body">` —— `.cols` 里卡片带 overflow，留在里面会被裁；
  *   ② 挂到 body 后不继承字号刻度，`.c-mask` 上重定义一遍；
  *   ③ Esc + 锁滚动挂 `watch(..., { immediate: true })` —— 漏了就是"Esc 关不掉、背景还能滚"。
@@ -98,7 +98,7 @@ function emptyDraft(parentId: number | null = null): CollectionDraft {
 
 /**
  * 目录下拉框选项：顶层 + 全部集合（沿用 rows 的扁平顺序，缩进表示层级）。
- * 🔴 value 统一成字符串：原生 <select> 只认字符串值，数字 id 要靠 computed 转回去。
+ * [!] value 统一成字符串：原生 <select> 只认字符串值，数字 id 要靠 computed 转回去。
  */
 const parentOptions = computed(() => [
   { value: '', label: '顶层（不挂在任何集合下）' },
@@ -233,7 +233,7 @@ function pickUpload(): void {
 /**
  * 选完文件：图片走 canvas 压缩成 data URL 塞进 HTML；GIF/SVG/HTML 原样读。
  *
- * 🔴 GIF 绝不压缩：一压就掉帧变静图。SVG/HTML 是文本，data URL 直接内联。
+ * [!] GIF 绝不压缩：一压就掉帧变静图。SVG/HTML 是文本，data URL 直接内联。
  *    上限 400KB（后端 COVER_HTML_MAX）——超了提示换小图，而不是静默截断成半个标签。
  */
 async function onPickFile(event: Event): Promise<void> {
@@ -351,7 +351,7 @@ const previewError = ref('');
 /**
  * 封面加载失败的条目地址
  *
- * 🔴 不能让 <img> 直接带 alt 渲染：文件被删 / 地址失效时浏览器会把 alt 文本铺满卡片，
+ * [!] 不能让 <img> 直接带 alt 渲染：文件被删 / 地址失效时浏览器会把 alt 文本铺满卡片，
  *     aspect-ratio 只给首选尺寸、内容仍能撑高 —— 表现为「一个巨大的空白卡 + 破图图标」。
  *    失败后换成首字占位，和库页卡片的兜底保持一致。
  */
