@@ -23,6 +23,8 @@ import deactivationService from '../../user/services/deactivation.service.js';
 import tempPasswordService from '../../user/services/temp-password.service.js';
 import userDao from '../dao/user.dao.js';
 import { getActorScope, getTargetScope, assertCanManageUser, appLabel } from '../services/access-scope.service.js';
+import { listOnlineSessions } from '../services/dashboard.service.js';
+import { getAppConfig } from '../../../framework/config/app-registry.js';
 import adminConfig from '../config.js';
 
 /** 审计事件名（列表页据此筛选，别散落成字面量） */
@@ -395,17 +397,43 @@ class UserDangerService {
    * 数据来源三处（都不跨域 JOIN，各查一次再合并）：OAuth 授权、OAuth 令牌、会话。
    * 注销子应用看的就是"他在这个应用里还有没有关系" —— 三条都没有的应用不列出来。
    *
+   * 两条口径必须守住，否则这张表会自己长出不存在的行：
+   *
+   * 1. **只列有界面的应用**（`config.web`）。`firewall` / `guard` / `notice` / `user`
+   *    都是平台内部件，用户从来没有"在防火墙里的账号"，列出来既暴露实现，
+   *    又会给一个毫无意义的「注销该应用」按钮。
+   * 2. **「在线」只认 Redis 活会话**。`session_tokens.revoked = false` 只说明
+   *    "没被踢过"，过期行会永久残留 —— 防火墙那条 2026-12-07 的登录就是这样
+   *    在列表上挂着，看起来像"今天刚登过防火墙"。
+   *
    * @param {number} targetId 用户 ID
    * @returns {Promise<Array<object>>} 应用列表
    */
   async listApps(targetId) {
     const target = await loadTarget(targetId);
 
-    const [approvals, tokens, sessions] = await Promise.all([
+    const [approvals, tokens, sessions, online] = await Promise.all([
       safeFindAll('oauth21.OauthApproval', { sub: target.uid, status: 1 }, ['app_id', 'last_auth_at']),
       safeFindAll('oauth21.OauthToken', { sub: target.uid, revoked: false }, ['client_id', 'created_at']),
-      safeFindAll('session.SessionToken', { user_id: Number(target.id), revoked: false }, ['app_id', 'updated_at'])
+      safeFindAll('session.SessionToken', { user_id: Number(target.id), revoked: false }, ['app_id', 'updated_at']),
+      // 唯一能反映"会话还活着"的口径，与看板、"只看在线"筛选共用（见 dashboard.service 头注）
+      listOnlineSessions()
     ]);
+
+    /**
+     * 这个应用值不值得列出来
+     *
+     * 判据是**应用有没有给用户一个界面**（`config.web`），不是"有没有数据"。
+     * 未登记（应用已卸载）的保持原样 —— 那是真实发生过的登录，不能因为代码删了
+     * 就把历史记录一起抹掉，`appLabel` 会退回显示原始 id。
+     *
+     * @param {string} appId 应用标识
+     * @returns {boolean} 是否列入
+     */
+    const isUserFacing = appId => {
+      const config = getAppConfig(appId);
+      return config ? Boolean(config.web) : true;
+    };
 
     const merged = new Map();
     /**
@@ -416,7 +444,7 @@ class UserDangerService {
      * @param {Date|null} at 时间
      */
     const touch = (appId, key, at) => {
-      if (!appId) return;
+      if (!appId || !isUserFacing(appId)) return;
       const hit = merged.get(appId) || {
         app_id: appId,
         authorized: false,
@@ -443,9 +471,41 @@ class UserDangerService {
      */
     const normalizeApp = appId => (String(appId || '') === 'console' ? 'admin' : appId);
 
+    /*
+     * 「在线」的活性来源
+     *
+     * 🔴 键是**用户主键 id**（`session-refresh.js:125` 的 `String(user.id)`），
+     *    不是 `uid`。取错键不会报错，只会永远拿到 undefined ⇒ 活性判定静默失效。
+     *
+     * `online` 为 null 表示 Redis 不可用 —— 此时**退回 DB 口径**（revoked=false 即算）：
+     * 宁可多显示一条"在线"，也不能让管理员以为"这人没在任何应用登录过"。
+     */
+    const liveApps = online?.get(String(target.id)) ?? null;
+
+    /*
+     * 时间戳仍取自 DB 行：Redis 的会话值里没有可靠的"最后活跃"字段。
+     * 同一应用多行时取最新的一行。
+     */
+    const sessionAt = new Map();
+    for (const row of sessions) {
+      const appId = normalizeApp(row.app_id);
+      const time = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+      if (time && time > (new Date(sessionAt.get(appId) ?? 0).getTime() || 0)) {
+        sessionAt.set(appId, row.updated_at);
+      }
+    }
+
     for (const row of approvals) touch(normalizeApp(row.app_id), 'authorized', row.last_auth_at);
     for (const row of tokens) touch(normalizeApp(row.client_id), 'has_token', row.created_at);
-    for (const row of sessions) touch(normalizeApp(row.app_id), 'has_session', row.updated_at);
+    if (liveApps) {
+      // 有活会话的应用由 Redis 说了算；DB 行只用来补时间（可能压根没有对应行）
+      for (const appId of liveApps) {
+        const normalized = normalizeApp(appId);
+        touch(normalized, 'has_session', sessionAt.get(normalized) ?? null);
+      }
+    } else {
+      for (const row of sessions) touch(normalizeApp(row.app_id), 'has_session', row.updated_at);
+    }
 
     const pending = await deactivationService.listPending(Number(target.id));
     const pendingApps = new Map(pending.filter(item => item.scope === 'app').map(item => [item.app_id, item]));

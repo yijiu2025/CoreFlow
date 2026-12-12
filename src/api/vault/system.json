@@ -1,0 +1,12 @@
+{
+  "name": "Vault",
+  "app_id": "vault",
+  "alias": "藏宝阁",
+  "prefix": "/api/vault",
+  "owner_app_id": "vault",
+  "description": "AI 读得懂的个人资源库：闭集品类 + 角色化文件 + 元数据检索，供任意 AI 通过 API 检索与写入。",
+  "enabled": true,
+  "requireLogin": true,
+  "allowIps": [],
+  "allowRoles": []
+}

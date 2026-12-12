@@ -461,11 +461,24 @@ function createGuard(systemKey, groupKey, apiKey = null) {
      * `requestAppId` 由认证插件在 onRequest 解析（路由前缀 → Host，见
      * `resolveRequestApp`），**共享系统解析为 null**（/auth、/verify、/api/files…），
      * 于是不参与校验。`user.appId` 是凭据里的登录应用：会话取 `session.appId`，
-     * token 取 JWT 的 aud —— 两边同一个空间才比得准。
+     * JWT 取 aud —— 两边同一个空间才比得准。
+     *
+     * 🔴 个人 API Token（`tokenType === 'api_token'`）**不参与**这个校验。
+     *    它的 `appId` 不是「受众」，是**权限命名空间**（`api-token-auth.js:33` 钉死
+     *    `admin`，因为令牌在控制台签发）。拿命名空间去比路由归属是量纲错误：
+     *    一旦某个应用（如 vault）声明了自己的 `app_id`，用户自己签的令牌就会被
+     *    自己名下的应用判成"不属于本应用"，AI 通道整体 401。
+     *
+     *    这也**不构成安全边界**：cookie 是**环境凭证**（浏览器自动附带，才有串用风险，
+     *    这正是本节要挡的）；Bearer 令牌是**显式凭证**，调用方主动塞进请求头，
+     *    不存在"被别的应用带走"。令牌持有者本来就是用户本人，能调什么仍由
+     *    PBAC 按系统逐个判定（`applyGuardLogic` 的三级校验照旧）。
+     *    OAuth 的 JWT 不走这个例外：它的 `aud` 是真正的受众限制，比得准也该比。
      */
     const requestAppId = request.state?.requestAppId;
     const credentialAppId = request.state?.user?.appId;
-    if (isSessionAppMismatch(requestAppId, credentialAppId)) {
+    const credentialIsApiToken = request.state?.user?.tokenType === 'api_token';
+    if (!credentialIsApiToken && isSessionAppMismatch(requestAppId, credentialAppId)) {
       log.warn(
         `🔀 [Guard] 会话不属于本应用: requestApp=${requestAppId}, credentialApp=${credentialAppId}, uid=${request.state?.user?.uid}`
       );

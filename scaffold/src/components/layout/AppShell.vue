@@ -64,17 +64,32 @@ const isStackPage = computed(() => route.meta?.stack === true);
  */
 function goBack(): void {
   /*
-   * 🔴 先认路由声明的固定出口（`meta.backTo`），这类页面一律**不碰 history**。
+   * 🔴 先认路由声明的固定出口（`meta.backTo` / `meta.backToMobile`），这类页面一律**不碰 history**。
    *
    * 页里嵌了同源 iframe 时，iframe 的每次导航都会进**联合会话历史**：
    * `history.go(-1)` 会先在这些 iframe 条目里往回走，外层页面一动不动 ——
    * 用户看到的就是「点返回一直在返回上一步，永远出不去」。这不是 path 回落写错，
    * 是 history 本身在这类页面上不可信，所以只给这类页面声明出口、直接 go 过去。
    * 用 `replace` 不用 `push`：这一格已经被消费掉了，没必要再留在历史里退第二次。
+   *
+   * 🔴 `backToMobile` ——「返回」在两种设备上是**两件不同的事**：
+   *   · 手机端：父级与子级是**两屏**，子级返回该回父级（这是真的翻页）；
+   *   · 桌面端：父级与子级共用**同一屏**（左栏常驻 + 右栏切换），
+   *     子级返回父级在视觉上只是"撤销一次选中"，用户会认为返回键没反应。
+   * `system-app-apis` 就是这个形状：桌面点模块只换右栏，所以整页的返回该直接离开。
+   * 因此 mobile 优先取 `backToMobile`，其余设备取 `backTo`。
    */
-  const backTo = route.meta?.backTo as string | undefined;
+  const backTo =
+    (device.value === 'mobile' ? (route.meta?.backToMobile as string | undefined) : undefined) ||
+    (route.meta?.backTo as string | undefined);
   if (backTo) {
-    void router.replace({ name: backTo });
+    /*
+     * 带上 `appId`：声明出口的都是 `/system/app/:appId/...` 这一族，缺参数会让
+     * `router.replace` 直接导航失败（控制台报 missing required param）。
+     * 不声明 appId 的路由（`system-app` 等）不塞空值，否则 URL 上会挂一串 undefined。
+     */
+    const params = route.params.appId ? { appId: route.params.appId } : {};
+    void router.replace({ name: backTo, params });
     return;
   }
   if (window.history.state?.back) {

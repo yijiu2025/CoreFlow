@@ -1,0 +1,16 @@
+{
+  "appId": "vault",
+  "name": "藏宝阁",
+  "version": "1.0.0",
+  "builtin": false,
+  "dependsOn": [],
+  "apiSystems": [
+    "vault"
+  ],
+  "web": {
+    "enabled": true,
+    "prefix": "/vault",
+    "spa": true,
+    "injectBase": true
+  }
+}

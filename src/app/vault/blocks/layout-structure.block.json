@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "layout-structure",
+  "name": "结构图积木",
+  "description": "声明式规格板块：从条目 meta 的 tech/canvas/grid/ratios/place/rel/collapse/assert 渲染结构缩略图、比例表、放置树、断点与相对关系。不收文件，数据写在「专属字段」。",
+  "groupId": "doc",
+  "accept": "",
+  "ui": "spec",
+  "renderer": "spec",
+  "editor": {
+    "multiple": false,
+    "source": "meta",
+    "fields": [
+      {
+        "key": "tech",
+        "type": "array",
+        "label": "技术栈",
+        "hint": "字符串数组"
+      },
+      {
+        "key": "canvas",
+        "type": "json",
+        "label": "画布",
+        "hint": "ratio / scaleMethod / breakpoint / themes"
+      },
+      {
+        "key": "grid",
+        "type": "json",
+        "label": "栅格轨道",
+        "hint": "columns / rows / note"
+      },
+      {
+        "key": "ratios",
+        "type": "json",
+        "label": "比例表",
+        "hint": "元素 / size / note 数组"
+      },
+      {
+        "key": "place",
+        "type": "json",
+        "label": "放置树",
+        "hint": "嵌套轨道树，节点含 id/size/dir/gap/tracks"
+      },
+      {
+        "key": "rel",
+        "type": "json",
+        "label": "相对关系",
+        "hint": "ratio / equal / align 约束数组"
+      },
+      {
+        "key": "collapse",
+        "type": "json",
+        "label": "断点",
+        "hint": "at / trackLabel / changeText 数组"
+      },
+      {
+        "key": "assert",
+        "type": "json",
+        "label": "断言框",
+        "hint": "id / rect / label 数组"
+      },
+      {
+        "key": "useCase",
+        "type": "string",
+        "label": "适用场景",
+        "hint": "何时使用这套版式"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "spec",
+    "source": "meta"
+  },
+  "codeHtml": "",
+  "sortOrder": 30
+}

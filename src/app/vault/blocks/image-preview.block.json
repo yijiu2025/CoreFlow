@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "image-preview",
+  "name": "图片预览",
+  "description": "图片 / GIF 预览，可排成图集或横向封面流",
+  "groupId": "visual",
+  "accept": "image/*",
+  "ui": "image",
+  "renderer": "gallery",
+  "editor": {
+    "multiple": true,
+    "layout": "horizontal",
+    "fields": [
+      {
+        "key": "files",
+        "type": "file",
+        "multiple": true,
+        "label": "图片"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "gallery",
+    "layout": "horizontal",
+    "ratio": "16 / 9"
+  },
+  "codeHtml": "",
+  "sortOrder": 10
+}

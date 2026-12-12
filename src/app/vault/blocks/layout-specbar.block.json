@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "layout-specbar",
+  "name": "规格速览积木",
+  "description": "4 个关键指标卡片（比例 / 断点 / 列行 / 配色）。数据来自条目 meta.specbar 统一 JSON，留空时从画布、栅格字段派生。",
+  "groupId": "layout",
+  "accept": "",
+  "ui": "specbar",
+  "renderer": "specbar",
+  "editor": {
+    "multiple": false,
+    "source": "meta",
+    "fields": [
+      { "key": "specbar", "type": "json", "label": "指标 JSON", "hint": "{ratio,breakpoint,columns,themes} 留空自动派生" }
+    ]
+  },
+  "display": {
+    "renderer": "specbar",
+    "source": "meta"
+  },
+  "codeHtml": "",
+  "sortOrder": 20
+}

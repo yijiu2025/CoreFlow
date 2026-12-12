@@ -30,6 +30,24 @@ export default defineConfig(({ mode }) => {
     .split(',')
     .map(item => item.trim().replace(/\/+$/, ''))
     .filter(Boolean);
+  /*
+   * 逗号分隔的**应用主挂载点**前缀（`VITE_WEB_PREFIXES=/vault,/crm`）
+   *
+   * 为什么必须代理：应用详情页的「打开应用」下发的是**站内绝对路径**（`/vault/`），
+   * 由前端用 `window.location.origin` 拼成完整地址。生产环境后台与应用产物由同一个
+   * 后端同源发出，`/vault/` 天然可达；但 dev 下后台跑在 5175、产物在 3000，`/vault/`
+   * 会落进 Vite 的 SPA fallback —— 以 **200** 把平台自己的 index.html 发回来，
+   * 于是"打开应用"点开的是后台自己（路由匹配不到就渲染平台 404），
+   * 表现为"入口地址不对"，而控制台里一条报错都没有。
+   *
+   * 与上面 `-console` 那两条正则同一个坑、同一类后果，所以用同一套写法：
+   * 带尾斜杠（iframe/新窗口实际请求的形态）与不带尾斜杠（手工敲地址）两个键都要。
+   * 新增带前端的应用时，在 `.env.development` 的 `VITE_WEB_PREFIXES` 里加一项即可。
+   */
+  const webPrefixes = String(env.VITE_WEB_PREFIXES || '')
+    .split(',')
+    .map(item => item.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
 
   return {
     /*
@@ -114,6 +132,13 @@ export default defineConfig(({ mode }) => {
          */
         '^/[A-Za-z0-9_-]+-console/': { target: apiTarget, changeOrigin: true },
         '^/[A-Za-z0-9_-]+-console$': { target: apiTarget, changeOrigin: true },
+        /* 应用主挂载点（`web.prefix`）：见上方 `webPrefixes` 的注释 */
+        ...Object.fromEntries(
+          webPrefixes.flatMap(prefix => [
+            [`^${prefix}/`, { target: apiTarget, changeOrigin: true }],
+            [`^${prefix}$`, { target: apiTarget, changeOrigin: true }]
+          ])
+        ),
         /* 不按约定命名的前缀（`VITE_CONSOLE_PREFIXES` 显式追加） */
         ...Object.fromEntries(
           extraConsolePrefixes.flatMap(prefix => [

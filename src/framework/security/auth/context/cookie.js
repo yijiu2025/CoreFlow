@@ -103,12 +103,38 @@ function sidCookieName(appId) {
  * 先试该应用专属名，再回落裸 `sid`：开启分名的**迁移期**，用户手里还握着旧 cookie，
  * 直接只读新名会让所有人瞬间掉线。回落项会在下一次登录写新名后自然淘汰。
  *
+ * 🔴 共享系统（`appId` 解析为空）必须把请求里**实际存在的 `sid_*` 全部列为候选**。
+ *
+ * 为什么：`resolveRequestApp` 只认 `system.json` 里声明了 `app_id` 的系统 —— 目前只有
+ * `/api/admin` 一个。`/api/notice`、`/api/auth`、`/api/files`、`/api/system` 全都解析为
+ * null，于是走本函数的"恒为裸 `sid`"分支。而开了 `cookieScopedByApp` 之后，登录与续期
+ * 写的是 `sid_<appId>`（session.js:509 明确不许写裸名），裸 `sid` 在浏览器里**根本不存在**
+ * ⇒ 这些系统永远取不到会话、恒 401。
+ *
+ * 后果不是"某个接口坏了"，而是整站死循环：控制台的 `/api/admin/v1/session/me` 正常 200，
+ * 但首页顺带拉的 `/api/notice/v1/messages/unread` 恒 401 → 前端 401 拦截器清登录态跳
+ * `/login?redirect=/dashboard` → 登录页守卫用 `me` 判定"已登录"又跳回 `/dashboard`
+ * → 再次 401 …… 用户看到的就是地址栏在 login 与 dashboard 之间反复横跳。
+ *
+ * 安全性不受影响：候选扩展只发生在 `appId` 为空的分支，而这类请求在 guard 里本来就
+ * **不参与会话归属校验**（guard.js:462「共享系统解析为 null，于是不参与校验」）——
+ * 它们被设计成跨应用可用。带 `app_id` 的应用（`/api/admin`、`/api/vault`）仍然只认
+ * 自己的 `sid_<app>` + 裸 `sid`，隔离边界不变。
+ *
  * @param {string} [appId] 应用标识
+ * @param {Record<string, string>} [cookies] 请求 cookie 表；传入后共享系统才能枚举
  * @returns {string[]} 候选 cookie 名
  */
-function sidCookieCandidates(appId) {
+function sidCookieCandidates(appId, cookies) {
   const scoped = sidCookieName(appId);
-  return scoped === COOKIE_SID ? [COOKIE_SID] : [scoped, COOKIE_SID];
+  if (scoped !== COOKIE_SID) return [scoped, COOKIE_SID];
+  // 分名关着 ⇒ 历史行为，只有裸 `sid` 一种可能
+  if (!cookieScopedByApp()) return [COOKIE_SID];
+  // 共享系统：裸 `sid` 优先（迁移期旧 cookie），再按名字枚举实际存在的分名 cookie
+  const scopedPresent = Object.keys(cookies || {})
+    .filter(name => name.startsWith(`${COOKIE_SID}_`))
+    .sort();
+  return [COOKIE_SID, ...scopedPresent];
 }
 
 // ── 2. SESSION_SECRET 校验 ──

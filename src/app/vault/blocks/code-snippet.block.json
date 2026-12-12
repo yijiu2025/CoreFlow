@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "code-snippet",
+  "name": "源码 / 代码片段",
+  "description": "HTML / JS / CSS 源码，详情页 iframe 沙箱运行",
+  "groupId": "code",
+  "accept": ".html,.htm,.js,.ts,.css,.json,.md",
+  "ui": "code",
+  "renderer": "iframe",
+  "editor": {
+    "multiple": false,
+    "language": "html",
+    "fields": [
+      {
+        "key": "text",
+        "type": "code",
+        "language": "html",
+        "label": "源码"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "iframe",
+    "sandbox": true,
+    "ratio": "16 / 9"
+  },
+  "codeHtml": "",
+  "sortOrder": 20
+}

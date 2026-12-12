@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "layout-prompt",
+  "name": "提示词积木",
+  "description": "复刻提示词，一条内容一份。整段复制给其他模型可生成同构结构，数据写在 meta.prompt。",
+  "groupId": "layout",
+  "accept": "",
+  "ui": "prompt",
+  "renderer": "prompt",
+  "editor": {
+    "multiple": false,
+    "source": "meta",
+    "minHeight": 120,
+    "fields": [
+      { "key": "prompt", "type": "textarea", "minHeight": 120, "label": "复刻提示词" }
+    ]
+  },
+  "display": {
+    "renderer": "prompt",
+    "source": "meta"
+  },
+  "codeHtml": "",
+  "sortOrder": 40
+}

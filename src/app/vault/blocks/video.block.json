@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "video",
+  "name": "视频",
+  "description": "MP4 / WebM 视频，详情页原生播放器",
+  "groupId": "media",
+  "accept": "video/*",
+  "ui": "video",
+  "renderer": "video",
+  "editor": {
+    "multiple": false,
+    "fields": [
+      {
+        "key": "files",
+        "type": "file",
+        "multiple": false,
+        "label": "视频"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "video",
+    "controls": true
+  },
+  "codeHtml": "",
+  "sortOrder": 30
+}

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "audio",
+  "name": "音频",
+  "description": "MP3 / WAV 音频，详情页原生播放器",
+  "groupId": "media",
+  "accept": "audio/*",
+  "ui": "audio",
+  "renderer": "audio",
+  "editor": {
+    "multiple": false,
+    "fields": [
+      {
+        "key": "files",
+        "type": "file",
+        "multiple": false,
+        "label": "音频"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "audio",
+    "controls": true
+  },
+  "codeHtml": "",
+  "sortOrder": 40
+}

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "any-file",
+  "name": "任意文件",
+  "description": "不受格式白名单限制的附件槽位",
+  "groupId": "other",
+  "accept": "",
+  "ui": "any",
+  "renderer": "files",
+  "editor": {
+    "multiple": true,
+    "fields": [
+      {
+        "key": "files",
+        "type": "file",
+        "multiple": true,
+        "label": "文件"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "files",
+    "layout": "list"
+  },
+  "codeHtml": "",
+  "sortOrder": 80
+}

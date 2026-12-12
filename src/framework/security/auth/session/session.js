@@ -51,7 +51,7 @@ import {
 } from './session-store.js';
 import { isAppAccessRevoked } from './session-access-guard.js';
 // 兄弟子模块：createSession 需查配额并踢旧会话
-import { checkMaxSessions, pruneActiveDevices } from './session-governance.js';
+import { checkMaxSessions, evictOldestSessions, pruneActiveDevices } from './session-governance.js';
 import { authSessionConfig } from './session-config.js';
 import { kickByDeviceType, kickSessionsByIds, getKickTombstone } from './session-kick.js';
 // 账号封禁（service 维度 + 时限 + 阶梯）：'login' 拦新登录、'access' 拦请求
@@ -127,29 +127,41 @@ async function createSession(params) {
   //    需立即下线由管理端 kickUser/disable('access') 配合，语义见 ban.js 头注）
   await checkDisable(userId, BAN_SERVICE_LOGIN);
 
-  // 0.5 登录时主动下线指定旧会话：MAX_SESSIONS_EXCEEDED 把活跃会话列表返回给前端后，
-  //     用户勾选"下线哪些设备"，携 offlineSessionIds 重试登录（归属校验在 kickSessionsByIds 内）
+  // 0.5 登录时主动下线指定旧会话（历史契约，保留兼容）。
+  //     旧实现额度满时抛 MAX_SESSIONS_EXCEEDED 并带回活跃会话列表，前端让用户勾选"下线哪些设备"，
+  //     再携 offlineSessionIds 重试登录。现在额度满会自动顶掉最旧会话（见第 2 步），不再返回 409，
+  //     但老客户端/外部调用仍可能带这个字段进来，所以这条路径必须保留（归属校验在 kickSessionsByIds 内）。
   if (Array.isArray(params.offlineSessionIds) && params.offlineSessionIds.length > 0) {
     await kickSessionsByIds(userId, params.offlineSessionIds);
   }
 
-  // 1. 并发会话限制：检查是否超限（不自动踢人，由调用方处理）
-  const maxSessionsResult = await checkMaxSessions(userId, appId);
-  if (maxSessionsResult) {
-    const err = new Error('MAX_SESSIONS_EXCEEDED');
-    err.code = 'MAX_SESSIONS_EXCEEDED';
-    err.sessions = maxSessionsResult.sessions;
-    err.maxSessions = maxSessionsResult.maxSessions;
-    throw err;
-  }
-
-  // 2. 单设备单登录策略：multiDevice=true 显式豁免；否则 deviceType 命中
-  //    SESSION_SINGLE_DEVICE_TYPES 白名单（默认全部类型，与历史行为一致）才互顶
+  // 1. 单设备单登录策略：multiDevice=true 显式豁免；否则 deviceType 命中
+  //    SESSION_SINGLE_DEVICE_TYPES 白名单（默认全部类型，与历史行为一致）才互顶。
+  //    放在配额之前：先让同类型旧会话让位，配额检查才不会把它算进"已满"。
   if (!params.multiDevice && getSingleDeviceTypes().includes(deviceType || DEVICE_TYPE.BROWSER)) {
     await kickByDeviceType(userId, appId, deviceType || DEVICE_TYPE.BROWSER);
   }
 
-  // 2. 加载该用户在该应用的角色和权限
+  // 2. 并发配额：满了**踢掉最旧的会话腾位**，不再拒绝登录。
+  //    旧实现抛 MAX_SESSIONS_EXCEEDED 把用户永久锁在门外（前端只有一个"重试"按钮，
+  //    重试永远撞同一条上限）—— 这里改为自动顶上最旧的会话，用户总能登进来。
+  //    session-api.service.js 里仍保留 catch(MAX_SESSIONS_EXCEEDED) 分支做兜底，
+  //    但 createSession 本身不再抛它；保留该分支不影响新语义。
+  const quota = await checkMaxSessions(userId, appId);
+  if (quota) {
+    // 需腾出的名额：当前数超出上限的部分 + 给即将新建的这条会话留 1 个位置
+    const need = quota.current - quota.maxSessions + 1;
+    const evicted = await evictOldestSessions(userId, appId, need);
+    log.info(
+      '♻️ [Session] 并发会话已达上限，已顶掉最旧会话: userId=%s, appId=%s, 需要=%s, 实际=%s',
+      userId,
+      appId,
+      need,
+      evicted
+    );
+  }
+
+  // 3. 加载该用户在该应用的角色和权限
   //
   //    同时取回 permFingerprint 随会话一起落库（Redis session / DB）。
   //    会话恢复（Redis 驱逐重建 / sid_r 刷新）时用它做**增量回源判断**：
@@ -160,7 +172,7 @@ async function createSession(params) {
   const { roles, permissions } = await getPermissions(userId, permAppId);
   const permFingerprint = await computePermFingerprint(userId, permAppId);
 
-  // 2. 生成 sessionId、refreshToken、familyId
+  // 4. 生成 sessionId、refreshToken、familyId
   // familyId 标识同一登录链，供 sid_r 轮转盗用检测后只吊销同 family（不影响该用户其他设备）
   const sessionId = crypto.randomBytes(32).toString('hex');
   const refreshToken = rememberMe ? crypto.randomBytes(32).toString('hex') : null;
@@ -175,7 +187,7 @@ async function createSession(params) {
     platformHint: '' // UA 已含足够信息，platformHint 可选
   });
 
-  // 3. 构造 session 数据
+  // 5. 构造 session 数据
   //    deviceFingerprint 作为访问时风险检测的基准（device_id + UA + uid 算出的复合指纹）
   //    写入 Redis session，访问时 getSession 直接取，避免每次请求查 session_tokens 表
   const sessionData = {
@@ -201,7 +213,7 @@ async function createSession(params) {
     rememberMe: !!rememberMe
   };
 
-  // 4-5. Redis Saga + DB 事务。DB 永远是最后一步：任何 DB 失败都会回滚整笔事务，
+  // 6-7. Redis Saga + DB 事务。DB 永远是最后一步：任何 DB 失败都会回滚整笔事务，
   // 并逆序清理已写入的 Redis 凭证，不再留下可被 sid/sid_r 使用的孤儿会话。
   const sessionTtl = rememberMe ? LONG_SESSION_TTL : SHORT_SESSION_TTL;
   const UserSession = getModel('UserSession');
@@ -354,7 +366,7 @@ async function createSession(params) {
 
   await runSessionSaga(steps, 'createSession');
 
-  // 6. 下发 Cookie（accessCount 从 0 开始）
+  // 8. 下发 Cookie（accessCount 从 0 开始）
   const sidValue = signCookie(sessionId, 0);
   /*
    * cookie 名按应用分（`session.cookieScopedByApp` 开启时是 `sid_<app>`）。
@@ -373,7 +385,7 @@ async function createSession(params) {
     });
   }
 
-  // 7. 广播登录事件（审计/推送等监听者消费；监听者抛错不影响主流程）
+  // 9. 广播登录事件（审计/推送等监听者消费；监听者抛错不影响主流程）
   emitAuthEvent(AUTH_EVENTS.SESSION_LOGIN, {
     userId,
     uid,
@@ -403,13 +415,33 @@ async function getSession(params) {
    * 开启「按应用分名」后先找 `sid_<当前应用>`，再回落裸 `sid`（迁移期兜底，见
    * `sidCookieCandidates` 的注释）。两个都没有才算未登录 —— 关键是不能因为
    * A 应用的 cookie 存在，就把它当成 B 应用的登录态。
+   *
+   * 🔴 共享系统（appId 为空）会拿到「裸 sid + 请求里实际存在的每个 sid_*」这份
+   *    完整候选表：它们没有自己的命名空间，又不能只认裸 `sid`（分名开启后裸名
+   *    根本不存在，见 `sidCookieCandidates` 头注里的死循环说明）。
+   *
+   * 🔴 选中的判据是**签名有效**，不是"存在"。
+   *    浏览器可能同时握着 `sid_admin` 与一个过期的裸 `sid`（迁移期、或别的应用
+   *    留下的旧值）。只挑"第一个存在的"会选中坏的那个，把一个本来有效的会话判成
+   *    未登录 —— 表现为"刚登录就被踢"。签名校验是纯 HMAC，不查存储，先过一遍很便宜；
+   *    全都验不过时才回落第一个存在的，好让下面的清理逻辑照常把坏 cookie 清掉。
    */
-  const candidateNames = sidCookieCandidates(appId);
-  const cookieName = candidateNames.find(name => cookies?.[name]);
+  const candidateNames = sidCookieCandidates(appId, cookies);
+  let cookieName = null;
+  let parsed = null;
+  for (const name of candidateNames) {
+    const value = cookies?.[name];
+    if (!value) continue;
+    if (!cookieName) cookieName = name;
+    const candidate = verifyCookie(value);
+    if (candidate) {
+      cookieName = name;
+      parsed = candidate;
+      break;
+    }
+  }
   if (!cookieName) return null;
-  const sidCookie = cookies[cookieName];
 
-  const parsed = verifyCookie(sidCookie);
   if (!parsed) {
     log.debug('❌ sid Cookie 签名验证失败');
     // 清失效 sid cookie，防下次请求携带坏 cookie 反复 401

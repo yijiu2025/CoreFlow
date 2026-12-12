@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "layout-overview",
+  "name": "版式概况积木",
+  "description": "条目身份与预览图：名字 · 简介 · 标签 · 预览图（可多张、手动排序） · publicId。预览图封面流样式可在模板里配置（coverflow / grid / row）。",
+  "groupId": "layout",
+  "accept": "",
+  "ui": "overview",
+  "renderer": "overview",
+  "editor": {
+    "multiple": true,
+    "source": "item",
+    "fields": []
+  },
+  "display": {
+    "renderer": "overview",
+    "source": "item"
+  },
+  "codeHtml": "",
+  "sortOrder": 10
+}

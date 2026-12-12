@@ -29,9 +29,11 @@ import {
   logAuditEvent,
   // 会话表的读侧在 framework 的 session-repo 里（与自助接口同一份实现）
   currentTokenHash,
-  isStaleSession,
   listDeviceRows,
-  mergeSameDeviceRows
+  // 「已过期」用精确存活集合判，而不是按 30 天 TTL 猜（见 session-liveness 头注）
+  listLiveTokenHashes,
+  mergeSameDeviceRows,
+  resolveStale
 } from '../../../../framework/security/auth/index.js';
 
 async function registerSessionsRoutes(fastify) {
@@ -78,11 +80,29 @@ async function registerSessionsRoutes(fastify) {
        */
       const currentHash = currentTokenHash(request.state.user?.sessionId);
 
+      /*
+       * 默认只列「此刻还登着的设备」。
+       *
+       * 这一页回答的是"这个账号**现在**在哪些设备上"，不是"登录过几次"。
+       * `session_tokens` 一行 = 一次登录（登出/被踢只置 revoked、不删行），
+       * 全铺开会让同一台电脑显示成十几条"已下线"。历史登录属于「登录日志」，
+       * 要看历史必须**显式**传 `revoked`（运维排查用），不传就是"只活在当下的"。
+       */
+      const includeHistory = revoked !== undefined;
+      const wantRevoked = revoked === 'true' || revoked === true;
+
       const rows = await listDeviceRows({
         userId: numericUserId,
         appId: appId || undefined,
-        revoked: revoked === undefined ? undefined : revoked === 'true' || revoked === true
+        revoked: includeHistory ? wantRevoked : false
       });
+
+      /*
+       * 精确存活集合：Redis 里还存在的会话才有对应的 token 哈希。
+       * 不取它就只能按"最后活跃 + 30 天 TTL"推断 —— 短会话过期后要挂一个月才显示「已过期」，
+       * 期间「下线」按钮点下去只会得到 `kicked = 0`。
+       */
+      const liveTokens = await listLiveTokenHashes(numericUserId);
 
       /*
        * 同一 (app_id, device_id) 的历史重复行先合并成一条再投影，否则「设备管理」里
@@ -93,21 +113,29 @@ async function registerSessionsRoutes(fastify) {
         isCurrent: row => Boolean(currentHash) && row.token === currentHash
       });
 
-      return reply.result.success(
-        '获取成功',
-        merged.map(row => {
-          // token 是会话凭证的哈希，不能出接口：只拿它算出 is_current 后丢掉
-          // device_id_original 只是 mergeSameDeviceRows 的合并键兜底（去重迁移会把已撤销
-          // 重复行的 device_id 置 NULL、原值留在这一列），不是这一屏要展示的东西，一并摘掉
-          const { token, device_id_original, ...plain } = row;
-          // stale 的口径见 framework 的 isStaleSession（超过最长会话 TTL 即视为过期）
-          return {
-            ...plain,
-            is_current: Boolean(currentHash) && token === currentHash,
-            stale: isStaleSession(plain)
-          };
-        })
-      );
+      const list = merged.map(row => {
+        /*
+         * stale 必须在摘掉 token **之前**算：存活判定的输入就是 `token`（sha256(sid)），
+         * 先解构再算会永远拿到 undefined ⇒ 所有行都被判成"已过期"。
+         */
+        const stale = resolveStale(row, liveTokens);
+        // token 是会话凭证的哈希，不能出接口：只拿它算出 is_current / stale 后丢掉
+        // device_id_original 只是 mergeSameDeviceRows 的合并键兜底（去重迁移会把已撤销
+        // 重复行的 device_id 置 NULL、原值留在这一列），不是这一屏要展示的东西，一并摘掉
+        const { token, device_id_original, ...plain } = row;
+        return {
+          ...plain,
+          is_current: Boolean(currentHash) && token === currentHash,
+          stale
+        };
+      });
+
+      /*
+       * 默认口径再滤一道 `stale`：`revoked = false` 里仍会有"记录还在、Redis 会话早没了"
+       * 的残留行（短会话过期不会写 revoked）。它们既不能踢、也不代表任何真实设备，
+       * 留着只会让标题的数字对不上"现在有几台设备在登录"。
+       */
+      return reply.result.success('获取成功', includeHistory ? list : list.filter(item => !item.stale));
     }
   });
 

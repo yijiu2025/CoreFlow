@@ -40,6 +40,7 @@ import {
   ChartLine,
   ChevronRight,
   Database,
+  ExternalLink,
   Gauge,
   KeyRound,
   List,
@@ -185,6 +186,50 @@ function goApis(): void {
 function goConsole(): void {
   if (!appId.value) return;
   void router.push({ name: 'system-app-console', params: { appId: appId.value } });
+}
+
+/**
+ * 应用前端入口的**绝对**地址
+ *
+ * 🔴 用 `location.origin` 拼，**不读任何「站点域名」配置**：
+ *    · 现在用 IP 访问（`http://192.168.1.5:3000`）→ `http://192.168.1.5:3000/vault/`；
+ *    · 将来绑了域名（`https://vault.example.com`）→ 同一份数据自动变成
+ *      `https://vault.example.com/vault/`，**不用改一行配置、也不用重新部署**。
+ *
+ * 分工是刻意的：**路径归服务端**（`app.web.url` 来自挂载表，做过前缀归一与去重）、
+ * **主机归浏览器**（`location.origin` 天然等于"用户这次是怎么进来的"）。
+ * 任何一端自己拼都会有破绽：后端拼 host 就得知道域名（换域名/加反代立刻错），
+ * 前端拼路径就得抄一遍前缀（挂载点一改就漂移）。
+ *
+ * @returns {string} 绝对 URL；不可打开时为空串
+ */
+const appWebUrl = computed(() => {
+  const entry = app.value?.web;
+  if (!entry?.available || !entry.url) return '';
+  try {
+    return new URL(entry.url, window.location.origin).toString();
+  } catch {
+    /* `url` 不是合法路径时宁可不出入口，也不要给出一个点了 404 的按钮 */
+    return '';
+  }
+});
+
+/** 应用入口卡片是否该出现（前端页面 / 控制台 / 应用自带动作，任一有就显示） */
+const hasEntry = computed(
+  () => Boolean(appWebUrl.value) || Boolean(app.value?.console?.reachable) || consoleActions.value.length > 0
+);
+
+/**
+ * 新标签打开应用前端
+ *
+ * 🔴 `noopener,noreferrer` 不能省：`/vault` 与后台同源，被打开的页面能通过
+ * `window.opener` 反向操作这一页（拿去 cookie 之外的 DOM 信息、甚至跳转整页）。
+ * 同源页面之间 `noopener` 依然生效，它不是"跨域才需要"的东西。
+ */
+function openApp(): void {
+  const url = appWebUrl.value;
+  if (!url) return;
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 /**
@@ -413,13 +458,32 @@ function openEdit(): void {
             </div>
           </section>
 
-          <!-- ③ 应用自带入口：控制台 + `web.console.actions`，服务端已过滤，前端不判权限 -->
-          <section v-if="app.console?.reachable || consoleActions.length" class="appd-card">
+          <!-- ③ 应用入口：前端页面 + 控制台 + `web.console.actions`，服务端已过滤，前端不判权限 -->
+          <section v-if="hasEntry" class="appd-card">
             <h2 class="appd-card__title">
               {{ t('应用入口') }}
-              <span class="appd-card__note">{{ t('由应用自己声明') }}</span>
+              <span class="appd-card__note">{{ t('由挂载点声明') }}</span>
             </h2>
             <div class="appd-rows">
+              <!--
+                前端页面：`web.enabled === true` 的主挂载点。
+                右侧显示的是**拼好的绝对地址**，因为用户来这里就是想确认"到底会打开哪个地址"——
+                用 IP 打开后台时它显示 IP、用域名打开时它显示域名，一眼能看出自动匹配对不对。
+              -->
+              <button
+                v-if="app.web?.available"
+                class="appd-row appd-row--link"
+                type="button"
+                :aria-label="t('打开') + app.name + t('的前端页面')"
+                @click="openApp"
+              >
+                <span class="appd-row__k">
+                  <ExternalLink :size="15" aria-hidden="true" />
+                  {{ t('打开应用') }}
+                </span>
+                <span class="appd-row__v mono">{{ appWebUrl }}</span>
+                <ArrowUpRight class="appd-row__chev" :size="16" aria-hidden="true" />
+              </button>
               <button
                 v-if="app.console?.reachable"
                 class="appd-row appd-row--link"

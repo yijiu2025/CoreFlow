@@ -3,7 +3,8 @@
  *
  * POST /auth/v1/bind-token         — 将 Bearer Token 绑定为 HttpOnly Cookie（JWT 模式）
  * POST /auth/v1/bind-session       — 用临时 token 换取 sid/sid_r Cookie（Session 模式）
- * POST /auth/v1/clear-cookie       — 清除认证 Cookie
+ * POST /auth/v1/clear-cookie       — 清除认证 Cookie（**临时**退出，会话仍在）
+ * POST /auth/v1/logout             — **真正**退出：销毁会话 + 清 Cookie
  * POST /auth/v1/update-remember-me — 动态更新记住我状态
  * POST /auth/v1/refresh-session    — 用 sid_r 刷新 sid
  *
@@ -13,7 +14,7 @@
  * @since 2026-08-17
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
-import { refreshSession } from '../../../framework/security/auth/index.js';
+import { refreshSession, destroySession, getSession } from '../../../framework/security/auth/index.js';
 import {
   bindTokenToCookie,
   bindSessionToCookie,
@@ -104,8 +105,86 @@ async function registerSessionRoutes(fastify) {
     url: '/clear-cookie',
     riskExempt: true, // 临时退出（清 cookie），不依赖基准，拦了退不出
     handler: async (request, reply) => {
-      clearAuthCookies(reply);
+      clearAuthCookies(reply, request.cookies);
       return reply.result.success('Cookie 已清除');
+    }
+  });
+
+  /**
+   * POST /auth/v1/logout — 真正退出登录
+   *
+   * 🔴 与 `/clear-cookie` 不是一回事，别合并：
+   *    `clear-cookie` 只清浏览器里的 cookie，**Redis 会话与 `session_tokens` 行原封不动**
+   *    （它是给"临时退出、稍后免切回来"用的）。于是所有应用的「退出登录」按钮如果只调它，
+   *    用户看着退出了，实际会话还活着 —— 设备列表里那台机器一直显示「活跃」、
+   *    会话并发名额也一直被占着。这就是"退出登录没完成"。
+   *
+   * 本端点做完整销毁（`destroySession`）：删 Redis session → 清 `user_sessions` 逆索引
+   * → 清 sid/sid_r/所有 `sid_*` cookie → 写 SessionLog(`LOGOUT`) → 广播 `session:logout`。
+   *
+   * 🔴 **必须带 `app`**（请求体 `{ "app": "vault" }` 或查询串 `?app=vault`）。
+   *
+   *    这是本端点唯一容易搞错的地方。`/api/auth` 不声明 `app_id`，插件的候选表是
+   *    「裸 sid + 请求里实际存在的每个 `sid_*`」，**按名字排序**。
+   *    浏览器同时握着 `sid_admin` 与 `sid_vault` 时，排序靠前的 `sid_admin` 先命中 ——
+   *    于是用户在藏宝阁点「退出登录」，被销毁的却是**管理后台**的会话：
+   *    藏宝阁没退出去，后台莫名其妙掉线。反过来也一样。
+   *
+   *    带上 `app` 之后，这里改用 `getSession({ appId })` 只按 `sid_<app>`（+ 裸 sid）解析，
+   *    退的一定是调用方自己那把钥匙。没带 `app` 时才回落到插件解出的 `request.state.user`
+   *    （兼容早先不带参的调用）。
+   *
+   * 为什么放在**共享** auth 系统而不是每个应用各写一个：解析「按应用取名」这件事是
+   * 共享逻辑，每个应用各写一遍必然写成三种口径。应用侧只需要记得传自己的 id。
+   *
+   * `requireLogin: false` 是刻意的：未登录时调用也要幂等成功（清掉残留 cookie），
+   * 否则前端在 401 后调它会再吃一个 401，进入"退不出去"的循环。
+   */
+  registerSecureRoute(fastify, {
+    name: 'logoutSession',
+    alias: '退出登录',
+    method: 'POST',
+    url: '/logout',
+    requireLogin: false,
+    riskExempt: true, // 登出必须永远可达，拦了就是死锁
+    handler: async (request, reply) => {
+      const appHint = String(request.body?.app ?? request.query?.app ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '');
+
+      /*
+       * `getSession` 只在"指定了 app"时才再解一次：它是带副作用的（递增访问计数、
+       * 顺手清掉坏 cookie），调用方没指定时没必要多跑一趟。
+       */
+      let actor = request.state?.user;
+      if (appHint) {
+        const scopedSession = await getSession({ cookies: request.cookies, reply, appId: appHint });
+        actor = scopedSession
+          ? {
+              sessionId: scopedSession.sessionId,
+              userId: scopedSession.userId,
+              appId: scopedSession.appId
+            }
+          : null;
+      }
+
+      if (actor?.sessionId) {
+        await destroySession({
+          sessionId: actor.sessionId,
+          userId: actor.userId,
+          appId: actor.appId,
+          ip: request.ip,
+          reply
+        });
+      }
+      /*
+       * `destroySession` 只清裸名 `sid` / `sid_r`，而开了 `cookieScopedByApp` 之后
+       * 浏览器里根本没有裸名 —— 登录写的是 `sid_vault` / `sid_admin`。不清这些，
+       * 用户"退出了"但下一个请求又带着 `sid_vault` 认回同一个会话（刷新就回来）。
+       */
+      clearAuthCookies(reply, request.cookies);
+      return reply.result.success('已退出登录', null);
     }
   });
 

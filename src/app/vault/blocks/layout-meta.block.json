@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "layout-meta",
+  "name": "meta 积木",
+  "description": "meta 原文，结构化字段的原始 JSON。既是详情页的兜底展示，也是「专属字段」编辑的数据底座。",
+  "groupId": "layout",
+  "accept": "",
+  "ui": "meta",
+  "renderer": "meta",
+  "editor": {
+    "multiple": false,
+    "source": "meta",
+    "fields": []
+  },
+  "display": {
+    "renderer": "meta",
+    "source": "meta"
+  },
+  "codeHtml": "",
+  "sortOrder": 60
+}

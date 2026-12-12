@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "model3d",
+  "name": "3D 模型",
+  "description": "glTF / GLB / OBJ 模型预览槽位",
+  "groupId": "model3d",
+  "accept": ".glb,.gltf,.obj",
+  "ui": "model3d",
+  "renderer": "model3d",
+  "editor": {
+    "multiple": false,
+    "fields": [
+      {
+        "key": "files",
+        "type": "file",
+        "multiple": false,
+        "label": "模型"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "model3d",
+    "autoRotate": true
+  },
+  "codeHtml": "",
+  "sortOrder": 50
+}

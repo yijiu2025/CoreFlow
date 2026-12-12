@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "card-flow",
+  "name": "横向卡片流",
+  "description": "自定义排版示例：用代码片段把多张图排成横向滑动卡片",
+  "groupId": "visual",
+  "accept": "image/*",
+  "ui": "image",
+  "renderer": "custom",
+  "editor": {
+    "multiple": true,
+    "layout": "horizontal",
+    "fields": [
+      {
+        "key": "files",
+        "type": "file",
+        "multiple": true,
+        "label": "图片"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "custom",
+    "layout": "horizontal"
+  },
+  "codeHtml": "<style>.flow{display:flex;gap:12px;overflow-x:auto;padding:8px}.flow img{height:220px;flex:none;border-radius:10px}</style><div class=\"flow\"></div><script>const d=window.__VAULT_DATA__||{};document.querySelector(\".flow\").innerHTML=(d.files||[]).map(f=>`<img src=\"${f.url}\" alt=\"${f.name}\">`).join(\"\");</script>",
+  "sortOrder": 90
+}

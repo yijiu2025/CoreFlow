@@ -60,18 +60,55 @@ function generateToken() {
 }
 
 /**
+ * 该请求能否安全下发 `Secure` cookie（https，或浏览器视为可信的回环名）
+ *
+ * 为什么需要这个判断：Chrome 只对「可信来源」放行 `Secure` cookie —— `https://`、
+ * `localhost`、`127.0.0.1`、`*.localhost`。局域网 IP（`http://192.168.x.x:3000`）
+ * 不是可信来源，在那里写 `Secure` 会被直接丢弃，等于把"本来能登"的环境弄成不能登。
+ *
+ * @param {object} request Fastify request
+ * @returns {boolean} 是否可下发 Secure
+ */
+function canUseSecureCookie(request) {
+  if (request?.protocol === 'https') return true;
+  const raw = String(request?.headers?.host || '').toLowerCase();
+  // IPv6 字面量形如 `[::1]:3000`，按冒号切会把地址切碎，先摘出方括号部分
+  const host = raw.startsWith('[') ? raw.slice(0, raw.indexOf(']') + 1) : raw.split(':')[0];
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
+}
+
+/**
  * CSRF cookie 选项
  *
- * `sameSite` / `secure` / `domain` 一律跟随 `COOKIE_POLICY`（会话 cookie 的同一出口）：
- * 跨站部署时 `COOKIE_SAMESITE=none` 会把两者一起切过去，不会出现「会话能带、CSRF 带不上」
- * 的死局。`path: '/'` 是因为登录页在根路径，收窄会让前端读不到。
+ * 🔴 跨站 iframe 里必须 `SameSite=None; Secure`，否则 cookie **根本存不下来**。
+ *
+ * 管理后台（`localhost:5175`）把 oauth21 登录页以 **跨站 iframe** 嵌入
+ * （`oauth.localhost:5174`）。此时 iframe 是"第三方上下文"，浏览器规则是：
+ * `SameSite=Lax` 的 `Set-Cookie` **被静默丢弃**（不是带不上，是没存）。
+ * 于是 iframe 里 `document.cookie` 永远读不到 `_csrf`，double-submit 两边对不上，
+ * 登录一律 403「CSRF token 无效」—— 用户侧表现为"密码没错但就是登不进去"。
+ *
+ * 实测（CDP，iframe 内 `document.cookie=` 写入）：
+ *   `SameSite=Lax`            → 丢弃
+ *   `SameSite=None; Secure`   → 落地
+ * 所以能 Secure 时一律 None+Secure；不能 Secure 的环境（局域网 IP 明文 http）
+ * 退回 `COOKIE_POLICY` 的旧行为，至少不比现在更差。
+ *
+ * 安全性：`_csrf` 不是凭证，只是 double-submit 的对照值 —— 跨站攻击者能"带上"它，
+ * 但既读不到（跨源读 cookie 被同源策略挡），也设不了自定义头（CORS 预检拦），
+ * 所以放成 None 不会削弱这套防护本身。
+ *
+ * `path: '/'` 是因为登录页在根路径，收窄会让前端读不到。
+ *
+ * @param {object} [request] Fastify request（缺省时沿用 COOKIE_POLICY）
  */
-function csrfCookieOptions() {
+function csrfCookieOptions(request) {
+  const secure = request ? canUseSecureCookie(request) : COOKIE_POLICY.secure;
   const opts = {
     path: '/',
     httpOnly: false,
-    sameSite: COOKIE_POLICY.sameSite,
-    secure: COOKIE_POLICY.secure,
+    sameSite: secure ? 'none' : COOKIE_POLICY.sameSite,
+    secure: secure === true,
     maxAge: COOKIE_MAX_AGE
   };
   if (COOKIE_POLICY.domain) opts.domain = COOKIE_POLICY.domain;
@@ -113,7 +150,7 @@ function createCsrfProtectionPlugin(opts = {}) {
           const issued = generateToken();
           // 存到 request 上，引导端点复用同一枚，避免"响应里两枚 Set-Cookie"这种隐蔽不一致
           request.csrfToken = issued;
-          reply.setCookie(CSRF_COOKIE, issued, csrfCookieOptions());
+          reply.setCookie(CSRF_COOKIE, issued, csrfCookieOptions(request));
         }
         return;
       }
@@ -139,7 +176,7 @@ function createCsrfProtectionPlugin(opts = {}) {
       }
       // 钩子刚签发的就复用它；否则这里补发一枚（token 与 cookie 必须同源）
       const token = request.csrfToken || generateToken();
-      if (!request.csrfToken) reply.setCookie(CSRF_COOKIE, token, csrfCookieOptions());
+      if (!request.csrfToken) reply.setCookie(CSRF_COOKIE, token, csrfCookieOptions(request));
       return reply.send({ code: 200, message: 'ok', data: { token } });
     });
   });

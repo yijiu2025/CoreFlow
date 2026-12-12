@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "document",
+  "name": "文档",
+  "description": "PDF / Markdown / Word 等文档附件",
+  "groupId": "doc",
+  "accept": ".pdf,.md,.doc,.docx,.txt",
+  "ui": "document",
+  "renderer": "document",
+  "editor": {
+    "multiple": true,
+    "fields": [
+      {
+        "key": "files",
+        "type": "file",
+        "multiple": true,
+        "label": "文档"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "document",
+    "layout": "list"
+  },
+  "codeHtml": "",
+  "sortOrder": 60
+}

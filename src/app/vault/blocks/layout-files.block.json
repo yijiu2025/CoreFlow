@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "layout-files",
+  "name": "文件积木",
+  "description": "展示当前内容的全部文件（含额外上传的文件）。额外上传的图片不进入预览图封面流。",
+  "groupId": "layout",
+  "accept": "",
+  "ui": "files",
+  "renderer": "files",
+  "editor": {
+    "multiple": true,
+    "source": "files",
+    "fields": []
+  },
+  "display": {
+    "renderer": "files",
+    "source": "files"
+  },
+  "codeHtml": "",
+  "sortOrder": 50
+}

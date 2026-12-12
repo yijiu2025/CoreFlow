@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "protocol": 1,
+  "code": "markdown",
+  "name": "Markdown 原文",
+  "description": "直接写 Markdown 文本，不传文件",
+  "groupId": "doc",
+  "accept": "",
+  "ui": "markdown",
+  "renderer": "markdown",
+  "editor": {
+    "multiple": false,
+    "minHeight": 120,
+    "fields": [
+      {
+        "key": "text",
+        "type": "textarea",
+        "minHeight": 120,
+        "label": "Markdown"
+      }
+    ]
+  },
+  "display": {
+    "renderer": "markdown"
+  },
+  "codeHtml": "",
+  "sortOrder": 70
+}
