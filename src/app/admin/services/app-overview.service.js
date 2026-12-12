@@ -491,6 +491,71 @@ function buildConsoleEntry(appId, web, state, actor, mounts = listWebMounts(), a
 }
 
 /**
+ * 前端入口（应用**面向终端用户**的页面，不是控制台）
+ *
+ * 与 `buildConsoleEntry` 是两条独立的入口：控制台的判据是
+ * `web.console.enabled === true`，主挂载点的判据是 `web.enabled === true`，
+ * 在挂载表里以 `console` 标记区分。一个应用可以只有前端没有控制台
+ * （vault 就是），也可以只有控制台没有前端（firewall / notice / guard）。
+ *
+ * 🔴 只下发**站内绝对路径**，绝不下发主机名。
+ *    `url` 是 `/vault/` 这种以 `/` 开头的路径，由前端用
+ *    `new URL(entry.url, window.location.origin)` 拼成绝对地址。
+ *    这样「用 IP 访问得 IP、绑了域名自动变域名」是浏览器的 origin 决定的，
+ *    服务端不需要知道自己的域名 —— 也就不需要任何配置项来同步维护。
+ *    反过来说，若这里拼 `${req.host}/vault/`，反向代理、多域名、内网穿透每种
+ *    部署形态都会出错，且改域名要改代码。
+ *
+ * 🔴 判定顺序同 `buildConsoleEntry`：先「声不声明」，再「产物在不在」，
+ *    最后才是「挂载表里有没有」。三道门缺一不可，因为挂载表只反映**配置**，
+ *    它不知道 `webapps/<dir>/index.html` 是否真的被构建出来（漏了 `build-web.mjs`
+ *    的 `WEB` 数组、构建失败、目录名写错都会让前缀登记着、点进去 404）。
+ *
+ * `reason` 词汇（前端只用来做排障提示，不参与渲染逻辑）：
+ *   - `''`             —— 可用
+ *   - `'uninstalled'`  —— 应用已卸载
+ *   - `'no-web'`       —— 应用没声明 `web.enabled`
+ *   - `'missing-entry'`—— 声明了但 `webapps/<dir>/index.html` 不存在
+ *   - `'no-mount'`     —— 配置齐全但挂载表里没有该应用的主挂载点
+ *                         （前缀为空 / 被别的应用以同前缀抢占后丢弃）
+ *
+ * @param {string} appId 应用标识
+ * @param {object|undefined} web 应用配置的 `web` 段
+ * @param {object} state 生命周期状态
+ * @param {Array<{appId:string, prefix:string, dir:string, spa:boolean, console?:boolean}>} [mounts]
+ *        挂载表（`listWebMounts()`）；批量装配时由调用方在循环外算一次传入
+ * @returns {{available:boolean, prefix:string, url:string, dir:string, spa:boolean, reason:string}} 前端入口
+ */
+function buildWebEntry(appId, web, state, mounts = listWebMounts()) {
+  /* 主挂载点：console !== true 的那一条（一个应用的主挂载点最多一个） */
+  const mount = (mounts || []).find(item => item.console !== true && item.appId === appId) || null;
+  const uninstalled = state?.status === 'uninstalled';
+  const declared = typeof web === 'object' && web !== null && web.enabled === true;
+  /* 目录名与挂载表同源：挂载表用的是 `web.dir || appId`，这里不能另算一套 */
+  const dir = mount ? mount.dir : String(web?.dir || appId);
+  const hasEntry = declared && !uninstalled && fs.existsSync(path.join(WEBAPPS_ROOT, dir, 'index.html'));
+  const prefix = hasEntry && mount ? mount.prefix : '';
+  const reason = uninstalled
+    ? 'uninstalled'
+    : !declared
+      ? 'no-web'
+      : !fs.existsSync(path.join(WEBAPPS_ROOT, dir, 'index.html'))
+        ? 'missing-entry'
+        : !mount
+          ? 'no-mount'
+          : '';
+  return {
+    available: Boolean(prefix),
+    prefix,
+    /* 尾斜杠不可省：SPA 的相对资源与 `<base href>` 以带斜杠的目录为基准 */
+    url: prefix ? `${prefix.replace(/\/+$/, '')}/` : '',
+    dir,
+    spa: mount ? mount.spa === true : web?.spa !== false,
+    reason
+  };
+}
+
+/**
  * 装配单行的生命周期字段
  *
  * @param {object} params 参数
@@ -546,6 +611,12 @@ function assembleApp({ config, manifest, state, roleCounts, menuCounts, codeCoun
     apiSystems: manifest?.apiSystems || [],
     /* 控制台入口：优先用叠加覆盖后的 config（含 web 段），无 config 时退化为「无控制台」 */
     console: buildConsoleEntry(appId, effective?.web || config?.web, state, actor, mounts, access),
+    /*
+     * 前端入口（应用自己的用户页面）。与控制台**并列**下发，前端各自渲染：
+     * 只声明了前端没有控制台的应用（如 vault）靠它才能在详情页点得进去。
+     * `url` 是站内绝对路径，主机由浏览器的 origin 决定（见函数头注释）。
+     */
+    web: buildWebEntry(appId, effective?.web || config?.web, state, mounts),
     dependsOn: manifest?.dependsOn || [],
     actions: buildActions(appId, actor, state, builtin)
   };
@@ -672,6 +743,7 @@ export {
   ADMIN_APP_ID,
   buildActions,
   buildConsoleEntry,
+  buildWebEntry,
   canEnterApp,
   actorCovers,
   normalizeSections,
