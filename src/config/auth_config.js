@@ -27,6 +27,10 @@
  *   maxActiveDevices         单用户最大活跃设备数（默认 20，超出裁剪最旧设备行）
  *   singleDeviceTypes        单设备单登录的 deviceType 白名单（默认全部 5 类；
  *                            置空数组 = 全部类型互顶）
+ *   maxSessions              单用户在某应用下的最大并发会话数（默认 5）。
+ *                            达到上限不再拒绝登录，而是顶掉最旧的会话腾位。
+ *                            应用级覆盖：`src/app/<appId>/config.js` 的
+ *                            `session.maxSessions` 优先（如管理后台设 1 = 单设备）。
  *
  * 注意 `singleDeviceTypes` 是数组：覆盖时**整体替换**，要写全量。
  *

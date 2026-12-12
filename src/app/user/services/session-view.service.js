@@ -7,13 +7,14 @@
  * 同一 (app_id, device_id) 的重复行会合并成一条，代表行优先当前设备、否则最近活跃
  * （历史迁移把 `console` 的存量行塞进 `admin` 之后，同一台设备会留下两行）。
  *
- * `isStaleSession` 与合并规则下沉到 framework 的 session-view，管理端共用同一份口径。
+ * `resolveStale`（存活判定，优先反查 Redis）与合并规则下沉到 framework 的 session-view，
+ * 管理端共用同一份口径。
  *
  * @author yijiu
  * @since 2026-08-16
  */
 
-import { isStaleSession, mergeSameDeviceRows } from '../../../framework/security/auth/index.js';
+import { mergeSameDeviceRows, resolveStale } from '../../../framework/security/auth/index.js';
 
 /** 格式化会话列表为前端视图
  * @param {Array} sessions - checkMaxSessions 返回的原始会话列表
@@ -67,9 +68,10 @@ function maskDeviceId(deviceId) {
  *
  * @param {Array} rows - SessionToken.findAll 返回的原始行（含 token 字段用于标记当前会话）
  * @param {string} [currentTokenHash] - 当前会话的 sha256(sid)（用于标记 isCurrent，比对 r.token）
+ * @param {Set<string>|null} [liveTokens] - 精确存活集合（`listLiveTokenHashes`）；缺省按 TTL 推断
  * @returns {{devices: Array, total: number}}
  */
-function formatDeviceList(rows, currentTokenHash) {
+function formatDeviceList(rows, currentTokenHash, liveTokens = null) {
   const merged = mergeSameDeviceRows(rows, {
     isCurrent: row => Boolean(currentTokenHash) && row.token === currentTokenHash
   });
@@ -82,7 +84,7 @@ function formatDeviceList(rows, currentTokenHash) {
       userAgent: r.user_agent,
       lastActive: r.last_active,
       revoked: r.revoked,
-      stale: isStaleSession(r),
+      stale: resolveStale(r, liveTokens),
       isCurrent: Boolean(currentTokenHash) && r.token === currentTokenHash
     })),
     total: merged.length

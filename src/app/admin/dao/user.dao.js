@@ -59,7 +59,7 @@ class ConsoleUserDao {
    * @param {number|null} [params.deptId=null] 部门过滤
    * @param {number|null} [params.status=null] 状态过滤
    * @param {string|null} [params.appId=null] 子应用过滤（该应用里有角色的人 + 超管）
-   * @param {number[]|null} [params.onlineIds=null] 在线筛选（Redis 有效会话 uid），null = 不过滤
+   * @param {number[]|null} [params.onlineIds=null] 在线筛选（Redis 有效会话的**用户主键 id**），null = 不过滤
    * @returns {Promise<{rows: Array<object>, total: number}>} 分页结果
    */
   async page({

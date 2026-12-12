@@ -76,6 +76,7 @@ import path from 'node:path';
 
 import { WEBAPPS_ROOT } from '../../config/paths.js';
 import { listAppConfigs } from '../../config/app-registry.js';
+import { PUBLIC_ROOT } from '../../persistence/storage/index.js';
 /* 会话判定走 auth 门面（本项目约定：跨模块 import 一律走门面，不直连 session/） */
 import { checkAppAccess, getSession } from '../../security/auth/index.js';
 
@@ -376,7 +377,21 @@ function registerWebApps(app) {
   app.get('/:prefix/*', async (request, reply) => {
     const prefix = `/${request.params.prefix}`;
     const mount = mounts.find(m => m.prefix === prefix);
-    if (!mount) return reply.callNotFound();
+    if (!mount) {
+      /*
+       * 挂载点没匹配上 ≠ 请求一定无效：@fastify/static 的 `/*` 通配优先级低于
+       * `/:prefix/*`，像 `/user/avatars/xxx.jpg` 这种 public/ 下的公开静态文件
+       * 会被本路由截住。这里按 public/ 下的真实文件兜底，避免裂图。
+       * 不注入 <base>、不过 gateHtml，纯静态直出。
+       */
+      const rel = `${request.params.prefix}/${String(request.params['*'] || '')}`;
+      const target = safeResolve(PUBLIC_ROOT, rel);
+      if (target && fs.existsSync(target) && fs.statSync(target).isFile()) {
+        const mime = MIME[path.extname(target).toLowerCase()] || 'application/octet-stream';
+        return reply.type(mime).header('Cache-Control', 'public, max-age=3600').send(fs.createReadStream(target));
+      }
+      return reply.callNotFound();
+    }
 
     /* request.params['*'] 是产物内的相对路径（Fastify 通配参数） */
     const rel = String(request.params['*'] || '').replace(/^\/+/, '');

@@ -53,6 +53,11 @@ const AUTH_SESSION_DEFAULTS = {
     // 默认 20 足够正常用户（手机 / 电脑 / 平板 / 多浏览器）。
     maxActiveDevices: 20,
 
+    // 单用户在某应用下的**最大并发会话数**。达到上限不再拒绝登录，而是踢掉最旧的会话腾位
+    // （语义见 session-governance.js 的 evictOldestSessions）。
+    // 应用可覆盖：src/app/<appId>/config.js 的 `session.maxSessions`（如管理后台设 1 = 单设备）。
+    maxSessions: 5,
+
     // 单设备单登录的 deviceType 白名单：只对名单内类型互顶（新登录踢掉同类型旧会话），
     // 未列出的类型允许多端并存。置空数组 = 全部类型互顶（历史行为）。
     // 例：['app', 'desktop'] → 手机/桌面客户端单登录，浏览器多开互不影响。
@@ -69,7 +74,7 @@ const runtime = createRuntimeConfig({ name: 'auth', defaults: AUTH_SESSION_DEFAU
 /**
  * 取当前生效的会话策略（热改：改 data/auth_config.json 后下一次调用即生效）
  *
- * @returns {{ rotatedRetentionSeconds: number, maxRefreshTokens: number, maxActiveDevices: number, singleDeviceTypes: string[] }}
+ * @returns {{ rotatedRetentionSeconds: number, maxRefreshTokens: number, maxActiveDevices: number, maxSessions: number, singleDeviceTypes: string[] }}
  */
 function authSessionConfig() {
   return runtime.get().session;

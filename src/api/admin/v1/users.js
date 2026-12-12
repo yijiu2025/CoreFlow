@@ -269,15 +269,15 @@ async function registerUserRoutes(fastify) {
        *   · actorRank   —— 操作者职级：**只决定哪些行可操作**（不再过滤可见性）
        */
       /*
-       * 在线筛选：从 Redis 有效会话取 uid，分页前落到 where.id 与其它条件取交集。
+       * 在线筛选：从 Redis 有效会话取**用户主键 id**，分页前落到 where.id 与其它条件取交集。
        * Redis 不可用时返回空列表，比静默返回全量更诚实（卡片会回落日志口径）。
        */
       const onlineSessions = await listOnlineSessions();
       const onlineSet = new Set(onlineSessions?.keys() ?? []);
       let onlineIds = null;
       if (onlineApp) {
-        // 按在线会话来源应用筛：命中该 app 的 uid 与数据权限在 DAO 取交集
-        onlineIds = [...(onlineSessions ?? [])].filter(([, apps]) => apps.has(onlineApp)).map(([uid]) => uid);
+        // 按在线会话来源应用筛：命中的是**用户主键 id**（不是 uid），与 DAO 的数据权限取交集
+        onlineIds = [...(onlineSessions ?? [])].filter(([, apps]) => apps.has(onlineApp)).map(([userId]) => userId);
       } else if (online) {
         onlineIds = [...onlineSet];
       }
@@ -699,8 +699,8 @@ async function registerUserRoutes(fastify) {
       const onlineSet = new Set(onlineSessions?.keys() ?? []);
       let onlineIds = null;
       if (onlineApp) {
-        // 按在线会话来源应用筛：命中该 app 的 uid 与数据权限在 DAO 取交集
-        onlineIds = [...(onlineSessions ?? [])].filter(([, apps]) => apps.has(onlineApp)).map(([uid]) => uid);
+        // 按在线会话来源应用筛：命中的是**用户主键 id**（不是 uid），与 DAO 的数据权限取交集
+        onlineIds = [...(onlineSessions ?? [])].filter(([, apps]) => apps.has(onlineApp)).map(([userId]) => userId);
       } else if (online) {
         onlineIds = [...onlineSet];
       }

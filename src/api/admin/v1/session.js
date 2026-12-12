@@ -4,7 +4,7 @@
  * GET  /admin/v1/session/me        —— 当前用户 + 角色 + 权限码 + 部门
  * GET  /admin/v1/session/routes    —— 当前用户可见菜单树
  * PUT  /admin/v1/session/password  —— 修改本人密码
- * POST /admin/v1/session/logout    —— 清除认证 Cookie
+ * POST /admin/v1/session/logout    —— 退出登录（销毁会话 + 清 Cookie）
  *
  * 登录本身不在这里：走 oauth21 `/mini-login` iframe → `/api/auth/v1/bind-session` 换 Cookie，
  * 本模块只消费已建立的会话（`request.state.user`）。
@@ -15,6 +15,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import {
   clearAuthCookies,
+  destroySession,
   hashPassword,
   verifyPassword,
   validatePasswordStrength,
@@ -538,7 +539,27 @@ async function registerSessionRoutes(fastify) {
     /* 保护性接口：会话与菜单关掉后后台整页不可用 */
     critical: true,
     handler: withFail(async (request, reply) => {
-      await clearAuthCookies(reply);
+      /*
+       * 🔴 必须 `destroySession`，不能只 `clearAuthCookies`。
+       *
+       * 旧实现只清浏览器 cookie，Redis 会话与 `user_sessions` 逆索引原封不动 ——
+       * 后果是「点了退出，后台刷新一下又进去了」，而且这台机器在「设备」页一直显示
+       * 活跃、并发名额一直被它占着（`checkMaxSessions` 数的就是这个逆索引）。
+       * 用户的原话是「退出登录都没完成」，指的就是这件事。
+       *
+       * 清完会话再清一次 cookie：`destroySession` 只认裸名 `sid` / `sid_r`，
+       * 而后台走的是 `cookieScopedByApp` ⇒ 浏览器里只有 `sid_admin`。
+       * 两处都调，才能把裸名与分名一并抹掉。
+       */
+      const user = request.state?.user;
+      await destroySession({
+        sessionId: user?.sessionId,
+        userId: user?.userId,
+        appId: user?.appId,
+        ip: request.ip,
+        reply
+      });
+      clearAuthCookies(reply, request.cookies);
       return reply.result.success('已退出登录', null);
     })
   });

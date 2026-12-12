@@ -22,6 +22,8 @@ import {
   findOwnedSession,
   findOwnedDeviceRow,
   listUserDeviceRows,
+  // 「已过期」的精确判据：反查 Redis 还在的会话（与后台设备页同一份口径）
+  listLiveTokenHashes,
   pruneRevokedOfUser
 } from '../../../framework/security/auth/index.js';
 import { formatSessionList, formatDeviceList } from '../../../app/user/services/session-view.service.js';
@@ -83,8 +85,10 @@ async function registerSessionsRoutes(fastify) {
       }
 
       const rows = await listUserDeviceRows(Number(user.userId || user.sub));
+      // 精确存活集合：Redis 里还在的会话才有对应 token 哈希（读不到时为 null ⇒ 回落 TTL 推断）
+      const liveTokens = await listLiveTokenHashes(Number(user.userId || user.sub));
       // 当前会话 token 哈希（request.state.user.sessionId 由 auth 插件写入）
-      const view = formatDeviceList(rows, currentTokenHash(user.sessionId));
+      const view = formatDeviceList(rows, currentTokenHash(user.sessionId), liveTokens);
 
       return reply.result.success('获取成功', view);
     }

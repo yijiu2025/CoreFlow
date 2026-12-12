@@ -9,8 +9,9 @@
  * - 运维观测：`getSessionStats` / `getLoginTrend`
  * - 审计留痕：`logLoginFailure`（登录失败，通常无 userId）
  *
- * 依赖方向：只依赖 `./session-store.js` / `./cookie.js` / `./device.js` / db，
- * 不 import session.js 或 session-kick.js。
+ * 依赖方向：依赖 `./session-store.js` / `./cookie.js` / `./device.js` / db / 应用配置注册表，
+ * 并复用 `./session-kick.js` 的 `kickSessionsByIds` 完成「名额满时顶掉最旧会话」——
+ * session-kick.js 不反向 import 本文件，故无环；本文件仍**不 import session.js**。
  *
  * 日志 tag 沿用 `framework.auth.session`（纯代码组织拆分，不改变日志行为）。
  *
@@ -25,6 +26,8 @@ import { LONG_SESSION_TTL } from '../context/cookie.js';
 import { DEVICE_TYPE } from '../device/device.js';
 import { sessionStore, userSessionsStore, MAX_ACTIVE_DEVICES } from './session-store.js';
 import { authSessionConfig } from './session-config.js';
+import { getAppConfig } from '../../../config/app-registry.js';
+import { kickSessionsByIds } from './session-kick.js';
 import { createLogger } from '../../../support/log/index.js';
 
 const log = createLogger('framework.auth.session');
@@ -32,13 +35,32 @@ const log = createLogger('framework.auth.session');
 // ── 治理 / 统计 ──
 
 /**
+ * 解析「单用户在某应用下的最大并发会话数」
+ *
+ * 优先级：应用级覆盖 → 全局默认 → 硬保底 5。
+ * - **应用级优先**：管理后台要"只允许一台设备"（`session.maxSessions: 1`），
+ *   而账密/藏宝阁等应用仍允许多端并存（全局默认 5）。放在 `src/app/<appId>/config.js`
+ *   里声明，运维改一个应用的策略不必动全局配置、也不影响别的应用。
+ * - 全局默认走三层配置链（`data/auth_config.json` 可热改），所以每次调用都重读，不缓存。
+ * - 结果恒 ≥ 1：误配成 0/负数/非数字时退回 5，避免"上限 0"把每次登录都判成超额。
+ *
+ * @param {string} appId 应用 ID（会话里的登录应用标识）
+ * @returns {number} 生效的最大并发会话数（≥ 1）
+ */
+function resolveMaxSessions(appId) {
+  const appOverride = getAppConfig(appId)?.session?.maxSessions;
+  const fallback = authSessionConfig().maxSessions;
+  return Math.max(1, Number(appOverride) || Number(fallback) || 5);
+}
+
+/**
  * 检查并发会话数
  * @param {number} userId 用户 ID
  * @param {string} appId 应用 ID
- * @param {number} maxSessions 最大并发会话数（默认 5）
+ * @param {number} [maxSessions] 最大并发会话数（默认按 resolveMaxSessions(appId) 解析）
  * @returns {null|object} null=未超限，object=超限返回活跃会话列表
  */
-async function checkMaxSessions(userId, appId, maxSessions = 5) {
+async function checkMaxSessions(userId, appId, maxSessions = resolveMaxSessions(appId)) {
   const SessionToken = getModel('SessionToken');
 
   // 先回收已过期的会话：DB 行不会随 Redis TTL 自动消失，需在此标记 revoked，
@@ -84,6 +106,49 @@ async function checkMaxSessions(userId, appId, maxSessions = 5) {
   if (sessions.length < maxSessions) return null;
 
   return { maxSessions, current: sessions.length, sessions };
+}
+
+/**
+ * 顶掉最旧会话，为「名额已满的新登录」腾位
+ *
+ * 与 `kickByDeviceType`（同一 deviceType 互顶）是**两件事**：
+ * - `kickByDeviceType` 是「单设备单登录」策略，按设备类型粗粒度踢，目标是让同类型的旧登录让位；
+ * - 本函数是「并发配额已满」时的腾位，跨设备类型按 `lastActiveAt` 挑**最旧**的若干条，
+ *   让"用户已经登了 5 台、第 6 台要进来"不再被拒之门外（旧实现是直接抛 MAX_SESSIONS_EXCEEDED）。
+ *
+ * 收集口径与 `checkMaxSessions` 一致（遍历 user_sessions 逆索引、按 appId 过滤、顺带清僵尸条目），
+ * 但按 `lastActiveAt` **升序**取最旧的 `count` 条，再交给 `kickSessionsByIds` 做带归属校验的踢出
+ * （reason 由该函数内部决定，本函数不另造 reason）。
+ *
+ * @param {number} userId 用户 ID
+ * @param {string} appId 应用 ID
+ * @param {number} count 需腾出的名额数（count <= 0 时不动）
+ * @returns {Promise<number>} 实际踢掉的会话数
+ */
+async function evictOldestSessions(userId, appId, count) {
+  const need = Number(count);
+  if (!(need > 0)) return 0;
+
+  const allSids = await userSessionsStore.zRangeByScore(String(userId), '-inf', '+inf');
+  const sessions = [];
+  for (const sid of allSids) {
+    const sd = await sessionStore.get(sid);
+    if (!sd) {
+      await userSessionsStore.zRem(String(userId), [sid]);
+      continue;
+    }
+    if (sd.appId !== appId) continue;
+    sessions.push({ sessionId: sid, lastActiveAt: Number(sd.lastActiveAt) || 0 });
+  }
+
+  // 按最近活跃时间升序：最久未动的排前面，最先被顶掉
+  sessions.sort((a, b) => a.lastActiveAt - b.lastActiveAt);
+  const victims = sessions.slice(0, need).map(s => s.sessionId);
+  if (victims.length === 0) return 0;
+
+  const evicted = await kickSessionsByIds(userId, victims);
+  log.info('♻️ [Session] 并发配额腾位完成: userId=%s, appId=%s, 需腾 %s, 实际踢 %s', userId, appId, need, evicted);
+  return evicted;
 }
 
 /**
@@ -265,7 +330,9 @@ async function getLoginTrend(days = 7) {
 }
 
 export {
+  resolveMaxSessions,
   checkMaxSessions,
+  evictOldestSessions,
   pruneActiveDevices,
   pruneStaleSessionTokens,
   getSessionStats,

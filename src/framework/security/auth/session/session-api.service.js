@@ -21,6 +21,7 @@ import { log } from '../../../support/log/index.js';
 import {
   signCookie,
   COOKIE_OPTIONS,
+  COOKIE_SID,
   COOKIE_SID_R,
   USER_COOKIE_OPTS,
   accountKeyForUid,
@@ -365,9 +366,25 @@ async function grantAppSession({ appId, actor, request, reply }) {
  *   下次打开登录弹窗可免密切回（公共设备本就没该 cookie，无残留风险）
  * @param {object} reply - Fastify reply
  */
-function clearAuthCookies(reply) {
+function clearAuthCookies(reply, cookies) {
   reply.clearCookie('access_token', { path: '/' });
   reply.clearCookie('sid', { ...COOKIE_OPTIONS.SID });
+  /*
+   * 🔴 按应用分名的 `sid_<app>` 必须一并清掉。
+   *
+   * 开了 `session.cookieScopedByApp` 之后，浏览器里根本没有裸 `sid` —— 登录写的是
+   * `sid_admin`。只清裸名等于什么都没清：用户点了「退出登录」，下一个 `/api/admin`
+   * 请求又带着 `sid_admin` 认回同一个会话，界面上退出了、实际还登着（刷新就回来）。
+   *
+   * 清哪些：**请求实际带来的那些**，不猜应用名。`/api/auth`、`/api/admin` 都是同源
+   * 同 path，浏览器会把所有 `sid_*` 一起送来，逐个 clear 即可覆盖多应用登录的场景。
+   *
+   * @param {object} [cookies] 请求 cookie 表（`request.cookies`）；不传则只清裸名
+   */
+  for (const name of Object.keys(cookies || {})) {
+    if (!name.startsWith(`${COOKIE_SID}_`)) continue;
+    reply.clearCookie(name, { ...COOKIE_OPTIONS.SID });
+  }
   // sid_r 的 path 收窄到刷新端点，clear 时 path 必须一致才能清掉
   reply.clearCookie('sid_r', { ...COOKIE_OPTIONS.SID_R });
 }

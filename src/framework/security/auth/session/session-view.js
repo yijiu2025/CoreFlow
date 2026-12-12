@@ -118,4 +118,21 @@ function mergeSameDeviceRows(rows, { isCurrent } = {}) {
   return merged;
 }
 
-export { isStaleSession, mergeSameDeviceRows };
+/**
+ * 三态判定里的「已过期」：优先用精确存活集合，读不到才回落到 TTL 推断
+ *
+ * `liveTokens` 来自 `listLiveTokenHashes(userId)`（Redis 反查），能准确说出
+ * "这条记录的会话是否还在"。传 `null`（Redis 不可用）时退回 `isStaleSession`
+ * 的保守推断 —— 宁可把已过期的显示成活跃，也不能把活会话标成过期。
+ *
+ * @param {{revoked: boolean|number, token?: string, last_active?: string|Date|null}} row 设备行
+ * @param {Set<string>|null} [liveTokens] 存活 token 哈希集合
+ * @returns {boolean} 是否已过期
+ */
+function resolveStale(row, liveTokens) {
+  if (row.revoked) return false;
+  if (liveTokens instanceof Set) return !liveTokens.has(String(row.token || ''));
+  return isStaleSession(row);
+}
+
+export { isStaleSession, mergeSameDeviceRows, resolveStale };

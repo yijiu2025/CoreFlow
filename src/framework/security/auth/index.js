@@ -64,7 +64,9 @@ export {
 export { markAppAccessRevoked, clearAppAccessRevoked, isAppAccessRevoked } from './session/session-access-guard.js';
 export { runSessionSaga, withSessionTransaction } from './session/session-saga.js';
 // 设备会话行的展示投影（自助端与管理端共用同一份合并/过期口径）
-export { isStaleSession, mergeSameDeviceRows } from './session/session-view.js';
+export { isStaleSession, mergeSameDeviceRows, resolveStale } from './session/session-view.js';
+/** 精确存活口径（反查 Redis）；设备列表的「活跃/已过期」用它，Redis 不可用时回落 isStaleSession */
+export { listLiveTokenHashes } from './session/session-liveness.js';
 
 // 3. 会话治理 / 踢出 / Cookie 绑定与切号 / 会话内权限解析
 export {
