@@ -1,0 +1,414 @@
+/**
+ * 藏宝阁接口（读写平面）
+ *
+ * 全部走 `/api/vault/v1`，**每一个端点都需要登录**（含 `files/:role` 取 public 条目 ——
+ * public 的语义是「跨用户可读」，不是「无需认证」，架构 §5 已裁决不做匿名读）。
+ * 这里不做任何归属判断 —— owner 判据在 service 层，前端只负责把 403 的话术原样显示。
+ *
+ * @author yijiu2025
+ * @since 2026-12-07
+ */
+import { del, get, getEnvelope, getPaginated, patch, post, upload } from './http';
+import type { Envelope } from './http';
+import type {
+  CreateItemPayload,
+  UpdateItemPayload,
+  UpsertBlockPayload,
+  UpsertTemplatePayload,
+  VaultBlock,
+  VaultBlockDeleteResult,
+  VaultBlocksResult,
+  VaultCatalog,
+  VaultCollection,
+  VaultFile,
+  VaultItem,
+  VaultItemSummary,
+  VaultSearchParams,
+  VaultSearchResult,
+  VaultTaxonomy,
+  VaultTemplate,
+  VaultTemplatesResult
+} from './types';
+
+const BASE = '/api/vault/v1';
+
+/**
+ * 把「裸数组 / `{ items: [] }` / `{ list: [] }` / `{ tree: [] }`」统一成数组
+ *
+ * 后端读接口的列表形态在文档里没钉死（§5 只写字段名），前端在这里收口一次，
+ * 页面不做兼容分支 —— 等后端定了形状，只改这一个函数。
+ *
+ * 🔴 `tree` 必须在名单里：`GET /collections` 发的是 `{ tree }`（`collections.js:42`）。
+ *    漏掉它的后果不是报错，而是**恒返回空数组** —— 集合管理页永远显示「还没有集合」、
+ *    上传页的集合下拉永远是空的，看起来像"建不上集合"，其实是读不到。
+ *
+ * @param payload 接口返回值
+ * @returns 数组（无法识别时为空数组）
+ */
+function asList<T>(payload: unknown): T[] {
+  if (Array.isArray(payload)) return payload as T[];
+  if (payload && typeof payload === 'object') {
+    const bag = payload as Record<string, unknown>;
+    for (const key of ['items', 'list', 'rows', 'data', 'tree']) {
+      if (Array.isArray(bag[key])) return bag[key] as T[];
+    }
+  }
+  return [];
+}
+
+/** 读权威枚举（AI 的第一步，前端用来对齐闭集；失败不阻塞页面） */
+export function fetchTaxonomy(): Promise<VaultTaxonomy> {
+  return get<VaultTaxonomy>(`${BASE}/taxonomy`);
+}
+
+/** 分类树 + 各 kind 计数 + 标签云 */
+export async function fetchCatalog(): Promise<VaultCatalog> {
+  const raw = await get<Partial<VaultCatalog>>(`${BASE}/catalog`);
+  return {
+    kinds: asList<{ key: string; label?: string; count: number }>(raw?.kinds),
+    collections: asList<VaultCollection>(raw?.collections),
+    tags: asList<{ tag: string; count: number }>(raw?.tags),
+    totals: raw?.totals,
+    recent: asList<VaultItemSummary>(raw?.recent)
+  };
+}
+
+/** 检索（q / kind[] / collection / tags[] / visibility / 分页） */
+export async function searchItems(params: VaultSearchParams): Promise<VaultSearchResult> {
+  const query: Record<string, unknown> = {
+    page: params.page ?? 1,
+    pageSize: params.pageSize ?? 24
+  };
+  if (params.q?.trim()) query.q = params.q.trim();
+  if (params.kind?.length) query.kind = params.kind.join(',');
+  /*
+   * 集合过滤支持两种形态：
+   *   · 单个 id  —— 精确匹配（老行为）
+   *   · id 数组  —— 拼成 `1,2,3`，后端按 `IN` 展开。库页的「一级集合」要连子集合
+   *     一起查，否则点了父级看到的永远是空列表（子集合里的条目挂在子 id 上）。
+   */
+  if (Array.isArray(params.collection)) {
+    if (params.collection.length) query.collection = params.collection.join(',');
+  } else if (params.collection != null) {
+    query.collection = params.collection;
+  }
+  if (params.tags?.length) query.tags = params.tags.join(',');
+  if (params.visibility) query.visibility = params.visibility;
+  if (params.sort) query.sort = params.sort;
+
+  /*
+   * 走 `getPaginated` 而不是 `get`：`data` 是行数组，`total/page/pageSize` 在
+   * `pagination` 里 —— 用 `get` 解包会把它们全丢掉，页面就变成「有卡片但总数 0」。
+   */
+  const envelope = await getPaginated<VaultItemSummary[]>(`${BASE}/search`, query);
+  const items = asList<VaultItemSummary>(envelope.data);
+  return {
+    items,
+    total: Number(envelope.pagination?.total) || items.length,
+    page: Number(envelope.pagination?.page) || Number(query.page),
+    pageSize: Number(envelope.pagination?.pageSize) || Number(query.pageSize)
+  };
+}
+
+/**
+ * 条目详情 = 摊平后的 item + 接口原始信封
+ *
+ * 编辑弹窗的「API 返回的数据」要显示接口**真实吐出的完整响应**（含
+ * `data.missingRequiredRoles` 这些 `fetchItem` 摊平时丢掉的字段），所以这里把
+ * 信封原样留一份。两条路径共用同一段拆包逻辑，避免「预览显示一套、页面用另一套」。
+ */
+export async function fetchItemEnvelope(
+  publicId: string
+): Promise<{ item: VaultItem; envelope: Envelope<unknown> }> {
+  /*
+   * 🔴 后端这个端点**包了一层**：`{ item, files, collection, missingRequiredRoles }`
+   *    （`item.service.js#getByPublicId`）。这里曾经直接 `{ ...raw, files }` 摊开，
+   *    于是 `item.title` / `item.kind` / `item.summary` 全是 undefined —— 详情页
+   *    表现为「有文件、没标题、品类显示 undefined」，而 TypeScript 因为类型是手写的
+   *    一句话都不说。判据：**凡是 `{ 单数名: {...} }` 的包装，读之前必须拆**。
+   */
+  const envelope = await getEnvelope<Record<string, unknown> & { item?: VaultItem; files?: unknown }>(
+    `${BASE}/items/${encodeURIComponent(publicId)}`
+  );
+  const raw = envelope?.data ?? {};
+  // 后端正常返回 `{ item: {...} }`；裸返回（老端点兜底）时 raw 本身就是条目。
+  // 两条分支都按 VaultItem 收口 —— 否则 TypeScript 只认其中一支，另一支报缺字段。
+  const flat = (raw?.item ?? raw) as VaultItem;
+  const item: VaultItem = {
+    ...flat,
+    files: asList<VaultFile>(raw?.files),
+    collection: (raw?.collection ?? null) as VaultItem['collection'],
+    tags: Array.isArray(flat?.tags) ? flat.tags : []
+  };
+  return { item, envelope };
+}
+
+/** 条目详情（含 files） */
+export async function fetchItem(publicId: string): Promise<VaultItem> {
+  return (await fetchItemEnvelope(publicId)).item;
+}
+
+/** 建元数据 → 返回 publicId（两阶段上传的第一阶段） */
+export async function createItem(payload: CreateItemPayload): Promise<string> {
+  const raw = await post<{ publicId?: string } | string>(`${BASE}/items`, payload);
+  const publicId = typeof raw === 'string' ? raw : raw?.publicId;
+  if (!publicId) throw new Error('建条目失败：后端未返回 publicId');
+  return publicId;
+}
+
+/** 改元数据（kind 不可改） */
+export function updateItem(publicId: string, payload: UpdateItemPayload): Promise<unknown> {
+  return patch(`${BASE}/items/${encodeURIComponent(publicId)}`, payload);
+}
+
+/** 删条目（软删 + 清盘） */
+export function deleteItem(publicId: string): Promise<unknown> {
+  return del(`${BASE}/items/${encodeURIComponent(publicId)}`);
+}
+
+/**
+ * 发布（`visibility` → public）
+ *
+ * 只是把「被发现」的开关打开：**不落副本、不做匿名读**（架构已裁决 public 的语义是
+ * 「跨用户可读」，仍然需要登录）。这里曾经写着「落一份只读副本供匿名读取」，是旧方案
+ * 的残留，别照着它写文档或界面文案。
+ */
+export function publishItem(publicId: string): Promise<unknown> {
+  return post(`${BASE}/items/${encodeURIComponent(publicId)}/publish`);
+}
+
+/**
+ * 上传单个文件（第二阶段）
+ *
+ * 同 role 覆盖（后端唯一索引 `(item_id, role)`），所以界面上一个 role 只放一个文件。
+ *
+ * @param publicId 条目对外标识
+ * @param role 文件角色（必填，闭集）
+ * @param file 浏览器 File
+ * @param onProgress 进度回调（-1 = 不定进度）
+ * @param signal 取消信号
+ * @returns 落库后的文件行
+ */
+export async function uploadItemFile(
+  publicId: string,
+  role: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal
+): Promise<VaultFile> {
+  const form = new FormData();
+  form.append('role', role);
+  form.append('file', file, file.name);
+  // 🔴 后端包了一层 `{ file: view }`（`files.js:93`）；直接当 `VaultFile` 用会让
+  //    `res.role` / `res.mime` 恒 undefined —— 当前调用方不读返回值，所以这个谎还没炸。
+  const raw = await upload<{ file?: VaultFile } & VaultFile>(
+    `${BASE}/items/${encodeURIComponent(publicId)}/files`,
+    form,
+    onProgress,
+    signal
+  );
+  return raw?.file ?? raw;
+}
+
+/** 删文件 */
+/**
+ * 删单个文件
+ *
+ * 同一个 role 现在可以挂多个文件，所以必须带位置：不带 `i` 只会删掉第一张。
+ *
+ * @param publicId 条目对外标识
+ * @param role 文件角色
+ * @param index 该 role 内的位置（0 基，按上传先后）
+ * @returns 接口原始结果
+ */
+export function deleteItemFile(publicId: string, role: string, index = 0): Promise<unknown> {
+  const suffix = index > 0 ? `?i=${index}` : '';
+  return del(`${BASE}/items/${encodeURIComponent(publicId)}/files/${encodeURIComponent(role)}${suffix}`);
+}
+
+/**
+ * 文件流地址（`<img src>` / `<a download>` 直接用）
+ *
+ * 同源请求，Cookie 由浏览器自动带；public 条目后端会给 302 到静态地址。
+ *
+ * @param publicId 条目对外标识
+ * @param role 文件角色
+ * @param index 该 role 内的位置（0 基）；0 时不带 i，旧地址继续可用
+ * @param version 封面内容版本戳（>0 时拼 `v=`），换封面后变化，逼浏览器重新取文件
+ * @returns 绝对路径（带 `/api` 前缀）
+ */
+export function fileUrl(publicId: string, role: string, index = 0, version = 0): string {
+  const params: string[] = [];
+  if (index > 0) params.push(`i=${index}`);
+  if (version > 0) params.push(`v=${version}`);
+  const query = params.length ? `?${params.join('&')}` : '';
+  return `${BASE}/items/${encodeURIComponent(publicId)}/files/${encodeURIComponent(role)}${query}`;
+}
+
+/**
+ * 动态封面预览地址 —— iframe 直接 src，浏览器自己流式加载（跟 `<img src="gif">` 一样）
+ *
+ * 🔴 后端对 `text/html` 默认是 `attachment`（下载），这里带 `inline=1` 让它渲染。
+ *    预览 iframe 必须带 `sandbox="allow-scripts"`（**不给** allow-same-origin）：
+ *    动效脚本照跑，但拿不到父页 cookie/DOM、无法以当前用户身份调同源 API。
+ *
+ * 🔴 这样前端不再 `fetch` 整份 HTML、不把几十 KB 源码塞进 DOM 属性 ——
+ *    翻页/刷新由浏览器自行缓存，不再每次重复拉取。
+ *
+ * @param publicId 条目对外标识
+ * @param index role 内的位置（0 基）
+ * @param version 内容版本戳（>0 时拼 `v=`），换封面后变化，逼 iframe 重新加载
+ * @param role 文件角色：库页入口卡片封面传 `cover`；详情页展示图传 `source`（默认）
+ * @returns 带 inline=1 的文件地址
+ */
+export function liveCoverUrl(publicId: string, index = 0, version = 0, role = 'source'): string {
+  const params: string[] = ['inline=1'];
+  if (index > 0) params.unshift(`i=${index}`);
+  if (version > 0) params.push(`v=${version}`);
+  return `${BASE}/items/${encodeURIComponent(publicId)}/files/${encodeURIComponent(role)}?${params.join('&')}`;
+}
+
+/** 集合树 */
+export async function fetchCollections(): Promise<VaultCollection[]> {
+  // 后端发的是 `{ tree }`（`collections.js:42`），`asList` 的名单里必须含 `tree`
+  const raw = await get<VaultCollection[] | { tree?: VaultCollection[] }>(`${BASE}/collections`);
+  return asList<VaultCollection>(raw);
+}
+
+/** 建集合（`parentId` 为空 = 顶层，`depth` 由后端按父级推导） */
+export async function createCollection(payload: {
+  name: string;
+  parentId?: number | null;
+  description?: string;
+  cover?: string;
+  coverHtml?: string;
+  docMd?: string;
+}): Promise<VaultCollection> {
+  // 同样包了一层：`{ collection }`（`collections.js:72`）
+  const raw = await post<{ collection?: VaultCollection } & VaultCollection>(`${BASE}/collections`, payload);
+  if (!raw?.collection) throw new Error('新建集合失败：后端未返回集合');
+  return raw.collection;
+}
+
+/** 改集合（改名 / 挪父级 / 排序 / 描述） */
+export function updateCollection(
+  id: number,
+  payload: {
+    name?: string;
+    parentId?: number | null;
+    sortOrder?: number;
+    description?: string;
+    cover?: string;
+    coverHtml?: string;
+    docMd?: string;
+  }
+): Promise<unknown> {
+  return patch(`${BASE}/collections/${id}`, payload);
+}
+
+/** 删集合（有子集合或有条目时后端拒删，前端原样显示原因） */
+export function deleteCollection(id: number): Promise<unknown> {
+  return del(`${BASE}/collections/${id}`);
+}
+
+/* ── 内容模板管理 ──────────────────────────────────────────────────────── */
+
+/** 获取模板清单（`includeDisabled = true` 时一并返回已停用项） */
+export async function fetchTemplates(includeDisabled = false): Promise<VaultTemplatesResult> {
+  const query = includeDisabled ? { includeDisabled: '1' } : undefined;
+  const raw = await get<Partial<VaultTemplatesResult>>(`${BASE}/templates`, query);
+  return {
+    templates: asList<VaultTemplate>(raw?.templates ?? raw),
+    canManage: Boolean(raw?.canManage)
+  };
+}
+
+/** 获取单模板规格 */
+export async function fetchTemplate(code: string): Promise<VaultTemplate> {
+  const raw = await get<{ template?: VaultTemplate } & VaultTemplate>(
+    `${BASE}/templates/${encodeURIComponent(code)}`
+  );
+  return (raw?.template ?? raw) as VaultTemplate;
+}
+
+/** 新建模板（需要 vault_admin） */
+export async function createTemplate(payload: UpsertTemplatePayload): Promise<VaultTemplate> {
+  const raw = await post<{ template?: VaultTemplate } & VaultTemplate>(`${BASE}/templates`, payload);
+  return (raw?.template ?? raw) as VaultTemplate;
+}
+
+/** 更新 / 启停 / 覆写模板（需要 vault_admin） */
+export async function updateTemplate(
+  code: string,
+  payload: Partial<Omit<UpsertTemplatePayload, 'code'>>
+): Promise<VaultTemplate> {
+  const raw = await patch<{ template?: VaultTemplate } & VaultTemplate>(
+    `${BASE}/templates/${encodeURIComponent(code)}`,
+    payload
+  );
+  return (raw?.template ?? raw) as VaultTemplate;
+}
+
+/** 导入单个模板 JSON 文件（需要 vault_admin） */
+export async function importTemplateFile(
+  template: Record<string, unknown>,
+  allowOverwrite = false
+): Promise<{ template: VaultTemplate; action: 'created' | 'updated' }> {
+  return post<{ template: VaultTemplate; action: 'created' | 'updated' }>(`${BASE}/templates/import`, {
+    template,
+    allowOverwrite
+  });
+}
+
+/** 删除自定义模板或还原内置覆写（需要 vault_admin） */
+export function deleteTemplate(code: string): Promise<{ action: 'deleted' | 'reverted'; code: string }> {
+  return del(`${BASE}/templates/${encodeURIComponent(code)}`);
+}
+
+/* ── 积木库管理 ──────────────────────────────────────────────────────── */
+
+/** 获取积木清单（内置 + 自定义；includeDisabled 时含停用项） */
+export async function fetchBlocks(includeDisabled = false): Promise<VaultBlocksResult> {
+  const query = includeDisabled ? { includeDisabled: '1' } : undefined;
+  const raw = await get<Partial<VaultBlocksResult>>(`${BASE}/blocks`, query);
+  return {
+    blocks: asList<VaultBlock>(raw?.blocks ?? raw),
+    canManage: Boolean(raw?.canManage)
+  };
+}
+
+/** 获取单块积木（含未安装的内置积木） */
+export async function fetchBlock(code: string): Promise<VaultBlock> {
+  const raw = await get<{ block?: VaultBlock } & VaultBlock>(
+    `${BASE}/blocks/${encodeURIComponent(code)}`
+  );
+  return (raw?.block ?? raw) as VaultBlock;
+}
+
+/** 新建自定义积木（需要 vault_admin） */
+export async function createBlock(payload: UpsertBlockPayload): Promise<VaultBlock> {
+  const raw = await post<{ block?: VaultBlock } & VaultBlock>(`${BASE}/blocks`, payload);
+  return (raw?.block ?? raw) as VaultBlock;
+}
+
+/** 更新积木（内置需先安装；需要 vault_admin） */
+export async function updateBlock(code: string, payload: UpsertBlockPayload): Promise<VaultBlock> {
+  const raw = await patch<{ block?: VaultBlock } & VaultBlock>(
+    `${BASE}/blocks/${encodeURIComponent(code)}`,
+    payload
+  );
+  return (raw?.block ?? raw) as VaultBlock;
+}
+
+/** 安装内置积木到数据库（需要 vault_admin） */
+export async function installBuiltinBlock(code: string): Promise<VaultBlock> {
+  const raw = await post<{ block?: VaultBlock } & VaultBlock>(
+    `${BASE}/blocks/${encodeURIComponent(code)}/install`
+  );
+  return (raw?.block ?? raw) as VaultBlock;
+}
+
+/** 删除自定义积木 / 还原内置积木（需要 vault_admin） */
+export function deleteBlock(code: string): Promise<VaultBlockDeleteResult> {
+  return del(`${BASE}/blocks/${encodeURIComponent(code)}`);
+}

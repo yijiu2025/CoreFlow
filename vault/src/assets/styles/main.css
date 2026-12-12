@@ -1,0 +1,430 @@
+/**
+ * 全局样式入口（顺序即层叠语义）
+ *
+ *   tokens-base  结构性取值（字体栈 / 控件高度 / 断点常量），**颜色不在这里**
+ *   其余全部由主题包注入的 `--mauth-*` 决定
+ *
+ * 🔴 颜色一律写 `var(--mauth-*)`，禁止裸色值：换配色（白 ↔ 黑）时裸色值不会跟着变，
+ *    表现为"深色主题里有一块白"。
+ * 🔴 本文件只放**跨页共用的控件与排版**；页面结构（侧栏 / 网格 / 抽屉）在各版式的
+ *    `<style scoped>` 里，避免换版式时要改全局样式。
+ *
+ * @author yijiu2025
+ * @since 2026-12-07
+ */
+
+/* ── 0. 结构性取值 ─────────────────────────────────────────────────────── */
+
+:root {
+  font-family:
+    'SF Pro Text', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Noto Sans SC', 'Microsoft YaHei',
+    sans-serif;
+  font-synthesis: none;
+  color-scheme: light;
+
+  /** 等宽栈（publicId / JSON / 文件哈希） */
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  /** 控件高度（手机端在同一断点里上调，见文末） */
+  --control-h: 36px;
+  --row-gap: 10px;
+}
+
+/* ── 1. 元素基线 ───────────────────────────────────────────────────────── */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  min-height: 100%;
+}
+
+html {
+  /* 画布色：`.shell` 之外（回弹 / 安全区）露出的是根元素背景 */
+  background: var(--mauth-canvas, var(--mauth-bg));
+}
+
+body {
+  background: var(--mauth-bg);
+  color: var(--mauth-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+::selection {
+  background: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--mauth-primary);
+  outline-offset: 2px;
+}
+
+/* ThemeRoot 用的三个工具类（skinsuite 渲染的壳依赖它们的语义） */
+.min-h-screen {
+  min-height: 100vh;
+}
+
+.bg-mauth {
+  background: var(--mauth-bg);
+}
+
+.text-mauth {
+  color: var(--mauth-text);
+}
+
+.font-sans {
+  font-family: inherit;
+}
+
+/* ── 2. 版面原子 ───────────────────────────────────────────────────────── */
+
+.panel {
+  background: var(--mauth-surface);
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius, 16px);
+  box-shadow: 0 1px 2px var(--mauth-shadow-color, rgba(0, 0, 0, 0.08)),
+    0 18px 40px -28px var(--mauth-shadow-color, rgba(0, 0, 0, 0.12));
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.page-head h1 {
+  font-size: 20px;
+  letter-spacing: 0.01em;
+}
+
+.page-head p {
+  color: var(--mauth-text-mid);
+  font-size: 12.5px;
+  margin-top: 3px;
+}
+
+.muted {
+  color: var(--mauth-text-mid);
+}
+
+.faint {
+  color: var(--mauth-text-faint);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.error-line {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--mauth-radius-sm, 9px);
+  background: color-mix(in srgb, var(--mauth-danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mauth-danger) 38%, transparent);
+  color: var(--mauth-danger);
+  font-size: 12.5px;
+}
+
+.notice-line {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--mauth-radius-sm, 9px);
+  background: var(--mauth-surface-2);
+  border: 1px solid var(--mauth-border);
+  color: var(--mauth-text-mid);
+  font-size: 12.5px;
+}
+
+.empty {
+  padding: 44px 18px;
+  text-align: center;
+  color: var(--mauth-text-mid);
+  font-size: 13px;
+}
+
+.empty strong {
+  display: block;
+  color: var(--mauth-text);
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+/* ── 3. 按钮 ───────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 14px;
+  border-radius: var(--mauth-radius-sm, 9px);
+  border: 1px solid var(--mauth-border-strong, var(--mauth-border));
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn--primary {
+  background: var(--mauth-primary);
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+  font-weight: 600;
+}
+
+.btn--primary:hover:not(:disabled) {
+  color: var(--mauth-primary-fg);
+  filter: brightness(1.06);
+}
+
+.btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--mauth-text-mid);
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: var(--mauth-surface-2);
+  border-color: transparent;
+  color: var(--mauth-text);
+}
+
+.btn--danger {
+  color: var(--mauth-danger);
+  border-color: color-mix(in srgb, var(--mauth-danger) 40%, var(--mauth-border));
+  background: transparent;
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mauth-danger) 10%, transparent);
+  color: var(--mauth-danger);
+  border-color: var(--mauth-danger);
+}
+
+.btn--sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* ── 4. 表单 ───────────────────────────────────────────────────────────── */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field > label,
+.label {
+  font-size: 12px;
+  color: var(--mauth-text-mid);
+  letter-spacing: 0.02em;
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 7px 10px;
+  border-radius: var(--mauth-radius-sm, 9px);
+  border: 1px solid var(--mauth-border);
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+  font-size: 13px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--mauth-text-faint);
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--mauth-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mauth-primary) 16%, transparent);
+}
+
+.select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--mauth-text-mid) 50%),
+    linear-gradient(135deg, var(--mauth-text-mid) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 30px;
+}
+
+.textarea {
+  min-height: 92px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  line-height: 1.55;
+}
+
+.hint {
+  font-size: 11.5px;
+  color: var(--mauth-text-faint);
+  line-height: 1.45;
+}
+
+/* ── 5. 胶囊 / 标签 / 徽章 ─────────────────────────────────────────────── */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--mauth-border);
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.chip:hover {
+  color: var(--mauth-text);
+  border-color: var(--mauth-border-strong, var(--mauth-border));
+}
+
+.chip--on {
+  background: var(--mauth-primary);
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-mid);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mauth-primary) 14%, transparent);
+  color: var(--mauth-primary);
+  border: 1px solid color-mix(in srgb, var(--mauth-primary) 26%, transparent);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.badge--muted {
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-mid);
+  border-color: var(--mauth-border);
+}
+
+.badge--public {
+  background: color-mix(in srgb, var(--mauth-accent) 16%, transparent);
+  color: var(--mauth-accent);
+  border-color: color-mix(in srgb, var(--mauth-accent) 34%, transparent);
+}
+
+/* ── 6. 进度条 ─────────────────────────────────────────────────────────── */
+
+.bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--mauth-surface-3);
+  overflow: hidden;
+}
+
+.bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--mauth-primary);
+  transition: width 0.2s ease;
+}
+
+.bar__fill--error {
+  background: var(--mauth-danger);
+}
+
+/* ── 7. 手机端（断点与 useRenderDevice 的 820 一致） ───────────────────── */
+
+@media (max-width: 820px) {
+  :root {
+    --control-h: 40px;
+  }
+
+  body {
+    font-size: 14px;
+  }
+
+  .page-head h1 {
+    font-size: 18px;
+  }
+
+  .btn {
+    padding: 0 12px;
+  }
+}

@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="zh-CN" data-tone="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模板 C · 通栏 · 概览页布局</title>
+<!--
+  概览页布局模板 —— 模板 C · 通栏（单套独立版）
+
+  由 layout-templates.html（4 套合板）拆出，样式一字未改：拆的只是 markup ——
+  另外三套的 <section> 与参考图对照块被去掉，本套的 <section> 原样保留。
+
+  用途：把下面 <section class="tpl"> 里的结构搬进版式页
+        （`src/theme/themes/default/standard/<page>/index.vue`），
+        颜色换成 `--mauth-*` 令牌即可 —— 本文件里的变量名与主题 token 一一对应。
+
+  🔴 比例是本文档的唯一硬指标。舞台 `.stage` 锁 `aspect-ratio: 352 / 156`，
+     与参考图（352 × 156）同框；内部所有尺寸用 `cqw` 派生的 `em`
+     （`container-type: inline-size`），所以任意宽度下量出来的百分比都一样。
+  🔴 不要加"看起来更好"的微调 —— 一旦偏离，就失去与参考图对照的意义。
+
+  @author yijiu2025
+  @since 2026-12-09
+-->
+<style>
+/* ── 0. 配色令牌：与 vault 主题 `colors/{white,black}` 逐项同名 ──────────── */
+
+:root {
+  --canvas: #f6f8f7;
+  --surface: #ffffff;
+  --surface-2: #fbfcfc;
+  --surface-3: #f2f5f4;
+  --text: #101418;
+  --mid: #596368;
+  --faint: #99a2a5;
+  --border: rgba(46, 58, 62, 0.09);
+  --border-strong: rgba(46, 58, 62, 0.16);
+  --primary: #6366f1;
+  --primary-fg: #ffffff;
+  --primary-2: #875cf5;
+  --accent: #58a021;
+  --warn: #b45309;
+  --radius: 16px;
+  --radius-sm: 12px;
+  --shadow-color: rgba(16, 20, 24, 0.1);
+  --page: #ecefee;
+  --page-line: rgba(16, 20, 24, 0.07);
+}
+
+html[data-tone='dark'] {
+  --canvas: #0f1214;
+  --surface: #161a1d;
+  --surface-2: #1b2024;
+  --surface-3: #212830;
+  --text: #eef2f1;
+  --mid: #a8b3b1;
+  --faint: #6f7b79;
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --primary: #818cf8;
+  --primary-fg: #101418;
+  --primary-2: #a78bfa;
+  --accent: #8fd45a;
+  --warn: #fbbf24;
+  --shadow-color: rgba(0, 0, 0, 0.5);
+  --page: #080a0b;
+  --page-line: rgba(255, 255, 255, 0.08);
+}
+
+/* ── 1. 板面（板本身的排版，与模板无关） ─────────────────────────────────── */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--page);
+  color: var(--text);
+  font-family: 'SF Pro Text', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Noto Sans SC',
+    'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.board {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 40px 28px 96px;
+}
+
+.board__head h1 {
+  margin: 0 0 10px;
+  font-size: 23px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.lead {
+  margin: 0;
+  max-width: 76ch;
+  color: var(--mid);
+  font-size: 13.5px;
+}
+
+.lead b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.btn {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.btn[aria-pressed='true'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+}
+
+/* 参考图并排：与舞台同框，方便直接比 */
+.ref {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 18px;
+  align-items: start;
+  margin-top: 26px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shadow-color), 0 18px 40px -28px var(--shadow-color);
+}
+
+.ref img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
+.ref figcaption {
+  margin: 0;
+  color: var(--mid);
+  font-size: 12.5px;
+}
+
+.ref figcaption b {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.ref figcaption code {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--primary);
+}
+
+/* ── 2. 模板外壳 ─────────────────────────────────────────────────────────── */
+
+.tpl {
+  margin-top: 46px;
+}
+
+.tpl__head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.tpl__name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 620;
+}
+
+.tpl__note {
+  margin: 0;
+  color: var(--mid);
+  font-size: 12.5px;
+}
+
+.tpl__tag {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 352 / 156;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--canvas);
+  box-shadow: 0 1px 2px var(--shadow-color), 0 24px 60px -40px var(--shadow-color);
+  isolation: isolate;
+}
+
+/* 环境柔光：参考图里窗口四周那层淡紫雾，与 AppShell 同一手法 */
+.stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(46% 58% at 6% -10%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 72%),
+    radial-gradient(42% 52% at 98% 104%, color-mix(in srgb, var(--primary-2) 14%, transparent), transparent 74%);
+  pointer-events: none;
+}
+
+/* ── 3. 舞台内部：所有尺寸都由这里的 font-size 派生，随舞台等比缩放 ───────── */
+
+.win {
+  position: absolute;
+  inset: 2.6% 1.7%;
+  display: grid;
+  column-gap: 2.2%;
+  row-gap: 3.6%;
+  padding: 3.2% 2.2% 1.6%;
+  border: 1px solid var(--border);
+  border-radius: 1.6em;
+  background: var(--surface-2);
+  box-shadow: 0 1px 2px var(--shadow-color), 0 22px 50px -34px var(--shadow-color);
+  font-size: clamp(6.5px, 1.44cqw, 22px);
+  overflow: hidden;
+}
+
+.card {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  padding: 1.05em 1.15em;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 1em;
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shadow-color), 0 14px 30px -24px var(--shadow-color);
+}
+
+.card--flat {
+  box-shadow: none;
+  background: var(--surface-2);
+}
+
+/* 标题与数字是刚性内容，不参与压缩 */
+.a-chart > .t,
+.a-chart > .num {
+  flex: none;
+}
+
+.t {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9em;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.t--sm {
+  font-size: 0.8em;
+  font-weight: 500;
+  color: var(--mid);
+}
+
+.num {
+  margin: 0.15em 0 0;
+  font-size: 1.7em;
+  font-weight: 640;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.num small {
+  margin-left: 0.2em;
+  color: var(--faint);
+  font-size: 0.45em;
+  font-weight: 500;
+}
+
+.meta {
+  margin: 0.2em 0 0;
+  color: var(--faint);
+  font-size: 0.76em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 占位条：只出现在"这里放一段文字"的位置，不承载任何数据 */
+.bar {
+  height: 0.55em;
+  border-radius: 0.3em;
+  background: var(--surface-3);
+}
+
+.bars {
+  display: grid;
+  gap: 0.5em;
+  margin-top: 0.7em;
+}
+
+/* ── 4. 模板 A · 参考版 ─────────────────────────────────────────────────── */
+
+/* 九列：栏 | 隙 | 卡 | 隙 | 卡 | 隙 | 卡 | 隙 | 卡
+   数字直接取自参考图的像素宽度（96 / 57 / 57 / 47，隙 7 / 8 / 6），
+   用 fr 表达，任何宽度下都保持这组比值。 */
+.win--a {
+  grid-template-columns:
+    minmax(0, 52fr) minmax(0, 7fr)
+    minmax(0, 96fr) minmax(0, 7.5fr)
+    minmax(0, 57fr) minmax(0, 7.5fr)
+    minmax(0, 57fr) minmax(0, 7.5fr)
+    minmax(0, 47fr);
+  /* 行：顶栏 | 隙 | 卡片行 | 隙 | 底部行。参考图里这两个间隙是 4px 与 14px，
+     不是一个值 —— 用两条空行分别表达，比给 row-gap 取一个平均值更贴近原图。 */
+  grid-template-rows:
+    auto minmax(0, 0.31fr) minmax(0, 5.54fr) minmax(0, 1.08fr) minmax(0, 2.7fr);
+  row-gap: 0;
+}
+
+.a-rail {
+  grid-column: 1;
+  /* 跨到第二个间隙行：参考图里左栏底边（y 114）比卡片行底边（y 103）低 11px，
+     几乎贴住底部行 —— 这段高度就是它"比主区更长"的来源。 */
+  grid-row: 1 / 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55em;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 2.6em;
+  height: 2.6em;
+  border-radius: 50%;
+  background: linear-gradient(140deg, var(--primary), var(--primary-2));
+  color: var(--primary-fg);
+  font-size: 0.95em;
+  font-weight: 640;
+}
+
+.a-rail .who {
+  margin: 0.3em 0 0;
+  font-size: 0.92em;
+  font-weight: 600;
+}
+
+.a-rail .role {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.76em;
+}
+
+.a-stats {
+  display: grid;
+  gap: 0.45em;
+  width: 100%;
+  margin: auto 0 0;
+  padding-top: 0.7em;
+  border-top: 1px solid var(--border);
+}
+
+.a-stats div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4em;
+}
+
+.a-stats dt {
+  color: var(--mid);
+  font-size: 0.76em;
+}
+
+.a-stats dd {
+  margin: 0;
+  font-size: 0.88em;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 左栏底部：参考图里下半段还有一段短条 + 一个圆点，
+   在真实页面里对应的就是用量条 —— 不留空白，也不编造内容。 */
+.a-usage {
+  width: 100%;
+  margin-top: 0.9em;
+}
+
+.a-usage .track {
+  height: 0.42em;
+  margin: 0.45em 0 0;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.a-usage .track i {
+  display: block;
+  width: 62%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--primary), var(--primary-2));
+}
+
+.a-top {
+  grid-column: 3 / 8;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  padding: 0.35em 0.5em 0.35em 0.85em;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 1.9em;
+  padding: 0 0.8em;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--faint);
+  font-size: 0.8em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.7em;
+  height: 1.7em;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-fg);
+  font-size: 0.95em;
+  line-height: 1;
+}
+
+/* 🔴 摆放（第几行第几列）只属于模板 A —— B 与 D 复用这三张卡时是普通网格子项。
+   位置留在 `.a-*` 上，卡片会带着 `grid-column: 5` 跳进别人的网格：实测在 D 的
+   右栏里，圆环卡被摆到第 3 行第 5 列，右栏被撑出 5 条轨道、每张卡只剩 79px 宽。
+   视觉（这张卡长什么样）与摆放（它在这一套里站哪）必须拆成两条规则。 */
+.win--a .a-chart { grid-column: 3; grid-row: 3; }
+.win--a .a-donut { grid-column: 5; grid-row: 3; }
+.win--a .a-thumb { grid-column: 7; grid-row: 3; }
+
+.a-chart {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 🔴 `flex-basis: auto` 会让 SVG 按 viewBox 的固有比例（100 : 60）先占住高度，
+   在矮卡里比可用空间还大 —— 于是 flex 去压别的项；`.t` 带 `overflow: hidden`
+   使它的自动最小尺寸为 0，标题首当其冲被压成 9px 高（看起来像被顶边切掉）。
+   basis 归 0 之后，折线只吃"标题与数字之后剩下的空间"。 */
+.a-chart .spark {
+  flex: 1 1 0;
+  width: calc(100% + 2.3em);
+  min-height: 0;
+  margin: 0.5em -1.15em -1.05em;
+}
+
+.a-donut {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* 环按"能放下"取尺寸：宽高交给容器，再用 max-* 收到 70%。
+   只写 width 的版本在矮卡里会被 flex 压扁（环缩成一个点），
+   在宽卡里又会撑成一张大饼 —— 两头都不像参考图（环径约 53% 卡宽）。 */
+.a-donut .ring {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  max-width: 70%;
+  max-height: 70%;
+  min-height: 0;
+  margin: 0.45em auto 0.3em;
+}
+
+.a-donut .ring-label {
+  margin: 0;
+  font-size: 0.76em;
+  color: var(--mid);
+}
+
+.a-thumb {
+  display: flex;
+  flex-direction: column;
+}
+
+.a-thumb .shot {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0.6em 0 0.55em;
+  border-radius: 0.7em;
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--primary) 22%, transparent), transparent 62%),
+    linear-gradient(30deg, var(--surface-3), color-mix(in srgb, var(--primary-2) 16%, var(--surface-3)));
+}
+
+/* 浮卡：参考图里压在右列上方、越出窗口右缘的两张小卡 */
+.a-float {
+  position: relative;
+  grid-column: 9;
+  grid-row: 3;
+  min-width: 0;
+}
+
+.float {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.6em 0.7em;
+  border: 1px solid var(--border);
+  border-radius: 0.85em;
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shadow-color), 0 18px 34px -18px var(--shadow-color);
+}
+
+.float__ico {
+  flex: none;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 0.45em;
+  background: linear-gradient(140deg, var(--primary), var(--primary-2));
+}
+
+.float__txt {
+  min-width: 0;
+}
+
+.float--back {
+  z-index: 1;
+  align-items: flex-start;
+  top: 2%;
+  left: -30%;
+  width: 114%;
+  height: 66%;
+}
+
+.float--front {
+  z-index: 2;
+  top: 40%;
+  left: 3%;
+  width: 101%;
+  height: 56%;
+}
+
+.a-f1 { grid-column: 3; grid-row: 5; }
+.a-f2 { grid-column: 5; grid-row: 5; }
+.a-f3 { grid-column: 7; grid-row: 5; }
+.a-f4 { grid-column: 9; grid-row: 5; }
+
+.li {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-top: 0.55em;
+  min-width: 0;
+}
+
+.li__dot {
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.li__dot--2 { background: var(--primary-2); }
+.li__dot--3 { background: var(--accent); }
+
+.li__txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.78em;
+  color: var(--mid);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.li__n {
+  flex: none;
+  font-size: 0.78em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 左下角越出窗口的小浮卡（参考图 x 0–51 / y 117–139） */
+.peek {
+  position: absolute;
+  z-index: 3;
+  left: 0.7%;
+  bottom: 6.5%;
+  width: 15.5%;
+  height: 15%;
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.7em 0.8em;
+  border: 1px solid var(--border);
+  border-radius: 0.9em;
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shadow-color), 0 20px 40px -20px var(--shadow-color);
+  font-size: clamp(6.5px, 1.44cqw, 22px);
+}
+
+/* ── 5. 模板 B / C / D ──────────────────────────────────────────────────── */
+
+.win--b {
+  grid-template-columns: minmax(0, 24fr) minmax(0, 6fr) minmax(0, 70fr);
+  grid-template-rows: auto minmax(0, 5.05fr) minmax(0, 5.55fr);
+}
+
+.b-rail {
+  grid-column: 1;
+  grid-row: 1 / 4;
+}
+
+.b-top {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.b-main {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.b-list {
+  grid-column: 3;
+  grid-row: 3;
+}
+
+.win--c {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.c-top {
+  grid-column: 1 / 4;
+  grid-row: 1;
+}
+
+.win--d {
+  grid-template-columns: minmax(0, 72fr) minmax(0, 5fr) minmax(0, 23fr);
+  grid-template-rows: auto minmax(0, 4.9fr) minmax(0, 2.8fr);
+}
+
+.d-top {
+  grid-column: 1 / 4;
+  grid-row: 1;
+}
+
+.d-main {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.d-side {
+  grid-column: 3;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 1.2em;
+  min-height: 0;
+}
+
+/* 右栏比主区窄，内边距收到 0.85em 才放得下「标题 + 两行列表」 */
+.d-side > .card {
+  padding: 0.85em 0.95em;
+}
+
+/* 宽扁卡里的环改横排：竖排时环能分到的只有「卡高 − 标题 − 说明」，
+   实测只剩 31px —— 一个 240px 宽的卡里放 31px 的环，等于没有。 */
+.a-donut--row {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.9em;
+  text-align: left;
+}
+
+.a-donut--row .ring {
+  flex: none;
+  width: 4.2em;
+  height: 4.2em;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+}
+
+.a-donut--row .donut-txt {
+  min-width: 0;
+}
+
+.d-strip {
+  grid-column: 1 / 4;
+  grid-row: 3;
+}
+
+/* 通栏顶栏：与模板 A 的顶栏同一套内容，只是铺满 */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  padding: 0.35em 0.5em 0.35em 0.85em;
+}
+
+/* ── 6. 比例表 ──────────────────────────────────────────────────────────── */
+
+.spec {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.spec caption {
+  padding-bottom: 8px;
+  color: var(--mid);
+  font-size: 12px;
+  text-align: left;
+}
+
+.spec th,
+.spec td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--page-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.spec th {
+  color: var(--faint);
+  font-weight: 500;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.spec td:nth-child(2),
+.spec td:nth-child(3) {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spec td:last-child {
+  color: var(--mid);
+}
+
+.spec code {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--primary);
+}
+
+/* ── 7. 窄屏 ────────────────────────────────────────────────────────────── */
+
+@media (max-width: 820px) {
+  .board {
+    padding: 28px 16px 72px;
+  }
+
+  .ref {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 舞台不再锁 352:156：单列堆叠，否则每张卡只剩 40px 宽，什么都读不出 */
+  .stage {
+    aspect-ratio: auto;
+  }
+
+  .win {
+    position: static;
+    inset: auto;
+    font-size: 12px;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: none !important;
+    row-gap: 10px;
+    padding: 12px;
+    border-radius: 14px;
+    margin: 10px;
+  }
+
+  .win > * {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+    min-height: 84px;
+  }
+
+  .a-chart .spark {
+    width: calc(100% + 2.3em);
+  }
+
+  .a-float {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .float {
+    position: static;
+    width: auto;
+    height: auto;
+  }
+
+  .peek {
+    display: none;
+  }
+}
+</style>
+</head>
+<body>
+<div class="board">
+  <header class="board__head">
+    <h1>模板 C · 通栏</h1>
+    <p class="lead">
+      没有侧栏，导航收进通栏顶栏。三列等分 <code>1fr 1fr 1fr</code>、两行 <code>1fr 1fr</code>：第一行三等分（折线 / 圆环 / 图片），第二行 <code>2 : 1</code>（列表卡占两列、集合卡占一列）。横向空间充足时信息最均衡，适合没有左侧导航的独立页（如公开看板）。
+    </p>
+    <div class="toolbar">
+      <button class="btn" type="button" id="tone" aria-pressed="false">深色</button>
+    </div>
+  </header>
+
+  <section class="tpl">
+      <header class="tpl__head">
+        <span class="tpl__tag">无侧栏</span>
+        <p class="tpl__note">顶栏铺满 · 第一行三等分 · 第二行两张 · 适合把导航收进顶栏的窄屏</p>
+      </header>
+
+      <div class="stage">
+        <div class="win win--c">
+          <div class="card c-top topbar">
+            <span class="search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+              搜索条目、集合、标签
+            </span>
+            <button class="round" type="button" aria-label="新建">+</button>
+          </div>
+
+          <div class="card" style="grid-column:1;grid-row:2">
+            <p class="t">近 7 日入库</p>
+            <p class="num">18<small>条</small></p>
+            <svg class="spark" viewBox="0 0 100 60" preserveAspectRatio="none" style="width:100%;height:44%;margin-top:.4em" aria-hidden="true">
+              <path d="M0,44 C7,42 9,34 17,32 C25,30 27,40 35,38 C43,36 45,22 53,20 C61,18 63,29 71,27 C79,25 81,10 89,6 C94,3.5 97,5 100,3 L100,60 L0,60 Z" fill="url(#fillA)"></path>
+              <path d="M0,44 C7,42 9,34 17,32 C25,30 27,40 35,38 C43,36 45,22 53,20 C61,18 63,29 71,27 C79,25 81,10 89,6 C94,3.5 97,5 100,3" fill="none" stroke="var(--primary)" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linecap="round"></path>
+            </svg>
+          </div>
+
+          <div class="card a-donut" style="grid-column:2;grid-row:2">
+            <p class="t">品类占比</p>
+            <svg class="ring" viewBox="0 0 42 42" aria-hidden="true">
+              <circle cx="21" cy="21" r="16" fill="none" stroke="var(--surface-3)" stroke-width="6"></circle>
+              <circle cx="21" cy="21" r="16" fill="none" stroke="var(--primary)" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="62 100" transform="rotate(-90 21 21)"></circle>
+            </svg>
+          </div>
+
+          <div class="card" style="grid-column:3;grid-row:2">
+            <p class="t">最近条目</p>
+            <div class="shot" style="height:56%;margin:.6em 0 .5em;border-radius:.7em;background:linear-gradient(150deg,color-mix(in srgb,var(--primary) 22%,transparent),transparent 62%),linear-gradient(30deg,var(--surface-3),color-mix(in srgb,var(--primary-2) 16%,var(--surface-3)))"></div>
+            <p class="meta">q3-report.pdf</p>
+          </div>
+
+          <div class="card" style="grid-column:1/3;grid-row:3">
+            <p class="t">最近上传</p>
+            <div class="li"><span class="li__dot"></span><span class="li__txt">q3-report.pdf</span><span class="li__n">2 分钟前</span></div>
+            <div class="li"><span class="li__dot li__dot--2"></span><span class="li__txt">cover.png</span><span class="li__n">1 小时前</span></div>
+          </div>
+
+          <div class="card" style="grid-column:3;grid-row:3">
+            <p class="t">集合</p>
+            <div class="li"><span class="li__dot"></span><span class="li__txt">季度报告</span><span class="li__n">42</span></div>
+            <div class="li"><span class="li__dot li__dot--3"></span><span class="li__txt">设计稿</span><span class="li__n">27</span></div>
+          </div>
+        </div>
+      </div>
+
+      <table class="spec">
+        <caption>模板 C 比例表 —— 三列等分网格，行 0.85 : 1 : 1</caption>
+        <thead>
+          <tr><th>元素</th><th>占宽</th><th>占高</th><th>说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>顶栏</td><td>100%</td><td>8.3%</td><td>通栏，导航收进顶栏</td></tr>
+          <tr><td>第一行</td><td>1 : 1 : 1</td><td>46.2%</td><td>三等分：折线 / 圆环 / 图片</td></tr>
+          <tr><td>第二行</td><td>2 : 1</td><td>46.2%</td><td>列表卡占两列，集合占一列</td></tr>
+        </tbody>
+      </table>
+    </section>
+</div>
+
+<script>
+  // 只保留明暗切换；模板本身零脚本。
+  const tone = document.getElementById('tone');
+  tone.addEventListener('click', () => {
+    const dark = document.documentElement.dataset.tone === 'dark';
+    document.documentElement.dataset.tone = dark ? 'light' : 'dark';
+    tone.setAttribute('aria-pressed', String(!dark));
+    tone.textContent = dark ? '深色' : '浅色';
+  });
+</script>
+</body>
+</html>

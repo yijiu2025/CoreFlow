@@ -1,0 +1,29 @@
+{
+  "name": "vault-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "藏宝阁（vault）独立前端：AI 读得懂的个人资源库",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "pinia": "^3.0.1",
+    "skinsuite": "^1.0.0",
+    "stable-deviceid": "file:../packages/shared-device",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0",
+    "wb-logkit": "file:../packages/log"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "typescript": "~5.7.2",
+    "vite": "^6.0.7",
+    "vue-tsc": "^2.2.0"
+  },
+  "license": "GPL-3.0-only"
+}
