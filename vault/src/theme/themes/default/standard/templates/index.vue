@@ -8,8 +8,11 @@
  * @author yijiu2025
  * @since 2026-12-11
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import BlockIcon from '@/components/BlockIcon.vue';
+import TemplateCard from './TemplateCard.vue';
+import { useDialogChrome, onMaskClick } from '@/utils/useTemplateDialogs';
+import BlockLibrary from './BlockLibrary.vue';
 import type { TemplatesViewContext } from '@/theme/views/templates';
 import type {
   VaultBlock,
@@ -25,6 +28,10 @@ import {
   COVER_FLOW_STYLES
 } from '@/utils/template-blocks';
 import { createLogger } from 'wb-logkit';
+import {
+  sourceBadge, uiLabel, hasHtmlRule, toggleHtmlRule,
+  enumValuesText, setEnumValues, parseJsonObject, blockSourceBadge, RENDERER_OPTIONS, UI_OPTIONS, GROUP_OPTIONS
+} from '@/utils/template-display-utils';
 
 const log = createLogger('vault:theme-themes-default-standard-templates-index-vue');
 
@@ -110,11 +117,6 @@ async function onImportFile(event: Event): Promise<void> {
   if (!file) return;
   const text = await file.text();
   await importFromJsonText(text, allowOverwrite.value);
-}
-
-function sourceBadge(tpl: VaultTemplate): string {
-  if (tpl.source === 'builtin') return tpl.overridden ? '内置·已覆写' : '内置文件';
-  return '自定义';
 }
 
 /* ── 可视化编辑辅助 ──────────────────────────────────────────────────── */
@@ -316,20 +318,6 @@ const ROLE_TO_BLOCK: Record<string, string> = {
 /* 添加槽位：不再暴露给模板作者 —— 保存时按积木 Manifest 的 editor.fields 自动派生 */
 
 /** 展示控件中文名（积木的选项与已存槽位都用它） */
-const UI_LABELS: Record<string, string> = {
-  image: '图片',
-  code: '源码',
-  video: '视频',
-  audio: '音频',
-  model3d: '3D 模型',
-  document: '文档',
-  any: '任意文件',
-  markdown: 'Markdown 文本'
-};
-
-function uiLabel(ui: string | undefined): string {
-  return UI_LABELS[ui || 'image'] || ui || '图片';
-}
 
 function findBlock(value: string) {
   if (value === 'markdown') return markdownBlock;
@@ -367,19 +355,6 @@ function slotBlockLabel(slot: VaultTemplateSlot): string {
   return blockById(value)?.name ?? findBlock(value)?.label ?? value;
 }
 
-function hasHtmlRule(slot: VaultTemplateSlot): boolean {
-  return Boolean(slot.onPick?.some(r => r.whenExt.includes('html')));
-}
-
-function toggleHtmlRule(slot: VaultTemplateSlot, checked: boolean): void {
-  if (!checked) {
-    delete slot.onPick;
-    return;
-  }
-  const metaPatch: Record<string, unknown> = slot.role === 'cover' ? { coverIsHtml: true } : { animatedCover: true };
-  slot.onPick = [{ whenExt: ['html', 'htm'], setMeta: metaPatch }];
-}
-
 function addMetaField(): void {
   const fields = editorDraft.value.metaFields ?? [];
   editorDraft.value.metaFields = [
@@ -398,17 +373,6 @@ function removeMetaField(index: number): void {
   editorDraft.value.metaFields = (editorDraft.value.metaFields ?? []).filter((_, i) => i !== index);
 }
 
-function enumValuesText(field: VaultTemplateMetaField): string {
-  return (field.values ?? []).join(', ');
-}
-
-function setEnumValues(field: VaultTemplateMetaField, raw: string): void {
-  field.values = raw
-    .split(/[,，]/)
-    .map(s => s.trim())
-    .filter(Boolean);
-}
-
 function hasDetailSection(key: string): boolean {
   return (editorDraft.value.detailSections ?? []).includes(key);
 }
@@ -421,52 +385,8 @@ function toggleDetailSection(key: string): void {
 }
 
 /* ── 积木编辑弹窗 ────────────────────────────────────────────────────── */
-const UI_OPTIONS = [
-  { value: 'image', label: '图片' },
-  { value: 'code', label: '源码' },
-  { value: 'video', label: '视频' },
-  { value: 'audio', label: '音频' },
-  { value: 'model3d', label: '3D 模型' },
-  { value: 'document', label: '文档' },
-  { value: 'any', label: '任意文件' },
-  { value: 'markdown', label: 'Markdown 文本' },
-  { value: 'spec', label: '规格图（读 meta）' }
-];
 
-const RENDERER_OPTIONS = [
-  { value: 'gallery', label: '图集 / 封面流' },
-  { value: 'iframe', label: 'HTML 沙箱运行' },
-  { value: 'video', label: '视频播放器' },
-  { value: 'audio', label: '音频播放器' },
-  { value: 'model3d', label: '3D 模型预览' },
-  { value: 'document', label: '文档列表' },
-  { value: 'markdown', label: 'Markdown 原文' },
-  { value: 'files', label: '文件清单' },
-  { value: 'spec', label: '规格图（结构/比例/断点）' },
-  { value: 'custom', label: '自定义代码片段' }
-];
 
-const GROUP_OPTIONS = [
-  { value: 'visual', label: '视觉' },
-  { value: 'code', label: '代码' },
-  { value: 'media', label: '媒体' },
-  { value: 'model3d', label: '3D' },
-  { value: 'doc', label: '文档' },
-  { value: 'other', label: '其他' }
-];
-
-function parseJsonObject(raw: string, fallback: Record<string, unknown>): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch (err) {
-    log.warn('meta JSON 解析失败（录入中），保留草稿', { err });
-    // 输入过程态：保留草稿，不打断编辑
-  }
-  return fallback;
-}
 
 const blockEditorText = computed({
   get: () => JSON.stringify(blockDraft.value.editor ?? {}, null, 2),
@@ -482,76 +402,18 @@ const blockDisplayText = computed({
   }
 });
 
-/* ── 弹窗通用：Esc 关闭 + 锁滚动（immediate 必须有） ────────────────── */
-let scrollLocks = 0;
-let scrollBefore = '';
-
-function lockScroll(): void {
-  if (scrollLocks === 0) {
-    scrollBefore = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-  }
-  scrollLocks += 1;
-}
-
-function unlockScroll(): void {
-  scrollLocks = Math.max(0, scrollLocks - 1);
-  if (scrollLocks === 0) document.body.style.overflow = scrollBefore;
-}
-
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return;
-  // 从最里层往外关：设置 → 模板预览 → 积木预览 → 积木编辑 → 模板编辑
-  if (blockSettingsOpen.value) closeBlockSettings();
-  else if (tplPreviewOpen.value) closeTemplatePreview();
-  else if (blockPreviewOpen.value) closeBlockPreview();
-  else if (blockEditorOpen.value) closeBlockEditor();
-  else if (editorOpen.value) closeEditor();
-}
-
-/**
- * [!] 必须监听「是否有任一弹窗打开」的聚合值，而不是监听数组里每个 ref。
- * 直接 watch 数组时，弹窗嵌套（编辑弹窗里点预览 / 编排行里点设置）会让
- * 聚合判断不变却重复 lockScroll() 累加，关闭时只解锁一次 ⇒ scrollLocks 残留
- * ⇒ body 永远 overflow:hidden，页面再也滚不动。聚合值只在 false↔true 翻转时触发。
- */
-const anyDialogOpen = computed(
-  () =>
-    blockEditorOpen.value ||
-    editorOpen.value ||
-    blockPreviewOpen.value ||
-    tplPreviewOpen.value ||
-    blockSettingsOpen.value
-);
-
-watch(
-  anyDialogOpen,
-  (open) => {
-    if (open) {
-      lockScroll();
-      document.addEventListener('keydown', onKeydown);
-    } else {
-      unlockScroll();
-      document.removeEventListener('keydown', onKeydown);
-    }
-  },
-  { immediate: true }
-);
-
-onBeforeUnmount(() => {
-  if (scrollLocks > 0) unlockScroll();
-  document.removeEventListener('keydown', onKeydown);
+useDialogChrome({
+  blockEditorOpen,
+  editorOpen,
+  blockPreviewOpen,
+  tplPreviewOpen,
+  blockSettingsOpen,
+  closeBlockEditor,
+  closeEditor,
+  closeBlockPreview,
+  closeTemplatePreview,
+  closeBlockSettings
 });
-
-/** 遮罩点击：必须是函数（v-mask-close 同款约束），不能直接写表达式 */
-function onMaskClick(event: MouseEvent, close: () => void): void {
-  if (event.target === event.currentTarget) close();
-}
-
-function blockSourceBadge(block: VaultBlock): string {
-  if (block.source === 'builtin') return block.installed ? '内置·已安装' : '内置';
-  return '自定义';
-}
 </script>
 
 <template>
@@ -597,172 +459,35 @@ function blockSourceBadge(block: VaultBlock): string {
     <div v-else-if="!templates.length" class="panel tpl-empty">当前筛选条件下没有模板。</div>
 
     <div v-else class="tpl-grid">
-      <article
+      <TemplateCard
         v-for="tpl in templates"
         :key="tpl.code"
-        class="panel tpl-card"
-        :class="{ 'tpl-card--off': !tpl.enabled }"
-      >
-        <header class="tpl-card__head">
-          <div class="tpl-card__title">
-            <strong>{{ tpl.name }}</strong>
-            <code class="tpl-card__code">{{ tpl.code }}</code>
-          </div>
-          <div class="tpl-card__badges">
-            <span class="tag" :class="{ 'tag--accent': tpl.source === 'custom' }">{{ sourceBadge(tpl) }}</span>
-            <span v-if="!tpl.enabled" class="tag tag--off">已停用</span>
-          </div>
-        </header>
-
-        <p class="tpl-card__desc">{{ tpl.description || '无说明' }}</p>
-
-        <div class="tpl-card__slots">
-          <span class="tpl-card__label">积木（{{ (tpl.blocks ?? []).length }}）</span>
-          <div class="tpl-pills">
-            <span v-for="blk in tpl.blocks" :key="blk.code" class="tpl-pill">
-              {{ rowBlockName(blk.code) }}
-              <code>{{ blk.code }}</code>
-              <em v-if="!blk.enabled">停用</em>
-            </span>
-          </div>
-        </div>
-
-        <div v-if="(tpl.metaFields ?? []).length" class="tpl-card__slots">
-          <span class="tpl-card__label">动态字段（{{ tpl.metaFields?.length }}）</span>
-          <div class="tpl-pills">
-            <span v-for="field in tpl.metaFields" :key="field.key" class="tpl-pill">
-              {{ field.label }} <code>{{ field.key }}</code>
-            </span>
-          </div>
-        </div>
-
-        <footer class="tpl-card__foot">
-          <button
-            class="btn btn--primary btn--sm"
-            type="button"
-            :disabled="!tpl.enabled"
-            @click="useTemplate(tpl.code)"
-          >
-            使用此模板新建
-          </button>
-          <button class="btn btn--ghost btn--sm" type="button" @click="exportTemplate(tpl)">导出文件</button>
-          <template v-if="canManage">
-            <button class="btn btn--sm" type="button" @click="openEdit(tpl)">编辑</button>
-            <button class="btn btn--ghost btn--sm" type="button" @click="openDuplicate(tpl)">复制</button>
-            <button
-              class="btn btn--ghost btn--sm"
-              type="button"
-              :disabled="busyCode === tpl.code"
-              @click="toggleEnabled(tpl)"
-            >
-              {{ tpl.enabled ? '停用' : '启用' }}
-            </button>
-            <button
-              v-if="tpl.source === 'custom' || tpl.overridden"
-              class="btn btn--ghost btn--sm tpl-danger"
-              type="button"
-              :disabled="busyCode === tpl.code"
-              @click="removeOrRevert(tpl)"
-            >
-              {{ tpl.source === 'builtin' ? '还原内置' : '删除' }}
-            </button>
-          </template>
-        </footer>
-      </article>
+        :tpl="tpl"
+        :can-manage="canManage"
+        :busy-code="busyCode"
+        :row-block-name="rowBlockName"
+        @use="useTemplate"
+        @export="exportTemplate"
+        @edit="openEdit"
+        @duplicate="openDuplicate"
+        @toggle="toggleEnabled"
+        @remove="removeOrRevert"
+      />
     </div>
 
-    <!-- 积木库：可独立安装 / 编辑 / 停用 / 还原 -->
-    <section class="panel tpl-blocklib">
-      <header class="tpl-blocklib__head">
-        <div>
-          <h2>积木库</h2>
-          <p class="faint">
-            积木是可独立开发的内容组件：名字 + 介绍 + 文件格式 + 编辑控件 + 显示渲染器 + 排版 + 代码片段。
-            内置积木点「安装」落库后才能编辑；把积木加进上方「积木编排」即可——收什么数据、显示什么由积木 Manifest 的 editor.fields / display 决定，模板不再手配槽位。
-          </p>
-        </div>
-        <div class="tpl-blocklib__actions">
-          <label class="tpl-check">
-            <input v-model="showDisabledBlocks" type="checkbox" />
-            <span>显示已停用</span>
-          </label>
-          <button class="btn btn--ghost btn--sm" type="button" :disabled="!canManageBlocks" @click="reloadBlocks">刷新</button>
-          <button class="btn btn--primary btn--sm" type="button" :disabled="!canManageBlocks" @click="openBlockCreate">
-            + 新建积木
-          </button>
-        </div>
-      </header>
-
-      <div v-if="!blocks.length" class="tpl-blocklib__empty">积木清单为空。</div>
-      <div v-else class="tpl-blocklib__grid">
-        <article
-          v-for="block in blocks"
-          :key="block.code"
-          class="tpl-blockcard"
-          :class="{ 'tpl-blockcard--off': !block.enabled }"
-        >
-          <header class="tpl-blockcard__head">
-            <div class="tpl-blockcard__title">
-              <strong>{{ block.name }}</strong>
-              <code>{{ block.code }}</code>
-            </div>
-            <span class="tag" :class="{ 'tag--accent': block.installed }">{{ blockSourceBadge(block) }}</span>
-          </header>
-          <p class="tpl-blockcard__desc">{{ block.description || '无介绍' }}</p>
-          <div class="tpl-blockcard__meta">
-            <span>控件 <b>{{ uiLabel(block.ui) }}</b></span>
-            <span>渲染 <b>{{ RENDERER_OPTIONS.find(r => r.value === block.renderer)?.label || block.renderer }}</b></span>
-          </div>
-          <code class="tpl-blockcard__accept">{{ block.accept || '文本 / 无文件' }}</code>
-          <footer class="tpl-blockcard__foot">
-            <button
-              class="btn btn--ghost btn--sm"
-              type="button"
-              title="用假数据预览这块积木的显示效果与编辑控件"
-              @click="openBlockPreview(block, 'display')"
-            >
-              预览
-            </button>
-            <button
-              v-if="block.source === 'builtin' && !block.installed"
-              class="btn btn--primary btn--sm"
-              type="button"
-              :disabled="!canManageBlocks || blockBusyCode === block.code"
-              @click="installBlock(block)"
-            >
-              安装
-            </button>
-            <button
-              v-else
-              class="btn btn--sm"
-              type="button"
-              :disabled="!canManageBlocks"
-              @click="openBlockEdit(block)"
-            >
-              编辑
-            </button>
-            <button
-              v-if="block.installed"
-              class="btn btn--ghost btn--sm"
-              type="button"
-              :disabled="!canManageBlocks || blockBusyCode === block.code"
-              @click="toggleBlockEnabled(block)"
-            >
-              {{ block.enabled ? '停用' : '启用' }}
-            </button>
-            <button
-              v-if="block.installed"
-              class="btn btn--ghost btn--sm tpl-danger"
-              type="button"
-              :disabled="!canManageBlocks || blockBusyCode === block.code"
-              @click="removeBlock(block)"
-            >
-              {{ block.source === 'builtin' ? '还原' : '删除' }}
-            </button>
-          </footer>
-        </article>
-      </div>
-    </section>
+    <BlockLibrary
+      v-model:show-disabled-blocks="showDisabledBlocks"
+      :blocks="blocks"
+      :can-manage-blocks="canManageBlocks"
+      :block-busy-code="blockBusyCode"
+      @reload-blocks="reloadBlocks"
+      @block-create="openBlockCreate"
+      @block-preview="openBlockPreview"
+      @block-install="installBlock"
+      @block-edit="openBlockEdit"
+      @block-toggle="toggleBlockEnabled"
+      @block-remove="removeBlock"
+    />
 
     <!-- 模板编辑弹窗（Teleport 到 body，避免被卡片 overflow 裁剪） -->
     <Teleport to="body">
