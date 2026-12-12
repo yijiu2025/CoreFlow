@@ -5,7 +5,7 @@
  * [!] 不是整页：每个函数只渲染一块积木，模板预览按 blocks 顺序逐块拼装。
  * [!] 样式变量都带 fallback：srcdoc iframe 不继承父页 CSS 变量。
  */
-import { templateBlockName, templateBlockIcon } from './template-blocks';
+import { templateBlockName, templateBlockIcon, iconSvg } from './template-blocks';
 
 export interface DisplayFile {
   role: string;
@@ -183,7 +183,7 @@ function renderMeta(data: BlockDisplayData): string {
 export function renderBuiltinBlock(code: string, data: BlockDisplayData, flow = 'coverflow'): string {
   const head =
     '<header class="bd-head"><span class="bd-icon">' +
-    esc(templateBlockIcon(code as Parameters<typeof templateBlockIcon>[0])) +
+    iconSvg(templateBlockIcon(code as Parameters<typeof templateBlockIcon>[0])) +
     '</span><strong>' +
     esc(templateBlockName(code as Parameters<typeof templateBlockName>[0])) +
     '</strong><code>' +

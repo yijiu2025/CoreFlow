@@ -99,9 +99,37 @@ export function templateBlockDesc(code: string): string {
   return TEMPLATE_BLOCK_META[code as TemplateBlockCode]?.desc ?? '';
 }
 
-/** 按编码取图标；未知编码回退通用积木图标 */
+/** 按编码取图标名（语义名，见 BlockIcon.vue）；未知编码回退 puzzle */
 export function templateBlockIcon(code: string): string {
-  return TEMPLATE_BLOCK_META[code as TemplateBlockCode]?.icon ?? '';
+  return TEMPLATE_BLOCK_META[code as TemplateBlockCode]?.icon ?? 'puzzle';
+}
+
+/**
+ * 图标名 → 内联 SVG 字符串（供 srcdoc / 非 Vue 上下文使用）。
+ *
+ * 与 BlockIcon.vue 的 PATHS 保持同源：那组件在 Vue 模板里渲染，这里在 sandbox
+ * HTML 字符串里渲染（srcdoc 里无法挂载 Vue 组件）。新增图标两处都要加。
+ *
+ * @param name 图标名（见 BlockIcon.vue 的 PATHS 键）
+ * @param size 尺寸 px，默认 15
+ * @returns SVG 字符串（已转义，可直接拼进 HTML）
+ */
+export function iconSvg(name: string, size = 15): string {
+  const paths: Record<string, string> = {
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+    'bar-chart': '<path d="M12 20V10M18 20V4M6 20v-4"/>',
+    boxes: '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 7 9 5 9-5v10l-9 5-9-5V7Z"/>',
+    pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+    'file-json': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15h.01M12 15h.01M16 15h.01"/>',
+    puzzle: '<path d="M4 7h3a1 1 0 0 0 1-1V4a1 1 0 0 1 2 0v2a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0-1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 0-1 1v2a1 1 0 0 1-2 0v-2a1 1 0 0 0-1-1H4a1 1 0 0 1-1-1v-3a1 1 0 0 0 1-1V8a1 1 0 0 1 1-1Z"/>'
+  };
+  const body = paths[name] ?? paths.puzzle;
+  return (
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" ` +
+    'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" ' +
+    `stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+  );
 }
 
 /**

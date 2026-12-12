@@ -914,7 +914,7 @@ function blockSourceBadge(block: VaultBlock): string {
                 <span class="tpl-blockrow__no">{{ idx + 1 }}</span>
                 <label class="tpl-check tpl-blockrow__toggle">
                   <input v-model="blk.enabled" type="checkbox" />
-                  <span>{{ rowBlockIcon(blk.code) }} {{ rowBlockName(blk.code) }}</span>
+                  <span><BlockIcon :name="rowBlockIcon(blk.code)" /> {{ rowBlockName(blk.code) }}</span>
                 </label>
                 <span class="tpl-blockrow__desc">{{ rowBlockDesc(blk.code) }}</span>
                 <!-- 概况积木：封面流样式只在它身上配 -->
