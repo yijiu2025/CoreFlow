@@ -1,0 +1,203 @@
+
+    /* ==========================================================================
+       1. 主题变量与基础样式 (Theme Variables & Base Reset)
+       ========================================================================== */
+    :root {
+      --bg-primary: #09090b;
+      --bg-radial-top: #1e1b4b;
+      --bg-radial-bottom: #050507;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --glass-bg: rgba(24, 24, 27, 0.65);
+      --glass-border: rgba(255, 255, 255, 0.1);
+      --accent-color: #6366f1;
+      --card-size: clamp(210px, 28vw, 290px);
+    }
+
+    /* 浅色极简主题覆盖 */
+    [data-theme="light"] {
+      --bg-primary: #f1f5f9;
+      --bg-radial-top: #e2e8f0;
+      --bg-radial-bottom: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --glass-bg: rgba(255, 255, 255, 0.72);
+      --glass-border: rgba(15, 23, 42, 0.08);
+      --accent-color: #4f46e5;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: radial-gradient(circle at 50% 25%, var(--bg-radial-top) 0%, var(--bg-primary) 55%, var(--bg-radial-bottom) 100%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: background 0.5s ease, color 0.3s ease;
+    }
+
+    /* ==========================================================================
+       2. 3D 舞台与封面流核心容器 (3D Stage & Cover Flow Container)
+       ========================================================================== */
+    .stage-wrapper {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      /* 3D 透视视距，决定景深强烈程度 */
+      perspective: 1200px;
+      overflow: hidden;
+      touch-action: pan-y;
+    }
+
+    .coverflow-track {
+      position: relative;
+      width: var(--card-size);
+      height: var(--card-size);
+      transform-style: preserve-3d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ==========================================================================
+       3. 单张卡片与倒影效果 (Card & Reflection Styling)
+       ========================================================================== */
+    .cf-item {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      border-radius: 18px;
+      cursor: pointer;
+      transform-style: preserve-3d;
+      /* 平滑的物理阻尼过渡曲线 */
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 0.55s ease,
+                  filter 0.55s ease;
+      will-change: transform, opacity;
+      /* 经典 iTunes 风格底部倒影 (Webkit/Blink 完美支持) */
+      -webkit-box-reflect: below 14px linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 58%,
+        rgba(0, 0, 0, 0.18) 82%,
+        rgba(0, 0, 0, 0.45) 100%
+      );
+    }
+
+    .cf-card-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 22px 45px -12px rgba(0, 0, 0, 0.65),
+                  inset 0 1px 1px rgba(255, 255, 255, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 1.35rem;
+      transition: box-shadow 0.4s ease;
+    }
+
+    /* 激活卡片高亮光晕 */
+    .cf-item.is-active .cf-card-inner {
+      box-shadow: 0 30px 60px -10px rgba(0, 0, 0, 0.8),
+                  0 0 35px rgba(99, 102, 241, 0.35),
+                  inset 0 1px 1.5px rgba(255, 255, 255, 0.5);
+    }
+
+    /* 卡片顶部微光高光层 */
+    .cf-card-inner::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 48%);
+      pointer-events: none;
+    }
+
+    /* 非激活卡片暗角遮罩，增强景深层次 */
+    .cf-dimmer {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.42);
+      opacity: 0;
+      transition: opacity 0.5s ease;
+      pointer-events: none;
+      border-radius: 18px;
+    }
+
+    .cf-item:not(.is-active) .cf-dimmer {
+      opacity: 1;
+    }
+
+    /* ==========================================================================
+       4. 玻璃拟态 UI 控件 (Glassmorphism Controls)
+       ========================================================================== */
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+    }
+
+    /* 自定义滑块样式 */
+    input[type="range"].cf-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"].cf-slider::-webkit-slider-runnable-track {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.28);
+    }
+
+    input[type="range"].cf-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid var(--accent-color);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      margin-top: -6.5px;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"].cf-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+
+    /* 信息切换淡入动画 */
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .info-animate {
+      animation: fadeSlideUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- Runtime copy: CDN/font assets vendored locally and inline style/script externalized for same-origin CSP. Original bytes stay in vault_files source role. -->
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Cover Flow - 经典与现代封面流模板</title>
+  <script src="./tailwind.js"></script>
+  <link href="./fonts.css" rel="stylesheet" />
+  <link rel="stylesheet" href="./cover-flow.css" />
+</head>
+<body>
+
+  <!-- ========================================================================
+       顶部导航栏与右上角参数控制面板
+       ======================================================================== -->
+  <header class="relative z-30 flex items-center justify-between px-5 py-4 sm:px-8">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-400">
+        <!-- 品牌图标 -->
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-semibold tracking-tight">COVER FLOW <span class="text-xs font-normal opacity-60 ml-1">3D STUDIO</span></h1>
+        <p class="text-[11px] opacity-60 hidden sm:block">支持点击 / 滚轮 / 键盘方向键 / 触控滑动</p>
+      </div>
+    </div>
+
+    <!-- 右上角工具按钮组 -->
+    <div class="flex items-center gap-2.5">
+      <!-- 主题切换按钮 -->
+      <button id="themeToggleBtn" title="切换深浅主题" class="glass-panel p-2.5 rounded-xl hover:scale-105 active:scale-95 transition-transform">
+        <svg id="iconSun" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="5"></circle>
+          <path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"></path>
+        </svg>
+        <svg id="iconMoon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"></path>
+        </svg>
+      </button>
+
+      <!-- 参数面板展开开关 -->
+      <button id="settingsToggleBtn" class="glass-panel px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 hover:scale-105 active:scale-95 transition-transform">
+        <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path>
+        </svg>
+        <span>3D 参数</span>
+      </button>
+    </div>
+
+    <!-- 右上角浮动参数调节面板 -->
+    <div id="settingsPanel" class="glass-panel hidden absolute right-5 sm:right-8 top-16 w-72 rounded-2xl p-4 shadow-2xl z-40 space-y-4">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider opacity-80">3D 变换参数调节</span>
+        <button id="resetParamsBtn" class="text-[11px] text-indigo-400 hover:underline">重置默认</button>
+      </div>
+
+      <!-- 旋转角度调节 -->
+      <div class="space-y-1.5">
+        <div class="flex justify-between text-xs">
+          <span class="opacity-75">侧边旋转角度 (RotateY)</span>
+          <span id="angleVal" class="font-mono text-indigo-400">52°</span>
+        </div>
+        <input id="angleRange" type="range" min="20" max="75" value="52" class="cf-slider w-full" />
+      </div>
+
+      <!-- 卡片间距调节 -->
+      <div class="space-y-1.5">
+        <div class="flex justify-between text-xs">
+          <span class="opacity-75">卡片横向间距 (Spacing)</span>
+          <span id="spacingVal" class="font-mono text-indigo-400">115px</span>
+        </div>
+        <input id="spacingRange" type="range" min="60" max="180" value="115" class="cf-slider w-full" />
+      </div>
+
+      <!-- 中心突出景深调节 -->
+      <div class="space-y-1.5">
+        <div class="flex justify-between text-xs">
+          <span class="opacity-75">激活景深突出 (Z-Depth)</span>
+          <span id="depthVal" class="font-mono text-indigo-400">150px</span>
+        </div>
+        <input id="depthRange" type="range" min="60" max="240" value="150" class="cf-slider w-full" />
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       核心 3D 封面流展示区域
+       ======================================================================== -->
+  <main id="stageWrapper" class="stage-wrapper">
+    <!-- 左侧快速切换箭头 -->
+    <button id="prevBtn" aria-label="上一张" class="glass-panel absolute left-3 sm:left-8 z-20 p-3 sm:p-3.5 rounded-full hover:scale-110 active:scale-95 transition-all shadow-lg">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+      </svg>
+    </button>
+
+    <!-- 3D 卡片容器轨道 (由 JS 动态渲染卡片) -->
+    <div id="coverflowTrack" class="coverflow-track"></div>
+
+    <!-- 右侧快速切换箭头 -->
+    <button id="nextBtn" aria-label="下一张" class="glass-panel absolute right-3 sm:right-8 z-20 p-3 sm:p-3.5 rounded-full hover:scale-110 active:scale-95 transition-all shadow-lg">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+      </svg>
+    </button>
+  </main>
+
+  <!-- ========================================================================
+       底部信息展示区与快速定位滑块
+       ======================================================================== -->
+  <footer class="relative z-30 pb-6 pt-2 px-4 flex flex-col items-center text-center">
+    <!-- 当前选中封面详情 -->
+    <div id="metaContainer" class="mb-4 max-w-md">
+      <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-indigo-500/15 text-indigo-400 border border-indigo-500/20 mb-1.5">
+        <span id="metaTag">ELECTRONIC / AMBIENT</span>
+        <span>•</span>
+        <span id="metaIndex">01 / 09</span>
+      </div>
+      <h2 id="metaTitle" class="text-xl sm:text-2xl font-bold tracking-tight">Midnight Horizon</h2>
+      <p id="metaSubtitle" class="text-xs sm:text-sm opacity-70 mt-0.5">Kaito Takahashi — 2026 Spatial Edition</p>
+    </div>
+
+    <!-- 经典 iTunes 风格底部快速定位滑块 -->
+    <div class="glass-panel px-5 py-2.5 rounded-full flex items-center gap-4 w-full max-w-sm shadow-xl">
+      <span class="text-[11px] font-mono opacity-60">01</span>
+      <input id="progressSlider" type="range" min="0" max="8" value="4" step="1" class="cf-slider flex-1" aria-label="封面流快速定位滑块" />
+      <span id="totalCountLabel" class="text-[11px] font-mono opacity-60">09</span>
+    </div>
+  </footer>
+
+  <!-- ========================================================================
+       原生 JavaScript 交互与 3D 变换引擎
+       ======================================================================== -->
+  <script src="./cover-flow.js"></script>
+</body>
+</html>

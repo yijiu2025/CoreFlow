@@ -51,7 +51,14 @@ const OUT = join(ROOT, 'webapps');
 const WEB = [
   /* id = appId（与 src/app/<id>/config.js 对齐），不是源码目录名 */
   { id: 'oauth21', label: 'oauth21 登录页', cwd: join(ROOT, 'oauth21'), dist: join(ROOT, 'oauth21', 'dist') },
-  { id: 'admin', label: '管理前端', cwd: join(ROOT, 'scaffold'), dist: join(ROOT, 'scaffold', 'dist') }
+  { id: 'admin', label: '管理前端', cwd: join(ROOT, 'scaffold'), dist: join(ROOT, 'scaffold', 'dist') },
+  /*
+   * 🔴 藏宝阁必须列在这里：本脚本开头会 `rmSync(OUT)` 清空整个 webapps/，
+   *    漏掉任何一个自带前端的应用 = 每次构建都静默删掉它的产物，
+   *    表现是挂载点 404 / 控制台 `reason='missing-entry'`，看起来像部署漏了，
+   *    实际是被构建删了（与下面 `syncFixtures` 那段注释同一个坑）。
+   */
+  { id: 'vault', label: '藏宝阁前端', cwd: join(ROOT, 'vault'), dist: join(ROOT, 'vault', 'dist') }
 ];
 
 function runBuild(web) {
