@@ -493,8 +493,38 @@ export interface AppOverview {
    * 前端只读 `reachable` 决定入口显不显示；换签能否成功由服务端再判一次。
    */
   console?: AppConsoleInfo | null;
+  /**
+   * 应用前端入口（`web.enabled === true` 的那个主挂载点，**不是**控制台）
+   *
+   * 与 `console` 是两个独立开关：藏宝阁这类"只有用户端页面、没有后台控制台"的应用
+   * 只能从这里拿到入口。`url` 是**站内绝对路径**（`/vault/`），不含 host ——
+   * 前端用 `location.origin` 拼绝对地址，这样同一份数据在「IP 访问」和「域名访问」
+   * 下都自动正确：后台不需要知道域名，换域名也不用改任何配置。
+   */
+  web?: AppWebEntry | null;
   /** 当前账号对各动作的执行权（后端已判好，前端据此置灰而非隐藏） */
   actions?: AppActions;
+}
+
+/**
+ * 应用前端主挂载点
+ *
+ * 为什么只有这些字段：前端要做的判断只有「能不能点」+「拼成哪个地址」，
+ * 其余（是否部署了产物、是否被卸载）都已经在 `available` / `reason` 里算完。
+ */
+export interface AppWebEntry {
+  /** 可打开（已启用 + 挂载点存在） */
+  available: boolean;
+  /** 挂载前缀（站内绝对路径，无尾斜杠）；不可用时为空串 */
+  prefix: string;
+  /** 入口 URL（带尾斜杠）；不可用时为空串 */
+  url: string;
+  /** `webapps/` 下的产物目录名（排障用：对不上就是挂错了目录） */
+  dir: string;
+  /** 是否 SPA（决定直链子路由会不会被回退到 index.html） */
+  spa: boolean;
+  /** 不可用的原因码（`no-web` / `uninstalled` / `disabled`）；可用时为 null */
+  reason: string | null;
 }
 
 /** 应用状态（记录态） */
