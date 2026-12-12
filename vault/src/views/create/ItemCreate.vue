@@ -38,6 +38,17 @@ import {
   parseVaultMessage,
   randomToken
 } from '@/utils/block-protocol';
+import {
+  slotBlockLabel,
+  slotUiLabel,
+  slotPickerLabel,
+  slotEditorClass as slotEditorClassBase,
+  parseMetaObject,
+  sameFile,
+  slotIsMultiple,
+  slotTextareaRows,
+  slotTextareaPlaceholder
+} from '@/utils/item-create-slot';
 import type {
   AddableSlotFile,
   BlockGroup,
@@ -121,66 +132,6 @@ const framework = computed<VaultTemplate>(() => {
 const metaFields = computed<VaultTemplateMetaField[]>(() => framework.value.metaFields ?? []);
 const metaFieldValues = ref<Record<string, unknown>>({});
 
-/** 槽位的积木中文名（版式只渲染，不认识 constants） */
-function slotBlockLabel(slot: SlotState): string {
-  if (slot.type === 'markdown') return 'Markdown 原文';
-  if (slot.role === 'meta') return '专属字段';
-  return roleBlock(slot.role).name;
-}
-
-const SLOT_UI_LABELS: Record<string, string> = {
-  image: '图片',
-  code: '源码',
-  video: '视频',
-  audio: '音频',
-  model3d: '3D 模型',
-  document: '文档',
-  any: '任意文件',
-  markdown: 'Markdown 文本',
-  spec: '规格图'
-};
-
-function slotUiLabel(slot: SlotState): string {
-  return SLOT_UI_LABELS[slot.ui || 'image'] || slot.ui || '图片';
-}
-
-/** 声明式优先：积木 editor.fields[0].label 决定按钮文案，没有则用控件名 */
-function slotPickerLabel(slot: SlotState): string {
-  const fields = slot.editor?.fields;
-  if (Array.isArray(fields) && fields.length) {
-    const first = fields[0] as Record<string, unknown>;
-    if (typeof first?.label === 'string' && first.label.trim()) return first.label.trim();
-  }
-  return slotUiLabel(slot);
-}
-
-/* ── 编辑 UI 声明：模板 > 槽位 > 积木默认 ─────────────────────────────── */
-/** 槽位卡排版（horizontal / grid / coverflow / stack → 对应 CSS 类） */
-function slotEditorLayout(slot: SlotState): string {
-  if (typeof slot.editor?.layout === 'string') return slot.editor.layout;
-  const layout = framework.value.editorUi?.layout;
-  return typeof layout === 'string' ? layout : 'vertical';
-}
-
-function slotEditorClass(slot: SlotState): string {
-  const layout = slotEditorLayout(slot);
-  return ['horizontal', 'grid', 'coverflow', 'row', 'stack'].includes(layout) ? `slot--${layout}` : '';
-}
-
-/** 同 role 是否允许多个文件（后端已支持同 role 多文件） */
-function slotIsMultiple(slot: SlotState): boolean {
-  return Boolean(slot.editor?.multiple);
-}
-
-function slotTextareaRows(slot: SlotState): number {
-  const minHeight = slot.editor?.minHeight;
-  return typeof minHeight === 'number' ? Math.max(4, Math.round(minHeight / 24)) : 6;
-}
-
-function slotTextareaPlaceholder(slot: SlotState): string {
-  return typeof slot.editor?.placeholder === 'string' ? slot.editor.placeholder : slot.hint || '写 Markdown 原文…';
-}
-
 /**
  * 模板级自定义编辑 UI（editorUi.codeHtml）
  *
@@ -231,19 +182,6 @@ function onCustomEditorMessage(event: MessageEvent): void {
 
 /** 记录上一次自动填入的 metaText，以便用户未手动修改时切换模板可自动替换 */
 let lastAutoMetaSnapshot = '';
-
-function parseMetaObject(raw: string): Record<string, unknown> {
-  if (!raw.trim()) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch (err) {
-    log.warn('meta 解析失败，返回空对象', { err });
-    return {};
-  }
-}
 
 function buildInitialFieldValues(tpl: VaultTemplate, baseMeta: Record<string, unknown>): Record<string, unknown> {
   const values: Record<string, unknown> = {};
@@ -302,10 +240,6 @@ const slotMultiFiles = new Map<string, File[]>();
 const fileRevision = ref(0);
 function bumpFiles(): void {
   fileRevision.value += 1;
-}
-/** 同一份文件不重复挂到同一个槽位（按 名字+大小+修改时间 判同） */
-function sameFile(a: File, b: File): boolean {
-  return a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 }
 const slots = ref<SlotState[]>([]);
 /** Markdown 槽位原文（slot.key → 文本），与文件槽位分开存 */
@@ -938,7 +872,7 @@ const ctx: CreateViewContext = {
   slotBlockLabel,
   slotUiLabel,
   slotPickerLabel,
-  slotEditorClass,
+  slotEditorClass: (slot: SlotState) => slotEditorClassBase(slot, framework.value.editorUi?.layout),
   slotIsMultiple,
   slotTextareaRows,
   slotTextareaPlaceholder,
