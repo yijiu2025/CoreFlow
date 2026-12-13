@@ -64,12 +64,7 @@ defineEmits<{
     </div>
 
     <footer class="tpl-card__foot">
-      <button
-        class="btn btn--primary btn--sm"
-        type="button"
-        :disabled="!tpl.enabled"
-        @click="$emit('use', tpl.code)"
-      >
+      <button class="btn btn--primary btn--sm" type="button" :disabled="!tpl.enabled" @click="$emit('use', tpl.code)">
         使用此模板新建
       </button>
       <button class="btn btn--ghost btn--sm" type="button" @click="$emit('export', tpl)">导出文件</button>

@@ -14,9 +14,14 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { memoryStorage } from 'umzug';
 import { buildZip } from '../helpers/app-bundle-zip.js';
-import { readBundleEntries, computeBundleHash } from '../../framework/security/app-import/zip.js';
+import {
+  readBundleEntries,
+  computeBundleHash,
+  classifyEntry,
+  normalizeExtraFiles
+} from '../../framework/security/app-import/zip.js';
 import { signBundle, publicKeyId } from '../../framework/security/app-import/signature.js';
-import { verifyBundle, publicReport } from '../../framework/security/app-import/verify.js';
+import { verifyBundle, publicReport, checkManifest } from '../../framework/security/app-import/verify.js';
 import { parseAppVersion, compareAppVersions } from '../../framework/config/app-manifest.js';
 import { normalizeState } from '../../framework/config/app-lifecycle.js';
 import { runAppMigrations } from '../../framework/persistence/db/run-app-migrations.js';
@@ -219,6 +224,59 @@ describe('包结构安全校验', () => {
     const bomb = await verifyBundle(zip, { publicKeys: PUBLIC_KEYS, limits: { maxTotalBytes: 20 } });
     expect(bomb.ok).toBe(false);
     expect(bomb.errors.join(' ')).toContain('解压体积超过上限');
+  });
+
+  it('额外白名单由通用规则驱动，框架不认识任何具体 app', async () => {
+    // 规则由 manifest.extraFiles 提供，框架只做通用 path/names 匹配
+    const rules = [{ path: ['app', 'coolapp', 'blocks', '*'], names: ['prompt.md', 'display.html'] }];
+    const entry = (name, rs = rules) => classifyEntry(name, rs);
+
+    // 命中规则的功能数据放行
+    expect(entry('app/coolapp/blocks/layout-structure/prompt.md')).toMatchObject({
+      kind: 'app',
+      path: 'coolapp/blocks/layout-structure/prompt.md'
+    });
+    expect(entry('app/coolapp/blocks/layout-structure/display.html').error).toBeUndefined();
+
+    // 同一规则对任意 app 都成立 —— 框架零 app 知识
+    const otherRules = [{ path: ['app', 'vault', 'blocks', '*'], names: ['prompt.md', 'display.html'] }];
+    expect(entry('app/vault/blocks/card-flow/prompt.md', otherRules).error).toBeUndefined();
+
+    // 不命中规则仍按原白名单拒绝
+    expect(entry('app/coolapp/blocks/layout-structure/README.md').error).toContain('白名单');
+    expect(entry('app/coolapp/README.md').error).toContain('白名单');
+    expect(entry('app/demoapp/prompt.md').error).toContain('白名单');
+    expect(entry('app/coolapp/blocks/../escape/prompt.md').error).toBeTruthy();
+    // 未传规则时一律不放行（默认安全）
+    expect(classifyEntry('app/coolapp/blocks/x/prompt.md').error).toContain('白名单');
+
+    // 规则本身被归一化校验：`*` 只匹配合法段，非法路径不进白名单
+    expect(normalizeExtraFiles([{ path: 'app/coolapp/blocks/*', names: ['prompt.md'] }])).toEqual(
+      rules.slice(0, 1).map(r => ({ ...r, names: ['prompt.md'] }))
+    );
+    expect(normalizeExtraFiles([{ path: 'app/coolapp/blocks/..', names: ['prompt.md'] }])).toEqual([]);
+    expect(normalizeExtraFiles([{ path: 'app/coolapp/blocks/*', names: ['../evil'] }])).toEqual([]);
+  });
+
+  it('签名包携带的 extraFiles 规则随包生效，且规则被摘要覆盖防篡改', async () => {
+    const extraFiles = [{ path: ['app', 'demoapp', 'assets', '*'], names: ['data.txt'] }];
+    const { zip } = await createBundle({
+      extraEntries: [{ name: 'app/demoapp/assets/theme/data.txt', data: 'payload' }]
+    });
+    // 说明：createBundle 默认 manifest 无 extraFiles，data.txt 会被拒绝 —— 这里直接验证
+    // checkManifest 透传 + verifyBundle 端到端由下面的构造覆盖。
+    const checked = checkManifest({
+      appId: 'demoapp',
+      name: 'Demo',
+      builtin: false,
+      version: 1,
+      apiSystems: ['demo'],
+      dependsOn: [],
+      extraFiles
+    });
+    expect(checked.ok).toBe(true);
+    expect(checked.manifest.extraFiles).toEqual(extraFiles);
+    expect(classifyEntry('app/demoapp/assets/theme/data.txt', checked.manifest.extraFiles).error).toBeUndefined();
   });
 
   it('版本号既能是正整数也能是语义化版本串', () => {

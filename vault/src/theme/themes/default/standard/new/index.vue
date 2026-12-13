@@ -350,7 +350,12 @@ function extraRoleLabel(role: string): string {
       </div>
 
       <nav class="make__trail" aria-label="当前路径">
-        <button class="make__trail-node" :class="{ 'make__trail-node--on': !selectedPath.length }" type="button" @click="chooseRoot">
+        <button
+          class="make__trail-node"
+          :class="{ 'make__trail-node--on': !selectedPath.length }"
+          type="button"
+          @click="chooseRoot"
+        >
           根目录
         </button>
         <template v-for="node in selectedPath" :key="node.id">
@@ -399,7 +404,13 @@ function extraRoleLabel(role: string): string {
       <div class="make__dir-grid">
         <div class="field">
           <label for="vault-dir-name">目录名</label>
-          <input id="vault-dir-name" v-model="dirName" class="input" maxlength="80" placeholder="如：卡片滑动 / 前端布局" />
+          <input
+            id="vault-dir-name"
+            v-model="dirName"
+            class="input"
+            maxlength="80"
+            placeholder="如：卡片滑动 / 前端布局"
+          />
         </div>
         <div class="field">
           <label for="vault-dir-cover">目录封面（图片地址）</label>
@@ -423,7 +434,9 @@ function extraRoleLabel(role: string): string {
         ></textarea>
       </div>
       <p v-if="dirError" class="error-line">{{ dirError }}</p>
-      <p v-if="dirDone != null" class="notice-line">目录已建好（id {{ dirDone }}），可继续建下一层或切回「新建内容」。</p>
+      <p v-if="dirDone != null" class="notice-line">
+        目录已建好（id {{ dirDone }}），可继续建下一层或切回「新建内容」。
+      </p>
       <div class="make__dir-foot">
         <button class="btn btn--primary" type="button" :disabled="dirBusy || !dirName.trim()" @click="createDirectory">
           {{ dirBusy ? '处理中…' : '新建目录' }}
@@ -491,9 +504,7 @@ function extraRoleLabel(role: string): string {
       <section class="panel make__section">
         <div class="make__section-head">
           <strong>② 内容模板</strong>
-          <button class="btn btn--ghost btn--sm make__tpl-manage" type="button" @click="goTemplates">
-            管理模板
-          </button>
+          <button class="btn btn--ghost btn--sm make__tpl-manage" type="button" @click="goTemplates">管理模板</button>
         </div>
         <div class="field make__tpl-pick">
           <label for="vault-template">选择内容模板</label>
@@ -542,139 +553,149 @@ function extraRoleLabel(role: string): string {
         </div>
 
         <template v-for="group in blockGroups" :key="group.code">
-        <div v-if="group.slots.length" class="slot-group" :class="{ 'slot-group--off': !group.enabled }">
-          <div class="slot-group__head">
-            <strong><BlockIcon :name="group.icon" /> {{ group.name }}</strong>
-            <span class="hint">{{ group.desc }}</span>
-            <em v-if="!group.enabled">已停用</em>
-          </div>
-        <div
-          v-for="slot in group.slots"
-          :key="slot.key"
-          class="slot"
-          :class="[
-            slotEditorClass(slot),
-            {
-              'slot--ready':
-                slot.type === 'markdown' ? Boolean(slotContents[slot.key]?.trim()) : Boolean(slot.fileName),
-              'slot--error': slot.status === 'error'
-            }
-          ]"
-          @dragover.prevent
-          @drop.prevent="onSlotDrop(slot.key, $event)"
-        >
-          <div class="slot__head">
-            <span class="slot__label">{{ slot.label }}</span>
-            <span v-if="slot.required" class="slot__req">必填</span>
-            <span v-else class="slot__opt">选填</span>
-            <code class="slot__role">{{ slotBlockLabel(slot) }} · {{ slotUiLabel(slot) }}</code>
-          </div>
-          <p class="slot__hint">{{ slot.hint }}</p>
-
-          <div class="slot__body" :class="{ 'slot__body--md': slot.type === 'markdown' }">
-            <template v-if="slot.type === 'markdown'">
-              <textarea
-                class="textarea slot__markdown"
-                :value="slotContents[slot.key] || ''"
-                :placeholder="slotTextareaPlaceholder(slot)"
-                :rows="slotTextareaRows(slot)"
-                @input="patchSlotContent(slot.key, ($event.target as HTMLTextAreaElement).value)"
-              ></textarea>
-            </template>
-            <template v-else-if="slot.role === 'meta'">
-              <span v-if="slot.ui === 'spec'" class="slot__meta-tip">
-                规格图积木：不传文件，在下方「专属字段」填写 canvas / grid / ratios / place / rel / collapse / assert，保存后自动渲染
-              </span>
-              <span v-else class="slot__meta-tip">在下方「专属字段」里填写，不是文件</span>
-            </template>
-            <template v-else>
-              <div class="slot__picker-row">
-                <button class="btn btn--sm" type="button" :disabled="busy" @click="triggerSlot(slot.key)">
-                  {{
-                    slotFileRows(slot).length
-                      ? slotIsMultiple(slot)
-                        ? '继续添加'
-                        : '重新选择'
-                      : `选择${slotPickerLabel(slot)}`
-                  }}
-                </button>
-                <button
-                  v-if="slotIsMultiple(slot)"
-                  class="btn btn--ghost btn--sm"
-                  type="button"
-                  :disabled="busy"
-                  @click="toggleAddFrom(slot.key)"
-                >
-                  {{ addFromSlotKey === slot.key ? '收起' : '从其他文件添加' }}
-                </button>
-                <span class="slot__format">格式 {{ slot.accept || '文本' }}<template v-if="slotIsMultiple(slot)"> · 可多选</template></span>
+          <div v-if="group.slots.length" class="slot-group" :class="{ 'slot-group--off': !group.enabled }">
+            <div class="slot-group__head">
+              <strong><BlockIcon :name="group.icon" /> {{ group.name }}</strong>
+              <span class="hint">{{ group.desc }}</span>
+              <em v-if="!group.enabled">已停用</em>
+            </div>
+            <div
+              v-for="slot in group.slots"
+              :key="slot.key"
+              class="slot"
+              :class="[
+                slotEditorClass(slot),
+                {
+                  'slot--ready':
+                    slot.type === 'markdown' ? Boolean(slotContents[slot.key]?.trim()) : Boolean(slot.fileName),
+                  'slot--error': slot.status === 'error'
+                }
+              ]"
+              @dragover.prevent
+              @drop.prevent="onSlotDrop(slot.key, $event)"
+            >
+              <div class="slot__head">
+                <span class="slot__label">{{ slot.label }}</span>
+                <span v-if="slot.required" class="slot__req">必填</span>
+                <span v-else class="slot__opt">选填</span>
+                <code class="slot__role">{{ slotBlockLabel(slot) }} · {{ slotUiLabel(slot) }}</code>
               </div>
-              <div v-if="slotFileRows(slot).length" class="slot__filechips">
-                <span v-for="row in slotFileRows(slot)" :key="row.index" class="slot__filechip" :title="row.name">
-                  {{ row.name }} <em>{{ row.sizeText }}</em>
+              <p class="slot__hint">{{ slot.hint }}</p>
+
+              <div class="slot__body" :class="{ 'slot__body--md': slot.type === 'markdown' }">
+                <template v-if="slot.type === 'markdown'">
+                  <textarea
+                    class="textarea slot__markdown"
+                    :value="slotContents[slot.key] || ''"
+                    :placeholder="slotTextareaPlaceholder(slot)"
+                    :rows="slotTextareaRows(slot)"
+                    @input="patchSlotContent(slot.key, ($event.target as HTMLTextAreaElement).value)"
+                  ></textarea>
+                </template>
+                <template v-else-if="slot.role === 'meta'">
+                  <span v-if="slot.ui === 'spec'" class="slot__meta-tip">
+                    规格图积木：不传文件，在下方「专属字段」填写 canvas / grid / ratios / place / rel / collapse /
+                    assert，保存后自动渲染
+                  </span>
+                  <span v-else class="slot__meta-tip">在下方「专属字段」里填写，不是文件</span>
+                </template>
+                <template v-else>
+                  <div class="slot__picker-row">
+                    <button class="btn btn--sm" type="button" :disabled="busy" @click="triggerSlot(slot.key)">
+                      {{
+                        slotFileRows(slot).length
+                          ? slotIsMultiple(slot)
+                            ? '继续添加'
+                            : '重新选择'
+                          : `选择${slotPickerLabel(slot)}`
+                      }}
+                    </button>
+                    <button
+                      v-if="slotIsMultiple(slot)"
+                      class="btn btn--ghost btn--sm"
+                      type="button"
+                      :disabled="busy"
+                      @click="toggleAddFrom(slot.key)"
+                    >
+                      {{ addFromSlotKey === slot.key ? '收起' : '从其他文件添加' }}
+                    </button>
+                    <span class="slot__format"
+                      >格式 {{ slot.accept || '文本' }}<template v-if="slotIsMultiple(slot)"> · 可多选</template></span
+                    >
+                  </div>
+                  <div v-if="slotFileRows(slot).length" class="slot__filechips">
+                    <span v-for="row in slotFileRows(slot)" :key="row.index" class="slot__filechip" :title="row.name">
+                      {{ row.name }} <em>{{ row.sizeText }}</em>
+                      <button
+                        class="slot__filechip-x"
+                        type="button"
+                        :disabled="busy"
+                        :aria-label="`移除 ${row.name}`"
+                        @click="removeSlotFileAt(slot.key, row.index)"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  </div>
+                  <span v-else class="faint">拖文件到这里，或点选择</span>
+                  <span v-if="statusText(slot.status)" class="slot__status">{{ statusText(slot.status) }}</span>
                   <button
-                    class="slot__filechip-x"
+                    v-if="!slotIsMultiple(slot) && slot.fileName"
+                    class="btn btn--ghost btn--sm"
                     type="button"
                     :disabled="busy"
-                    :aria-label="`移除 ${row.name}`"
-                    @click="removeSlotFileAt(slot.key, row.index)"
+                    @click="clearSlotFile(slot.key)"
                   >
-                    ×
+                    清除
                   </button>
-                </span>
+                  <div v-if="slotIsMultiple(slot) && addFromSlotKey === slot.key" class="slot__addpanel">
+                    <p v-if="!addableForSlot.length" class="faint">
+                      暂无其它文件可添加：先在其它槽位或「其他文件」里选文件。
+                    </p>
+                    <div v-for="item in addableForSlot" :key="item.id" class="slot__addrow">
+                      <span class="slot__addlabel">{{ item.label }}</span>
+                      <span class="slot__addname" :title="item.name">{{ item.name }}</span>
+                      <em>{{ item.sizeText }}</em>
+                      <button
+                        class="btn btn--ghost btn--sm"
+                        type="button"
+                        :disabled="busy"
+                        @click="addFromFile(slot.key, item)"
+                      >
+                        加入
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    :ref="el => setSlotInput(slot.key, el)"
+                    class="slot__input"
+                    type="file"
+                    :accept="slot.accept"
+                    :multiple="slotIsMultiple(slot)"
+                    @change="onSlotChange(slot.key, $event)"
+                  />
+                </template>
               </div>
-              <span v-else class="faint">拖文件到这里，或点选择</span>
-              <span v-if="statusText(slot.status)" class="slot__status">{{ statusText(slot.status) }}</span>
-              <button
-                v-if="!slotIsMultiple(slot) && slot.fileName"
-                class="btn btn--ghost btn--sm"
-                type="button"
-                :disabled="busy"
-                @click="clearSlotFile(slot.key)"
-              >
-                清除
-              </button>
-              <div v-if="slotIsMultiple(slot) && addFromSlotKey === slot.key" class="slot__addpanel">
-                <p v-if="!addableForSlot.length" class="faint">暂无其它文件可添加：先在其它槽位或「其他文件」里选文件。</p>
-                <div v-for="item in addableForSlot" :key="item.id" class="slot__addrow">
-                  <span class="slot__addlabel">{{ item.label }}</span>
-                  <span class="slot__addname" :title="item.name">{{ item.name }}</span>
-                  <em>{{ item.sizeText }}</em>
-                  <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="addFromFile(slot.key, item)">
-                    加入
-                  </button>
-                </div>
-              </div>
-              <input
-                :ref="el => setSlotInput(slot.key, el)"
-                class="slot__input"
-                type="file"
-                :accept="slot.accept"
-                :multiple="slotIsMultiple(slot)"
-                @change="onSlotChange(slot.key, $event)"
-              />
-            </template>
-          </div>
 
-          <div v-if="slot.status === 'uploading' || slot.status === 'error'" class="slot__bar">
-            <div class="bar">
-              <div
-                class="bar__fill"
-                :class="{ 'bar__fill--error': slot.status === 'error' }"
-                :style="{ width: slot.status === 'error' ? '100%' : `${Math.max(2, slot.progress)}%` }"
-              ></div>
+              <div v-if="slot.status === 'uploading' || slot.status === 'error'" class="slot__bar">
+                <div class="bar">
+                  <div
+                    class="bar__fill"
+                    :class="{ 'bar__fill--error': slot.status === 'error' }"
+                    :style="{ width: slot.status === 'error' ? '100%' : `${Math.max(2, slot.progress)}%` }"
+                  ></div>
+                </div>
+                <span class="faint">{{ slot.status === 'error' ? '失败' : `${slot.progress}%` }}</span>
+              </div>
+              <p v-if="slot.error" class="slot__err">{{ slot.error }}</p>
             </div>
-            <span class="faint">{{ slot.status === 'error' ? '失败' : `${slot.progress}%` }}</span>
           </div>
-          <p v-if="slot.error" class="slot__err">{{ slot.error }}</p>
-        </div>
-        </div>
         </template>
 
-        <!-- 规格速览积木：4 个指标（数据存 meta.specbar，原「4 个未知积木」）；积木停用/删除则整段消失 -->
+        <!-- 规格速览：4 个指标（数据存 meta.specbar）；积木停用/删除则整段消失 -->
         <div v-if="blockUsable('layout-specbar')" class="slot-group">
           <div class="slot-group__head">
-            <strong><BlockIcon name="bar-chart" /> 规格速览积木</strong>
+            <strong><BlockIcon name="bar-chart" /> 规格速览</strong>
             <span class="hint">4 个关键指标；留空时自动从画布 / 栅格字段派生</span>
           </div>
           <div class="specbar-grid">
@@ -690,11 +711,11 @@ function extraRoleLabel(role: string): string {
           </div>
         </div>
 
-        <!-- 提示词积木：复刻提示词（数据存 meta.prompt）；积木停用/删除则整段消失 -->
+        <!-- 复刻提示词（数据存 meta.prompt）；积木停用/删除则整段消失 -->
         <div v-if="blockUsable('layout-prompt')" class="slot-group">
           <div class="slot-group__head">
-            <strong><BlockIcon name="pen" /> 提示词积木</strong>
-            <span class="hint">这条内容的复刻提示词</span>
+            <strong><BlockIcon name="pen" /> 复刻提示词</strong>
+            <span class="hint">这条内容的复刻提示词，供其他 AI 读取复刻</span>
           </div>
           <textarea
             class="textarea"
@@ -711,7 +732,7 @@ function extraRoleLabel(role: string): string {
         <div v-if="blockUsable('layout-files')" class="extra">
           <div class="extra__head">
             <div class="extra__intro">
-              <strong class="extra__title"><BlockIcon name="paperclip" /> 文件积木 · 其他文件</strong>
+              <strong class="extra__title"><BlockIcon name="paperclip" /> 其他文件</strong>
               <span class="hint">框架没覆盖到的资料在这里补：role 可选预设或自定义（如三视图），一次可多选</span>
             </div>
             <div class="extra__pick">
@@ -728,9 +749,7 @@ function extraRoleLabel(role: string): string {
                 placeholder="选预设或填自定义（如 三视图）"
                 aria-label="文件 role"
               />
-              <button class="btn btn--sm" type="button" :disabled="busy" @click="triggerExtra">
-                选择文件
-              </button>
+              <button class="btn btn--sm" type="button" :disabled="busy" @click="triggerExtra">选择文件</button>
             </div>
           </div>
 
@@ -893,13 +912,7 @@ function extraRoleLabel(role: string): string {
         <div class="make__bar-right">
           <button v-if="publicId" class="btn btn--sm" type="button" @click="openItem">打开条目</button>
           <button v-if="publicId" class="btn btn--ghost btn--sm" type="button" @click="resetForm">再建一条</button>
-          <button
-            v-if="publicId"
-            class="btn btn--sm"
-            type="button"
-            :disabled="!busy"
-            @click="retryFailed"
-          >
+          <button v-if="publicId" class="btn btn--sm" type="button" :disabled="!busy" @click="retryFailed">
             重试失败项
           </button>
           <button class="btn btn--primary" type="button" :disabled="!canSubmit" @click="submit">

@@ -26,7 +26,8 @@ const defineVaultCollection = (sequelize, DataTypes) => {
         type: DataTypes.BIGINT.UNSIGNED,
         allowNull: false,
         field: 'owner_id',
-        comment: '归属用户 user.id；每个用户一棵独立的树'
+        comment:
+          '资产归属：平台超管 id（运行时取 superadmin）。分类树全局唯一一棵，所有用户共享只读；仅服务商管理员/授权创作者可维护'
       },
       parentId: {
         type: DataTypes.BIGINT.UNSIGNED,
@@ -92,10 +93,9 @@ const defineVaultCollection = (sequelize, DataTypes) => {
       comment: '藏宝阁集合树（最多三层）',
       indexes: [
         {
-          // 索引字段用**属性名**：underscored 映射成 owner_id / parent_id / sort_order。
-          // 一次覆盖「列出某集合的子节点 + 按序展示」这个唯一的热查询
-          fields: ['ownerId', 'parentId', 'sortOrder'],
-          name: 'idx_vault_collections_owner_parent_sort'
+          // §11：分类树全局唯一，不再按 owner 过滤；一次覆盖「列出某集合的子节点 + 按序展示」
+          fields: ['parentId', 'sortOrder'],
+          name: 'idx_vault_collections_parent_sort'
         }
       ]
     }

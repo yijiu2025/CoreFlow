@@ -145,16 +145,39 @@ const {
   removeEditSlotFile
 } = props.ctx;
 const {
-  specBar, usageHasContent, hasShapes, hasRules, hasTree, isEdgeBox, columnsOf,
-  treeRows, stageEl, stageSize, boxPx, trackSize, pct,
-  activeKey, isLit, activeAssert, hoverSync, leaveSync
+  specBar,
+  usageHasContent,
+  hasShapes,
+  hasRules,
+  hasTree,
+  isEdgeBox,
+  columnsOf,
+  treeRows,
+  stageEl,
+  stageSize,
+  boxPx,
+  trackSize,
+  pct,
+  activeKey,
+  isLit,
+  activeAssert,
+  hoverSync,
+  leaveSync
 } = useSpecView({ spec, metaJson });
 
-const { flowClass, cfCards, onCoverClick, onCoverKey, onCoverTouchStart, onCoverTouchEnd, onCoverWheel } = useCoverFlow({
-  gallery, galleryIndex, galleryGo, galleryNext, galleryPrev, openLightbox, coverFlowStyle, editing, lightboxOpen
-});
-
-
+const { flowClass, cfCards, onCoverClick, onCoverKey, onCoverTouchStart, onCoverTouchEnd, onCoverWheel } = useCoverFlow(
+  {
+    gallery,
+    galleryIndex,
+    galleryGo,
+    galleryNext,
+    galleryPrev,
+    openLightbox,
+    coverFlowStyle,
+    editing,
+    lightboxOpen
+  }
+);
 
 /* ── 编辑弹窗 · 标签编辑器 ──────────────────────────────────────────────
  *
@@ -189,7 +212,6 @@ function onPickImage(event: Event): void {
 
 useOverlayKeys({ editing, lightboxOpen, cancelEdit, closeLightbox });
 const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
-
 </script>
 
 <template>
@@ -259,12 +281,7 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
           <div class="cover__actions">
             <!-- 预览开关不受 `previewMode` 限制：否则进去就出不来。
                  只给能改的人 —— 访客本来就只有一个模式，给他一个开关是空操作。 -->
-            <button
-              v-if="canEdit"
-              class="btn btn--ghost btn--sm"
-              type="button"
-              @click="togglePreviewMode"
-            >
+            <button v-if="canEdit" class="btn btn--ghost btn--sm" type="button" @click="togglePreviewMode">
               {{ previewMode ? '退出预览' : '预览' }}
             </button>
             <button v-if="canEdit && !previewMode" class="btn btn--sm" type="button" @click="startEdit">
@@ -364,183 +381,215 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
           </template>
 
           <template v-else>
-          <!-- 3D 封面流：舞台给 perspective、轨道 preserve-3d，每张卡片按 offset 算
+            <!-- 3D 封面流：舞台给 perspective、轨道 preserve-3d，每张卡片按 offset 算
                translateX / translateZ / rotateY / scale，靠 CSS transition 滑入。 -->
-          <div
-            v-if="gallery.length"
-            class="preview__stage"
-            @wheel="onCoverWheel"
-            @touchstart.passive="onCoverTouchStart"
-            @touchend.passive="onCoverTouchEnd"
-          >
-            <button
-              v-if="gallery.length > 1"
-              class="preview__nav preview__nav--prev"
-              type="button"
-              aria-label="上一张"
-              title="上一张"
-              @click="galleryPrev"
+            <div
+              v-if="gallery.length"
+              class="preview__stage"
+              @wheel="onCoverWheel"
+              @touchstart.passive="onCoverTouchStart"
+              @touchend.passive="onCoverTouchEnd"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="15 18 9 12 15 6" />
-              </svg>
-            </button>
-
-            <!-- 轨道：preserve-3d，卡片由 JS 给 transform，切换只改 transform 不重建 DOM -->
-            <div class="preview__flow" :class="flowClass">
-              <div
-                v-for="card in cfCards"
-                :key="card.image.key"
-                class="preview__slide"
-                :class="{ 'is-active': card.active, 'is-hidden': card.hidden }"
-                :style="{ transform: card.transform, zIndex: card.zIndex }"
-                @click="onCoverClick(card.index)"
+              <button
+                v-if="gallery.length > 1"
+                class="preview__nav preview__nav--prev"
+                type="button"
+                aria-label="上一张"
+                title="上一张"
+                @click="galleryPrev"
               >
-                <div class="preview__cardface">
-                  <img
-                    v-if="!brokenKeys.has(card.image.key)"
-                    :src="card.image.url"
-                    :alt="card.image.name"
-                    @error="markBroken(card.image.key)"
-                  />
-                  <span v-else class="preview__imgfail">图片不可用</span>
-                  <!-- 非激活卡的暗角遮罩，增强景深（激活卡不盖） -->
-                  <span class="preview__dimmer" aria-hidden="true"></span>
-                </div>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
 
-                <!-- 动作浮层：**压在主图之上**（第二层），贴着这张图的右下角。
+              <!-- 轨道：preserve-3d，卡片由 JS 给 transform，切换只改 transform 不重建 DOM -->
+              <div class="preview__flow" :class="flowClass">
+                <div
+                  v-for="card in cfCards"
+                  :key="card.image.key"
+                  class="preview__slide"
+                  :class="{ 'is-active': card.active, 'is-hidden': card.hidden }"
+                  :style="{ transform: card.transform, zIndex: card.zIndex }"
+                  @click="onCoverClick(card.index)"
+                >
+                  <div class="preview__cardface">
+                    <img
+                      v-if="!brokenKeys.has(card.image.key)"
+                      :src="card.image.url"
+                      :alt="card.image.name"
+                      @error="markBroken(card.image.key)"
+                    />
+                    <span v-else class="preview__imgfail">图片不可用</span>
+                    <!-- 非激活卡的暗角遮罩，增强景深（激活卡不盖） -->
+                    <span class="preview__dimmer" aria-hidden="true"></span>
+                  </div>
+
+                  <!-- 动作浮层：**压在主图之上**（第二层），贴着这张图的右下角。
                      原图就在眼前，下载不该逼人去折叠的文件区里找；但另起一条横条会
                      把图往下推一截，所以只借图自己的边角。`@click.stop` 必须留：
                      这层在可点击的 slide 里面，漏了就是「点下载顺手打开了灯箱」。 -->
-                <div v-if="card.active" class="preview__tools" @click.stop>
-                  <span v-if="gallery.length > 1" class="preview__pill mono-num">
-                    {{ galleryIndex + 1 }} / {{ gallery.length }}
-                  </span>
-                  <!-- 两个动作只给图标：压在图上的一层，字会把图遮掉半行。
+                  <div v-if="card.active" class="preview__tools" @click.stop>
+                    <span v-if="gallery.length > 1" class="preview__pill mono-num">
+                      {{ galleryIndex + 1 }} / {{ gallery.length }}
+                    </span>
+                    <!-- 两个动作只给图标：压在图上的一层，字会把图遮掉半行。
                        图标靠 `aria-label` + `title` 保可读与可发现。 -->
-                  <span class="preview__tools__acts">
-                    <a
-                      class="preview__pill preview__pill--icon"
-                      :href="card.image.url"
-                      :download="card.image.name"
-                      :title="`下载 ${card.image.name}`"
-                      aria-label="下载"
-                    >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 3v12" />
-                        <polyline points="7 11 12 16 17 11" />
-                        <path d="M4 20h16" />
-                      </svg>
-                    </a>
-                    <button
-                      class="preview__pill preview__pill--icon"
-                      type="button"
-                      title="放大看"
-                      aria-label="放大看"
-                      @click="openLightbox"
-                    >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M4 9V4h5" />
-                        <path d="M20 15v5h-5" />
-                        <path d="M15 4h5v5" />
-                        <path d="M9 20H4v-5" />
-                      </svg>
-                    </button>
-                  </span>
-                </div>
+                    <span class="preview__tools__acts">
+                      <a
+                        class="preview__pill preview__pill--icon"
+                        :href="card.image.url"
+                        :download="card.image.name"
+                        :title="`下载 ${card.image.name}`"
+                        aria-label="下载"
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M12 3v12" />
+                          <polyline points="7 11 12 16 17 11" />
+                          <path d="M4 20h16" />
+                        </svg>
+                      </a>
+                      <button
+                        class="preview__pill preview__pill--icon"
+                        type="button"
+                        title="放大看"
+                        aria-label="放大看"
+                        @click="openLightbox"
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M4 9V4h5" />
+                          <path d="M20 15v5h-5" />
+                          <path d="M15 4h5v5" />
+                          <path d="M9 20H4v-5" />
+                        </svg>
+                      </button>
+                    </span>
+                  </div>
 
-                <!-- 删除：同一套浮层，但压在图的**右上角**。破坏性动作与取用动作分守
+                  <!-- 删除：同一套浮层，但压在图的**右上角**。破坏性动作与取用动作分守
                      两角，手指划一次不会点错；只在能编辑、且不在预览模式下出现
                      （预览是访客视角，看得到就够，删不了才叫预览）。 -->
-                <div
-                  v-if="card.active && canEdit && !previewMode"
-                  class="preview__tools preview__tools--corner"
-                  @click.stop
-                >
-                  <button
-                    class="preview__pill preview__pill--icon preview__pill--danger"
-                    type="button"
-                    :disabled="removingKey === card.image.key"
-                    :title="removingKey === card.image.key ? '删除中…' : '删除这张图'"
-                    aria-label="删除这张图"
-                    @click="removeGalleryImage(card.image.key)"
+                  <div
+                    v-if="card.active && canEdit && !previewMode"
+                    class="preview__tools preview__tools--corner"
+                    @click.stop
                   >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M3 6h18" />
-                      <path d="M8 6V4h8v2" />
-                      <path d="M19 6l-1 14H6L5 6" />
-                      <path d="M10 11v6" />
-                      <path d="M14 11v6" />
-                    </svg>
-                  </button>
+                    <button
+                      class="preview__pill preview__pill--icon preview__pill--danger"
+                      type="button"
+                      :disabled="removingKey === card.image.key"
+                      :title="removingKey === card.image.key ? '删除中…' : '删除这张图'"
+                      aria-label="删除这张图"
+                      @click="removeGalleryImage(card.image.key)"
+                    >
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M3 6h18" />
+                        <path d="M8 6V4h8v2" />
+                        <path d="M19 6l-1 14H6L5 6" />
+                        <path d="M10 11v6" />
+                        <path d="M14 11v6" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              <button
+                v-if="gallery.length > 1"
+                class="preview__nav preview__nav--next"
+                type="button"
+                aria-label="下一张"
+                title="下一张"
+                @click="galleryNext"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </button>
             </div>
 
-            <button
-              v-if="gallery.length > 1"
-              class="preview__nav preview__nav--next"
-              type="button"
-              aria-label="下一张"
-              title="下一张"
-              @click="galleryNext"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
-          </div>
+            <!-- 图下只留文件名：删除已挪到图的右上角，跟右下的下载/放大分成两角 -->
+            <figcaption v-if="galleryCurrent" class="preview__cap">
+              <span class="preview__name" :title="previewFileName">{{ previewCaption }}</span>
+            </figcaption>
 
-          <!-- 图下只留文件名：删除已挪到图的右上角，跟右下的下载/放大分成两角 -->
-          <figcaption v-if="galleryCurrent" class="preview__cap">
-            <span class="preview__name" :title="previewFileName">{{ previewCaption }}</span>
-          </figcaption>
-
-          <!-- 缩略图带兼上传入口：多图时点哪张看哪张，最后那个加号就是「再传一张」 -->
-          <div v-if="gallery.length" class="preview__thumbs">
-            <button
-              v-for="(image, i) in gallery"
-              :key="image.key"
-              class="preview__thumb"
-              :class="{ 'is-on': i === galleryIndex }"
-              type="button"
-              :title="image.name"
-              @click="galleryGo(i)"
-            >
-              <img :src="image.url" :alt="image.name" />
-            </button>
-            <!-- 加号直接开文件选择器，不弹编辑弹窗：点两下就能多一张图。
+            <!-- 缩略图带兼上传入口：多图时点哪张看哪张，最后那个加号就是「再传一张」 -->
+            <div v-if="gallery.length" class="preview__thumbs">
+              <button
+                v-for="(image, i) in gallery"
+                :key="image.key"
+                class="preview__thumb"
+                :class="{ 'is-on': i === galleryIndex }"
+                type="button"
+                :title="image.name"
+                @click="galleryGo(i)"
+              >
+                <img :src="image.url" :alt="image.name" />
+              </button>
+              <!-- 加号直接开文件选择器，不弹编辑弹窗：点两下就能多一张图。
                  `label` 包一个视觉隐藏的 `input`，是为了不引额外的 ref 与 refs 清理。 -->
-            <label
-              v-if="canEdit && !previewMode"
-              class="preview__thumb preview__thumb--add"
-              :title="uploading ? `上传中 ${uploadProgress}%` : '再加一张'"
-            >
-              <input
-                class="preview__pick"
-                type="file"
-                accept="image/*"
-                :disabled="uploading"
-                @change="onPickImage"
-              />
-              {{ uploading ? uploadProgress + '%' : '＋' }}
-            </label>
-          </div>
+              <label
+                v-if="canEdit && !previewMode"
+                class="preview__thumb preview__thumb--add"
+                :title="uploading ? `上传中 ${uploadProgress}%` : '再加一张'"
+              >
+                <input class="preview__pick" type="file" accept="image/*" :disabled="uploading" @change="onPickImage" />
+                {{ uploading ? uploadProgress + '%' : '＋' }}
+              </label>
+            </div>
 
-          <div v-else class="preview__empty">
-            <span>暂无预览图</span>
-            <label v-if="canEdit && !previewMode" class="btn btn--sm btn--primary">
-              <input
-                class="preview__pick"
-                type="file"
-                accept="image/*"
-                :disabled="uploading"
-                @change="onPickImage"
-              />
-              {{ uploading ? `上传中 ${uploadProgress}%` : '上传图片' }}
-            </label>
-          </div>
-
+            <div v-else class="preview__empty">
+              <span>暂无预览图</span>
+              <label v-if="canEdit && !previewMode" class="btn btn--sm btn--primary">
+                <input class="preview__pick" type="file" accept="image/*" :disabled="uploading" @change="onPickImage" />
+                {{ uploading ? `上传中 ${uploadProgress}%` : '上传图片' }}
+              </label>
+            </div>
           </template>
 
           <!-- 就地传图失败时不给提示，用户只会看到加号点了没反应 -->
@@ -561,12 +610,7 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
           />
           <div class="lbox__bar">
             <span class="lbox__name mono-num">{{ previewFileName }}</span>
-            <a
-              v-if="galleryCurrent"
-              class="btn btn--sm"
-              :href="galleryCurrent.url"
-              :download="galleryCurrent.name"
-            >
+            <a v-if="galleryCurrent" class="btn btn--sm" :href="galleryCurrent.url" :download="galleryCurrent.name">
               下载
             </a>
             <button class="btn btn--sm" type="button" @click="closeLightbox">关闭</button>
@@ -600,7 +644,7 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
       <section
         v-if="spec.hasSpec && specBar.length && blockOn('layout-specbar')"
         class="specstrip"
-        aria-label="规格速览积木 · 关键规格"
+        aria-label="关键规格"
         :style="{ order: blockOrder('layout-specbar') }"
       >
         <div v-for="row in specBar" :key="row.label" class="panel spec">
@@ -615,7 +659,7 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
       <section
         v-if="spec.hasSpec && (hasShapes || hasRules) && blockOn('layout-structure')"
         class="panel structure"
-        aria-label="结构图积木 · 结构与空间规则"
+        aria-label="结构与空间规则"
         :style="{ order: blockOrder('layout-structure') }"
       >
         <div class="structure__head">
@@ -792,7 +836,9 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
                   </thead>
                   <tbody>
                     <tr v-for="(row, index) in spec.rel" :key="index">
-                      <td><span class="relbadge">{{ row.typeText }}</span></td>
+                      <td>
+                        <span class="relbadge">{{ row.typeText }}</span>
+                      </td>
                       <td class="dtable__pair">
                         {{ row.aLabel }}
                         <!-- 只有一端的关系（「主卡占宽 72%」）不该拖一个没有目标的箭头 -->
@@ -814,10 +860,14 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
 
       <!-- ③b 复刻提示词：给**看这页的人 / 其他模型**复现同构结构用，所以它是页面内容。
            入库说明（教模型往库里写什么）不在这里 —— 那是作者的工具，收在编辑弹窗里。 -->
-      <details v-if="promptText && blockOn('layout-prompt')" class="panel fold prompt" :style="{ order: blockOrder('layout-prompt') }">
+      <details
+        v-if="promptText && blockOn('layout-prompt')"
+        class="panel fold prompt"
+        :style="{ order: blockOrder('layout-prompt') }"
+      >
         <summary class="fold__sum">
           <span class="fold__title">
-            <BlockIcon name="pen" /> 提示词积木 · 复刻提示词
+            <BlockIcon name="pen" /> 复刻提示词
             <span class="fold__sub">整段复制给其他模型，可生成同构结构</span>
           </span>
           <!-- `@click.stop.prevent` 不能省：summary 里点任何东西都会连带展开/收起 -->
@@ -845,11 +895,7 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
       <!-- ③d Markdown 槽位：模板 slots 里声明 type:'markdown' 的段落，
            原文存 item.slotContents[slot.key]，与 meta.docMd 的文档板块分开。
            排版编辑后续再做，这里先按模板顺序只读展示。 -->
-      <section
-        v-if="blockOn('layout-prompt') && mdSlotSections.length"
-        class="panel mdslots"
-        :style="{ order: 46 }"
-      >
+      <section v-if="blockOn('layout-prompt') && mdSlotSections.length" class="panel mdslots" :style="{ order: 46 }">
         <header class="mdslots__head">
           <span class="mdslots__title">Markdown 槽位</span>
         </header>
@@ -879,114 +925,124 @@ const { jsonTokens, jsonCopied, copyMetaJson } = useJsonPanel({ metaJson });
       <!-- ⑤ 附件：文件与 meta 原文默认折叠，收尾轻。
            补文件的入口是 `POST /items/:publicId/files`（弹窗里选 role 后直传）。
            文件与 meta 各是一块积木，独立开关与排序（CSS order），不共用包装层。 -->
-        <details v-if="blockOn('layout-files')" class="panel fold" :style="{ order: blockOrder('layout-files') }">
-          <summary class="fold__sum">
-            <span class="fold__title"><BlockIcon name="paperclip" /> 文件积木 · 文件 <span class="fold__sub">{{ filesSummary }}</span></span>
-            <span class="fold__chev">
-              <span class="fold__word">展开查看</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </span>
-          </summary>
-          <div class="fold__body">
-            <div class="files__bar">
-              <button v-if="canEdit && !previewMode" class="btn btn--ghost btn--sm" type="button" @click="openUpload">上传文件</button>
+      <details v-if="blockOn('layout-files')" class="panel fold" :style="{ order: blockOrder('layout-files') }">
+        <summary class="fold__sum">
+          <span class="fold__title"
+            ><BlockIcon name="paperclip" /> 文件清单 <span class="fold__sub">{{ filesSummary }}</span></span
+          >
+          <span class="fold__chev">
+            <span class="fold__word">展开查看</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+        </summary>
+        <div class="fold__body">
+          <div class="files__bar">
+            <button v-if="canEdit && !previewMode" class="btn btn--ghost btn--sm" type="button" @click="openUpload">
+              上传文件
+            </button>
+          </div>
+
+          <p v-if="!groups.length" class="files__empty">还没有文件</p>
+
+          <template v-else>
+            <div class="filehead" aria-hidden="true">
+              <span>组</span>
+              <span>角色</span>
+              <span>文件名</span>
+              <span>MIME</span>
+              <span>大小</span>
+              <span>操作</span>
             </div>
-
-            <p v-if="!groups.length" class="files__empty">还没有文件</p>
-
-            <template v-else>
-              <div class="filehead" aria-hidden="true">
-                <span>组</span>
-                <span>角色</span>
-                <span>文件名</span>
-                <span>MIME</span>
-                <span>大小</span>
-                <span>操作</span>
-              </div>
-              <div v-for="group in groups" :key="group.id" class="files__group">
-                <div v-for="file in group.files" :key="file.key" class="filerow">
-                  <span class="filerow__group">{{ group.name }}</span>
-                  <span class="filerow__role">{{ file.label }}</span>
-                  <span class="filerow__name mono-num" :title="file.name">{{ file.name }}</span>
-                  <span class="filerow__mime">{{ file.mime }}</span>
-                  <span class="filerow__size mono-num">{{ file.sizeText }}</span>
-                  <!-- 两个动作包一层：窄屏整块塞进 action 区，散着放会被拆到不同行 -->
-                  <span class="filerow__act">
-                    <a class="lnk" :href="file.url" :download="file.name">下载</a>
-                    <!-- 预览模式是「访客视角」：能下载（那是看内容要用的），但不能删。
+            <div v-for="group in groups" :key="group.id" class="files__group">
+              <div v-for="file in group.files" :key="file.key" class="filerow">
+                <span class="filerow__group">{{ group.name }}</span>
+                <span class="filerow__role">{{ file.label }}</span>
+                <span class="filerow__name mono-num" :title="file.name">{{ file.name }}</span>
+                <span class="filerow__mime">{{ file.mime }}</span>
+                <span class="filerow__size mono-num">{{ file.sizeText }}</span>
+                <!-- 两个动作包一层：窄屏整块塞进 action 区，散着放会被拆到不同行 -->
+                <span class="filerow__act">
+                  <a class="lnk" :href="file.url" :download="file.name">下载</a>
+                  <!-- 预览模式是「访客视角」：能下载（那是看内容要用的），但不能删。
                          半个管理动作留在里面，预览就不叫预览了。 -->
-                    <template v-if="canEdit && !previewMode">
-                      <span class="lnk__sep" aria-hidden="true">/</span>
-                      <button
-                        class="lnk lnk--danger"
-                        type="button"
-                        :disabled="removingKey === file.key"
-                        @click="removeFile(file.key)"
-                      >
-                        {{ removingKey === file.key ? '删除中…' : '删除' }}
-                      </button>
-                    </template>
-                  </span>
-                </div>
+                  <template v-if="canEdit && !previewMode">
+                    <span class="lnk__sep" aria-hidden="true">/</span>
+                    <button
+                      class="lnk lnk--danger"
+                      type="button"
+                      :disabled="removingKey === file.key"
+                      @click="removeFile(file.key)"
+                    >
+                      {{ removingKey === file.key ? '删除中…' : '删除' }}
+                    </button>
+                  </template>
+                </span>
               </div>
-            </template>
-          </div>
-        </details>
-
-        <details v-if="metaJson && blockOn('layout-meta')" class="panel fold" :style="{ order: blockOrder('layout-meta') }">
-          <summary class="fold__sum">
-            <span class="fold__title"><BlockIcon name="file-json" /> meta 积木 · meta 原文（JSON）</span>
-            <span class="fold__chev">
-              <span class="fold__word">AI 结构化配置</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </span>
-          </summary>
-          <div class="fold__body">
-            <div class="jsontool">
-              <!-- 字段清单取自这条条目真实写了什么，不在版式里写死 ——
-                   换一套模板（字段叫 layout / anchors），这串自动跟着变 -->
-              <span v-if="structuredMetaKeys.length" class="jsontool__hint">
-                {{ structuredMetaKeys.length }} 类结构化字段：{{ structuredMetaKeys.join(' · ') }}
-              </span>
-              <button class="jsontool__btn" :class="{ 'is-done': jsonCopied }" type="button" @click="copyMetaJson">
-                {{ jsonCopied ? '已复制' : '复制 JSON' }}
-              </button>
             </div>
-            <!-- 单行写：`<pre>` 里的换行与缩进会被当正文渲染 -->
-            <pre class="json"><span v-for="(token, index) in jsonTokens" :key="index" :class="token.cls">{{ token.text }}</span></pre>
-          </div>
-        </details>
+          </template>
+        </div>
+      </details>
 
-        <!-- 额外积木：模板从积木库里加进来的（含自定义代码片段积木）。
-             有 codeHtml 的跑 sandbox iframe；没有的只给名字占位，避免静默消失。 -->
-        <section
-          v-for="extra in extraBlocks"
-          :key="extra.code"
-          class="panel fold extrablock"
-          :style="{ order: extra.order * 10 }"
-        >
-          <header class="fold__head">
-            <span class="fold__title"><BlockIcon name="puzzle" /> {{ extra.name }}</span>
-          </header>
-          <div class="extrablock__body">
-            <iframe
-              v-if="extraBlockSrc(extra)"
-              class="extrablock__frame"
-              :srcdoc="extraBlockSrc(extra)"
-              sandbox="allow-scripts"
-              :title="extra.name"
-              loading="lazy"
-            ></iframe>
-            <p v-else class="faint">这块积木没有可运行的展示代码。</p>
-            <p v-if="extraBlockErrors[extra.code]" class="extrablock__error">
-              积木渲染出错：{{ extraBlockErrors[extra.code] }}
-            </p>
+      <details
+        v-if="metaJson && blockOn('layout-meta')"
+        class="panel fold"
+        :style="{ order: blockOrder('layout-meta') }"
+      >
+        <summary class="fold__sum">
+          <span class="fold__title"><BlockIcon name="file-json" /> 结构化字段（meta）</span>
+          <span class="fold__chev">
+            <span class="fold__word">展开查看 · 身份 / 封面 / 积木分层，供 AI 读取复刻</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+        </summary>
+        <div class="fold__body">
+          <div class="jsontool">
+            <!-- 字段清单取自这条条目真实写了什么，不在版式里写死 ——
+                   换一套模板（字段叫 layout / anchors），这串自动跟着变 -->
+            <span v-if="structuredMetaKeys.length" class="jsontool__hint">
+              {{ structuredMetaKeys.length }} 类结构化字段：{{ structuredMetaKeys.join(' · ') }}
+            </span>
+            <button class="jsontool__btn" :class="{ 'is-done': jsonCopied }" type="button" @click="copyMetaJson">
+              {{ jsonCopied ? '已复制' : '复制 JSON' }}
+            </button>
           </div>
-        </section>
+          <!-- 单行写：`<pre>` 里的换行与缩进会被当正文渲染 -->
+          <pre
+            class="json"
+          ><span v-for="(token, index) in jsonTokens" :key="index" :class="token.cls">{{ token.text }}</span></pre>
+        </div>
+      </details>
+
+      <!-- 额外积木：模板从积木库里加进来的（含自定义代码片段积木）。
+             有 codeHtml 的跑 sandbox iframe；没有的只给名字占位，避免静默消失。 -->
+      <section
+        v-for="extra in extraBlocks"
+        :key="extra.code"
+        class="panel fold extrablock"
+        :style="{ order: extra.order * 10 }"
+      >
+        <header class="fold__head">
+          <span class="fold__title"><BlockIcon name="puzzle" /> {{ extra.name }}</span>
+        </header>
+        <div class="extrablock__body">
+          <iframe
+            v-if="extraBlockSrc(extra)"
+            class="extrablock__frame"
+            :srcdoc="extraBlockSrc(extra)"
+            sandbox="allow-scripts"
+            :title="extra.name"
+            loading="lazy"
+          ></iframe>
+          <p v-else class="faint">这块内容没有可运行的展示代码。</p>
+          <p v-if="extraBlockErrors[extra.code]" class="extrablock__error">
+            渲染出错：{{ extraBlockErrors[extra.code] }}
+          </p>
+        </div>
+      </section>
     </template>
   </div>
 </template>

@@ -39,6 +39,7 @@ describe('集合封面 coverHtml', () => {
 
     const row = await service.create({
       ownerId: 1,
+      roles: ['vault_admin'],
       input: { name: '动效', coverHtml: html, cover: 'https://x.test/a.png' }
     });
 
@@ -61,7 +62,7 @@ describe('集合封面 coverHtml', () => {
     });
     collectionDaoMock.updateById.mockResolvedValue(true);
 
-    await service.update({ ownerId: 1, id: 9, input: { coverHtml: '<b>new</b>' } });
+    await service.update({ ownerId: 1, roles: ['vault_admin'], id: 9, input: { coverHtml: '<b>new</b>' } });
 
     expect(collectionDaoMock.updateById).toHaveBeenCalledWith(9, { coverHtml: '<b>new</b>' });
   });
@@ -95,7 +96,7 @@ describe('集合封面 coverHtml', () => {
 
     // 长度跟着常量走：曾写死 120000，常量从 100000 提到 400000 后测试就失去意义（假绿）。
     const tooLong = 'x'.repeat(service.COVER_HTML_MAX + 20_000);
-    await service.create({ ownerId: 1, input: { name: '长封面', coverHtml: tooLong } });
+    await service.create({ ownerId: 1, roles: ['vault_admin'], input: { name: '长封面', coverHtml: tooLong } });
 
     const payload = collectionDaoMock.create.mock.calls.at(-1)[0];
     expect(payload.coverHtml).toHaveLength(service.COVER_HTML_MAX);
@@ -105,7 +106,7 @@ describe('集合封面 coverHtml', () => {
     collectionDaoMock.create.mockImplementation(async payload => ({ id: 10, ...payload }));
     collectionDaoMock.listChildren.mockResolvedValue([]);
 
-    await service.create({ ownerId: 1, input: { name: '安全', cover: 'javascript:alert(1)' } });
+    await service.create({ ownerId: 1, roles: ['vault_admin'], input: { name: '安全', cover: 'javascript:alert(1)' } });
 
     expect(collectionDaoMock.create.mock.calls.at(-1)[0].cover).toBe('');
   });
@@ -117,7 +118,7 @@ describe('集合文档 docMd', () => {
     collectionDaoMock.create.mockImplementation(async payload => ({ id: 11, ...payload }));
     collectionDaoMock.listChildren.mockResolvedValue([]);
 
-    const row = await service.create({ ownerId: 1, input: { name: '文档集合', docMd: md } });
+    const row = await service.create({ ownerId: 1, roles: ['vault_admin'], input: { name: '文档集合', docMd: md } });
 
     expect(collectionDaoMock.create).toHaveBeenCalledWith(expect.objectContaining({ docMd: md }));
     expect(row.docMd).toBe(md);
@@ -137,7 +138,7 @@ describe('集合文档 docMd', () => {
     });
     collectionDaoMock.updateById.mockResolvedValue(true);
 
-    await service.update({ ownerId: 1, id: 12, input: { docMd: '# 新文档' } });
+    await service.update({ ownerId: 1, roles: ['vault_admin'], id: 12, input: { docMd: '# 新文档' } });
 
     expect(collectionDaoMock.updateById).toHaveBeenCalledWith(12, { docMd: '# 新文档' });
   });
@@ -170,7 +171,7 @@ describe('集合文档 docMd', () => {
     collectionDaoMock.listChildren.mockResolvedValue([]);
 
     const tooLong = '文'.repeat(service.DOC_MD_MAX + 20_000);
-    await service.create({ ownerId: 1, input: { name: '长文档', docMd: tooLong } });
+    await service.create({ ownerId: 1, roles: ['vault_admin'], input: { name: '长文档', docMd: tooLong } });
 
     const payload = collectionDaoMock.create.mock.calls.at(-1)[0];
     expect(payload.docMd).toHaveLength(service.DOC_MD_MAX);

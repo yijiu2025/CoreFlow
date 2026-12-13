@@ -31,7 +31,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createZip } from '../src/framework/security/app-import/zip-writer.js';
-import { classifyEntry, readBundleEntries, DEFAULT_ZIP_LIMITS } from '../src/framework/security/app-import/zip.js';
+import {
+  classifyEntry,
+  readBundleEntries,
+  DEFAULT_ZIP_LIMITS,
+  normalizeExtraFiles
+} from '../src/framework/security/app-import/zip.js';
 import { checkManifest, checkFiles, verifyBundle } from '../src/framework/security/app-import/verify.js';
 import { getVerifierConfig } from '../src/framework/security/app-import/key-store.js';
 
@@ -49,16 +54,25 @@ const GROUPS = Object.freeze([
 /**
  * 不入包的路径判据
  *
- * `.md` / `.map` 不在 ZIP 白名单里，但**显式列出来**是为了让跳过是"决定"而不是
+ * `.md` / `.map` 不在通用 ZIP 白名单里，但**显式列出来**是为了让跳过是"决定"而不是
  * "碰巧被拒"：报告里会打印跳过清单，避免有人加了文档却发现它静默消失。
  *
+ * 🔴 功能数据例外由**被签名的 manifest.extraFiles** 提供，打包器不硬编码任何 app 名。
+ *    `rel` 是仓库内相对路径（如 `blocks/layout-structure/prompt.md`），而 extraFiles
+ *    规则是包内路径（如 `app/vault/blocks/*`）；这里按"文件名 + 末两级目录"匹配，
+ *    最终是否入包仍以服务端的 `classifyEntry(name, extraFiles)` 为权威。
+ *
  * @param {string} rel 仓库内相对路径
+ * @param {Array<{path: string[], names: string[]}>} extraFiles 已归一化的额外白名单规则
  * @returns {string} 跳过原因；空串表示不跳过
  */
-function skipReason(rel) {
+function skipReason(rel, extraFiles = []) {
   const segments = rel.split('/');
   if (segments.includes('__tests__')) return '测试目录';
   if (segments.includes('node_modules')) return '依赖目录';
+  /* 命中 manifest 声明的额外白名单文件名 → 功能数据，随包分发 */
+  const extraNames = new Set(extraFiles.flatMap(rule => rule.names));
+  if (extraNames.has(segments[segments.length - 1])) return '';
   if (rel.endsWith('.md')) return '文档（ZIP 白名单外）';
   if (rel.endsWith('.map')) return 'sourcemap（不随包分发）';
   if (segments.some(s => s === '.DS_Store' || s === 'Thumbs.db')) return '系统垃圾文件';
@@ -90,16 +104,17 @@ function walk(dir, prefix = '') {
  * @param {object} group 分组定义
  * @param {object[]} entries 输出条目
  * @param {object[]} skipped 跳过清单
+ * @param {Array<{path: string[], names: string[]}>} extraFiles manifest 声明的额外白名单
  * @returns {void}
  */
-function collectGroup(group, entries, skipped) {
+function collectGroup(group, entries, skipped, extraFiles = []) {
   const root = path.join(REPO_ROOT, group.from);
   if (!fs.existsSync(root)) {
     skipped.push({ name: group.from, reason: '目录不存在' });
     return;
   }
   for (const rel of walk(root)) {
-    const reason = skipReason(rel);
+    const reason = skipReason(rel, extraFiles);
     if (reason) {
       skipped.push({ name: `${group.from}/${rel}`, reason });
       continue;
@@ -108,8 +123,9 @@ function collectGroup(group, entries, skipped) {
     /*
      * 🔴 用服务端的 classifyEntry 校验，而不是自己写一套正则。
      *    两套白名单必然漂移，而漂移的表现是"打出来的包导不进去"。
+     *    额外白名单同样来自被签名的 manifest —— 框架零 app 知识。
      */
-    const classified = classifyEntry(name);
+    const classified = classifyEntry(name, extraFiles);
     if (classified.error) {
       skipped.push({ name: `${group.from}/${rel}`, reason: classified.error });
       continue;
@@ -195,13 +211,18 @@ async function embedSignature(zipPath, sigPath) {
  */
 async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
-  const bundle = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'scripts/vault-bundle.json'), 'utf8'));
+  /* manifest 的单一来源是 src/app/<id>/manifest.json；不要维护第二份 vault-bundle.json */
+  const bundle = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'src/app/vault/manifest.json'), 'utf8')
+  );
 
   /* 前端产物目录可覆盖：CI 里可能构建到别处再拷过来 */
   const groups = GROUPS.map(g => (g.key === 'web' ? { ...g, from: args.web } : g));
+  /* 额外白名单来自被签名的 manifest —— 打包器不硬编码任何 app 的功能数据规则 */
+  const extraFiles = normalizeExtraFiles(bundle.extraFiles);
   const entries = [];
   const skipped = [];
-  for (const group of groups) collectGroup(group, entries, skipped);
+  for (const group of groups) collectGroup(group, entries, skipped, extraFiles);
 
   const webCount = entries.filter(e => e.name.startsWith('web/')).length;
   if (webCount === 0) {
@@ -217,7 +238,9 @@ async function main(argv = process.argv.slice(2)) {
     builtin: false,
     dependsOn: bundle.dependsOn || [],
     apiSystems: bundle.apiSystems || [],
-    ...(bundle.web ? { web: bundle.web } : {})
+    ...(bundle.web ? { web: bundle.web } : {}),
+    /* 归一化后的功能数据白名单随包签名，导入侧据此放行 */
+    ...(extraFiles.length ? { extraFiles } : {})
   };
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
 

@@ -29,12 +29,7 @@ import type { VaultBlock, VaultTemplate } from '@/api/types';
 import { MARKDOWN_BLOCK, ROLE_GROUPS, ROLE_META, ROLES, roleBlock, roleLabel } from '@/constants/vault';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useSessionStore } from '@/stores/session';
-import type {
-  OptionItem,
-  RoleBlockOption,
-  RoleGroupOption,
-  TemplatesViewContext
-} from '@/theme/views/templates';
+import type { OptionItem, RoleBlockOption, RoleGroupOption, TemplatesViewContext } from '@/theme/views/templates';
 
 const router = useRouter();
 const device = useRenderDevice();
@@ -442,7 +437,9 @@ function closeTemplatePreview(): void {
 }
 
 const tplPreviewSrc = computed(() =>
-  tplPreviewOpen.value && tplPreviewDraft.value ? buildTemplateDisplayPreview(tplPreviewDraft.value) : ''
+  tplPreviewOpen.value && tplPreviewDraft.value
+    ? buildTemplateDisplayPreview(tplPreviewDraft.value, allBlocks.value)
+    : ''
 );
 
 function syncJsonFromDraft(): void {
@@ -467,9 +464,7 @@ function syncDraftFromJson(): boolean {
       detailSections: Array.isArray(parsed.detailSections)
         ? parsed.detailSections
         : DETAIL_SECTION_OPTIONS.map(o => o.value),
-      blocks: Array.isArray(parsed.blocks)
-        ? parsed.blocks
-        : DEFAULT_TEMPLATE_BLOCKS.map(item => ({ ...item }))
+      blocks: Array.isArray(parsed.blocks) ? parsed.blocks : DEFAULT_TEMPLATE_BLOCKS.map(item => ({ ...item }))
     };
     sanitizeDraftBlocks();
     editorError.value = '';
@@ -566,7 +561,7 @@ async function saveEditor(): Promise<void> {
   if (renaming) {
     const ok = window.confirm(
       `模板编码「${editorOriginalCode.value}」改为「${nextCode}」= 新建「${nextCode}」并删除旧模板。\n` +
-      `已有内容仍引用旧编码，不会自动迁移；旧模板的在线覆写也会丢失。确定继续？`
+        `已有内容仍引用旧编码，不会自动迁移；旧模板的在线覆写也会丢失。确定继续？`
     );
     if (!ok) return;
   }

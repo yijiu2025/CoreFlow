@@ -63,7 +63,7 @@ export function useDialogChrome(opts: DialogChromeOptions): void {
 
   watch(
     anyDialogOpen,
-    (open) => {
+    open => {
       if (open) {
         lockScroll();
         document.addEventListener('keydown', onKeydown);

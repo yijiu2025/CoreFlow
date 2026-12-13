@@ -27,7 +27,6 @@ const {
   email,
   memberLevelName,
   name,
-  bio,
   dirty,
   devices,
   devicesLoading,
@@ -106,11 +105,6 @@ function onAvatarChange(event: Event): void {
             <input v-model="name" class="input" maxlength="50" :disabled="busy" />
           </label>
 
-          <label class="field">
-            <span class="label">简介</span>
-            <textarea v-model="bio" class="textarea" rows="5" maxlength="500" :disabled="busy"></textarea>
-          </label>
-
           <div class="me__foot">
             <button class="btn btn--primary btn--sm" type="button" :disabled="busy || !dirty" @click="saveProfile">
               保存
@@ -124,7 +118,7 @@ function onAvatarChange(event: Event): void {
 
       <!-- 登录设备。
            `--lead` 只在窄屏生效（单列时把它提到最前）：从顶栏浮层的「登录设备」
-           进来时，人要的是这台列表，不是先看一遍自己的简介。 -->
+           进来的人要的是这台列表，不该先跨过整张资料卡。 -->
       <section class="panel me__card me__card--devices" :class="{ 'me__card--lead': leadWithDevices }">
         <div class="me__cardhead">
           <h2>登录设备</h2>
@@ -139,9 +133,9 @@ function onAvatarChange(event: Event): void {
         <ul v-else class="dev">
           <li v-for="row in devices" :key="row.id" class="dev__row">
             <div class="dev__main">
-              <span class="dev__app">{{ row.appLabel }}</span>
+              <span class="dev__app">藏宝阁</span>
               <span v-if="row.isCurrent" class="badge badge--public">本机</span>
-              <code class="dev__code">{{ row.deviceId }}</code>
+              <code class="dev__code">{{ row.maskedId }}</code>
             </div>
             <div class="dev__meta">
               <span>{{ row.ip }}</span>

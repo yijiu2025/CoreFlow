@@ -2,7 +2,7 @@
  * 藏宝阁整库索引
  *
  * `GET /api/vault/v1/manifest` —— 给 AI 一次性摸底：每条资源只要
- * `publicId / kind / title / summary / tags / roles`，几百条也只有几十 KB。
+ * `publicId / templateId / title / summary / tags / roles`，几百条也只有几十 KB。
  *
  * 为什么不复用 `/search`：`/search` 是"找人用的筛选器"（带分页、带 LIKE），
  * manifest 是"让 AI 建立全库心智模型"的快照 —— 分页会逼它反复翻页，
@@ -20,7 +20,7 @@ async function registerManifestRoutes(fastify) {
   registerGroupMetadata({
     name: 'vaultManifest',
     alias: '藏宝阁索引',
-    description: '整库轻量索引（publicId / kind / title / summary / tags / roles）',
+    description: '整库轻量索引（publicId / templateId / title / summary / tags / roles）',
     prefix: '/v1',
     enabled: true,
     requireLogin: true
@@ -34,8 +34,9 @@ async function registerManifestRoutes(fastify) {
     requireLogin: true,
     handler: async (request, reply) => {
       try {
-        const ownerId = itemService.requireUserId(request.state?.user);
-        const result = await itemService.manifest({ ownerId });
+        const viewerId = itemService.requireUserId(request.state?.user);
+        const roles = request.state?.user?.roles || [];
+        const result = await itemService.manifest({ viewerId, roles });
         return reply.result.success('获取成功', {
           ...result,
           limit: itemService.MANIFEST_LIMIT,

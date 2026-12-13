@@ -10,15 +10,35 @@
  *   · **有子节点或有条目的集合不许删**：删了父节点会让子树与条目变成孤儿，
  *     而"级联删除"会静默抹掉用户攒了很久的资源 —— 宁可让用户先自己搬。
  *
- * 归属判据：所有方法先断言 `ownerId` 一致，不一致抛 `FORBIDDEN:`。
+ * §11：分类树归平台、**全局唯一一棵**，所有用户共享只读。
+ * 写操作由路由层 `vault:collection:write` 权限码把关（管理员/授权创作者）；
+ * service 不再做 owner 归属断言（owner_id 恒为平台超管 id）。
  *
  * @author yijiu2025
  * @since 2026-12-10
  */
-import { Op } from 'sequelize';
 import { createLogger } from '../../../framework/support/log/index.js';
 import collectionDao from '../dao/collection.dao.js';
 import itemDao from '../dao/item.dao.js';
+import { getPlatformOwnerId } from './access.service.js';
+
+/** §11：集合树写权限码（与 permission/index.js#VAULT_PERMISSIONS.COLLECTION.WRITE 一致） */
+const COLLECTION_WRITE_CODE = 'vault:collection:write';
+
+/**
+ * §11：集合树写权限复核（路由 requirePermission 之外的第二道闸）
+ * 管理员（vault_admin / superadmin）恒可写；其余需持有 vault:collection:write 码。
+ * @param {{roles?: string[], permissions?: object}} ctx 会话上下文
+ * @returns {boolean}
+ */
+function canWriteCollection(ctx = {}) {
+  const roles = new Set(Array.isArray(ctx.roles) ? ctx.roles : []);
+  if (roles.has('vault_admin') || roles.has('superadmin')) return true;
+  const allows = Array.isArray(ctx.permissions?.allows) ? ctx.permissions.allows : [];
+  const denies = Array.isArray(ctx.permissions?.denies) ? ctx.permissions.denies : [];
+  if (denies.includes(COLLECTION_WRITE_CODE) || denies.includes('vault:*')) return false;
+  return allows.some(code => code === COLLECTION_WRITE_CODE || code === 'vault:*' || code === 'vault:collection:*');
+}
 
 const log = createLogger('app.vault.collection');
 
@@ -97,18 +117,20 @@ function normalizeDocMd(value) {
 }
 
 /**
- * 取集合并断言归属
- * @param {number} ownerId 当前用户
+ * 取集合（§11：全局唯一树，不再校验个人归属）
+ *
+ * 写权限由路由层的 `vault:collection:write` 权限码把关；service 只负责存在性校验。
+ *
+ * @param {number|string} _ownerId 兼容参数（当前用户），忽略
  * @param {number|string} id 集合主键
  * @returns {Promise<object>} 集合行
- * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:`
+ * @throws {Error} `NOT_FOUND:`
  */
-async function loadOwned(ownerId, id) {
+async function loadOwned(_ownerId, id) {
   const numericId = Number(id);
   if (!Number.isInteger(numericId) || numericId <= 0) throw new Error('NOT_FOUND:集合不存在');
   const row = await collectionDao.findById(numericId);
   if (!row) throw new Error('NOT_FOUND:集合不存在');
-  if (Number(row.ownerId) !== Number(ownerId)) throw new Error('FORBIDDEN:这不是你的集合');
   return row;
 }
 
@@ -249,18 +271,23 @@ async function tree({ ownerId }) {
 /**
  * 新建集合
  *
- * @param {{ownerId: number, input: object}} params 参数（parentId / name / description / sortOrder）
+ * @param {{ownerId: number, roles?: string[], permissions?: object, input: object}} params 参数
  * @returns {Promise<object>} 新建的集合（扁平视图）
- * @throws {Error} `INVALID_PARAM:` / `NOT_FOUND:` / `CONFLICT:`
+ * @throws {Error} `FORBIDDEN:` / `INVALID_PARAM:` / `NOT_FOUND:` / `CONFLICT:`
  */
-async function create({ ownerId, input }) {
+async function create({ ownerId, roles = [], permissions, input }) {
+  if (!canWriteCollection({ roles, permissions }))
+    throw new Error('FORBIDDEN:需要集合管理权限（vault:collection:write）');
   const owner = Number(ownerId);
+  // §11：资产归属恒为平台超管（全局唯一树），写入者只是操作人。
+  // 平台归属解析失败时回落当前用户，保证写入不中断（与 item.service 同口径）。
+  const platformOwner = (await getPlatformOwnerId()) || owner;
   const name = normalizeName(input?.name);
   const { parentId, depth } = await resolveParent(owner, input?.parentId);
   await assertNameFree({ ownerId: owner, parentId, name });
 
   const row = await collectionDao.create({
-    ownerId: owner,
+    ownerId: platformOwner,
     parentId,
     name,
     description: String(input?.description || '')
@@ -273,7 +300,7 @@ async function create({ ownerId, input }) {
     sortOrder: Number.isInteger(Number(input?.sortOrder)) ? Number(input.sortOrder) : 0,
     itemCount: 0
   });
-  log.info(`📁 [Vault] 新建集合 ${row.id}「${name}」depth=${depth} owner=${owner}`);
+  log.info(`📁 [Vault] 新建集合 ${row.id}「${name}」depth=${depth} owner=${platformOwner} creator=${owner}`);
   return toView(row);
 }
 
@@ -282,11 +309,13 @@ async function create({ ownerId, input }) {
  *
  * 挪动时三件事都要重判：目标父节点归属、成环、子树高度。
  *
- * @param {{ownerId: number, id: number|string, input: object}} params 参数
+ * @param {{ownerId: number, roles?: string[], permissions?: object, id: number|string, input: object}} params 参数
  * @returns {Promise<object>} 更新后的集合
  * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:` / `INVALID_PARAM:` / `CONFLICT:`
  */
-async function update({ ownerId, id, input }) {
+async function update({ ownerId, roles = [], permissions, id, input }) {
+  if (!canWriteCollection({ roles, permissions }))
+    throw new Error('FORBIDDEN:需要集合管理权限（vault:collection:write）');
   const owner = Number(ownerId);
   const row = await loadOwned(owner, id);
   const patch = {};
@@ -365,19 +394,22 @@ async function shiftSubtreeDepth(rows, rootId, delta) {
 /**
  * 删集合（有子节点或有条目时拒删）
  *
- * @param {{ownerId: number, id: number|string}} params 参数
+ * @param {{ownerId: number, roles?: string[], permissions?: object, id: number|string}} params 参数
  * @returns {Promise<{id: number, removed: boolean}>} 结果
  * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:` / `CONFLICT:`
  */
-async function remove({ ownerId, id }) {
+async function remove({ ownerId, roles = [], permissions, id }) {
+  if (!canWriteCollection({ roles, permissions }))
+    throw new Error('FORBIDDEN:需要集合管理权限（vault:collection:write）');
   const owner = Number(ownerId);
   const row = await loadOwned(owner, id);
 
   const children = await collectionDao.countChildren(owner, row.id);
   if (children > 0) throw new Error('CONFLICT:该集合下还有子集合，请先删空或挪走');
 
-  // itemCount 是冗余列，删前必须回查真数：计数漂移时也不能放行
-  const items = await itemDao.count({ collectionId: Number(row.id), status: { [Op.ne]: 'archived' } });
+  // itemCount 是冗余列，删前必须回查真数：计数漂移时也不能放行。
+  // §11：status 列已删除，软删行按 deleted_at 排除，这里只数未软删的条目。
+  const items = await itemDao.count({ collectionId: Number(row.id), deletedAt: null });
   if (items > 0) throw new Error('CONFLICT:该集合下还有条目，请先把它们挪到别的集合');
 
   await collectionDao.removeById(row.id);

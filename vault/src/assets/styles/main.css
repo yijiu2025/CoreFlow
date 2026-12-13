@@ -17,7 +17,12 @@
 
 :root {
   font-family:
-    'SF Pro Text', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Noto Sans SC', 'Microsoft YaHei',
+    'SF Pro Text',
+    'PingFang SC',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Noto Sans SC',
+    'Microsoft YaHei',
     sans-serif;
   font-synthesis: none;
   color-scheme: light;
@@ -113,7 +118,8 @@ p {
   background: var(--mauth-surface);
   border: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius, 16px);
-  box-shadow: 0 1px 2px var(--mauth-shadow-color, rgba(0, 0, 0, 0.08)),
+  box-shadow:
+    0 1px 2px var(--mauth-shadow-color, rgba(0, 0, 0, 0.08)),
     0 18px 40px -28px var(--mauth-shadow-color, rgba(0, 0, 0, 0.12));
 }
 
@@ -200,7 +206,11 @@ p {
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    opacity 0.15s;
 }
 
 .btn:hover:not(:disabled) {
@@ -281,7 +291,9 @@ p {
   background: var(--mauth-surface);
   color: var(--mauth-text);
   font-size: 13px;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .input::placeholder,
@@ -299,10 +311,15 @@ p {
 
 .select {
   appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--mauth-text-mid) 50%),
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--mauth-text-mid) 50%),
     linear-gradient(135deg, var(--mauth-text-mid) 50%, transparent 50%);
-  background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px;
-  background-size: 5px 5px, 5px 5px;
+  background-position:
+    calc(100% - 16px) 15px,
+    calc(100% - 11px) 15px;
+  background-size:
+    5px 5px,
+    5px 5px;
   background-repeat: no-repeat;
   padding-right: 30px;
 }
@@ -335,7 +352,10 @@ p {
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    border-color 0.15s;
 }
 
 .chip:hover {

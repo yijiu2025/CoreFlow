@@ -15,9 +15,11 @@
  */
 import { defineStore } from 'pinia';
 import { createThemeState } from 'skinsuite/vue';
-import { DEVICES } from '@/views/device/devices';
+// 设备词汇投影（只取 id/label/urlKey）—— 宿主单一来源在 `views/device/devices.ts`，
+// 判定与容器装配由同文件的 device 实例负责；主题库只拿词汇，不认识判定与布线。
+import { DEVICE_VOCAB } from '@/views/device/devices';
 import 'virtual:theme';
 
 export const useThemeStore = defineStore('theme', () =>
-  createThemeState({ devices: DEVICES, defaultPage: 'library' })
+  createThemeState({ devices: DEVICE_VOCAB, defaultPage: 'library' })
 );

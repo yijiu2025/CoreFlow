@@ -27,17 +27,11 @@ import {
   updateCollection as patchCollection
 } from '@/api/vault';
 import { getCoverVersion, replaceItemCover } from '@/utils/cover';
+import { readCover } from '@/utils/meta-blocks';
 import type { VaultCatalog, VaultItemSummary } from '@/api/types';
-import { KIND_META, isVaultKind, type VaultKind } from '@/constants/vault';
+import { useTaxonomyStore } from '@/stores/taxonomy';
 import { relativeTime, copyText } from '@/utils/format';
-import {
-  collectionPath,
-  findNode,
-  flattenTree,
-  pathTo,
-  subtreeIds,
-  subtreeItemCount
-} from '@/utils/tree';
+import { collectionPath, findNode, flattenTree, pathTo, subtreeIds, subtreeItemCount } from '@/utils/tree';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { createLogger } from 'wb-logkit';
 import type {
@@ -55,6 +49,7 @@ const log = createLogger('vault:library');
 const route = useRoute();
 const router = useRouter();
 const device = useRenderDevice();
+const taxonomy = useTaxonomyStore();
 
 /** 每页条数（网格 4 列 × 6 行 = 24，一屏半） */
 const PAGE_SIZE = 24;
@@ -68,7 +63,7 @@ function readQuery(): { collection: number | null; kinds: string[]; tags: string
     kinds: asText(route.query.kind)
       .split(',')
       .map(item => item.trim())
-      .filter(isVaultKind),
+      .filter(Boolean),
     tags: asText(route.query.tag)
       .split(',')
       .map(item => item.trim())
@@ -108,10 +103,7 @@ const unfiled = ref(false);
  *    带 kind / tag / q 进来属于搜索态，同样不算精选。
  */
 const featured = ref(
-  initial.collection == null &&
-    !initial.q &&
-    initial.kinds.length === 0 &&
-    initial.tags.length === 0
+  initial.collection == null && !initial.q && initial.kinds.length === 0 && initial.tags.length === 0
 );
 
 /* ── 数据 ─────────────────────────────────────────────────────────────── */
@@ -233,7 +225,7 @@ watch(
 /**
  * 品类胶囊 —— **按库里真有的数据出**，不按闭集铺一遍
  *
- * 闭集（`KINDS`）回答的是"能传什么"，那是上传页与 `/spec` 的职责；库浏览页回答的是
+ * 闭集（服务端 taxonomy.kinds）回答的是"能传什么"，那是上传页与 `/spec` 的职责；库浏览页回答的是
  * "我这儿有什么"。所以只列 `catalog.kinds` 里**计数 > 0** 的品类，并按数量降序
  * —— 常用的排前面，没有数据的根本不出现在这一行。
  *
@@ -241,10 +233,10 @@ watch(
  * 一条都没有时这一行整个不出现（版式用 `.lib__kinds--empty` 收掉），不画空行。
  */
 const kinds = computed<LibraryKindFacet[]>(() => {
-  const counts = new Map<VaultKind, number>();
+  const counts = new Map<string, number>();
   for (const row of catalog.value.kinds ?? []) {
     // [!] 后端这里的字段叫 `key`（不是 `kind`），见 `api/types.ts` 的同名注释
-    if (!isVaultKind(row.key)) continue;
+    if (!taxonomy.isVaultKind(row.key)) continue;
     const count = Number(row.count) || 0;
     if (count > 0) counts.set(row.key, count);
   }
@@ -258,13 +250,13 @@ const kinds = computed<LibraryKindFacet[]>(() => {
    * 补一条 `count: 0` 的胶囊，它的语义是"点一下取消"，不是"再筛一次"。
    */
   for (const kind of selectedKinds.value) {
-    if (isVaultKind(kind) && !counts.has(kind)) counts.set(kind, 0);
+    if (taxonomy.isVaultKind(kind) && !counts.has(kind)) counts.set(kind, 0);
   }
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([kind, count]) => ({
       kind,
-      name: KIND_META[kind].name,
+      name: taxonomy.kindName(kind),
       count,
       active: selectedKinds.value.includes(kind)
     }));
@@ -452,15 +444,17 @@ function templateNameOf(item: VaultItemSummary): string {
 const cards = computed<LibraryCard[]>(() =>
   items.value.map(item => {
     const roles = item.roles ?? [];
-    const coverRole = roles.find(role => role === 'cover') ?? (roles.includes('preview') ? 'preview' : roles.includes('thumb') ? 'thumb' : null);
+    const coverRole =
+      roles.find(role => role === 'cover') ??
+      (roles.includes('preview') ? 'preview' : roles.includes('thumb') ? 'thumb' : null);
     const meta = item.meta && typeof item.meta === 'object' ? item.meta : {};
     // [!] 换封面后版本戳变化 → URL 变化 → <img>/<iframe> 的 src 真的更新，浏览器重发请求。
     //    不加这个，src 字符串一模一样，Vue 不更新 DOM，用户看到的就是「换了没反应」。
     const cv = getCoverVersion(item.publicId);
     // [!] 入口卡片封面只读 `cover` role —— 与详情页展示图（source）严格分开。
-    //    cover 是 HTML（meta.coverIsHtml）→ iframe inline 跑动效；是图片 → <img>。
+    //    cover 是 HTML（meta.cover.type === 'html'，老条目回落 meta.coverIsHtml）→ iframe inline 跑动效；是图片 → <img>。
     const hasCover = roles.includes('cover');
-    const coverIsHtml = hasCover && meta.coverIsHtml === true;
+    const coverIsHtml = hasCover && readCover(meta).type === 'html';
     return {
       publicId: item.publicId,
       title: item.title || '(未命名)',
@@ -644,12 +638,16 @@ async function replaceCover(publicId: string, file: File): Promise<void> {
 }
 
 /**
- * 改集合名字 / 说明（库页集合卡片右键编辑）
+ * 改集合名字 / 说明 / 封面（库页集合卡片右键编辑 + 设置封面弹窗）
  *
- * [!] 只提交这两项：封面编辑留在集合管理页，避免这里误把别处的封面洗掉。
- *    成功后重拉目录，侧栏与卡片上的名字/说明立刻同步，不用刷新整页。
+ * [!] 只提交调用方明确传入的字段，不从别处拼完整对象：设置封面时带 cover/coverHtml，
+ *    改名字时只带 name/docMd —— 混在一起会把对方已存的值洗掉。
+ *    成功后重拉目录，侧栏与卡片立刻同步，不用刷新整页。
  */
-async function updateCollection(id: number, patch: { name?: string; docMd?: string }): Promise<boolean> {
+async function updateCollection(
+  id: number,
+  patch: { name?: string; docMd?: string; cover?: string; coverHtml?: string }
+): Promise<boolean> {
   error.value = '';
   try {
     await patchCollection(id, patch);
@@ -706,6 +704,7 @@ const ctx: LibraryViewContext = {
 };
 
 onMounted(() => {
+  void taxonomy.load();
   void loadTemplateNames();
   void refresh();
 });

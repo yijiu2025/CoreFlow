@@ -328,7 +328,8 @@ export interface ItemCollectionCrumb {
 }
 
 /** 编辑弹窗里模板槽位下已挂的一个文件 */
-export interface ItemEditSlotFile {  /** `role#index`，删除时用它定位 */
+export interface ItemEditSlotFile {
+  /** `role#index`，删除时用它定位 */
   key: string;
   role: string;
   name: string;
@@ -688,7 +689,6 @@ export interface ItemViewContext {
   uploadEditSlotFile: (slot: ItemEditSlot, file: File) => Promise<void>;
   /** 删掉槽位下某个已挂文件 */
   removeEditSlotFile: (key: string) => Promise<void>;
-
 }
 
 /** 页面域声明 */

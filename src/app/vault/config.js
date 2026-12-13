@@ -6,18 +6,47 @@
  * 由 `scripts/vault-pack.mjs` 收成 zip + 签名，走「应用管理 → 导入应用」落地。
  * 导入包强制要求 `builtin: false`，否则会被当成平台内置件、既不能停用也不能卸载。
  *
- * 🔴 本应用**不声明 `access` 闸门，也不建 `permission/index.js`、无任何权限码**。
- *    判据只有 owner 归属（见 `docs/architecture.md` §1）：个人 API Token 的权限
- *    命名空间被钉在 `admin`，`loadUserPermissions` 永远取不到 `vault:*`，
- *    声明权限码等于让 AI 的 Token 通道整体 403。每个登录用户各有自己的库，互不可见。
+ * 🔴 权限体系：**建 `permission/index.js`**（按 notice 范式），权限码由 loader 自动
+ *    加载并注册，`GET /admin/iam/v1/actions/dictionary` 可直接取全量权限字典。
+ *    `permission/roles.js` 声明三档会员身份并按档挂权限码。
  *
- *    ⚠️ 但 `permission/roles.js` **是有的**（会员等级）。loader 对权限码与角色分别
- *    `existsSync` 检查，只声明角色不声明权限码 ⇒ 零权限面。会员等级属于本应用，
- *    见 `permission/roles.js` 头注。
+ *    判据按 §11 服务商运营库模型，分三层互不替代：
+ *      · 读（条目/文件/搜索 = AI 与 Token 主通道）：按 `visibility` + IAM 会员角色
+ *        分层（public / vip_only / admin_only），路由**不挂** `vault:*` 码，
+ *        所有登录用户可读，AI/Token 通道不受影响。
+ *      · 数据面写（条目/文件）：路由不挂码，由 service 的 `canWrite` 按权限码 +
+ *        `creator_id` 复核"只能改自己创建的内容"（保证 AI / Token 通道也能写入）。
+ *      · 管理面写（模板/积木/集合/配置）：挂对应 `vault:*:write` 码；
+ *        Token 取不到 ⇒ 403 是期望行为（管理员操作本就不该走 Token 通道）。
+ *
+ *    不声明 `access` 闸门：登录即放行；整库归服务商、全局唯一，普通用户只读。
  *
  * @author yijiu2025
  * @since 2026-12-10
  */
+import syncSeeds from './services/seed-sync.js';
+
+/**
+ * 启动期同步内置积木种子到数据库（§3 DB 驱动积木定义）
+ *
+ * 由 `10-apps` loader 在扫描本应用时 `app.register(init)`，在 app.ready() 时执行。
+ * 放在这里而不是 framework loader，是为了让"积木入数据库"这件事完全归属 vault 应用自身，
+ * 不修改框架启动链。
+ *
+ * 🔴 不阻断启动：同步失败只记日志，积木功能降级为"列表为空"，可运维介入。
+ */
+async function initVaultSeed(app) {
+  try {
+    const stats = await syncSeeds();
+    app?.log?.info?.(
+      `[VaultSeed] 内置积木种子同步完成 insert=${stats.inserted} update=${stats.updated} ` +
+        `skip=${stats.skipped} softDelete=${stats.softDeleted}`
+    );
+  } catch (err) {
+    app?.log?.error?.(`[VaultSeed] 内置积木种子同步失败（积木列表可能为空）: ${err?.message || err}`);
+  }
+}
+
 const vaultConfig = {
   app_id: 'vault',
   name: '藏宝阁',
@@ -92,14 +121,20 @@ const vaultConfig = {
   /**
    * 默认角色：用户获得本应用授权时自动授予「普通会员」
    *
-   * 藏宝阁是个人资源库 —— 每个用户进来都是自己库的库主，所以每个人都该有一个
-   * 会员等级，否则顶栏那枚徽章永远是空的。这一档的 `policy.Statement` 是空数组
-   * （见 `permission/roles.js`），发出去**不带任何权限码**，只给一个身份标签。
+   * §11：藏宝阁是服务商统一运营的库，普通用户默认**只读**（policy 只挂读码
+   * `vault:item:read` / `vault:template:read`）。成为创作者由管理员额外授予
+   * `vault:item:write`，不是默认就给写权。会员等级也用于顶栏徽章展示。
    *
    * 写编码而不是靠 `is_default: true`：单一来源，改档位只改这一行。
    * `src/framework/security/pbac/default-role.js` 会校验两边一致。
    */
-  default_role: 'vault_member'
+  default_role: 'vault_member',
+
+  /**
+   * 应用 init 插件：由 10-apps loader 在 app.ready() 阶段执行。
+   * 只做内置积木种子同步（DB 驱动积木定义），不注册任何钩子 —— 避免作用域陷阱。
+   */
+  init: initVaultSeed
 };
 
 export default vaultConfig;

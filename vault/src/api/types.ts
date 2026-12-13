@@ -1,98 +1,121 @@
 /**
  * 藏宝阁接口契约（前端侧类型）
  *
- * 来源是 `src/app/vault/docs/architecture.md` §2 / §5 —— 后端尚未落地，这里按文档
- * 写死字段名，后端实现时必须逐字对齐；不一致就改这里，不要在页面里做兼容分支。
+ * 2026-12-13 新 DB 契约：
+ *   · 类别 = 模板（template_id / templateCode），kind / meta / slotContents 已从接口删除；
+ *   · 积木数据 = blocks:[{blockCode, other, files}]，other 由积木 field_schema 校验；
+ *   · 积木定义（含 UI）来自 DB + 前端注册表，不再有 manifest / installed 概念。
  *
- * 读接口的返回体可能是「裸数组」也可能是 `{ items, total }`（列表类），统一在
- * `api/vault.ts` 用 `asList()` 收口，页面只看到数组。
+ * 命名约定：
+ *   · `XxxRecord` = 后端原样下发的记录；
+ *   · `VaultTemplate` / `VaultBlock` = 经 `api/vault.ts` 适配后的**前端视图模型**，
+ *     其中的 slots / metaFields / editorUi / ui / renderer 等字段均由积木注册表
+ *     与 field_schema / fileSlots 派生，不是后端字段，仅供既有版式渲染使用。
  *
  * @author yijiu2025
- * @since 2026-12-07
+ * @since 2026-12-07（重构 2026-12-13）
  */
+
+/* ── 闭集 ────────────────────────────────────────────────────────────── */
+
+/** 条目可见性（IAM 会员等级分层） */
+export type VaultVisibility = 'public' | 'vip_only' | 'admin_only';
+/** 模板可见性（模板身份信息，与条目可见性不同口径） */
+export type TemplateVisibility = 'private' | 'unlisted' | 'public';
+
+/* ── 条目 ────────────────────────────────────────────────────────────── */
+
+/** 积木位的文件引用：url 由服务端生成，客户端只能传 role/slot/index/name/mime/size/sha256 */
+export interface VaultBlockFileRef {
+  slot?: string;
+  role: string;
+  index?: number;
+  name?: string;
+  mime?: string;
+  size?: number;
+  sha256?: string;
+  url?: string;
+}
+
+/** 条目详情里的一个积木位数据 */
+export interface VaultBlockData {
+  code: string;
+  name: string;
+  other: Record<string, unknown>;
+  files: VaultBlockFileRef[];
+}
 
 /** 条目摘要（列表 / 卡片用） */
 export interface VaultItemSummary {
   publicId: string;
-  kind: string;
+  /** 模板即类别：类别唯一来源是模板主键 */
+  templateId: number | null;
   title: string;
   summary: string;
   tags: string[];
-  /**
-   * kind 专属字段（vars / tokens / episodes …），原样下发。
-   * 库页卡片从这里读 `cardBg` / `cardRatio`；缺字段时回退封面图 / 首字占位。
-   */
-  meta?: Record<string, unknown> | null;
-  /** 所属集合（`null` = 未归类） */
   collectionId: number | null;
-  visibility: 'private' | 'public' | string;
-  status: 'draft' | 'ready' | 'archived' | string;
-  /** 已挂的 role 清单（有它就够判断卡片封面取哪张） */
-  roles?: string[];
+  visibility: VaultVisibility | string;
+  /** 创作者（审计/署名；资产归属是平台超管，不在条目上暴露） */
+  creatorId: number | null;
   fileCount?: number;
   totalBytes?: number;
+  accessCount?: number;
+  /** 搜索结果标记：当前用户是否 creator */
+  mine?: boolean;
+  /** 版式兼容：由 blocks 派生，后端不下发 */
+  roles?: string[];
   updatedAt?: string;
   createdAt?: string;
 }
 
 /** 一个文件（详情页文件清单） */
-export interface VaultFile {
-  role: string;
-  /**
-   * 这个文件在该 role 里的位置（0 基，按上传先后）
-   *
-   * 同一个 role 可以挂多个文件，取第 N 张靠 `?i=`。老后端不返回这个字段，
-   * 所以容器读的时候要 `?? 0` 兜住。
-   */
-  index?: number;
+export interface VaultFile extends VaultBlockFileRef {
+  index: number;
   name: string;
   mime: string;
   size: number;
-  sha256?: string;
   width?: number | null;
   height?: number | null;
+  updatedAt?: string;
 }
 
 /** 条目详情 */
 export interface VaultItem extends VaultItemSummary {
   files: VaultFile[];
-  /** 模板 Markdown 槽位内容（slot.key → 原文），独立于 meta */
-  slotContents?: Record<string, string>;
-  /**
-   * 所属集合（随详情一起下发）
-   *
-   * 后端只在自己的集合上回名字；public 条目挂在别人集合下时只回 id、不回名字
-   * （集合不跨用户暴露），所以这里三项都可能缺。
-   */
+  /** 积木位数据（blocks[] 替代旧 meta / slotContents） */
+  blocks: VaultBlockData[];
   collection?: { id: number; name: string; depth: number } | null;
-  /** 入库完整度：还缺哪些必需 role（`publish` 不拦，只提示） */
-  missingRequiredRoles?: string[];
-  /**
-   * 归属与写权限（**只有详情接口下发**，列表/搜索不带）
-   *
-   * [!] 由服务端算好，前端不自己判：管理员身份是会话里自动展开的 `vault_admin`
-   *    隐式角色，前端既拿不到也不该拿完整角色表。缺字段时按「无权限」处理 ——
-   *    藏掉编辑入口的代价，远小于让访客看见一个按了会 403 的按钮。
-   */
-  isOwner?: boolean;
+  /** 权限标记由服务端计算下发，前端不自行推断 */
+  isCreator?: boolean;
   isAdmin?: boolean;
   canEdit?: boolean;
   canDelete?: boolean;
 }
 
-/** 集合节点（`children` 只在 catalog 的树里出现） */
+/** 建条目的入参（`POST /items`） */
+export interface CreateItemPayload {
+  templateCode: string;
+  title: string;
+  summary?: string;
+  collectionId?: number | null;
+  tags?: string[];
+  visibility?: VaultVisibility;
+  blocks?: Array<{ blockCode: string; other?: Record<string, unknown>; files?: VaultBlockFileRef[] }>;
+}
+
+/** 改条目的入参（`PATCH /items/:publicId`；模板不可改） */
+export type UpdateItemPayload = Partial<Omit<CreateItemPayload, 'templateCode'>>;
+
+/* ── 集合 ────────────────────────────────────────────────────────────── */
+
 export interface VaultCollection {
   id: number;
   parentId: number | null;
   name: string;
   description?: string;
-  /** 集合封面图 URL；空 = 用 coverHtml 或代码生成的流光占位 */
   cover?: string;
-  /** 集合封面 HTML 片段（内联 CSS/JS，sandbox iframe 渲染）；优先级高于 cover */
   coverHtml?: string;
-  /** 集合说明（纯文字，存 docMd 字段）；查看弹窗按原样显示 */
   docMd?: string;
-  /** 0 / 1 / 2 —— 最多三层（架构 §2.3） */
   depth: number;
   sortOrder: number;
   itemCount?: number;
@@ -100,44 +123,23 @@ export interface VaultCollection {
 }
 
 /** `GET /catalog`：库里有什么 */
+export interface VaultCatalogTemplate {
+  id: number;
+  code: string;
+  category: string;
+  name: string;
+  count: number;
+}
+
 export interface VaultCatalog {
-  /**
-   * 各品类计数。
-   *
-   * [!] 字段是 **`key`**，不是 `kind` —— 后端 `api/vault/v1/catalog.js:52` 发的是
-   *    `{ key, label, description, count }`（9 个品类全列，含 0）。这里曾经写成
-   *    `{ kind, count }`，TypeScript 因为类型是手写的而毫无知觉，运行期
-   *    `row.kind === kind` 恒为 false ⇒ 每个品类都显示 0，而库里其实有条目。
-   *    改字段前先对一遍后端，别照着这份类型猜。
-   */
-  kinds: Array<{ key: string; label?: string; description?: string; count: number }>;
-  /** 三层树 */
+  /** 模板即类别：每个启用模板一行（含 0 计数） */
+  templates: VaultCatalogTemplate[];
   collections: VaultCollection[];
-  /**
-   * 标签云（按使用次数倒序）
-   *
-   * **必填**：曾经写成可选，于是后端压根没发这个字段时 TypeScript 一声不响，
-   * 库页的标签筛选整块消失。可选字段等于「可以永远不给」，这类"有就该用"的数据
-   * 一律声明成必填，缺了就让类型检查先叫。
-   */
   tags: Array<{ tag: string; count: number }>;
-  totals?: {
-    items?: number;
-    files?: number;
-    bytes?: number;
-    /**
-     * 一条集合都没挂的条数
-     *
-     * 侧栏「未归类」那一行要靠它显示真实数字。缺了它，那一行只能画 `—`，
-     * 而旁边每个集合行都是数字 —— 一列数字里夹一个横杠，看起来像"这一行坏了"。
-     */
-    unfiled?: number;
-  };
-  /** 最近更新 */
+  totals?: { items?: number; files?: number; bytes?: number; unfiled?: number };
   recent?: VaultItemSummary[];
 }
 
-/** `GET /search` 的返回 */
 export interface VaultSearchResult {
   items: VaultItemSummary[];
   total: number;
@@ -145,106 +147,225 @@ export interface VaultSearchResult {
   pageSize: number;
 }
 
-/** `GET /search` 的查询参数 */
 export interface VaultSearchParams {
   q?: string;
-  /** 多选 kind（后端约定逗号分隔；单个时原样） */
-  kind?: string[];
-  /**
-   * 集合过滤：
-   *   · 单个 id      —— 精确匹配
-   *   · id 数组      —— 这些集合（后端按逗号串接收，用于「父集合连带子集合」）
-   *   · `'none'`     —— **一条集合都没挂**的条目（侧栏「未归类」）
-   */
+  /** 多选模板 id（后端约定逗号分隔） */
+  templateId?: number[];
   collection?: number | number[] | 'none' | null;
   tags?: string[];
-  visibility?: string;
-  /** `featured` = 精选，按访问量降序；缺省按更新时间 */
+  visibility?: VaultVisibility;
+  /** `mine=1` 只看自己创建的条目 */
+  mine?: boolean;
   sort?: 'featured' | 'recent';
   page?: number;
   pageSize?: number;
 }
 
-/**
- * `GET /taxonomy`：AI 冷启动读的权威枚举
- *
- * [!] 这份类型曾经写的是 `kinds: string[]` / `roles: string[]` —— 而后端
- *    `taxonomy.service.js#buildTaxonomy` 发的是**对象数组**（`kinds: KINDS.map(buildKind)`，
- *    每项 `{ key, label, description, requiredRoleGroups, requiredRoles, optionalRoles, metaSchema }`）。
- *    TypeScript 对"后端发什么"完全无感，所以这个谎一直没有报错：谁按 `string[]` 去
- *    `KINDS.includes(x)` 或直接渲染，拿到的都是 `[object Object]`。形状以
- *    `buildTaxonomy()` 的 `return` 为准，别再凭印象补字段。
- */
+/* ── taxonomy（v2：只有 role 闭集，类别走 /templates） ─────────────── */
+
 export interface VaultTaxonomy {
   version: string;
-  /** 分类三轴的一句话说明（kind 闭集 / collection 树 / tags 开放） */
-  axes: { kind: string; collection: string; tags: string };
-  kinds: Array<{
-    key: string;
-    label: string;
-    description: string;
-    /** 必需 role **分组**：每组命中一个即算满足（drama 是 `script` | `storyboard` 二选一） */
-    requiredRoleGroups: string[][];
-    /** 分组扁平化后的必需候选全集 */
-    requiredRoles: string[];
-    optionalRoles: string[];
-    /** 该 kind 的 meta 专属字段说明：`{ 字段: { type, description } }` */
-    metaSchema: Record<string, { type: string; description: string }>;
-  }>;
+  axes: { collection: string; tags: string; category: string };
   roles: Array<{ key: string; label: string; group: string; allowedMime: string[] }>;
-  varsContract: {
-    where: string;
-    types: string[];
-    shape: Record<string, unknown>;
-    rules: string[];
-  };
+  varsContract: { where: string; types: string[]; rules: string[] };
   writeFlow: { steps: string[]; notes: string[] };
-  limits: { maxFileSize: number; collectionDepth: number; publicIdLength: number };
+  templatesEndpoint: string;
+  blocksEndpoint: string;
+  limits: {
+    maxFileSize: number;
+    collectionDepth: number;
+    publicIdLength: number;
+    maxBlockKeys?: number;
+    maxStringLength?: number;
+    maxArrayItems?: number;
+    maxNestingDepth?: number;
+  };
 }
 
-/** 建条目的入参（`POST /items`） */
-export interface CreateItemPayload {
-  kind: string;
-  templateCode?: string;
-  title: string;
-  summary: string;
-  collectionId?: number | null;
-  tags?: string[];
-  meta?: Record<string, unknown>;
-  /** 模板 Markdown 槽位原文（slot.key → Markdown），独立于 meta */
-  slotContents?: Record<string, string>;
-  visibility?: 'private' | 'public';
+/* ── 积木 ────────────────────────────────────────────────────────────── */
+
+/** 积木字段契约（`vault_blocks.field_schema`） */
+export interface VaultFieldSchema {
+  key: string;
+  type:
+    | 'string'
+    | 'text'
+    | 'number'
+    | 'boolean'
+    | 'color'
+    | 'enum'
+    | 'array'
+    | 'object'
+    | 'json'
+    | 'markdown'
+    | 'file'
+    | string;
+  label?: string;
+  hint?: string;
+  required?: boolean;
+  itemType?: string;
+  values?: string[];
+  searchable?: boolean;
 }
 
-/** 改条目的入参（`PATCH /items/:publicId`，kind 不可改） */
-export type UpdateItemPayload = Partial<Omit<CreateItemPayload, 'kind' | 'templateCode'>> & {
-  status?: 'draft' | 'ready' | 'archived';
-};
+/** 积木文件槽位（`vault_blocks.file_slots`） */
+export interface VaultFileSlot {
+  slot: string;
+  accept: string;
+  multiple: boolean;
+  required: boolean;
+}
 
-/** 槽位选文件联动规则（如选 HTML 自动写 meta.animatedCover = true） */
+/** 后端下发的积木记录（纯配置，无 UI 字段） */
+export interface VaultBlockRecord {
+  id: number;
+  dbId: number;
+  code: string;
+  name: string;
+  description: string;
+  groupId: string;
+  fieldSchema: VaultFieldSchema[];
+  fileSlots: VaultFileSlot[];
+  specPrompt: string;
+  sampleValues: Record<string, unknown> | null;
+  version: number;
+  protocol: number;
+  enabled: boolean;
+  sortOrder: number;
+  source: 'builtin' | 'custom';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** 前端展示控件闭集（注册表提供，不落 DB） */
+export type VaultSlotUi =
+  | 'image'
+  | 'code'
+  | 'video'
+  | 'audio'
+  | 'model3d'
+  | 'document'
+  | 'any'
+  | 'markdown'
+  | 'spec'
+  | 'overview'
+  | 'specbar'
+  | 'prompt'
+  | 'meta'
+  | 'files';
+/** 详情页渲染器闭集（注册表提供，不落 DB） */
+export type VaultBlockRenderer =
+  | 'gallery'
+  | 'iframe'
+  | 'video'
+  | 'audio'
+  | 'model3d'
+  | 'document'
+  | 'markdown'
+  | 'files'
+  | 'custom'
+  | 'spec'
+  | 'overview'
+  | 'specbar'
+  | 'prompt'
+  | 'meta';
+
+/** 积木视图 = DB 记录 + 前端注册表派生的 UI 元数据 */
+export interface VaultBlock extends VaultBlockRecord {
+  /** 由 fileSlots / 注册表派生，兼容既有版式读取 */
+  accept: string;
+  ui: VaultSlotUi;
+  renderer: VaultBlockRenderer;
+  editor: Record<string, unknown> | null;
+  display: Record<string, unknown> | null;
+  codeHtml: string;
+  displayHtml?: string;
+  /** 兼容别名：等于 specPrompt */
+  prompt?: string;
+  installed: boolean;
+}
+
+export interface VaultBlocksResult {
+  blocks: VaultBlock[];
+  canManage: boolean;
+}
+
+/** 新建 / 更新积木的入参（新契约：UI 字段不落库） */
+export type UpsertBlockPayload = Partial<
+  Pick<
+    VaultBlockRecord,
+    | 'code'
+    | 'name'
+    | 'description'
+    | 'groupId'
+    | 'fieldSchema'
+    | 'fileSlots'
+    | 'specPrompt'
+    | 'sampleValues'
+    | 'version'
+    | 'protocol'
+    | 'enabled'
+    | 'sortOrder'
+  >
+>;
+
+export interface VaultBlockDeleteResult {
+  action: 'deleted' | 'uninstalled';
+  code: string;
+}
+
+/* ── 模板 ────────────────────────────────────────────────────────────── */
+
+/** 模板绑定的一个积木位 */
+export interface VaultTemplateBlock {
+  id?: number;
+  blockCode: string;
+  name?: string;
+  sortOrder: number;
+  enabled: boolean;
+  config?: Record<string, unknown>;
+  fieldSchema?: VaultFieldSchema[];
+  fileSlots?: VaultFileSlot[];
+  specPrompt?: string;
+}
+
+/** 后端下发的模板记录 */
+export interface VaultTemplateRecord {
+  id?: number;
+  code: string;
+  category: string;
+  name: string;
+  description: string;
+  tags: string[];
+  version: string;
+  visibility: TemplateVisibility;
+  aiPrompt: string;
+  enabled: boolean;
+  sortOrder: number;
+  blocks: VaultTemplateBlock[];
+  source?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/* 以下是 UI 版式使用的派生视图类型：由 template-view.ts 从 blocks 展开，不落库。 */
+
+export type TemplateBlockCode =
+  'layout-overview' | 'layout-specbar' | 'layout-structure' | 'layout-prompt' | 'layout-files' | 'layout-meta';
+
 export interface VaultTemplateOnPickRule {
   whenExt: string[];
   setMeta: Record<string, unknown>;
 }
 
-/** 槽位展示控件：由 role 积木带出（markdown 槽位固定为 markdown；spec = 声明式规格图） */
-export type VaultSlotUi = 'image' | 'code' | 'video' | 'audio' | 'model3d' | 'document' | 'any' | 'markdown' | 'spec';
-
-/** 模板的一个输入槽位 */
 export interface VaultTemplateSlot {
   key: string;
   label: string;
-  /** 闭集 role，或 'meta' 表示引导填写专属字段 */
   role: string;
-  /** file = 上传文件（默认）；markdown = 在槽位内容里写 Markdown 原文 */
   type?: 'file' | 'markdown';
-  /** 积木展示控件（决定上传控件与预览提示） */
   ui?: VaultSlotUi;
-  /** 引用的积木编码（不填则按 role/ui 推断）；积木带出格式、控件、渲染器与排版 */
   block?: string;
-  /** 槽位级覆盖积木的编辑配置（横向排版、多选等） */
   editor?: Record<string, unknown>;
-  /** 槽位级覆盖积木的显示配置（渲染器、排版等） */
   display?: Record<string, unknown>;
   accept: string;
   required: boolean;
@@ -252,7 +373,6 @@ export interface VaultTemplateSlot {
   onPick?: VaultTemplateOnPickRule[];
 }
 
-/** 模板中的结构化动态表单字段（兼容后端 varsContract 的 7 种类型） */
 export type VaultMetaFieldType = 'string' | 'number' | 'boolean' | 'color' | 'enum' | 'array' | 'object';
 
 export interface VaultTemplateMetaField {
@@ -266,59 +386,28 @@ export interface VaultTemplateMetaField {
   values?: string[];
 }
 
-/** 模板预填默认值 */
-export interface VaultTemplateDefaults {
-  tags?: string[];
-  visibility?: 'private' | 'public';
-  meta?: Record<string, unknown>;
+export interface VaultUiConfig {
+  layout?: string;
+  theme?: string;
+  renderer?: string;
+  codeHtml?: string;
+  options?: Record<string, unknown>;
 }
 
-/** 内容模板（服务端 `src/app/vault/templates/` + `vault_templates` 合并返回） */
-/**
- * 模板积木编排：固定封面之外的积木清单（可增删、排序）。
- * 新建/编辑页按它分组收集数据，详情页按它渲染；固定封面不在其中。
- *
- * [!] code 不再是闭集：内置布局六块之外，积木库里任意已装积木（含自定义代码片段积木）
- *    都可以加入编排，所以这里是 string；`TemplateBlockCode` 只作内置六块的提示。
- */
-export type TemplateBlockCode =
-  | 'layout-overview'
-  | 'layout-specbar'
-  | 'layout-structure'
-  | 'layout-prompt'
-  | 'layout-files'
-  | 'layout-meta';
-
-export interface TemplateBlock {
-  /** 积木编码（内置布局六块 / 积木库任意已装积木） */
-  code: string;
-  enabled: boolean;
-  order: number;
-  config?: Record<string, unknown>;
-}
-
-export interface VaultTemplate {
-  code: string;
-  name: string;
-  description: string;
+export interface VaultTemplate extends VaultTemplateRecord {
+  /** 派生：由绑定积木的 fileSlots / fieldSchema 展开成版式可消费的槽位 */
   slots: VaultTemplateSlot[];
-  metaFields?: VaultTemplateMetaField[];
-  defaults?: VaultTemplateDefaults;
-  detailSections?: string[];
-  aiPrompt?: string;
-  /** 编辑新增内容的 UI 声明（layout / codeHtml / options） */
+  /** 派生：由 fieldSchema 展开成动态表单字段 */
+  metaFields: VaultTemplateMetaField[];
+  /** 派生：模板标签 / 可见性 / 各积木 sampleValues 合成的新建预填 */
+  defaults: { tags: string[]; visibility: TemplateVisibility; meta: Record<string, unknown> };
+  /** 派生：详情页展示分区（由绑定积木 code 推导） */
+  detailSections: string[];
+  /** 派生：前端积木注册表提供的 sandbox 编辑片段 */
   editorUi?: VaultUiConfig | null;
-  /** 内容显示的 UI 声明（layout / codeHtml / options） */
   displayUi?: VaultUiConfig | null;
-  /** 积木编排（null/缺省 = 老模板回落旧的 slots/detailSections 渲染） */
-  blocks?: TemplateBlock[] | null;
-  enabled: boolean;
-  sortOrder: number;
-  source?: 'builtin' | 'custom';
   overridden?: boolean;
   fileName?: string;
-  createdAt?: string;
-  updatedAt?: string;
 }
 
 export interface VaultTemplatesResult {
@@ -326,101 +415,30 @@ export interface VaultTemplatesResult {
   canManage: boolean;
 }
 
-export type UpsertTemplatePayload = {
-  code: string;
-  name: string;
-  description?: string;
-  slots: VaultTemplateSlot[];
-  metaFields?: VaultTemplateMetaField[];
-  defaults?: VaultTemplateDefaults;
-  detailSections?: string[];
-  aiPrompt?: string;
-  editorUi?: VaultUiConfig | null;
-  displayUi?: VaultUiConfig | null;
-  blocks?: TemplateBlock[] | null;
-  enabled?: boolean;
-  sortOrder?: number;
-};
-
-/* ── 积木库（可独立安装 / 编辑的内容组件） ─────────────────────────── */
-
-/** 积木的声明式 UI 配置（编辑 / 显示共用形状） */
-export interface VaultUiConfig {
-  layout?: string;
-  theme?: string;
-  renderer?: string;
-  /** 高级：自定义代码片段（sandbox iframe 渲染） */
-  codeHtml?: string;
-  options?: Record<string, unknown>;
-}
-
-/** 详情页渲染器闭集（与后端 block.service.js BLOCK_RENDERERS 同源） */
-export type VaultBlockRenderer =
-  | 'gallery'
-  | 'iframe'
-  | 'video'
-  | 'audio'
-  | 'model3d'
-  | 'document'
-  | 'markdown'
-  | 'files'
-  | 'custom'
-  | 'spec';
-
-/** 一块积木（内置清单 + DB 覆写合并后的视图） */
-export interface VaultBlock {
-  code: string;
-  name: string;
-  description: string;
-  groupId: string;
-  /** 文件选择 accept */
-  accept: string;
-  ui: VaultSlotUi;
-  renderer: VaultBlockRenderer;
-  /** 声明式编辑配置（layout / multiple / placeholder …） */
-  editor: Record<string, unknown> | null;
-  /** 声明式显示配置（layout / ratio / maxItems …） */
-  display: Record<string, unknown> | null;
-  /** 高级自定义显示片段 */
-  codeHtml: string;
-  /** 内置 / 自定义 */
-  source: 'builtin' | 'custom';
-  /** 是否已落库（内置未安装时 false；安装后可编辑） */
-  installed: boolean;
-  dbId: number | null;
-  enabled: boolean;
-  sortOrder: number;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-/** `GET /blocks` 返回 */
-export interface VaultBlocksResult {
-  blocks: VaultBlock[];
-  canManage: boolean;
-}
-
-/** 新建 / 更新积木的入参 */
-export type UpsertBlockPayload = Partial<
+export type UpsertTemplatePayload = Partial<
   Pick<
-    VaultBlock,
+    VaultTemplateRecord,
     | 'code'
+    | 'category'
     | 'name'
     | 'description'
-    | 'groupId'
-    | 'accept'
-    | 'ui'
-    | 'renderer'
-    | 'editor'
-    | 'display'
-    | 'codeHtml'
+    | 'tags'
+    | 'version'
+    | 'visibility'
+    | 'aiPrompt'
     | 'enabled'
     | 'sortOrder'
   >
->;
-
-/** 删除积木的返回 */
-export interface VaultBlockDeleteResult {
-  action: 'deleted' | 'uninstalled';
-  code: string;
-}
+> & {
+  /** 可视化编辑器提交的是带 slots/metaFields 的视图，API 层会转成新契约 blocks */
+  slots?: VaultTemplateSlot[];
+  metaFields?: VaultTemplateMetaField[];
+  defaults?: VaultTemplate['defaults'];
+  detailSections?: string[];
+  editorUi?: VaultUiConfig | null;
+  displayUi?: VaultUiConfig | null;
+  blocks?: Array<
+    | VaultTemplateBlock
+    | { code: string; enabled?: boolean; order?: number; sortOrder?: number; config?: Record<string, unknown> }
+  >;
+};

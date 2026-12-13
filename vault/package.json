@@ -1,6 +1,6 @@
 {
   "name": "vault-app",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "藏宝阁（vault）独立前端：AI 读得懂的个人资源库",

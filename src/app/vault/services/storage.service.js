@@ -92,7 +92,7 @@ function privateKey({ ownerId, publicId, role, sha256, ext }) {
  * @param {object} params 参数
  * @param {number|string} params.ownerId 归属用户 id
  * @param {string} params.publicId 条目对外标识
- * @param {string} params.role 文件角色（闭集见 `utils/kind.js`）
+ * @param {string} params.role 文件角色（闭集见 `utils/mime.js`）
  * @param {Buffer} params.buffer 文件内容
  * @param {string} [params.mime] 客户端声明的 MIME（**仅日志，不参与判定**）
  * @returns {Promise<{mime: string, size: number, sha256: string, storagePath: string, ext: string}>} 落盘结果

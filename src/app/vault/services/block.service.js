@@ -1,32 +1,50 @@
 /**
- * 藏宝阁积木服务：内置清单 + DB 叠加合并 + 权限 + CRUD
+ * 藏宝阁积木服务：纯 DB 驱动 + 权限 + CRUD
  *
- * 积木是可独立开发、安装、编辑的内容组件。内置积木不自动落库：列表里带 installed 标记，
- * 点「安装」才写一行，之后可改名字/格式/控件/渲染器/排版/代码片段；自定义积木直接新建。
- * 模板只装积木、排顺序（blocks[]）；收什么数据由积木 Manifest 的 editor.fields 决定，
- * 保存模板时自动派生 slots[]，模板作者不手配槽位。
+ * 🔴 DB 驱动（2026-12-13 重构）：积木定义的唯一来源是 `vault_blocks` 表。
+ *    启动时由 `config.js#init` 调用 seed-sync 把内置积木种子同步进 DB。
+ *    不再扫描 `src/app/vault/blocks/` 目录（已删除）；UI/renderer/display 归前端注册表。
  *
- * 判据边界：只有 `vault_admin` 能管理积木（与模板管理同口径）；读操作所有登录用户可用。
+ * 积木字段契约：
+ *   fieldSchema = other 的唯一结构真相源（类型/必填/长度/枚举/数组上限）
+ *   sampleValues = 符合 field_schema 的格式参考
+ *   specPrompt = 生成规范·语义段（只写语义，禁内嵌字段/JSON 示例）
+ *   fileSlots = 文件槽位声明 [{slot,accept,multiple,required}]
+ *
+ * 判据边界：只有 `vault_admin` 能管理积木；读操作所有登录用户可用。
  *
  * @author yijiu2025
- * @since 2026-12-11
+ * @since 2026-12-11（重构 2026-12-13）
  */
 import { createLogger } from '../../../framework/support/log/index.js';
 import blockDao from '../dao/block.dao.js';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import blockCatalog from './block-catalog.js';
 
 const log = createLogger('app.vault.block');
 
-const DEFAULT_BLOCKS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../blocks');
-
-/** 当前沙箱通信协议版本（manifest 与消息信封共用） */
+/** 当前沙箱通信协议版本 */
 const BLOCK_PROTOCOL_VERSION = 1;
 
 const CODE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/;
 const GROUP_PATTERN = /^[a-z0-9_-]{1,32}$/;
-/** 与 template.service 的 SLOT_UIS 同源语义，另加 markdown / spec / 布局结构积木 */
+const FIELD_TYPES = [
+  'string',
+  'text',
+  'number',
+  'boolean',
+  'color',
+  'enum',
+  'array',
+  'object',
+  'json',
+  'markdown',
+  'file'
+];
+
+/**
+ * 前端编辑控件 / 渲染器允许类型（前端注册表按 code 对应类型，这里仅保留闭集常量供 API schema 校验）
+ * 🔴 不再落库，不再是积木的 DB 字段。
+ */
 const BLOCK_UIS = [
   'image',
   'code',
@@ -43,7 +61,6 @@ const BLOCK_UIS = [
   'meta',
   'files'
 ];
-/** 详情页渲染器：custom = 走代码片段（sandbox iframe）；spec = 声明式规格图（读 meta）；其余为内置布局积木 */
 const BLOCK_RENDERERS = [
   'gallery',
   'iframe',
@@ -61,64 +78,6 @@ const BLOCK_RENDERERS = [
   'meta'
 ];
 
-/**
- * 扫描内置积木目录（*.block.json）
- *
- * 🔴 Manifest 化：每块积木一份声明文件，含 version/protocol 与双入口契约。
- *    DB 只存覆写行，listBlocks 时以 manifest 为底、DB 值为准合并。
- *    单个文件损坏时记 error 并跳过，不让一个坏文件拖垮整套积木列表。
- */
-function loadBuiltinBlocks(blocksDir = DEFAULT_BLOCKS_DIR) {
-  if (!fs.existsSync(blocksDir)) return [];
-  const files = fs
-    .readdirSync(blocksDir, { withFileTypes: true })
-    .filter(entry => entry.isFile() && entry.name.endsWith('.block.json'))
-    .map(entry => entry.name)
-    .sort();
-
-  const out = [];
-  const seen = new Set();
-  for (const file of files) {
-    const full = path.join(blocksDir, file);
-    try {
-      const parsed = JSON.parse(fs.readFileSync(full, 'utf8'));
-      const code = String(parsed.code || '').trim();
-      if (!CODE_PATTERN.test(code)) throw new Error(`code "${code}" 不合法`);
-      if (seen.has(code)) {
-        log.warn(`⚠️ [Vault] 内置积木 code="${code}" 重复（文件 ${file}），已跳过`);
-        continue;
-      }
-      seen.add(code);
-      out.push({
-        code,
-        name: String(parsed.name || code).slice(0, 80),
-        description: String(parsed.description || '').slice(0, 500),
-        groupId: String(parsed.groupId || 'other').slice(0, 32),
-        accept: String(parsed.accept || '').slice(0, 500),
-        ui: BLOCK_UIS.includes(parsed.ui) ? parsed.ui : 'any',
-        renderer: BLOCK_RENDERERS.includes(parsed.renderer) ? parsed.renderer : 'files',
-        editor: isPlainObject(parsed.editor) ? parsed.editor : {},
-        display: isPlainObject(parsed.display) ? parsed.display : {},
-        codeHtml: String(parsed.codeHtml || '').slice(0, 100000),
-        version: Number(parsed.version) || 1,
-        protocol: Number(parsed.protocol) || BLOCK_PROTOCOL_VERSION,
-        source: 'builtin',
-        fileName: file,
-        sortOrder: Number(parsed.sortOrder) || 100
-      });
-    } catch (err) {
-      log.error(`❌ [Vault] 加载内置积木文件失败 ${file}: ${err.message}`);
-    }
-  }
-  out.sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
-  return out;
-}
-
-/** 内置积木清单：每次调用重新扫描，放一份新 .block.json 即生效 */
-function getBuiltinBlocks() {
-  return loadBuiltinBlocks();
-}
-
 function assertBlockAdmin(roles = []) {
   if (!Array.isArray(roles) || !roles.includes('vault_admin')) {
     throw new Error('FORBIDDEN:只有藏宝阁管理员可以管理积木');
@@ -130,7 +89,53 @@ function isPlainObject(value) {
 }
 
 /**
- * 校验并归一积木写入体
+ * 校验并归一 fieldSchema 数组
+ * @param {unknown} raw 原始值
+ * @returns {Array<object>} 归一后的字段契约
+ */
+function normalizeFieldSchema(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error('INVALID_PARAM:fieldSchema 必须是数组');
+  return raw.slice(0, 100).map((field, idx) => {
+    if (!isPlainObject(field)) throw new Error(`INVALID_PARAM:fieldSchema[${idx}] 必须是对象`);
+    const key = String(field.key || '').trim();
+    if (!key || key.length > 64) throw new Error(`INVALID_PARAM:fieldSchema[${idx}].key 必填且不超过 64 字`);
+    const type = String(field.type || 'string').trim();
+    if (!FIELD_TYPES.includes(type)) throw new Error(`INVALID_PARAM:fieldSchema[${idx}].type "${type}" 不支持`);
+    const out = { key, type };
+    if (field.label !== undefined) out.label = String(field.label || '').slice(0, 80);
+    if (field.hint !== undefined) out.hint = String(field.hint || '').slice(0, 300);
+    if (field.required !== undefined) out.required = Boolean(field.required);
+    if (field.itemType !== undefined) out.itemType = String(field.itemType || 'string').slice(0, 32);
+    if (Array.isArray(field.values)) out.values = field.values.slice(0, 100).map(v => String(v).slice(0, 80));
+    if (field.searchable !== undefined) out.searchable = Boolean(field.searchable);
+    return out;
+  });
+}
+
+/**
+ * 校验并归一 fileSlots 数组
+ * @param {unknown} raw 原始值
+ * @returns {Array<object>} 归一后的文件槽位
+ */
+function normalizeFileSlots(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error('INVALID_PARAM:fileSlots 必须是数组');
+  return raw.slice(0, 50).map((slot, idx) => {
+    if (!isPlainObject(slot)) throw new Error(`INVALID_PARAM:fileSlots[${idx}] 必须是对象`);
+    const name = String(slot.slot || '').trim();
+    if (!name || name.length > 40) throw new Error(`INVALID_PARAM:fileSlots[${idx}].slot 必填且不超过 40 字`);
+    return {
+      slot: name,
+      accept: String(slot.accept || '').slice(0, 500),
+      multiple: Boolean(slot.multiple),
+      required: Boolean(slot.required)
+    };
+  });
+}
+
+/**
+ * 校验并归一积木写入体（新数据契约）
  * @param {unknown} input 原始写入体
  * @param {boolean} isCreate 是否新建
  * @returns {object} 可落库字段
@@ -163,35 +168,11 @@ function validateBlockInput(input, isCreate) {
     if (!GROUP_PATTERN.test(groupId)) throw new Error('INVALID_PARAM:分组 id 格式不合法');
     out.groupId = groupId;
   }
-  if (input.accept !== undefined) {
-    out.accept = String(input.accept || '')
-      .trim()
-      .slice(0, 500);
-  }
-  if (input.ui !== undefined || isCreate) {
-    const ui = String(input.ui || 'any').trim();
-    if (!BLOCK_UIS.includes(ui)) {
-      throw new Error(`INVALID_PARAM:编辑控件 "${ui}" 不支持（允许 ${BLOCK_UIS.join('/')}）`);
-    }
-    out.ui = ui;
-  }
-  if (input.renderer !== undefined || isCreate) {
-    const renderer = String(input.renderer || 'gallery').trim();
-    if (!BLOCK_RENDERERS.includes(renderer)) {
-      throw new Error(`INVALID_PARAM:显示渲染器 "${renderer}" 不支持（允许 ${BLOCK_RENDERERS.join('/')}）`);
-    }
-    out.renderer = renderer;
-  }
-  for (const key of ['editor', 'display']) {
-    if (input[key] !== undefined) {
-      if (!isPlainObject(input[key])) throw new Error(`INVALID_PARAM:${key} 必须是对象`);
-      out[key] = input[key];
-    }
-  }
-  if (input.codeHtml !== undefined) {
-    const html = String(input.codeHtml || '');
-    if (html.length > 100000) throw new Error('INVALID_PARAM:代码片段不能超过 100000 字符');
-    out.codeHtml = html;
+  if (input.fieldSchema !== undefined || isCreate) out.fieldSchema = normalizeFieldSchema(input.fieldSchema);
+  if (input.fileSlots !== undefined || isCreate) out.fileSlots = normalizeFileSlots(input.fileSlots);
+  if (input.specPrompt !== undefined) out.specPrompt = String(input.specPrompt || '').slice(0, 16000);
+  if (input.sampleValues !== undefined) {
+    out.sampleValues = input.sampleValues == null ? null : isPlainObject(input.sampleValues) ? input.sampleValues : {};
   }
   for (const key of ['version', 'protocol']) {
     if (input[key] !== undefined) {
@@ -207,63 +188,26 @@ function validateBlockInput(input, isCreate) {
     if (!Number.isInteger(input.sortOrder)) throw new Error('INVALID_PARAM:sortOrder 必须是整数');
     out.sortOrder = input.sortOrder;
   }
+  // 前端展示字段（ui/renderer/editor/display/codeHtml）不再落库，静默忽略
   return out;
 }
 
-/** DB 行 → 视图（内置积木的 installed/dbId 在合并处覆盖） */
+/** DB 行 → 视图（保持 dbId 兼容；不再有 installed 叠加概念） */
 function toView(row) {
   if (!row) return null;
-  return { ...row, installed: true, dbId: row.id };
-}
-
-/** 可编辑字段（内置积木安装后，这些字段以 DB 值为准） */
-function editableOf(row) {
-  return {
-    name: row.name,
-    description: row.description,
-    groupId: row.groupId,
-    accept: row.accept,
-    ui: row.ui,
-    renderer: row.renderer,
-    editor: row.editor,
-    display: row.display,
-    codeHtml: row.codeHtml,
-    version: row.version,
-    protocol: row.protocol,
-    enabled: row.enabled,
-    sortOrder: row.sortOrder
-  };
+  const view = { ...row, dbId: row.id };
+  delete view.installed;
+  return view;
 }
 
 /**
- * 积木列表：内置清单 + DB 叠加
+ * 积木列表：只读 DB（内置积木启动时已同步入库）
  * @param {{includeDisabled?: boolean}} options 选项
  * @returns {Promise<object[]>} 积木视图数组
  */
 async function listBlocks({ includeDisabled = false } = {}) {
   const rows = await blockDao.listAll();
-  const byCode = new Map(rows.map(row => [row.code, row]));
-  const out = [];
-
-  for (const builtin of getBuiltinBlocks()) {
-    const row = byCode.get(builtin.code);
-    if (row) byCode.delete(builtin.code);
-    const merged = {
-      ...builtin,
-      ...(row ? editableOf(row) : {}),
-      source: 'builtin',
-      installed: Boolean(row),
-      dbId: row?.id ?? null
-    };
-    if (!includeDisabled && merged.enabled === false) continue;
-    out.push(merged);
-  }
-  for (const row of byCode.values()) {
-    if (row.source === 'builtin') continue;
-    const view = toView(row);
-    if (!includeDisabled && view.enabled === false) continue;
-    out.push(view);
-  }
+  const out = rows.filter(row => includeDisabled || row.enabled !== false).map(toView);
   out.sort(
     (a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0) || String(a.code).localeCompare(String(b.code))
   );
@@ -271,17 +215,21 @@ async function listBlocks({ includeDisabled = false } = {}) {
 }
 
 /**
- * 按编码取积木（含未安装的内置积木）
+ * 按编码取积木（只读 DB）
  * @param {string} code 积木编码
  * @returns {Promise<object>} 积木视图
  * @throws {Error} `NOT_FOUND:`
  */
 async function getBlock(code) {
   const key = String(code || '').trim();
-  const list = await listBlocks({ includeDisabled: true });
-  const hit = list.find(item => item.code === key);
-  if (!hit) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
-  return hit;
+  const row = await blockDao.findByCode(key);
+  if (!row) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
+  return toView(row);
+}
+
+/** 同步获取内置积木清单（只读种子，供无 DB 场景与模板校验降级用） */
+function getBuiltinBlocks() {
+  return blockCatalog.listBuiltinViews();
 }
 
 /**
@@ -298,9 +246,10 @@ async function createBlock({ actorId, roles = [], input }) {
   const row = await blockDao.create({
     ...data,
     source: 'custom',
-    installed: true,
     enabled: data.enabled ?? true,
     sortOrder: data.sortOrder ?? 100,
+    version: data.version ?? 1,
+    protocol: data.protocol ?? BLOCK_PROTOCOL_VERSION,
     createdBy: actorId,
     updatedBy: actorId
   });
@@ -309,7 +258,7 @@ async function createBlock({ actorId, roles = [], input }) {
 }
 
 /**
- * 更新积木（内置积木必须先安装）
+ * 更新积木
  * @param {{actorId:number, roles?:string[], code:string, input:object}} params 参数
  * @returns {Promise<object>} 更新后的积木视图
  */
@@ -317,10 +266,7 @@ async function updateBlock({ actorId, roles = [], code, input }) {
   assertBlockAdmin(roles);
   const key = String(code || '').trim();
   const current = await blockDao.findByCode(key);
-  const builtin = getBuiltinBlocks().find(item => item.code === key);
-  if (!current && !builtin) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
-  if (!current && builtin) throw new Error('INVALID_PARAM:内置积木需先安装才能编辑');
-
+  if (!current) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
   const patch = validateBlockInput(input, false);
   delete patch.code;
   await blockDao.updateByCode(key, { ...patch, updatedBy: actorId });
@@ -329,43 +275,41 @@ async function updateBlock({ actorId, roles = [], code, input }) {
 }
 
 /**
- * 安装内置积木：把内置值写入 DB，之后可编辑 / 停用 / 还原
+ * 恢复被软删的内置积木（种子已入 DB，"安装"概念仅为兼容旧 API）
  * @param {{actorId:number, roles?:string[], code:string}} params 参数
  * @returns {Promise<object>} 积木视图
  */
 async function installBuiltin({ actorId, roles = [], code }) {
   assertBlockAdmin(roles);
   const key = String(code || '').trim();
-  const builtin = getBuiltinBlocks().find(item => item.code === key);
+  const current = await blockDao.findByCode(key);
+  if (current) return toView(current);
+  // DB 无此 code：从种子视图补建一行（兜底，正常情况启动时已同步）
+  const builtin = blockCatalog.listBuiltinViews().find(item => item.code === key);
   if (!builtin) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
-  if (await blockDao.findByCode(key)) return getBlock(key);
-
   const row = await blockDao.create({
     code: builtin.code,
     name: builtin.name,
     description: builtin.description || '',
     groupId: builtin.groupId,
-    accept: builtin.accept || '',
-    ui: builtin.ui,
-    renderer: builtin.renderer,
-    editor: builtin.editor || {},
-    display: builtin.display || {},
-    codeHtml: builtin.codeHtml || '',
+    fieldSchema: builtin.fieldSchema || [],
+    fileSlots: builtin.fileSlots || [],
+    specPrompt: builtin.specPrompt || '',
+    sampleValues: builtin.sampleValues ?? null,
     version: builtin.version || 1,
     protocol: builtin.protocol || BLOCK_PROTOCOL_VERSION,
     source: 'builtin',
-    installed: true,
     enabled: true,
     sortOrder: builtin.sortOrder || 100,
     createdBy: actorId,
     updatedBy: actorId
   });
-  log.info(`🧩 [Vault] 安装内置积木 ${key} by user=${actorId}`);
+  log.info(`🧩 [Vault] 恢复内置积木 ${key} by user=${actorId}`);
   return toView(row);
 }
 
 /**
- * 删除自定义积木 / 还原内置积木（删 DB 行，回到内置清单的未安装态）
+ * 软删积木（内置积木软删后下次启动种子同步会恢复；自定义积木软删即移除）
  * @param {{actorId:number, roles?:string[], code:string}} params 参数
  * @returns {Promise<object>} 删除结果
  */
@@ -374,8 +318,8 @@ async function deleteBlock({ actorId, roles = [], code }) {
   const key = String(code || '').trim();
   const current = await blockDao.findByCode(key);
   if (!current) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
-  await blockDao.deleteByCode(key);
-  log.info(`🧩 [Vault] ${current.source === 'builtin' ? '还原内置积木' : '删除积木'} ${key} by user=${actorId}`);
+  await blockDao.updateByCode(key, { enabled: false, deletedAt: new Date(), updatedBy: actorId });
+  log.info(`🧩 [Vault] 删除积木 ${key} by user=${actorId}`);
   return { action: current.source === 'builtin' ? 'uninstalled' : 'deleted', code: key };
 }
 

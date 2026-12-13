@@ -15,7 +15,8 @@
  *    等于换封面时在改详情页展示图，用户骂「我替换封面不是替换这里」就是这个问题。
  *
  *    `cover` 既能收图片（GIF/PNG 直接当 `<img>`），也收自包含 HTML
- *    （库页卡片用 iframe inline 跑动效封面）。库页卡片靠 `meta.coverIsHtml` 区分渲染方式。
+ *    （库页卡片用 iframe inline 跑动效封面）。库页卡片靠 `meta.cover.isHtml` 区分渲染方式
+ *    （老条目回落 `meta.coverIsHtml`，读写都走 meta-blocks 的封面段）。
  *
  * 放在 util 而不是某个容器里：库页与详情页两个上下文用的是同一套语义，
  * 各写一份迟早会因为「一个改了另一个没改」再次出现用户说的「编辑和上传不同步」。
@@ -25,6 +26,7 @@
  */
 import { reactive } from 'vue';
 import { deleteItemFile, fetchItem, updateItem, uploadItemFile } from '@/api/vault';
+import { writeCover } from './meta-blocks';
 
 /**
  * 文件版本戳（按「条目 + role」隔离）
@@ -78,12 +80,7 @@ function isHtmlFile(file: File): boolean {
  * @param file 新文件（浏览器 File）
  * @returns 无异常即成功；调用方负责刷新自己的视图
  */
-export async function replaceItemRoleFiles(
-  publicId: string,
-  role: string,
-  file: File,
-  bump = true
-): Promise<void> {
+export async function replaceItemRoleFiles(publicId: string, role: string, file: File, bump = true): Promise<void> {
   const detail = await fetchItem(publicId);
   const targets = (detail.files ?? []).filter(row => row.role === role);
   // 每次删第 0 张：删掉后后端会重排，循环 targets.length 次即清空。
@@ -104,11 +101,13 @@ export async function replaceItemRoleFiles(
  *    结构化字段，直接覆盖会把整片洗掉（已多次踩坑）。
  *
  * 做三件事：
- *  1. `coverIsHtml` = 封面是不是自包含 HTML（库页卡片据此选 iframe vs img）；
+ *  1. `meta.cover.type` = 封面类型（html = 自包含 HTML，image = 图片；库页据此选 iframe vs img）；
  *  2. 清掉 `cardBg` —— 它是自定义卡片背景，在版式里整块盖住封面区，
  *     留着它，用户换了封面也看不到（这次「换了没反应」的元凶之一）；
- *  3. `animatedCover` **绝不在这里动** —— 它管的是详情页展示图（source），
+ *  3. `meta.cover.animated` **绝不在这里动** —— 它管的是详情页展示图（source），
  *     跟入口卡片封面是两回事，动了就又变成「换封面改了展示图」。
+ *
+ * 🔴 writeCover 只覆写 type，保留 cover 段其它键（animated / url）；老顶层标记自动清掉。
  *
  * @param publicId 条目对外标识
  * @param isHtml 新封面是否 HTML
@@ -117,9 +116,10 @@ export async function replaceItemRoleFiles(
 async function syncCoverMeta(publicId: string, isHtml: boolean): Promise<void> {
   const detail = await fetchItem(publicId);
   const raw = detail.meta;
-  const meta =
-    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  const next: Record<string, unknown> = { ...meta, coverIsHtml: isHtml };
+  let next: Record<string, unknown> = {
+    ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {})
+  };
+  next = writeCover(next, { type: isHtml ? 'html' : 'image' });
   if (next.cardBg) next.cardBg = '';
   await updateItem(publicId, { meta: next });
 }

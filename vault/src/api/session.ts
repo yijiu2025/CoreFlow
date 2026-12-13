@@ -9,22 +9,22 @@
  *   · `bindSession`  把 oauth21 下发的临时 `session_token` 换成 `sid_vault`；
  *   · `logout`       真正退出（销毁服务端会话，不只是清 cookie）。
  *
- * [!] `fetchMe` 走本应用自己的 `/me`，**不是** `/api/admin/v1/session/me`。
- *    后者只认 `sid_admin`：只登录过藏宝阁的用户在那条接口上恒 401，顶栏于是
- *    永远显示「我的库」—— 能用，但不知道自己是谁。
+ * [!] `fetchMe` 走本应用自己的 `/me`（`/api/vault/v1/me`，只认 `sid_vault`），
+ *    **不是** `/api/admin/v1/session/me`（后者只认后台的 `sid_admin`）。
+ *    vault 与 `sid_admin` 无关，账号信息只从本应用会话读。
  *
  * @author yijiu2025
  * @since 2026-12-07
  */
-import { get, post, markSignedIn, markSignedOut } from './http';
+import { get, post } from './http';
 
 /**
  * 本应用在平台上的 `app_id`
  *
  * [!] 必须与 `src/app/vault/config.js` 的 `app_id` / `oauth_client.client_id` 一致。
  *    登出时要用它告诉服务端"退哪一把钥匙"——`/api/auth` 是共享系统，
- *    不带这个参数它会按名字排序取第一个命中的 `sid_*`，
- *    结果是退掉了 `sid_admin`、藏宝阁自己还活着。
+ *    不带这个参数服务端无法知道要销毁哪个应用的会话；带上 `app=vault` 才会
+ *    精确销毁 `sid_vault`，不会误伤其它应用的会话。
  */
 const APP_ID = 'vault';
 
@@ -94,16 +94,7 @@ export interface BindSessionResult {
 }
 
 export function bindSession(sessionToken: string): Promise<BindSessionResult> {
-  /*
-   * 显式登录成功 ⇒ 解除登出抑制期（`markSignedIn`）。
-   * 这是抑制期唯一的出口：用户在 iframe 里真输了一次密码/点了一次授权，
-   * 才允许本应用重新拥有会话。挂在 `bind-session` 上而不是挂在登录页挂载上，
-   * 是因为登录页挂载时抑制期还没结束 —— 那一刻正是"不能自动登录"的窗口。
-   */
-  return post<BindSessionResult>('/api/auth/v1/bind-session', { session_token: sessionToken }).then(result => {
-    markSignedIn();
-    return result;
-  });
+  return post<BindSessionResult>('/api/auth/v1/bind-session', { session_token: sessionToken });
 }
 
 /**
@@ -119,22 +110,15 @@ export function bindSession(sessionToken: string): Promise<BindSessionResult> {
  *    这正是"退出登录都没完成"的全部内容。
  *
  * [!] 为什么这个端点在共享系统而不是 `/api/vault/v1/*`：`/api/auth` 不声明 `app_id`，
- *    服务端会把请求里**实际存在的**所有 `sid_*` 都列为候选，一次调用就能认出
- *    `sid_vault` / `sid_admin` / `sid_oauth21` 任意一个；若挂在应用命名空间下，
- *    每个应用都得各写一遍同样的逻辑。
+ *    是各应用共用的认证入口；带上 `app=vault` 后服务端会精确销毁 `sid_vault`
+ *    这一份会话，不触碰 `sid_admin` 等其它应用的会话。
  *
  * 幂等：未登录时调用也返回成功（服务端 `requireLogin: false`），
  * 所以 401 之后调用它不会陷入"退不出去"的循环。
  *
- * [!] 请求体必须带 `app`：`/api/auth` 是共享系统，不带的话服务端按名字排序取
- *    第一个命中的 `sid_*`（`sid_admin` 排在 `sid_vault` 前面），于是退掉的是
- *    管理后台的会话，藏宝阁自己照样登录着。
- *
- * [!] 调用即进入**登出抑制期**（`markSignedOut`）：抑制期内的 401 不做静默换签，
- *    否则"退出 → 登录页探活 401 → 拿 sid_admin 换签 → 又登录上了"，
- *    用户看到的就是退出根本没生效。抑制期由 `bindSession()` 成功后解除。
+ * [!] 请求体必须带 `app`：vault 与 `sid_admin` 无关，退出只销毁自己的 `sid_vault`。
+ *    不带的话服务端无法定位要退哪一份会话。
  */
 export function logout(): Promise<null> {
-  markSignedOut();
   return post<null>('/api/auth/v1/logout', { app: APP_ID });
 }

@@ -1,15 +1,32 @@
 /**
- * 藏宝阁积木模型（vault_blocks）
+ * 藏宝阁积木模型（vault_blocks）—— 定义层
  *
- * 积木 = 可独立开发/安装/编辑的内容组件：名字、分组、格式白名单、编辑控件、显示渲染器、
- * 声明式 editor/display 配置、可选代码片段。模板槽位按 block 编码引用，新增展示方式
- * 不再需要改前端代码。
+ * 一行 = 一个积木的**数据契约**（不存任何前端展示内容）：
+ *   field_schema  = other 的唯一结构真相源（校验 + 前端自动生成表单）
+ *   sample_values = 符合 field_schema 的格式参考（AI few-shot + 用户预填）
+ *   spec_prompt   = 生成规范·语义段（只写语义，禁内嵌字段/JSON 示例）
+ *   file_slots    = 文件槽位声明（不含真实文件）
+ *
+ * 🔴 前端展示层（Editor/Renderer/display 默认值/codeHtml）不在本表，
+ *    在前端积木注册表按 code 对应，见 createDocs/vault-template-block-db-design.md §1.6。
  *
  * JSON 列在 get/set 归一（历史/驱动可能返回字符串）。
  *
  * @author yijiu2025
- * @since 2026-12-11
+ * @since 2026-12-13（重构）
  */
+
+function normalizeJsonArray(value) {
+  let cur = value;
+  for (let i = 0; i < 3 && typeof cur === 'string'; i++) {
+    try {
+      cur = JSON.parse(cur);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(cur) ? cur : [];
+}
 
 function normalizeJsonObject(value) {
   let cur = value;
@@ -36,95 +53,80 @@ const defineVaultBlock = (sequelize, DataTypes) => {
       code: {
         type: DataTypes.STRING(64),
         allowNull: false,
-        comment: '积木唯一编码'
+        comment: '积木编码（小写字母/数字/短横线）'
       },
       name: {
         type: DataTypes.STRING(80),
         allowNull: false,
-        comment: '积木中文名'
+        comment: '显示名'
       },
       description: {
         type: DataTypes.STRING(500),
         allowNull: true,
         defaultValue: '',
-        comment: '积木介绍'
+        comment: '说明'
       },
       groupId: {
         type: DataTypes.STRING(32),
-        allowNull: false,
-        defaultValue: 'other',
+        allowNull: true,
         field: 'group_id',
         comment: '分组 id'
       },
-      accept: {
-        type: DataTypes.STRING(500),
-        allowNull: true,
-        defaultValue: '',
-        comment: '文件格式白名单'
-      },
-      ui: {
-        type: DataTypes.STRING(24),
-        allowNull: false,
-        defaultValue: 'any',
-        comment: '编辑控件 id'
-      },
-      renderer: {
-        type: DataTypes.STRING(32),
-        allowNull: false,
-        defaultValue: 'gallery',
-        comment: '显示渲染器 id'
-      },
-      editor: {
+      fieldSchema: {
         type: DataTypes.JSON,
-        allowNull: true,
-        comment: '声明式编辑配置',
+        allowNull: false,
+        field: 'field_schema',
+        comment: 'other 的字段契约（类型/必填/长度/枚举/数组上限）',
         get() {
-          return normalizeJsonObject(this.getDataValue('editor'));
+          return normalizeJsonArray(this.getDataValue('fieldSchema'));
         },
         set(value) {
-          this.setDataValue('editor', normalizeJsonObject(value));
+          this.setDataValue('fieldSchema', normalizeJsonArray(value));
         }
       },
-      display: {
+      sampleValues: {
         type: DataTypes.JSON,
         allowNull: true,
-        comment: '声明式显示配置',
+        field: 'sample_values',
+        comment: '格式参考：符合 field_schema 的示例值',
         get() {
-          return normalizeJsonObject(this.getDataValue('display'));
+          const v = this.getDataValue('sampleValues');
+          if (v == null) return null;
+          return normalizeJsonObject(v);
         },
         set(value) {
-          this.setDataValue('display', normalizeJsonObject(value));
+          this.setDataValue('sampleValues', value == null ? null : normalizeJsonObject(value));
         }
       },
-      codeHtml: {
+      fileSlots: {
+        type: DataTypes.JSON,
+        allowNull: false,
+        field: 'file_slots',
+        comment: '文件槽位声明 [{slot,accept,multiple,required}]，不含真实文件',
+        get() {
+          return normalizeJsonArray(this.getDataValue('fileSlots'));
+        },
+        set(value) {
+          this.setDataValue('fileSlots', normalizeJsonArray(value));
+        }
+      },
+      specPrompt: {
         type: DataTypes.TEXT,
         allowNull: true,
-        field: 'code_html',
-        comment: '高级：自定义显示片段'
+        field: 'spec_prompt',
+        comment: '生成规范·语义段（只写语义，禁内嵌字段清单或 JSON 示例）'
       },
       version: {
         type: DataTypes.INTEGER,
         allowNull: false,
         defaultValue: 1,
-        comment: '积木版本（manifest 声明）'
+        comment: 'schema 版本，结构变更时递增'
       },
       protocol: {
         type: DataTypes.INTEGER,
         allowNull: false,
         defaultValue: 1,
-        comment: '沙箱消息协议版本'
-      },
-      source: {
-        type: DataTypes.STRING(16),
-        allowNull: false,
-        defaultValue: 'custom',
-        comment: '来源：builtin / custom'
-      },
-      installed: {
-        type: DataTypes.BOOLEAN,
-        allowNull: false,
-        defaultValue: true,
-        comment: '内置积木是否已安装'
+        comment: '沙箱通信协议版本'
       },
       enabled: {
         type: DataTypes.BOOLEAN,
@@ -135,38 +137,55 @@ const defineVaultBlock = (sequelize, DataTypes) => {
       sortOrder: {
         type: DataTypes.INTEGER,
         allowNull: false,
-        defaultValue: 0,
+        defaultValue: 100,
         field: 'sort_order',
-        comment: '排序权重'
+        comment: '排序'
+      },
+      source: {
+        type: DataTypes.STRING(16),
+        allowNull: true,
+        comment: 'builtin / custom'
+      },
+      seedHash: {
+        type: DataTypes.STRING(64),
+        allowNull: true,
+        field: 'seed_hash',
+        comment: '种子内容哈希，判断管理员是否改过'
       },
       createdBy: {
         type: DataTypes.BIGINT.UNSIGNED,
         allowNull: true,
         field: 'created_by',
-        comment: '创建人'
+        comment: '创建人 user.id'
       },
       updatedBy: {
         type: DataTypes.BIGINT.UNSIGNED,
         allowNull: true,
         field: 'updated_by',
-        comment: '最后修改人'
+        comment: '最后修改人 user.id'
+      },
+      deletedBy: {
+        type: DataTypes.BIGINT.UNSIGNED,
+        allowNull: true,
+        field: 'deleted_by',
+        comment: '删除人 user.id'
+      },
+      deletedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'deleted_at',
+        comment: '软删时间；null=未删除。不启用 paranoid，避免覆盖既有查询语义'
       }
     },
     {
       tableName: 'vault_blocks',
       timestamps: true,
       underscored: true,
-      comment: '藏宝阁积木注册表',
+      comment: '藏宝阁积木定义（数据契约）',
       indexes: [
-        {
-          fields: ['code'],
-          unique: true,
-          name: 'uk_vault_blocks_code'
-        },
-        {
-          fields: ['enabled', 'sortOrder'],
-          name: 'idx_vault_blocks_enabled_sort'
-        }
+        { fields: ['code'], unique: true, name: 'uk_vault_blocks_code' },
+        { fields: ['enabled', 'sortOrder'], name: 'idx_vault_blocks_enabled_sort' },
+        { fields: ['deletedAt'], name: 'idx_vault_blocks_deleted' }
       ]
     }
   );

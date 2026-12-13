@@ -10,7 +10,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  /* 满宽：外层（AppShell）不设 max-width，这里也不收口。
+  /* 满宽：外层（shell 壳版式的 .shell__main）不设 max-width，这里也不收口。
      横向还有富余时由内部网格自己分栏（规格条 / 结构双栏），不靠缩窄整页制造留白。 */
   width: 100%;
   font-size: var(--fs-base);
@@ -59,7 +59,10 @@
   font-size: var(--fs-xs);
   line-height: 1;
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
 }
 
 .backbtn:hover {
@@ -309,7 +312,10 @@
   color: var(--mauth-text);
   font-size: var(--fs-xs);
   font-weight: 600;
-  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background-color 0.15s;
 }
 
 .pid:hover .pid__act {
@@ -385,7 +391,9 @@
   opacity: 1 !important;
   filter: none !important;
 }
-.preview__flow--grid .preview__dimmer { display: none; }
+.preview__flow--grid .preview__dimmer {
+  display: none;
+}
 
 /* 横向滑动：一行横排，溢出滚动 */
 .preview__flow--row {
@@ -404,7 +412,9 @@
   opacity: 1 !important;
   filter: none !important;
 }
-.preview__flow--row .preview__dimmer { display: none; }
+.preview__flow--row .preview__dimmer {
+  display: none;
+}
 
 /* 层叠轮播：卡片叠在舞台中心附近，由 JS 给 translate/translateZ/scale 摆位；
    比 coverflow 更「叠」——横向偏移小、靠 Z 后退与缩放分层，像一摞照片抽一张。
@@ -429,17 +439,14 @@
   border-radius: 12px;
   cursor: pointer;
   transform-style: preserve-3d;
-  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-              opacity 0.55s ease,
-              filter 0.55s ease;
+  transition:
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.55s ease,
+    filter 0.55s ease;
   will-change: transform, opacity;
   /* iTunes 式倒影：一层渐变压在卡片下方，深浅主题通用 */
-  -webkit-box-reflect: below 10px linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 58%,
-    rgba(0, 0, 0, 0.18) 82%,
-    rgba(0, 0, 0, 0.45) 100%
-  );
+  -webkit-box-reflect: below 10px
+    linear-gradient(to bottom, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.18) 82%, rgba(0, 0, 0, 0.45) 100%);
 }
 
 /* 卡片面：图片与暗角都画在这一层，圆角与投影不跟着倒影重复 */
@@ -461,19 +468,16 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--mauth-text) 10%, transparent) 0%,
-    transparent 48%
-  );
+  background: linear-gradient(135deg, color-mix(in srgb, var(--mauth-text) 10%, transparent) 0%, transparent 48%);
   pointer-events: none;
 }
 
 /* 激活卡：主色光晕把它从两侧「抬」出来 */
 .preview__slide.is-active .preview__cardface {
   border-color: color-mix(in srgb, var(--mauth-primary) 55%, var(--mauth-border));
-  box-shadow: 0 24px 48px -12px var(--mauth-shadow-color),
-              0 0 28px color-mix(in srgb, var(--mauth-primary) 32%, transparent);
+  box-shadow:
+    0 24px 48px -12px var(--mauth-shadow-color),
+    0 0 28px color-mix(in srgb, var(--mauth-primary) 32%, transparent);
 }
 
 /* 两侧卡的暗角：距离感靠明度补一层，比单纯缩小更有纵深 */
@@ -666,7 +670,9 @@
   background: var(--mauth-surface-2);
   cursor: pointer;
   opacity: 0.72;
-  transition: border-color 0.15s ease, opacity 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    opacity 0.15s ease;
 }
 
 .preview__thumb img {
@@ -1535,7 +1541,9 @@
   background: var(--mauth-surface);
   font-size: var(--fs-sm);
   cursor: pointer;
-  transition: border-color 0.15s, background-color 0.15s;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
 }
 
 .vispill.is-on {
@@ -1733,7 +1741,10 @@
   border-radius: 4px;
   border: 1.5px solid var(--mauth-primary);
   background: color-mix(in srgb, var(--mauth-primary) 8%, transparent);
-  transition: background-color 0.16s, border-color 0.16s, box-shadow 0.16s;
+  transition:
+    background-color 0.16s,
+    border-color 0.16s,
+    box-shadow 0.16s;
   cursor: pointer;
 }
 
@@ -2287,19 +2298,44 @@
   line-height: 1.35;
   color: var(--mauth-text);
 }
-.md-body :deep(h1) { font-size: 1.5em; }
-.md-body :deep(h2) { font-size: 1.3em; }
-.md-body :deep(h3) { font-size: 1.15em; }
+.md-body :deep(h1) {
+  font-size: 1.5em;
+}
+.md-body :deep(h2) {
+  font-size: 1.3em;
+}
+.md-body :deep(h3) {
+  font-size: 1.15em;
+}
 .md-body :deep(h4),
 .md-body :deep(h5),
-.md-body :deep(h6) { font-size: 1.05em; }
-.md-body :deep(p) { margin: 0.6em 0; line-height: 1.7; }
+.md-body :deep(h6) {
+  font-size: 1.05em;
+}
+.md-body :deep(p) {
+  margin: 0.6em 0;
+  line-height: 1.7;
+}
 .md-body :deep(ul),
-.md-body :deep(ol) { margin: 0.6em 0; padding-left: 1.6em; line-height: 1.7; }
-.md-body :deep(li) { margin: 0.2em 0; }
-.md-body :deep(strong) { font-weight: 700; }
-.md-body :deep(em) { font-style: italic; }
-.md-body :deep(a) { color: var(--mauth-primary); text-decoration: underline; word-break: break-all; }
+.md-body :deep(ol) {
+  margin: 0.6em 0;
+  padding-left: 1.6em;
+  line-height: 1.7;
+}
+.md-body :deep(li) {
+  margin: 0.2em 0;
+}
+.md-body :deep(strong) {
+  font-weight: 700;
+}
+.md-body :deep(em) {
+  font-style: italic;
+}
+.md-body :deep(a) {
+  color: var(--mauth-primary);
+  text-decoration: underline;
+  word-break: break-all;
+}
 .md-body :deep(code) {
   font-family: var(--font-mono);
   font-size: 0.92em;
@@ -2315,7 +2351,13 @@
   background: var(--mauth-surface-1, var(--mauth-surface-2));
   overflow-x: auto;
 }
-.md-body :deep(pre code) { padding: 0; background: transparent; color: var(--mauth-text-mid); font-size: var(--fs-sm); line-height: 1.6; }
+.md-body :deep(pre code) {
+  padding: 0;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
 .md-body :deep(blockquote) {
   margin: 0.7em 0;
   padding: 4px 12px;
@@ -2323,12 +2365,32 @@
   color: var(--mauth-text-mid);
   background: color-mix(in srgb, var(--mauth-primary) 6%, transparent);
 }
-.md-body :deep(hr) { border: 0; border-top: 1px solid var(--mauth-border); margin: 1em 0; }
-.md-body :deep(table) { border-collapse: collapse; margin: 0.7em 0; width: 100%; font-size: var(--fs-sm); }
+.md-body :deep(hr) {
+  border: 0;
+  border-top: 1px solid var(--mauth-border);
+  margin: 1em 0;
+}
+.md-body :deep(table) {
+  border-collapse: collapse;
+  margin: 0.7em 0;
+  width: 100%;
+  font-size: var(--fs-sm);
+}
 .md-body :deep(th),
-.md-body :deep(td) { border: 1px solid var(--mauth-border); padding: 5px 9px; text-align: left; }
-.md-body :deep(th) { background: color-mix(in srgb, var(--mauth-primary) 10%, transparent); font-weight: 600; }
-.md-body :deep(img) { max-width: 100%; height: auto; border-radius: 6px; }
+.md-body :deep(td) {
+  border: 1px solid var(--mauth-border);
+  padding: 5px 9px;
+  text-align: left;
+}
+.md-body :deep(th) {
+  background: color-mix(in srgb, var(--mauth-primary) 10%, transparent);
+  font-weight: 600;
+}
+.md-body :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
 
 /* ── 编辑弹窗 · 代码封面 ─────────────────────────────────────────────── */
 
@@ -2558,8 +2620,12 @@
 }
 
 /* 额外积木（模板从积木库加进来的） */
-.extrablock { padding: 0; }
-.extrablock__body { padding: 12px 14px 14px; }
+.extrablock {
+  padding: 0;
+}
+.extrablock__body {
+  padding: 12px 14px 14px;
+}
 .extrablock__frame {
   width: 100%;
   min-height: 280px;
@@ -2759,7 +2825,10 @@
   font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background-color 0.15s;
 }
 
 .jsontool__btn:hover {

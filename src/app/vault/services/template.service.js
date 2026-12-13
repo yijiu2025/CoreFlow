@@ -1,396 +1,110 @@
 /**
- * 藏宝阁内容模板服务：单文件模板扫描 + 数据库叠加合并 + 闭集校验 + 导入导出
+ * 藏宝阁内容模板服务（新 DB 契约：模板即类别 + 绑定积木）
  *
- * 定位：把「新建内容需要哪些文件槽位、自动写哪些 meta、有哪些动态表单字段、详情页怎么组合、
- * 给 AI 什么生成提示词」收口成一份结构化模板配置。
+ * ════════════════════════════════════════════════════════════════════
+ * 定位（§1.2 / §1.3 / §6）
+ * ════════════════════════════════════════════════════════════════════
+ *   一行 vault_templates = 一个内容类别：code / category / name / aiPrompt …
+ *   模板通过 vault_template_blocks **主动声明绑定哪些积木** + sort_order。
+ *   kind / slots / metaFields / defaults / editor_ui / display_ui 已全部删除：
+ *     · 类别 = 模板本身（不再有 kind 闭集）
+ *     · 输入结构 = 积木的 field_schema（唯一真相源）
+ *     · 展示层 = 前端积木注册表（不进 DB）
  *
- * 两条来源，统一出口：
- *   1. 文件来源（`src/app/vault/templates/*.template.json`）：开发期放进一个文件即可生效，
- *      随 `vault-pack` 一起打进应用包；
- *   2. 数据库来源（`vault_templates`）：运行期通过模板管理界面新建、上传导入、停用或覆写。
+ * 唯一数据源是 DB（模板种子为空，模板由 vault_admin 经本服务创建）。
  *
- * 判据边界：
- *   - `slots[].role` 严格校验在 `utils/kind.js` 闭集内，绝不产生漂移的野枚举；
- *     模板域**没有 kind 字段** —— 归属由名字、集合树链路与模板决定；
- *   - 有 blocks + 积木 Manifest 时 slots 按积木 editor.fields 自动派生（模板作者不手配槽位）；
- *   - 写操作（新建/导入/编辑/删除）一律要求 `vault_admin` 角色（服务端判断）。
+ * 设计依据：createDocs/vault-template-block-db-design.md §1.2 / §1.3 / §6
  *
  * @author yijiu2025
- * @since 2026-12-11
+ * @since 2026-12-13（新契约重写）
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createLogger } from '../../../framework/support/log/index.js';
-import { isAcceptableRole } from '../utils/kind.js';
 import templateDao from '../dao/template.dao.js';
 import blockDao from '../dao/block.dao.js';
-import { deriveTemplateSlots } from './slot-derive.js';
+import templateBlockDao from '../dao/template-block.dao.js';
+import blockCatalog from './block-catalog.js';
 
 const log = createLogger('app.vault.template');
 
-const DEFAULT_TEMPLATES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../templates');
-
 const CODE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/;
-/** 仅供 DAO 非空列兜底，模板域对外完全没有 kind 概念 */
-const LEGACY_TEMPLATE_KIND = 'component';
-const SLOT_KEY_PATTERN = /^[a-zA-Z0-9_-]{1,40}$/;
-const FIELD_KEY_PATTERN = /^[a-zA-Z0-9_.-]{1,64}$/;
-const META_FIELD_TYPES = ['string', 'number', 'boolean', 'color', 'enum', 'array', 'object'];
-/** 槽位类型：file = 上传文件；markdown = 在「槽位内容」里写 Markdown 原文 */
-const SLOT_TYPES = ['file', 'markdown'];
-/** 槽位展示控件（role 积木带出；markdown 槽位固定为 markdown；spec = 声明式规格图） */
-const SLOT_UIS = ['image', 'code', 'video', 'audio', 'model3d', 'document', 'any', 'markdown', 'spec'];
-// 'doc' = 条目 meta.docMd 的 Markdown 文档板块；默认内置模板不含它，需在模板管理里显式勾选才启用
-const DETAIL_SECTIONS = ['liveHtml', 'gallery', 'spec', 'prompt', 'metaRows', 'files', 'metaJson', 'doc'];
-/**
- * 模板积木编排：固定封面之外的 6 块版式积木（写入白名单）。
- * 新建/编辑页按这份编排分组收集数据，详情页按它渲染；固定封面不在此列。
- * 适用积木（usage）已按需求删除，不在白名单内。
- */
-const TEMPLATE_BLOCK_CODES = [
-  'layout-overview',
-  'layout-specbar',
-  'layout-structure',
-  'layout-prompt',
-  'layout-files',
-  'layout-meta'
-];
-
-/** 单个模板的积木编排上限（固定封面之外） */
 const MAX_TEMPLATE_BLOCKS = 24;
+const VISIBILITIES = ['private', 'unlisted', 'public'];
 
-/** 内置积木目录（与 block.service 同源；纯 fs 盘点，无 DB 依赖） */
-const DEFAULT_BLOCKS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../blocks');
-
-/**
- * 盘点内置积木 Manifest 的全部编码（含布局六块与内容积木），供 blocks 写入白名单用。
- * 纯 fs 扫描，单个坏文件跳过不拖垮整表。
- *
- * @returns {string[]} 内置积木编码数组
- */
-function loadBuiltinBlockManifests() {
-  if (!fs.existsSync(DEFAULT_BLOCKS_DIR)) return [];
-  const out = [];
-  for (const file of fs.readdirSync(DEFAULT_BLOCKS_DIR)) {
-    if (!file.endsWith('.block.json')) continue;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(DEFAULT_BLOCKS_DIR, file), 'utf8'));
-      const code = String(parsed.code || '')
-        .trim()
-        .toLowerCase();
-      if (code) out.push(parsed);
-    } catch (err) {
-      log.warn('坏 manifest 跳过', { err });
-      // 坏文件跳过：不让一个损坏的 manifest 影响模板写入
-    }
-  }
-  return out;
-}
-
-/**
- * 盘点内置积木 Manifest 的全部编码（含布局六块与内容积木），供 blocks 写入白名单用。
- * 纯 fs 扫描，单个坏文件跳过不拖垮整表。
- *
- * @returns {string[]} 内置积木编码数组
- */
-function loadBuiltinBlockCodes() {
-  return loadBuiltinBlockManifests()
-    .map(m =>
-      String(m.code || '')
-        .trim()
-        .toLowerCase()
-    )
-    .filter(Boolean);
-}
-
-/**
- * 断言模板管理写权限（只认 vault_admin，与 item.service.js 同口径）
- * @param {string[]} roles 会话角色数组
- * @returns {void}
- * @throws {Error} `FORBIDDEN:`
- */
+/** 断言模板管理写权限（vault_admin） */
 function assertTemplateAdmin(roles = []) {
   if (!Array.isArray(roles) || !roles.includes('vault_admin')) {
     throw new Error('FORBIDDEN:需要藏宝阁管理员（vault_admin）身份才能管理模板');
   }
 }
 
-/**
- * 判是否为普通对象
- * @param {unknown} value 待检查值
- * @returns {boolean} 是否为 plain object
- */
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**
- * 校验并归一 slot.onPick 规则
- * @param {unknown} rawRules 原始规则数组
- * @param {string} slotKey 所属槽位 key
- * @returns {Array<{whenExt: string[], setMeta: Record<string, unknown>}>} 归一后的规则
+ * 取积木定义索引（code → block 行），DB 失败降级种子清单
+ * @returns {Promise<Map<string, object>>} code → block
  */
-function normalizeOnPick(rawRules, slotKey) {
-  if (rawRules === undefined || rawRules === null) return [];
-  if (!Array.isArray(rawRules)) throw new Error(`INVALID_PARAM:槽位 ${slotKey} 的 onPick 必须是数组`);
-  return rawRules.map((rule, idx) => {
-    if (!isPlainObject(rule)) throw new Error(`INVALID_PARAM:槽位 ${slotKey} 的 onPick[${idx}] 必须是对象`);
-    const exts = Array.isArray(rule.whenExt)
-      ? rule.whenExt
-          .map(ext =>
-            String(ext || '')
-              .trim()
-              .replace(/^\./, '')
-              .toLowerCase()
-          )
-          .filter(Boolean)
-      : [];
-    if (!exts.length) throw new Error(`INVALID_PARAM:槽位 ${slotKey} 的 onPick[${idx}].whenExt 不能为空`);
-    if (!isPlainObject(rule.setMeta) || Object.keys(rule.setMeta).length === 0) {
-      throw new Error(`INVALID_PARAM:槽位 ${slotKey} 的 onPick[${idx}].setMeta 必须是非空对象`);
+async function loadBlocksByCode() {
+  const map = new Map();
+  for (const view of blockCatalog.listBuiltinViews()) map.set(view.code, view);
+  try {
+    for (const row of await blockDao.listAll()) {
+      if (!row.code || row.deletedAt) continue;
+      map.set(String(row.code), {
+        ...row,
+        fieldSchema: Array.isArray(row.fieldSchema) ? row.fieldSchema : [],
+        fileSlots: Array.isArray(row.fileSlots) ? row.fileSlots : []
+      });
     }
-    return { whenExt: [...new Set(exts)], setMeta: rule.setMeta };
-  });
-}
-
-/**
- * 校验并归一槽位数组
- * @param {unknown} rawSlots 原始槽位数组
- * @returns {Array<object>} 校验后的槽位数组
- */
-function normalizeSlots(rawSlots) {
-  if (!Array.isArray(rawSlots) || rawSlots.length === 0) {
-    throw new Error('INVALID_PARAM:slots 必须是非空数组（至少包含 1 个槽位）');
+  } catch (err) {
+    log.warn('读取积木定义失败，模板 blocks 降级用种子清单', { error: err?.message });
   }
-  const seenKeys = new Set();
-  return rawSlots.map((raw, idx) => {
-    if (!isPlainObject(raw)) throw new Error(`INVALID_PARAM:slots[${idx}] 必须是对象`);
-    const key = String(raw.key || '').trim();
-    if (!SLOT_KEY_PATTERN.test(key)) {
-      throw new Error(`INVALID_PARAM:slots[${idx}].key 须为 1~40 位字母/数字/下划线/短横线`);
-    }
-    if (seenKeys.has(key)) throw new Error(`INVALID_PARAM:slots 内存在重复的 key: ${key}`);
-    seenKeys.add(key);
-
-    const label = String(raw.label || '')
-      .trim()
-      .slice(0, 60);
-    if (!label) throw new Error(`INVALID_PARAM:槽位 ${key} 的 label 不能为空`);
-
-    const type = String(raw.type || 'file').trim();
-    if (!SLOT_TYPES.includes(type)) {
-      throw new Error(`INVALID_PARAM:槽位 ${key} 的 type "${type}" 不支持（允许 ${SLOT_TYPES.join('/')}）`);
-    }
-    // Markdown 槽位不收文件，role 固定走 meta 语义（内容存在 item.slotContents）
-    const role = type === 'markdown' ? 'meta' : String(raw.role || '').trim();
-    if (role !== 'meta' && !isAcceptableRole(role)) {
-      throw new Error(`INVALID_ROLE:槽位 ${key} 的 role "${role}" 非法（预设角色或自定义标签，≤32 字）`);
-    }
-
-    const accept =
-      type === 'markdown'
-        ? ''
-        : role === 'meta'
-          ? ''
-          : String(raw.accept || '')
-              .trim()
-              .slice(0, 300);
-    const uiRaw = String(raw.ui || '').trim();
-    const ui = uiRaw || (type === 'markdown' ? 'markdown' : 'image');
-    if (!SLOT_UIS.includes(ui)) {
-      throw new Error(`INVALID_PARAM:槽位 ${key} 的 ui "${ui}" 不支持（允许 ${SLOT_UIS.join('/')}）`);
-    }
-    const required = Boolean(raw.required);
-    const hint = String(raw.hint || '')
-      .trim()
-      .slice(0, 300);
-    const onPick = normalizeOnPick(raw.onPick, key);
-
-    /**
-     * block = 槽位引用的积木编码（可选；不填则前端按 role/ui 推断）。
-     * editor / display = 槽位级覆盖，盖掉积木带出的默认配置（横向排版、代码片段等）。
-     */
-    const block = String(raw.block || '')
-      .trim()
-      .toLowerCase()
-      .slice(0, 64);
-    if (block && !/^[a-z0-9][a-z0-9_-]{1,63}$/.test(block)) {
-      throw new Error(`INVALID_PARAM:槽位 ${key} 的 block 编码格式不合法`);
-    }
-    const editor = isPlainObject(raw.editor) ? raw.editor : {};
-    const display = isPlainObject(raw.display) ? raw.display : {};
-
-    const out = { key, label, type, role, accept, ui, required, hint };
-    if (block) out.block = block;
-    if (Object.keys(editor).length) out.editor = editor;
-    if (Object.keys(display).length) out.display = display;
-    if (onPick.length) out.onPick = onPick;
-    return out;
-  });
+  return map;
 }
 
 /**
- * 校验并归一动态表单字段定义
- * @param {unknown} rawFields 原始字段数组
- * @returns {Array<object>} 校验后的字段数组
- */
-function normalizeMetaFields(rawFields) {
-  if (rawFields === undefined || rawFields === null) return [];
-  if (!Array.isArray(rawFields)) throw new Error('INVALID_PARAM:metaFields 必须是数组');
-  const seen = new Set();
-  return rawFields.map((raw, idx) => {
-    if (!isPlainObject(raw)) throw new Error(`INVALID_PARAM:metaFields[${idx}] 必须是对象`);
-    const key = String(raw.key || '').trim();
-    if (!FIELD_KEY_PATTERN.test(key)) {
-      throw new Error(`INVALID_PARAM:metaFields[${idx}].key 格式不合法`);
-    }
-    if (seen.has(key)) throw new Error(`INVALID_PARAM:metaFields 存在重复的 key: ${key}`);
-    seen.add(key);
-
-    const label = String(raw.label || '')
-      .trim()
-      .slice(0, 60);
-    if (!label) throw new Error(`INVALID_PARAM:字段 ${key} 的 label 不能为空`);
-
-    const type = String(raw.type || 'string').trim();
-    if (!META_FIELD_TYPES.includes(type)) {
-      throw new Error(`INVALID_PARAM:字段 ${key} 的 type "${type}" 不支持（允许 ${META_FIELD_TYPES.join('/')}）`);
-    }
-
-    const field = {
-      key,
-      label,
-      type,
-      required: Boolean(raw.required),
-      hint: String(raw.hint || '')
-        .trim()
-        .slice(0, 200),
-      placeholder: String(raw.placeholder || '')
-        .trim()
-        .slice(0, 160)
-    };
-    if (raw.default !== undefined) field.default = raw.default;
-    if (type === 'enum') {
-      const values = Array.isArray(raw.values) ? raw.values.map(v => String(v || '').trim()).filter(Boolean) : [];
-      if (!values.length) throw new Error(`INVALID_PARAM:枚举字段 ${key} 必须提供 values 数组`);
-      field.values = [...new Set(values)];
-    }
-    return field;
-  });
-}
-
-/**
- * 校验并归一默认预填
- * @param {unknown} rawDefaults 原始 defaults
- * @returns {{tags: string[], visibility: string, meta: object}} 归一结果
- */
-function normalizeDefaults(rawDefaults) {
-  if (rawDefaults === undefined || rawDefaults === null) {
-    return { tags: [], visibility: 'private', meta: {} };
-  }
-  if (!isPlainObject(rawDefaults)) throw new Error('INVALID_PARAM:defaults 必须是对象');
-  const tags = Array.isArray(rawDefaults.tags)
-    ? [...new Set(rawDefaults.tags.map(t => String(t || '').trim()).filter(Boolean))].slice(0, 30)
-    : [];
-  const visRaw = String(rawDefaults.visibility || 'private').trim();
-  const visibility = visRaw === 'public' ? 'public' : 'private';
-  const meta = isPlainObject(rawDefaults.meta) ? rawDefaults.meta : {};
-  return { tags, visibility, meta };
-}
-
-/**
- * 校验并归一详情页区块开关
- * @param {unknown} rawSections 原始区块数组
- * @returns {string[]} 合法区块清单（空表示按默认全部启用）
- */
-function normalizeDetailSections(rawSections) {
-  if (rawSections === undefined || rawSections === null) return [...DETAIL_SECTIONS];
-  if (!Array.isArray(rawSections)) throw new Error('INVALID_PARAM:detailSections 必须是数组');
-  const valid = rawSections.map(item => String(item || '').trim()).filter(item => DETAIL_SECTIONS.includes(item));
-  return [...new Set(valid)];
-}
-
-/**
- * 归一模板级 UI 声明（一个模板带编辑 UI 与显示 UI 两套）
+ * 校验并归一模板的积木绑定（§1.3）
  *
- * @param {unknown} raw 原始 UI 配置
- * @param {string} name 字段名（用于报错）
- * @returns {object|null} 归一结果；null = 没声明，前端回落默认展示
- * @throws {Error} `INVALID_PARAM:`
+ * @param {unknown} rawBlocks 输入 [{blockCode, sortOrder, enabled, config}]
+ * @param {Set<string>} allowedCodes 合法积木 code 集
+ * @returns {Array<{blockCode: string, sortOrder: number, enabled: boolean, config: object}>|null}
  */
-function normalizeUiConfig(raw, name) {
-  if (raw === undefined || raw === null) return null;
-  if (!isPlainObject(raw)) throw new Error(`INVALID_PARAM:${name} 必须是对象`);
-  const out = {};
-  for (const key of ['layout', 'theme', 'renderer']) {
-    if (raw[key] !== undefined) {
-      out[key] = String(raw[key] || '')
-        .trim()
-        .slice(0, 32);
-    }
-  }
-  if (raw.codeHtml !== undefined) out.codeHtml = String(raw.codeHtml || '').slice(0, 100000);
-  if (isPlainObject(raw.options)) out.options = raw.options;
-  return Object.keys(out).length ? out : null;
-}
-
-/**
- * 校验并归一模板积木编排（固定封面之外的积木清单）
- *
- * null/undefined = 老模板未声明，返回 null 让三端回落旧的 slots/detailSections 渲染，零回归。
- *
- * 🔴 编码校验动态化：允许「内置积木 Manifest 盘点 + 内置布局六块 + 调用方注入的 DB 积木」。
- *    这样模板可以自由增删积木（含自定义代码片段积木），不再写死六块；
- *    合法集之外的编码（如已删除的 usage）仍被拦。
- *
- * @param {unknown} rawBlocks 原始积木数组
- * @param {{extraBlockCodes?: string[]}} [options={}] 选项：extraBlockCodes 注入 DB 自定义积木编码
- * @returns {Array<{code:string,enabled:boolean,order:number,config?:object}>|null} 归一后的积木编排
- * @throws {Error} `INVALID_PARAM:`
- */
-function normalizeBlocks(rawBlocks, options = {}) {
+function normalizeBlocks(rawBlocks, allowedCodes) {
   if (rawBlocks === undefined || rawBlocks === null) return null;
   if (!Array.isArray(rawBlocks)) throw new Error('INVALID_PARAM:blocks 必须是数组');
-  if (rawBlocks.length === 0) return null;
-  if (rawBlocks.length > MAX_TEMPLATE_BLOCKS) {
-    throw new Error(`INVALID_PARAM:blocks 最多 ${MAX_TEMPLATE_BLOCKS} 块`);
-  }
-  const allowed = new Set([
-    ...TEMPLATE_BLOCK_CODES,
-    ...loadBuiltinBlockCodes(),
-    ...(Array.isArray(options.extraBlockCodes) ? options.extraBlockCodes : []).map(code =>
-      String(code || '')
-        .trim()
-        .toLowerCase()
-    )
-  ]);
+  if (rawBlocks.length === 0) return [];
+  if (rawBlocks.length > MAX_TEMPLATE_BLOCKS) throw new Error(`INVALID_PARAM:blocks 最多 ${MAX_TEMPLATE_BLOCKS} 块`);
   const seen = new Set();
   const out = rawBlocks.map((raw, idx) => {
     if (!isPlainObject(raw)) throw new Error(`INVALID_PARAM:blocks[${idx}] 必须是对象`);
-    const code = String(raw.code || '')
+    const blockCode = String(raw.blockCode || raw.code || '')
       .trim()
       .toLowerCase();
-    if (!code || !allowed.has(code)) {
-      throw new Error(`INVALID_PARAM:blocks[${idx}].code "${code}" 非法（不是已安装/内置积木）`);
+    if (!blockCode || !allowedCodes.has(blockCode)) {
+      throw new Error(`INVALID_PARAM:blocks[${idx}].blockCode "${blockCode}" 非法（不是已启用的积木）`);
     }
-    if (seen.has(code)) throw new Error(`INVALID_PARAM:blocks 存在重复积木 ${code}`);
-    seen.add(code);
-    const order = Number.isFinite(Number(raw.order)) ? Math.trunc(Number(raw.order)) : idx + 1;
-    const config = isPlainObject(raw.config) ? raw.config : {};
-    const item = { code, enabled: raw.enabled === undefined ? true : Boolean(raw.enabled), order };
-    if (Object.keys(config).length) item.config = config;
-    return item;
+    if (seen.has(blockCode)) throw new Error(`INVALID_PARAM:blocks 存在重复积木 ${blockCode}`);
+    seen.add(blockCode);
+    const order = Number.isFinite(Number(raw.sortOrder ?? raw.order))
+      ? Math.trunc(Number(raw.sortOrder ?? raw.order))
+      : idx + 1;
+    return {
+      blockCode,
+      sortOrder: order,
+      enabled: raw.enabled === undefined ? true : Boolean(raw.enabled),
+      config: isPlainObject(raw.config) ? raw.config : {}
+    };
   });
-  out.sort((a, b) => a.order - b.order);
+  out.sort((a, b) => a.sortOrder - b.sortOrder);
   return out;
 }
 
 /**
- * 校验并标准化完整模板对象（写入前 / 读取文件后共用同一判据）
+ * 校验并标准化模板（写入前共用判据）
  *
- * @param {unknown} raw 原始模板配置
- * @param {{forcedCode?: string}} [options={}] 选项
+ * @param {unknown} raw 原始模板对象
+ * @param {{forcedCode?: string, allowedCodes?: Set<string>}} [options={}]
  * @returns {object} 标准化模板规格
  */
 function validateTemplateSpec(raw, options = {}) {
@@ -399,359 +113,288 @@ function validateTemplateSpec(raw, options = {}) {
   if (!CODE_PATTERN.test(code)) {
     throw new Error('INVALID_PARAM:code 须为 2~64 位小写字母、数字、下划线或短横线，且以字母/数字开头');
   }
-
-  /**
-   * 模板不再有「品类」字段：归属由名字、集合树链路与模板本身决定。
-   * 🔴 但 `vault_templates.kind` 是非空列、条目接口 kind 也是闭集，故 DAO 写入时
-   *    内部固定填 `component` 兜底；该值不进模板配置、不进接口视图、不参与任何判断。
-   */
+  const category = String(raw.category || '')
+    .trim()
+    .slice(0, 64);
+  if (!category) throw new Error('INVALID_PARAM:category 必填（类别文字说明）');
   const name = String(raw.name || '')
     .trim()
     .slice(0, 80);
   if (!name) throw new Error('INVALID_PARAM:模板名称 name 不能为空');
-
-  const description = String(raw.description ?? raw.hint ?? '')
+  const description = String(raw.description ?? '')
     .trim()
     .slice(0, 500);
+  const tags = Array.isArray(raw.tags)
+    ? [...new Set(raw.tags.map(t => String(t || '').trim()).filter(Boolean))].slice(0, 20)
+    : [];
+  const version =
+    String(raw.version || '1.0')
+      .trim()
+      .slice(0, 32) || '1.0';
+  const visibility = VISIBILITIES.includes(String(raw.visibility)) ? String(raw.visibility) : 'private';
   const aiPrompt = String(raw.aiPrompt || '').slice(0, 16000);
   const enabled = raw.enabled === undefined ? true : Boolean(raw.enabled);
   const sortOrder = Number.isFinite(Number(raw.sortOrder)) ? Math.trunc(Number(raw.sortOrder)) : 100;
-  const editorUi = normalizeUiConfig(raw.editorUi, 'editorUi');
-  const displayUi = normalizeUiConfig(raw.displayUi, 'displayUi');
-  const blocks = normalizeBlocks(raw.blocks, options);
-  const blockManifests = Array.isArray(options.blockManifests) ? options.blockManifests : loadBuiltinBlockManifests();
+  const allowed = options.allowedCodes instanceof Set ? options.allowedCodes : new Set(blockCatalog.listBuiltinCodes());
+  const blocks = normalizeBlocks(raw.blocks, allowed);
+  return { code, category, name, description, tags, version, visibility, aiPrompt, enabled, sortOrder, blocks };
+}
 
-  /**
-   * 槽位自动派生：有 blocks + 积木 Manifest 时按积木 schema 生成，不再要求手写 slots。
-   * - 固定封面 cover 原样保留；
-   * - 仅保留 blocks 里 enabled 积木派生出的槽位；
-   * - 老模板（无 blocks / 无 Manifest）仍走原 normalizeSlots，零回归。
-   */
-  let slots;
-  if (blocks && blockManifests.length) {
-    const existing = Array.isArray(raw.slots) ? raw.slots : [];
-    const derived = deriveTemplateSlots(blocks, blockManifests, existing);
-    // 只有 cover 时也允许通过（纯布局积木模板不收集数据）；完全空则回落原校验
-    if (derived.length > 0) {
-      slots = normalizeSlots(derived);
-    } else {
-      slots = [];
-    }
-  } else {
-    slots = normalizeSlots(raw.slots);
-  }
-  const metaFields = normalizeMetaFields(raw.metaFields);
-  const defaults = normalizeDefaults(raw.defaults);
-  const detailSections = normalizeDetailSections(raw.detailSections);
-
+/**
+ * 组装模板视图（行 + 绑定积木的完整契约）
+ *
+ * @param {object} row vault_templates 行
+ * @param {Map<string, object>} blocksByCode code → block
+ * @param {object[]} tbRows 该模板的 template_blocks 行
+ * @param {object} [extra={}] 附加字段（source/overridden 等）
+ * @returns {object} 模板视图
+ */
+function toTemplateView(row, blocksByCode, tbRows, extra = {}) {
+  const blocks = (Array.isArray(tbRows) ? tbRows : [])
+    .slice()
+    .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0))
+    .map(tb => {
+      // tb 行里 blockId → code：反查 blocksByCode
+      let code = '';
+      for (const [c, b] of blocksByCode) {
+        if (Number(b.id) === Number(tb.blockId) || b.code === tb.blockCode) {
+          code = c;
+          break;
+        }
+      }
+      const block = blocksByCode.get(code);
+      return {
+        id: Number(tb.id),
+        blockCode: code,
+        name: block?.name || code,
+        sortOrder: Number(tb.sortOrder) || 0,
+        enabled: tb.enabled !== false,
+        config: isPlainObject(tb.config) ? tb.config : {},
+        fieldSchema: Array.isArray(block?.fieldSchema) ? block.fieldSchema : [],
+        fileSlots: Array.isArray(block?.fileSlots) ? block.fileSlots : [],
+        specPrompt: String(block?.specPrompt || '')
+      };
+    });
   return {
-    code,
-    name,
-    description,
-    slots,
-    metaFields,
-    defaults,
-    detailSections,
-    aiPrompt,
-    editorUi,
-    displayUi,
+    id: row.id === undefined ? undefined : Number(row.id),
+    code: row.code,
+    category: row.category || '',
+    name: row.name,
+    description: row.description || '',
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    version: row.version || '1.0',
+    visibility: row.visibility || 'private',
+    aiPrompt: row.aiPrompt || '',
+    enabled: row.enabled !== false,
+    sortOrder: Number(row.sortOrder || 0),
     blocks,
-    enabled,
-    sortOrder
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    source: row.source || 'custom',
+    ...extra
   };
 }
 
 /**
- * 扫描内置模板目录（*.json）
- *
- * 每次调用轻量扫描目录，确保在开发/部署时新放入一个 `.template.json` 文件即可立刻识别。
- * 单个文件损坏时记 error 并跳过，不让一个坏文件拖垮整套模板列表。
- *
- * @param {string} [templatesDir=DEFAULT_TEMPLATES_DIR] 模板目录
- * @returns {Array<object>} 已校验的内置模板数组
+ * 列出全部模板（纯 DB）
+ * @param {{includeDisabled?: boolean}} [options={}]
+ * @returns {Promise<object[]>} 模板清单
  */
-function loadBuiltinTemplates(templatesDir = DEFAULT_TEMPLATES_DIR) {
-  if (!fs.existsSync(templatesDir)) return [];
-  const files = fs
-    .readdirSync(templatesDir, { withFileTypes: true })
-    .filter(entry => entry.isFile() && entry.name.endsWith('.json'))
-    .map(entry => entry.name)
-    .sort();
-
-  const out = [];
-  const seen = new Set();
-  for (const file of files) {
-    const full = path.join(templatesDir, file);
-    try {
-      const parsed = JSON.parse(fs.readFileSync(full, 'utf8'));
-      const spec = validateTemplateSpec(parsed);
-      if (seen.has(spec.code)) {
-        log.warn(`⚠️ [Vault] 内置模板 code="${spec.code}" 重复（文件 ${file}），已跳过`);
-        continue;
-      }
-      seen.add(spec.code);
-      out.push({
-        ...spec,
-        source: 'builtin',
-        overridden: false,
-        fileName: file
-      });
-    } catch (err) {
-      log.error(`❌ [Vault] 加载内置模板文件失败 ${file}: ${err.message}`);
-    }
+async function listTemplates(options = {}) {
+  const { includeDisabled = false } = options;
+  let rows;
+  try {
+    rows = await templateDao.listAll();
+  } catch {
+    return [];
   }
-  out.sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
+  const blocksByCode = await loadBlocksByCode();
+  const out = [];
+  for (const row of rows) {
+    if (row.deletedAt) continue;
+    if (!includeDisabled && row.enabled === false) continue;
+    let tbRows = [];
+    if (row.id) {
+      try {
+        tbRows = await templateBlockDao.listByTemplate(row.id, { includeDisabled: true });
+      } catch {
+        tbRows = [];
+      }
+    }
+    out.push(toTemplateView(row, blocksByCode, tbRows));
+  }
+  out.sort((a, b) => a.sortOrder - b.sortOrder || String(a.code).localeCompare(String(b.code)));
   return out;
 }
 
 /**
- * 把 DB 行规范化为模板视图
- * @param {object} row 数据库行
- * @returns {object} 模板视图
- */
-function toDbTemplateView(row) {
-  return {
-    code: row.code,
-    name: row.name,
-    description: row.description || '',
-    slots: Array.isArray(row.slots) ? row.slots : [],
-    metaFields: Array.isArray(row.metaFields) ? row.metaFields : [],
-    defaults: isPlainObject(row.defaults) ? row.defaults : { tags: [], visibility: 'private', meta: {} },
-    detailSections:
-      Array.isArray(row.detailSections) && row.detailSections.length ? row.detailSections : [...DETAIL_SECTIONS],
-    aiPrompt: row.aiPrompt || '',
-    editorUi: isPlainObject(row.editorUi) && Object.keys(row.editorUi).length ? row.editorUi : null,
-    displayUi: isPlainObject(row.displayUi) && Object.keys(row.displayUi).length ? row.displayUi : null,
-    blocks: normalizeBlocks(row.blocks),
-    enabled: Boolean(row.enabled),
-    sortOrder: Number(row.sortOrder || 0),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt
-  };
-}
-
-/**
- * 列出全部模板（内置文件与 DB 合并）
- *
- * @param {{includeDisabled?: boolean, templatesDir?: string}} [options={}] 选项
- * @returns {Promise<Array<object>>} 模板清单
- */
-async function listTemplates(options = {}) {
-  const { includeDisabled = false, templatesDir = DEFAULT_TEMPLATES_DIR } = options;
-  const builtins = loadBuiltinTemplates(templatesDir);
-  const dbRows = await templateDao.listAll();
-
-  const byCode = new Map();
-  for (const item of builtins) byCode.set(item.code, item);
-
-  for (const row of dbRows) {
-    const view = toDbTemplateView(row);
-    const existing = byCode.get(view.code);
-    if (existing) {
-      byCode.set(view.code, {
-        ...existing,
-        ...view,
-        source: 'builtin',
-        overridden: true,
-        fileName: existing.fileName
-      });
-    } else {
-      byCode.set(view.code, {
-        ...view,
-        source: 'custom',
-        overridden: false
-      });
-    }
-  }
-
-  let list = [...byCode.values()];
-  if (!includeDisabled) list = list.filter(item => item.enabled !== false);
-  list.sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
-  return list;
-}
-
-/**
  * 取单个模板
- * @param {string} code 模板编码
- * @param {{templatesDir?: string}} [options={}] 选项
- * @returns {Promise<object>} 模板规格
+ * @param {string} code 模板 code
+ * @returns {Promise<object>} 模板视图
  * @throws {Error} `NOT_FOUND:`
  */
-async function getTemplate(code, options = {}) {
+async function getTemplate(code) {
   const key = String(code || '').trim();
-  const list = await listTemplates({ includeDisabled: true, templatesDir: options.templatesDir });
-  const hit = list.find(item => item.code === key);
-  if (!hit) throw new Error(`NOT_FOUND:模板 "${key}" 不存在`);
-  return hit;
+  const row = await templateDao.findByCode(key);
+  if (!row || row.deletedAt) throw new Error(`NOT_FOUND:模板 "${key}" 不存在`);
+  const blocksByCode = await loadBlocksByCode();
+  let tbRows = [];
+  if (row.id) tbRows = await templateBlockDao.listByTemplate(row.id, { includeDisabled: true });
+  return toTemplateView(row, blocksByCode, tbRows);
 }
 
 /**
- * 收集内置 Manifest + DB 积木的合并清单（供槽位派生与 blocks 白名单使用）。
- * 读失败降级只用内置 Manifest：不阻塞模板写入。
- *
- * @returns {Promise<Array<object>>} 积木 Manifest 数组
+ * 把模板 blocks 写入 template_blocks 表（先停用旧位，再按 code upsert）
+ * @param {number} templateId 模板主键
+ * @param {Array<object>|null} blocks 归一后的积木绑定
+ * @param {number|null} actorId 操作人
+ * @returns {Promise<void>}
  */
-async function fetchBlockManifests() {
-  const map = new Map();
-  for (const m of loadBuiltinBlockManifests()) {
-    const code = String(m.code || '')
-      .trim()
-      .toLowerCase();
-    if (code) map.set(code, m);
-  }
-  try {
-    const rows = await blockDao.listAll();
-    for (const row of rows) {
-      const code = String(row.code || '')
-        .trim()
-        .toLowerCase();
-      if (!code) continue;
-      map.set(code, {
-        code,
-        name: row.name,
-        description: row.description,
-        ui: row.ui,
-        accept: row.accept,
-        editor: row.editor,
-        display: row.display
-      });
+async function writeTemplateBlocks(templateId, blocks, actorId) {
+  if (blocks === null) return; // 老模板未声明，不动绑定
+  const existing = await templateBlockDao.listByTemplate(templateId, { includeDisabled: true });
+  const blocksByCode = await loadBlocksByCode();
+  const keepIds = new Set();
+  for (const b of blocks) {
+    const block = blocksByCode.get(b.blockCode);
+    if (!block) continue; // validate 已拦，这里仅防御
+    const blockId = Number(block.id);
+    if (!Number.isInteger(blockId) || blockId <= 0) continue; // 种子视图无 DB id 时跳过绑定落库
+    const hit = existing.find(tb => Number(tb.blockId) === blockId);
+    const payload = {
+      templateId: Number(templateId),
+      blockId,
+      sortOrder: b.sortOrder,
+      enabled: b.enabled,
+      config: b.config,
+      updatedBy: actorId || null
+    };
+    if (hit) {
+      await templateBlockDao.updateById(hit.id, payload);
+      keepIds.add(Number(hit.id));
+    } else {
+      const created = await templateBlockDao.create({ ...payload, createdBy: actorId || null });
+      if (created?.id) keepIds.add(Number(created.id));
     }
-  } catch (err) {
-    log.warn('内置 Manifest 读取失败，降级只用内存清单', { err });
-    // 读失败降级只用内置 Manifest：不阻塞模板写入
   }
-  return [...map.values()];
+  // 被移除的积木位：有数据的只能停用，无数据的软删（§1.3）
+  for (const tb of existing) {
+    if (keepIds.has(Number(tb.id))) continue;
+    const refs = await templateBlockDao.countValuesByTemplateBlock(tb.id);
+    if (refs > 0) await templateBlockDao.updateById(tb.id, { enabled: false });
+    else await templateBlockDao.softDeleteById(tb.id, actorId);
+  }
 }
 
-async function createTemplate({ actorId, roles = [], input, templatesDir = DEFAULT_TEMPLATES_DIR }) {
+/**
+ * 新建模板
+ * @param {{actorId: number, roles?: string[], input: object}} params
+ * @returns {Promise<object>} 模板视图
+ */
+async function createTemplate({ actorId, roles = [], input }) {
   assertTemplateAdmin(roles);
-  const blockManifests = await fetchBlockManifests();
-  const spec = validateTemplateSpec(input, {
-    extraBlockCodes: blockManifests.map(m => m.code),
-    blockManifests
-  });
-  const existing = (await listTemplates({ includeDisabled: true, templatesDir })).find(item => item.code === spec.code);
-  if (existing) throw new Error(`CONFLICT:模板编码 "${spec.code}" 已存在，请更换编码或使用更新接口`);
-
+  const allowed = new Set((await loadBlocksByCode()).keys());
+  const spec = validateTemplateSpec(input, { allowedCodes: allowed });
+  const existing = await templateDao.findByCode(spec.code);
+  if (existing && !existing.deletedAt) throw new Error(`CONFLICT:模板编码 "${spec.code}" 已存在`);
+  const { blocks, ...rowPayload } = spec;
   const row = await templateDao.create({
-    ...spec,
-    kind: LEGACY_TEMPLATE_KIND,
+    ...rowPayload,
     createdBy: actorId || null,
     updatedBy: actorId || null
   });
-  log.info(`📐 [Vault] 新建模板 ${spec.code} (kind=${spec.kind}) by user=${actorId}`);
-  return { ...toDbTemplateView(row), source: 'custom', overridden: false };
+  if (row?.id) await writeTemplateBlocks(row.id, blocks, actorId);
+  log.info(`📐 [Vault] 新建模板 ${spec.code} category=${spec.category} by user=${actorId}`);
+  return getTemplate(spec.code);
 }
 
 /**
- * 更新模板（若为内置文件模板，写入一条同名 DB 覆写记录，不动源码文件）
- *
- * @param {{actorId: number, roles?: string[], code: string, input: object, templatesDir?: string}} params 参数
- * @returns {Promise<object>} 更新后的模板
+ * 更新模板（局部语义：未传字段沿用当前值）
+ * @param {{actorId: number, roles?: string[], code: string, input: object}} params
+ * @returns {Promise<object>} 模板视图
  */
-async function updateTemplate({ actorId, roles = [], code, input, templatesDir = DEFAULT_TEMPLATES_DIR }) {
+async function updateTemplate({ actorId, roles = [], code, input }) {
   assertTemplateAdmin(roles);
   const targetCode = String(code || '').trim();
-  const current = await getTemplate(targetCode, { templatesDir });
-
-  // 支持局部更新：未传字段沿用当前合并值
+  const current = await getTemplate(targetCode);
+  const allowed = new Set((await loadBlocksByCode()).keys());
   const merged = {
     code: targetCode,
+    category: input?.category !== undefined ? input.category : current.category,
     name: input?.name !== undefined ? input.name : current.name,
     description: input?.description !== undefined ? input.description : current.description,
-    slots: input?.slots !== undefined ? input.slots : current.slots,
-    metaFields: input?.metaFields !== undefined ? input.metaFields : current.metaFields,
-    defaults: input?.defaults !== undefined ? input.defaults : current.defaults,
-    detailSections: input?.detailSections !== undefined ? input.detailSections : current.detailSections,
+    tags: input?.tags !== undefined ? input.tags : current.tags,
+    version: input?.version !== undefined ? input.version : current.version,
+    visibility: input?.visibility !== undefined ? input.visibility : current.visibility,
     aiPrompt: input?.aiPrompt !== undefined ? input.aiPrompt : current.aiPrompt,
-    editorUi: input?.editorUi !== undefined ? input.editorUi : current.editorUi,
-    displayUi: input?.displayUi !== undefined ? input.displayUi : current.displayUi,
-    blocks: input?.blocks !== undefined ? input.blocks : current.blocks,
     enabled: input?.enabled !== undefined ? input.enabled : current.enabled,
-    sortOrder: input?.sortOrder !== undefined ? input.sortOrder : current.sortOrder
+    sortOrder: input?.sortOrder !== undefined ? input.sortOrder : current.sortOrder,
+    blocks: input?.blocks !== undefined ? input.blocks : current.blocks
   };
-  const blockManifests = await fetchBlockManifests();
-  const spec = validateTemplateSpec(merged, {
-    forcedCode: targetCode,
-    extraBlockCodes: blockManifests.map(m => m.code),
-    blockManifests
-  });
-
-  const dbRow = await templateDao.findByCode(targetCode);
-  if (dbRow) {
-    await templateDao.updateByCode(targetCode, {
-      ...spec,
-      kind: LEGACY_TEMPLATE_KIND,
-      updatedBy: actorId || null
-    });
-  } else {
-    await templateDao.create({
-      ...spec,
-      kind: LEGACY_TEMPLATE_KIND,
-      createdBy: actorId || null,
-      updatedBy: actorId || null
-    });
-  }
-
-  log.info(`📐 [Vault] 更新模板 ${targetCode} (source=${current.source}) by user=${actorId}`);
-  return getTemplate(targetCode, { templatesDir });
+  const spec = validateTemplateSpec(merged, { forcedCode: targetCode, allowedCodes: allowed });
+  const { blocks, ...rowPayload } = spec;
+  await templateDao.updateByCode(targetCode, { ...rowPayload, updatedBy: actorId || null });
+  const row = await templateDao.findByCode(targetCode);
+  if (row?.id) await writeTemplateBlocks(row.id, blocks, actorId);
+  log.info(`📐 [Vault] 更新模板 ${targetCode} by user=${actorId}`);
+  return getTemplate(targetCode);
 }
 
 /**
- * 导入单文件模板 JSON（若已存在且 allowOverwrite=true 则覆写）
- *
- * @param {{actorId: number, roles?: string[], input: unknown, allowOverwrite?: boolean, templatesDir?: string}} params 参数
+ * 导入模板 JSON（新建或按 allowOverwrite 覆写）
+ * @param {{actorId: number, roles?: string[], input: unknown, allowOverwrite?: boolean}} params
  * @returns {Promise<{template: object, action: 'created'|'updated'}>} 结果
  */
-async function importTemplateSpec({
-  actorId,
-  roles = [],
-  input,
-  allowOverwrite = false,
-  templatesDir = DEFAULT_TEMPLATES_DIR
-}) {
+async function importTemplateSpec({ actorId, roles = [], input, allowOverwrite = false }) {
   assertTemplateAdmin(roles);
-  const rawSpec = isPlainObject(input) && isPlainObject(input.template) ? input.template : input;
-  const spec = validateTemplateSpec(rawSpec);
-
-  const exists = (await listTemplates({ includeDisabled: true, templatesDir })).find(item => item.code === spec.code);
-  if (exists) {
-    if (!allowOverwrite) {
-      throw new Error(`CONFLICT:模板编码 "${spec.code}" 已存在（如需覆盖请勾选「覆盖同名模板」）`);
-    }
-    const updated = await updateTemplate({ actorId, roles, code: spec.code, input: spec, templatesDir });
-    return { template: updated, action: 'updated' };
+  const raw = isPlainObject(input) && isPlainObject(input.template) ? input.template : input;
+  const allowed = new Set((await loadBlocksByCode()).keys());
+  const spec = validateTemplateSpec(raw, { allowedCodes: allowed });
+  const exists = await templateDao.findByCode(spec.code);
+  if (exists && !exists.deletedAt) {
+    if (!allowOverwrite) throw new Error(`CONFLICT:模板编码 "${spec.code}" 已存在（如需覆盖请勾选「覆盖同名模板」）`);
+    return { template: await updateTemplate({ actorId, roles, code: spec.code, input: spec }), action: 'updated' };
   }
-
-  const created = await createTemplate({ actorId, roles, input: spec, templatesDir });
-  return { template: created, action: 'created' };
+  return { template: await createTemplate({ actorId, roles, input: spec }), action: 'created' };
 }
 
 /**
- * 删除自定义模板；若是「已覆写的内置模板」，删除 DB 覆写行并还原为内置文件版本
- *
- * @param {{actorId: number, roles?: string[], code: string, templatesDir?: string}} params 参数
- * @returns {Promise<{action: 'deleted'|'reverted', code: string}>} 操作结果
+ * 删除模板（DB 行软删 + 积木位软删；不再有"还原内置文件"概念）
+ * @param {{actorId: number, roles?: string[], code: string}} params
+ * @returns {Promise<{action: 'deleted', code: string}>} 结果
  */
-async function deleteTemplate({ actorId, roles = [], code, templatesDir = DEFAULT_TEMPLATES_DIR }) {
+async function deleteTemplate({ actorId, roles = [], code }) {
   assertTemplateAdmin(roles);
   const targetCode = String(code || '').trim();
-  const current = await getTemplate(targetCode, { templatesDir });
-
-  if (current.source === 'builtin' && !current.overridden) {
-    throw new Error('CONFLICT:纯内置文件模板不能直接删除，可停用或移除对应 .template.json 文件');
+  const current = await getTemplate(targetCode);
+  // 有条目绑定的模板禁止删除（items.template_id FK），交给数据库约束 + 这里提示
+  try {
+    const { getModel } = await import('../../../framework/persistence/db/index.js');
+    const Item = getModel('VaultItem');
+    if (Item) {
+      const used = await Item.count({ where: { templateId: Number(current.id), deletedAt: null } });
+      if (Number(used) > 0) throw new Error('CONFLICT:该模板已有条目引用，不能删除（可停用）');
+    }
+  } catch (err) {
+    if (String(err?.message || '').startsWith('CONFLICT:')) throw err;
+    // 无 DB / 表未迁移时降级：继续删模板行
   }
-
   await templateDao.deleteByCode(targetCode);
-  log.info(`📐 [Vault] ${current.source === 'builtin' ? '还原内置模板' : '删除模板'} ${targetCode} by user=${actorId}`);
-  return { action: current.source === 'builtin' ? 'reverted' : 'deleted', code: targetCode };
+  if (current.id) {
+    const tbs = await templateBlockDao.listByTemplate(current.id, { includeDisabled: true });
+    for (const tb of tbs) await templateBlockDao.softDeleteById(tb.id, actorId);
+  }
+  log.info(`📐 [Vault] 删除模板 ${targetCode} by user=${actorId}`);
+  return { action: 'deleted', code: targetCode };
+}
+
+/** 内置模板清单：种子为空（§3.1），恒返回空数组（保留导出兼容） */
+function loadBuiltinTemplates() {
+  return [];
 }
 
 const templateService = {
-  DEFAULT_TEMPLATES_DIR,
-  META_FIELD_TYPES,
-  DETAIL_SECTIONS,
-  TEMPLATE_BLOCK_CODES,
+  MAX_TEMPLATE_BLOCKS,
   canManageTemplates: roles => Array.isArray(roles) && roles.includes('vault_admin'),
   validateTemplateSpec,
   loadBuiltinTemplates,
@@ -764,10 +407,7 @@ const templateService = {
 };
 
 export {
-  DEFAULT_TEMPLATES_DIR,
-  META_FIELD_TYPES,
-  DETAIL_SECTIONS,
-  TEMPLATE_BLOCK_CODES,
+  MAX_TEMPLATE_BLOCKS,
   validateTemplateSpec,
   loadBuiltinTemplates,
   listTemplates,

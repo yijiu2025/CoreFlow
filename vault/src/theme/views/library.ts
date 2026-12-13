@@ -222,13 +222,15 @@ export interface LibraryViewContext {
   /** 正在换封面的条目 id（空串 = 没有）；版式只禁用那一张卡片，不锁整页 */
   replacingCover: Ref<string>;
   /**
-   * 改集合的名字 / 说明（库页集合卡片右键编辑用）
+   * 改集合的名字 / 说明 / 封面（库页集合卡片右键编辑用）
    *
-   * 成功返回 true；版式负责关弹窗，容器负责重拉目录（树上的名字和说明会立刻更新）。
+   * 成功返回 true；版式负责关弹窗，容器负责重拉目录（树上的名字、说明、封面会立刻更新）。
+   * cover / coverHtml 供「设置封面」弹窗提交：传空 cover + 空 coverHtml = 清掉封面回到默认流光。
+   * [!] 只提交本次要改的字段，别把别处已存的值顺手覆盖（见容器的 updateCollection 注释）。
    */
   updateCollection: (
     id: number,
-    patch: { name?: string; docMd?: string }
+    patch: { name?: string; docMd?: string; cover?: string; coverHtml?: string }
   ) => Promise<boolean>;
 }
 

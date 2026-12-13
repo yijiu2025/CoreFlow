@@ -7,7 +7,7 @@
  *      ② `POST /items` 落元数据拿 publicId（携带 kind 与 templateCode）；
  *      ③ 立即串行上传所有已选槽位文件与额外文件。
  *
- * 内容模板来自 `/api/vault/v1/templates`（文件目录 + 模板管理合并，离线兜底 DEFAULT_TEMPLATES）。
+ * 内容模板来自 `/api/vault/v1/templates`（内置文件 + 模板管理合并，前端不再内置兜底）。
  * 选文件后的联动规则由模板自身的 `slot.onPick` 声明，不再硬编码某一个 kind。
  *
  * @author yijiu2025
@@ -16,28 +16,24 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
-import {
-  createCollection,
-  createItem,
-  fetchBlocks,
-  fetchCollections,
-  fetchTemplates,
-  publishItem,
-  uploadItemFile
-} from '@/api/vault';
+import { createCollection, createItem, fetchBlocks, fetchCollections, publishItem, uploadItemFile } from '@/api/vault';
 import type { VaultBlock, VaultCollection, VaultTemplate, VaultTemplateMetaField } from '@/api/types';
-import { DEFAULT_TEMPLATES, isAcceptableRole, KIND_META, ROLES, roleBlock, roleLabel } from '@/constants/vault';
+import { isAcceptableRole, ROLES, roleBlock, roleLabel } from '@/constants/vault';
+import { useTaxonomyStore } from '@/stores/taxonomy';
+import { emptyTemplate, useTemplateStore } from '@/stores/templates';
 import { formatBytes } from '@/utils/format';
+import {
+  BLOCK_META_FIELDS,
+  deleteBlockNamespace,
+  META_BLOCKS_KEY,
+  normalizeMetaShape,
+  writeBlockMeta
+} from '@/utils/meta-blocks';
 import { blockAlive, TEMPLATE_BLOCK_META, TEMPLATE_BLOCK_ORDER } from '@/utils/template-blocks';
 import { flattenTree } from '@/utils/tree';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { createLogger } from 'wb-logkit';
-import {
-  buildSandboxBootstrap,
-  EDITOR_MESSAGE_TYPES,
-  parseVaultMessage,
-  randomToken
-} from '@/utils/block-protocol';
+import { buildSandboxBootstrap, EDITOR_MESSAGE_TYPES, parseVaultMessage, randomToken } from '@/utils/block-protocol';
 import {
   slotBlockLabel,
   slotUiLabel,
@@ -62,9 +58,14 @@ import type {
 
 const log = createLogger('vault:create');
 
+/** 绑定了 meta 字段的积木编码（用于切模板时清理未启用积木的命名空间） */
+const BLOCK_META_FIELDS_KEYS = Object.keys(BLOCK_META_FIELDS);
+
 const router = useRouter();
 const route = useRoute();
 const device = useRenderDevice();
+const taxonomy = useTaxonomyStore();
+const templateStore = useTemplateStore();
 
 /* ── 表单基础信息 ─────────────────────────────────────────────────────── */
 const title = ref('');
@@ -121,12 +122,13 @@ async function createDirectory(): Promise<void> {
 
 /* ── 内容模板与槽位 ───────────────────────────────────────────────────── */
 const templatesLoading = ref(false);
-const frameworkTemplates = ref<VaultTemplate[]>([...DEFAULT_TEMPLATES]);
-const selectedTemplateCode = ref<string>(DEFAULT_TEMPLATES[0].code);
+/** 模板清单来自服务端 store；前端不再内置兜底模板 */
+const frameworkTemplates = computed<VaultTemplate[]>(() => templateStore.templates);
+const selectedTemplateCode = ref<string>('');
 
 const framework = computed<VaultTemplate>(() => {
   const list = frameworkTemplates.value;
-  return list.find(t => t.code === selectedTemplateCode.value) ?? list[0] ?? DEFAULT_TEMPLATES[0];
+  return list.find(t => t.code === selectedTemplateCode.value) ?? list[0] ?? emptyTemplate();
 });
 
 const metaFields = computed<VaultTemplateMetaField[]>(() => framework.value.metaFields ?? []);
@@ -200,29 +202,84 @@ function applyTemplateDefaults(tpl: VaultTemplate, forceMeta = false): void {
   if (tpl.defaults?.visibility && forceMeta) visibility.value = tpl.defaults.visibility;
 
   const canAutoSwapMeta = forceMeta || !metaText.value.trim() || metaText.value === lastAutoMetaSnapshot;
-  const defaultMeta: Record<string, unknown> = { ...(tpl.defaults?.meta ?? {}) };
+  // 模板默认 meta 先归一：积木字段进 blocks，kind/模板字段保持顶层
+  const defaultMeta = normalizeMetaShape(tpl.defaults?.meta ?? {});
+  // metaFields 是模板字段、不属于积木 UI，默认值补在顶层（即使已有 blocks 也要补）
   for (const field of tpl.metaFields ?? []) {
-    if (defaultMeta[field.key] === undefined && field.default !== undefined) {
-      defaultMeta[field.key] = field.default;
-    }
+    if (defaultMeta[field.key] === undefined && field.default !== undefined) defaultMeta[field.key] = field.default;
   }
 
   if (canAutoSwapMeta) {
-    const serialized = Object.keys(defaultMeta).length ? JSON.stringify(defaultMeta, null, 2) : '';
+    const serialized = serializeMeta(defaultMeta);
     metaText.value = serialized;
     lastAutoMetaSnapshot = serialized;
-    metaFieldValues.value = buildInitialFieldValues(tpl, defaultMeta);
+    metaFieldValues.value = buildInitialFieldValues(tpl, flattenBlockMeta(defaultMeta));
   } else {
-    metaFieldValues.value = buildInitialFieldValues(tpl, parseMetaObject(metaText.value));
+    // 用户手改过：不清空他的内容，但把不在新模板编排里的积木命名空间删掉
+    const kept = pruneDisabledBlocks(parseMetaObject(metaText.value), tpl);
+    metaText.value = serializeMeta(kept);
+    metaFieldValues.value = buildInitialFieldValues(tpl, flattenBlockMeta(kept));
   }
 }
 
+/**
+ * 把 meta.blocks 里的字段摊平成一个 key→value，供 buildInitialFieldValues 用。
+ * 顶层字段原样带上；积木字段从命名空间取出（新结构），老扁平字段也已由 normalizeMetaShape 搬进来。
+ */
+function flattenBlockMeta(meta: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...meta };
+  delete out[META_BLOCKS_KEY];
+  const blocks = meta[META_BLOCKS_KEY];
+  if (blocks && typeof blocks === 'object' && !Array.isArray(blocks)) {
+    for (const ns of Object.values(blocks as Record<string, unknown>)) {
+      if (ns && typeof ns === 'object' && !Array.isArray(ns)) Object.assign(out, ns);
+    }
+  }
+  return out;
+}
+
+/** 删掉模板未启用的积木命名空间（模板 blocks 为空 = 老模板全部启用，不动） */
+function pruneDisabledBlocks(meta: Record<string, unknown>, tpl: VaultTemplate): Record<string, unknown> {
+  const declared = tpl.blocks?.length ? tpl.blocks : null;
+  if (!declared) return meta;
+  const enabled = new Set(declared.filter(b => b.enabled !== false).map(b => b.code));
+  let next = meta;
+  for (const code of BLOCK_META_FIELDS_KEYS) {
+    if (!enabled.has(code)) next = deleteBlockNamespace(next, code);
+  }
+  return next;
+}
+
+/**
+ * 某个 meta 键归属的积木命名空间（与 meta-blocks.BLOCK_META_FIELDS 同源）。
+ * 属于积木 UI 字段的写进 meta.blocks[code]；kind 字段 / 模板 metaFields 归顶层，不动。
+ */
+function blockOfMetaKey(key: string): string | null {
+  // 判据从 BLOCK_META_FIELDS 派生（单一来源），不再手写映射 —— 加字段只改那张表。
+  for (const [code, fields] of Object.entries(BLOCK_META_FIELDS)) {
+    if ((fields as readonly string[]).includes(key)) return code;
+  }
+  return null;
+}
+
 function updateMetaField(key: string, value: unknown): void {
+  const code = blockOfMetaKey(key);
+  if (code) {
+    // 积木字段：读写都经命名空间，顶层旧键由 writeBlockMeta 清掉
+    metaText.value = serializeMeta(writeBlockMeta(parseMetaObject(metaText.value), code, { [key]: value }));
+  } else {
+    // 模板 metaFields / kind 字段：保持顶层，行为不变
+    const current = parseMetaObject(metaText.value);
+    if (value === '' || value === undefined) delete current[key];
+    else current[key] = value;
+    metaText.value = serializeMeta(current);
+  }
   metaFieldValues.value = { ...metaFieldValues.value, [key]: value };
-  const current = parseMetaObject(metaText.value);
-  if (value === '' || value === undefined) delete current[key];
-  else current[key] = value;
-  metaText.value = Object.keys(current).length ? JSON.stringify(current, null, 2) : '';
+}
+
+/** metaText 统一序列化入口（空对象写空串，与历史行为一致） */
+function serializeMeta(meta: Record<string, unknown>): string {
+  return Object.keys(meta).length ? JSON.stringify(meta, null, 2) : '';
 }
 
 function applyMetaPatch(patch: Record<string, unknown>): void {
@@ -418,10 +475,12 @@ function clearSlotFile(slotKey: string): void {
 
 /** 同 role 多文件槽的逐项视图：版式用它画可删除的文件条目 */
 function slotFileRows(slot: SlotState): SlotFileRow[] {
-  const list = slot.editor?.multiple ? (slotMultiFiles.get(slot.key) ?? []) : (() => {
-    const file = slotFiles.get(slot.key);
-    return file ? [file] : [];
-  })();
+  const list = slot.editor?.multiple
+    ? (slotMultiFiles.get(slot.key) ?? [])
+    : (() => {
+        const file = slotFiles.get(slot.key);
+        return file ? [file] : [];
+      })();
   return list.map((file, index) => ({ index, name: file.name, sizeText: formatBytes(file.size) }));
 }
 
@@ -432,7 +491,10 @@ function removeSlotFileAt(slotKey: string, index: number): void {
   if (slot.editor?.multiple) {
     const list = slotMultiFiles.get(slotKey) ?? [];
     if (index < 0 || index >= list.length) return;
-    slotMultiFiles.set(slotKey, list.filter((_, i) => i !== index));
+    slotMultiFiles.set(
+      slotKey,
+      list.filter((_, i) => i !== index)
+    );
   } else {
     slotFiles.delete(slotKey);
   }
@@ -559,7 +621,7 @@ const warnings = computed<string[]>(() => {
     try {
       JSON.parse(metaText.value);
     } catch (err) {
-    log.warn('专属字段 JSON 解析失败，提交时拦下', { err });
+      log.warn('专属字段 JSON 解析失败，提交时拦下', { err });
       list.push('专属字段不是合法 JSON，提交时会被拦下');
     }
   }
@@ -574,7 +636,7 @@ const canSubmit = computed(() => {
     try {
       JSON.parse(metaText.value);
     } catch (err) {
-    log.warn('meta JSON 解析失败，校验不通过', { err });
+      log.warn('meta JSON 解析失败，校验不通过', { err });
       return false;
     }
   }
@@ -585,8 +647,8 @@ const fileSlotCount = computed(() => {
   // 死积木的槽位不显示也不上传，进度分母只算可见组里的文件槽
   const visibleKeys = new Set(blockGroups.value.flatMap(group => group.slots.map(slot => slot.key)));
   return (
-    slots.value.filter(slot => visibleKeys.has(slot.key) && slot.role !== 'meta' && slot.type !== 'markdown')
-      .length + extraFiles.value.length
+    slots.value.filter(slot => visibleKeys.has(slot.key) && slot.role !== 'meta' && slot.type !== 'markdown').length +
+    extraFiles.value.length
   );
 });
 
@@ -596,8 +658,7 @@ const phase = computed(() => {
     const finished =
       slots.value.filter(
         slot => slot.role !== 'meta' && slot.type !== 'markdown' && (slot.status === 'done' || slot.status === 'error')
-      ).length +
-      extraFiles.value.filter(row => row.status === 'done' || row.status === 'error').length;
+      ).length + extraFiles.value.filter(row => row.status === 'done' || row.status === 'error').length;
     return `上传文件 ${Math.min(finished + 1, fileSlotCount.value)}/${fileSlotCount.value}`;
   }
   if (stage.value === 'done') return '已完成';
@@ -608,10 +669,7 @@ const overallPercent = computed(() => {
   if (stage.value === 'done') return 100;
   if (!fileSlotCount.value) return 0;
   const fileSlots = slots.value.filter(slot => slot.role !== 'meta' && slot.type !== 'markdown');
-  const slotSum = fileSlots.reduce(
-    (acc, slot) => acc + (slot.status === 'done' ? 100 : Math.max(0, slot.progress)),
-    0
-  );
+  const slotSum = fileSlots.reduce((acc, slot) => acc + (slot.status === 'done' ? 100 : Math.max(0, slot.progress)), 0);
   const extraSum = extraFiles.value.reduce(
     (acc, row) => acc + (row.status === 'done' ? 100 : Math.max(0, row.progress)),
     0
@@ -632,10 +690,11 @@ function removeTag(tag: string): void {
 
 function currentKindPrompt(): string {
   const tpl = framework.value;
-  const basePrompt = tpl.aiPrompt?.trim() || KIND_META[kind.value as keyof typeof KIND_META]?.aiPrompt || '';
+  const kindMeta = taxonomy.kind(kind.value);
+  const basePrompt = tpl.aiPrompt?.trim() || kindMeta?.aiPrompt || '';
   const skeleton = Object.keys(tpl.defaults?.meta ?? {}).length
     ? JSON.stringify(tpl.defaults?.meta, null, 2)
-    : KIND_META[kind.value as keyof typeof KIND_META]?.metaTemplate || '{}';
+    : kindMeta?.metaTemplate || '{}';
   return basePrompt ? `${basePrompt}\n\n【专属字段 meta 模板（直接粘贴可用）】\n${skeleton}` : '';
 }
 
@@ -700,7 +759,7 @@ async function submit(): Promise<void> {
 
   stage.value = 'creating';
   try {
-    const meta = metaText.value.trim() ? (JSON.parse(metaText.value) as Record<string, unknown>) : {};
+    const meta = metaText.value.trim() ? normalizeMetaShape(JSON.parse(metaText.value) as Record<string, unknown>) : {};
     if (!meta.templateCode) meta.templateCode = framework.value.code;
     publicId.value = await createItem({
       kind: kind.value,
@@ -730,9 +789,7 @@ async function submit(): Promise<void> {
     for (let i = 0; i < candidates.length; i += 1) {
       patchSlot(slot.key, { status: 'uploading', progress: 0, error: '' });
       try {
-        await uploadItemFile(targetId, slot.role, candidates[i], percent =>
-          patchSlot(slot.key, { progress: percent })
-        );
+        await uploadItemFile(targetId, slot.role, candidates[i], percent => patchSlot(slot.key, { progress: percent }));
         patchSlot(slot.key, { status: 'done', progress: 100, error: '' });
       } catch (err) {
         const message = err instanceof Error ? err.message : '上传失败';
@@ -939,19 +996,13 @@ async function loadCollections(): Promise<void> {
 async function loadTemplates(presetCode?: string): Promise<void> {
   templatesLoading.value = true;
   try {
-    const res = await fetchTemplates(false);
-    if (res.templates.length) {
-      frameworkTemplates.value = res.templates;
-    }
-  } catch (err) {
-    log.warn('模板清单加载失败，回落内置兜底模板', err);
+    await templateStore.load();
   } finally {
     templatesLoading.value = false;
   }
 
-  const target =
-    (presetCode && frameworkTemplates.value.find(t => t.code === presetCode)) ||
-    frameworkTemplates.value[0];
+  const list = frameworkTemplates.value;
+  const target = (presetCode && list.find(t => t.code === presetCode)) || list[0];
   if (target) {
     selectedTemplateCode.value = target.code;
     applyTemplateDefaults(target, true);
@@ -975,6 +1026,7 @@ onMounted(async () => {
   window.addEventListener('message', onCustomEditorMessage);
 
   await Promise.all([
+    taxonomy.load(),
     loadCollections(),
     loadTemplates(typeof tplRaw === 'string' ? tplRaw : undefined),
     // 积木库：决定哪些积木编辑区可见；失败降级放行，不阻塞新建

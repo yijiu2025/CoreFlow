@@ -63,10 +63,7 @@ export function toTree(list: VaultCollection[]): VaultCollection[] {
 }
 
 /** 树 → 扁平序列（带层级，用于下拉 / 拖拽列表） */
-export function flattenTree(
-  nodes: VaultCollection[],
-  depth = 0
-): Array<{ node: VaultCollection; depth: number }> {
+export function flattenTree(nodes: VaultCollection[], depth = 0): Array<{ node: VaultCollection; depth: number }> {
   const out: Array<{ node: VaultCollection; depth: number }> = [];
   nodes.forEach(node => {
     out.push({ node, depth });

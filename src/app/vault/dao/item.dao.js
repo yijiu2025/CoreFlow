@@ -10,7 +10,6 @@
  * @author yijiu2025
  * @since 2026-12-10
  */
-import { Op } from 'sequelize';
 import { getModel } from '../../../framework/persistence/db/index.js';
 
 /** 取模型：每次现取，避免模块加载早于 sequelize 初始化 */
@@ -34,8 +33,8 @@ class ItemDao {
    * @param {object} payload 列值（属性名形态）
    * @returns {Promise<object>} 落库后的行
    */
-  async create(payload) {
-    const row = await model().create(payload);
+  async create(payload, options = {}) {
+    const row = await model().create(payload, options.transaction ? { transaction: options.transaction } : {});
     return plain(row);
   }
 
@@ -65,8 +64,11 @@ class ItemDao {
    * @param {object} patch 要写入的列
    * @returns {Promise<boolean>} 是否命中
    */
-  async updateById(id, patch) {
-    const [affected] = await model().update(patch, { where: { id: Number(id) } });
+  async updateById(id, patch, options = {}) {
+    const [affected] = await model().update(patch, {
+      where: { id: Number(id) },
+      ...(options.transaction ? { transaction: options.transaction } : {})
+    });
     return Number(affected || 0) > 0;
   }
 
@@ -145,18 +147,18 @@ class ItemDao {
    *    条目后它会漂移，实测「组件」显示 2、「前端开发」显示 7。这里直接按
    *    `vault_items.collection_id` group 出真数，未归类归到 null。
    *
-   * @param {number|string} ownerId 归属用户
+   * §11：分类树全局唯一，不再按 owner 过滤；status 列已删除，软删行按
+   * `deleted_at` 由 DAO 统一排除（模型未启用 paranoid，这里显式限定 deletedAt=null）。
+   *
+   * @param {number|string} [_ownerId] 兼容参数（当前用户），忽略
    * @returns {Promise<Array<{collectionId: number|null, count: number}>>} 聚合结果
    */
-  async countGroupByCollection(ownerId) {
+  async countGroupByCollection(_ownerId) {
     // 只取两列全表扫（与 catalog 同口径，不加 limit），在内存里聚合。
     // 不用 SQL group：group 出来的 null key 在 MySQL/Sequelize 间形态不定，
     // 而这里条目量级很小，内存聚合更可控。
     const rows = await model().findAll({
-      where: {
-        ownerId: Number(ownerId),
-        status: { [Op.ne]: 'archived' }
-      },
+      where: { deletedAt: null },
       attributes: ['id', 'collectionId'],
       raw: true
     });

@@ -19,13 +19,17 @@
  * @since 2026-12-07
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import type {
-  CollectionDraft,
-  CollectionRow,
-  CollectionsViewContext,
-  PreviewItem
-} from '@/theme/views/collections';
+import type { CollectionDraft, CollectionRow, CollectionsViewContext, PreviewItem } from '@/theme/views/collections';
 import { buildCoverPrompt, COVER_BRIEF_PLACEHOLDER } from '@/utils/cover-prompt';
+import {
+  COVER_PRESETS,
+  COVER_HTML_MAX,
+  fileToCoverHtml,
+  type CoverPreset,
+  type CoverEditorTab,
+  type CoverHtmlByTab,
+  emptyCoverTabs
+} from '@/utils/cover-editor';
 import { createLogger } from 'wb-logkit';
 
 const log = createLogger('vault:theme-themes-default-standard-collections-index-vue');
@@ -55,44 +59,6 @@ const {
   openCollection,
   refresh
 } = props.ctx;
-
-/* ── 预设封面：代码生成，不引外部资源 ─────────────────────────────────── */
-
-interface CoverPreset {
-  id: string;
-  label: string;
-  html: string;
-}
-
-const COVER_PRESETS: CoverPreset[] = [
-  {
-    id: 'aurora',
-    label: '极光',
-    html: `<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b1020}
-.b{position:absolute;inset:-30%;background:radial-gradient(38% 38% at 30% 30%,#6366f1aa,transparent 70%),radial-gradient(34% 34% at 70% 68%,#22d3ee88,transparent 70%);animation:f 12s ease-in-out infinite alternate}
-@keyframes f{from{transform:translate3d(-5%,-4%,0) scale(1)}to{transform:translate3d(5%,5%,0) scale(1.2)}}</style><div class="b"></div>`
-  },
-  {
-    id: 'grid',
-    label: '网格',
-    html: `<style>html,body{margin:0;height:100%;overflow:hidden;background:#111827;background-image:linear-gradient(#6366f133 1px,transparent 1px),linear-gradient(90deg,#6366f133 1px,transparent 1px);background-size:24px 24px}
-.o{position:absolute;inset:0;display:grid;place-items:center;color:#a5b4fc;font:600 13px system-ui;letter-spacing:2px}</style><div class="o">VAULT</div>`
-  },
-  {
-    id: 'orb',
-    label: '星球',
-    html: `<style>html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 55%,#312e81,#0b1020 70%)}
-.o{position:absolute;left:50%;top:52%;width:55%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 35% 30%,#a5b4fc,#6366f1 45%,#312e81 80%);box-shadow:0 0 60px #6366f166;animation:p 9s ease-in-out infinite alternate}
-@keyframes p{from{transform:translate(-50%,-50%) scale(.92)}to{transform:translate(-48%,-54%) scale(1.06)}}</style><div class="o"></div>`
-  },
-  {
-    id: 'wave',
-    label: '波浪',
-    html: `<style>html,body{margin:0;height:100%;overflow:hidden;background:#0f172a}
-.s{position:absolute;inset:auto -20% -30% -20%;height:90%;background:radial-gradient(ellipse at 50% 100%,#6366f1aa,transparent 60%);animation:w 7s ease-in-out infinite alternate}
-@keyframes w{from{transform:translateY(6%) scaleY(.9)}to{transform:translateY(-4%) scaleY(1.12)}}</style><div class="s"></div>`
-  }
-];
 
 /** 空草稿 */
 function emptyDraft(parentId: number | null = null): CollectionDraft {
@@ -144,7 +110,8 @@ async function copyPrompt(): Promise<void> {
 
 /* ── 新建 / 子集弹窗 ──────────────────────────────────────────────────── */
 
-type EditorTab = 'preset' | 'upload' | 'code';
+/** 三个编辑 tab（类型定义收在 utils/cover-editor，库页共用） */
+type EditorTab = CoverEditorTab;
 
 const formOpen = ref(false);
 const draft = ref<CollectionDraft>(emptyDraft());
@@ -158,12 +125,12 @@ const coverInput = ref<HTMLInputElement | null>(null);
  * 三个 tab 各自独立的封面 HTML，切换互不串台。
  * 提交时只取当前 tab 那一份；预览也只渲染当前 tab 的。
  */
-const coverHtmlByTab = ref<Record<EditorTab, string>>({ preset: '', upload: '', code: '' });
+const coverHtmlByTab = ref<CoverHtmlByTab>(emptyCoverTabs());
 const currentCoverHtml = computed(() => coverHtmlByTab.value[editorTab.value]);
 
 /** 重置封面编辑态：三个 tab 内容清空，回到预设页 */
 function resetCoverTabs(): void {
-  coverHtmlByTab.value = { preset: '', upload: '', code: '' };
+  coverHtmlByTab.value = emptyCoverTabs();
   editorTab.value = 'preset';
   activePreset.value = COVER_PRESETS[0].id;
 }
@@ -249,7 +216,7 @@ async function onPickFile(event: Event): Promise<void> {
   formError.value = '';
   try {
     const html = await fileToCoverHtml(file);
-    if (html.length > 400_000) {
+    if (html.length > COVER_HTML_MAX) {
       formError.value = '封面太大（上限 400KB），换张小一点的图';
       return;
     }
@@ -261,56 +228,6 @@ async function onPickFile(event: Event): Promise<void> {
   } finally {
     uploading.value = false;
   }
-}
-
-/** 文件 → 自包含 HTML（data URL 内联，无外部依赖） */
-function fileToCoverHtml(file: File): Promise<string> {
-  const isGif = /\.gif$/i.test(file.name) || file.type === 'image/gif';
-  const isHtml = /\.html?$/i.test(file.name) || file.type === 'text/html';
-  const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
-
-  if (isHtml) return file.text();
-  if (isGif || isSvg) {
-    return readAsDataUrl(file).then(src => `<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b1020}img{width:100%;height:100%;object-fit:cover;display:block}</style><img src="${src}" alt="">`);
-  }
-  return compressImage(file).then(src => `<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b1020}img{width:100%;height:100%;object-fit:cover;display:block}</style><img src="${src}" alt="">`);
-}
-
-/** FileReader → data URL */
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('文件读取失败'));
-    reader.readAsDataURL(file);
-  });
-}
-
-/** 图片压缩：最长边 640，WebP 0.82（不支持 WebP 回落 JPEG） */
-function compressImage(file: File): Promise<string> {
-  return readAsDataUrl(file).then(
-    src =>
-      new Promise<string>(resolve => {
-        const img = new Image();
-        img.onload = () => {
-          const max = 640;
-          const scale = Math.min(1, max / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          const ctx2d = canvas.getContext('2d');
-          if (!ctx2d) {
-            resolve(src);
-            return;
-          }
-          ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const out = canvas.toDataURL('image/webp', 0.82);
-          resolve(out.startsWith('data:image/webp') ? out : canvas.toDataURL('image/jpeg', 0.82));
-        };
-        img.onerror = () => resolve(src);
-        img.src = src;
-      })
-  );
 }
 
 /** 提交新建 / 改封面 / 改说明 */
@@ -551,12 +468,7 @@ const previewCoverSrc = computed(() => previewRow.value?.coverHtml || '');
               <button class="btn btn--ghost btn--sm" type="button" @click="openPreview(row)">查看</button>
               <button class="btn btn--ghost btn--sm" type="button" @click="openEditCover(row)">封面</button>
               <button class="btn btn--ghost btn--sm" type="button" @click="openEditDoc(row)">说明</button>
-              <button
-                v-if="row.canAddChild"
-                class="btn btn--ghost btn--sm"
-                type="button"
-                @click="openChild(row)"
-              >
+              <button v-if="row.canAddChild" class="btn btn--ghost btn--sm" type="button" @click="openChild(row)">
                 + 子集
               </button>
               <button class="btn btn--ghost btn--sm" type="button" @click="startRename(row)">改名</button>
@@ -573,16 +485,19 @@ const previewCoverSrc = computed(() => previewRow.value?.coverHtml || '');
 
     <!-- ── 新建 / 子集 / 编辑封面 弹窗 ─────────────────────────────────── -->
     <Teleport to="body">
-      <div
-        v-if="formOpen"
-        class="c-mask"
-        @click="onMaskClick($event, closeForm)"
-      >
+      <div v-if="formOpen" class="c-mask" @click="onMaskClick($event, closeForm)">
         <div class="c-modal" role="dialog" aria-modal="true" :aria-label="formTitle">
           <div class="c-modal__head">
             <strong>{{ formTitle }}</strong>
             <button class="c-modal__close" type="button" aria-label="关闭" title="关闭" @click="closeForm">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
             </button>
@@ -591,13 +506,7 @@ const previewCoverSrc = computed(() => previewRow.value?.coverHtml || '');
           <div class="c-modal__body">
             <div v-if="editCoverId == null && editDocId == null" class="c-field">
               <label class="c-label" for="cols-name">集合名</label>
-              <input
-                id="cols-name"
-                v-model="draft.name"
-                class="input"
-                maxlength="100"
-                placeholder="如：动效素材"
-              />
+              <input id="cols-name" v-model="draft.name" class="input" maxlength="100" placeholder="如：动效素材" />
             </div>
 
             <div v-if="editCoverId == null && editDocId == null" class="c-field">
@@ -628,7 +537,7 @@ const previewCoverSrc = computed(() => previewRow.value?.coverHtml || '');
               <span class="c-label">封面</span>
               <div class="c-tabs" role="tablist">
                 <button
-                  v-for="tab in (['preset', 'upload', 'code'] as EditorTab[])"
+                  v-for="tab in ['preset', 'upload', 'code'] as EditorTab[]"
                   :key="tab"
                   class="c-tab"
                   :class="{ 'c-tab--on': editorTab === tab }"
@@ -651,7 +560,13 @@ const previewCoverSrc = computed(() => previewRow.value?.coverHtml || '');
                   type="button"
                   @click="pickPreset(preset)"
                 >
-                  <iframe class="c-preset__thumb" :srcdoc="preset.html" sandbox="" tabindex="-1" aria-hidden="true"></iframe>
+                  <iframe
+                    class="c-preset__thumb"
+                    :srcdoc="preset.html"
+                    sandbox=""
+                    tabindex="-1"
+                    aria-hidden="true"
+                  ></iframe>
                   <span>{{ preset.label }}</span>
                 </button>
               </div>
@@ -692,7 +607,9 @@ const previewCoverSrc = computed(() => previewRow.value?.coverHtml || '');
                     <!-- 全文默认可见：复制后贴到别处输入框里再手动改也行 -->
                     <pre class="c-prompt__text">{{ generatedPrompt }}</pre>
                     <div class="c-prompt__optional">
-                      <label class="c-label" for="cols-brief">补充：具体要生成啥内容（可选，填了会更新上面的提示词）</label>
+                      <label class="c-label" for="cols-brief"
+                        >补充：具体要生成啥内容（可选，填了会更新上面的提示词）</label
+                      >
                       <textarea
                         id="cols-brief"
                         v-model="promptBrief"
@@ -758,16 +675,19 @@ const previewCoverSrc = computed(() => previewRow.value?.coverHtml || '');
 
     <!-- ── 查看：只读预览弹窗（封面 + 条目列表），不导航 ───────────────── -->
     <Teleport to="body">
-      <div
-        v-if="previewRow"
-        class="c-mask c-mask--preview"
-        @click="onMaskClick($event, closePreview)"
-      >
+      <div v-if="previewRow" class="c-mask c-mask--preview" @click="onMaskClick($event, closePreview)">
         <div class="c-modal c-modal--preview" role="dialog" aria-modal="true" :aria-label="`预览 ${previewRow.name}`">
           <div class="c-modal__head">
             <strong>{{ previewRow.name }}</strong>
             <button class="c-modal__close" type="button" aria-label="关闭" title="关闭" @click="closePreview">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
             </button>

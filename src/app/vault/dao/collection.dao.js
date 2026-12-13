@@ -47,13 +47,16 @@ class CollectionDao {
   }
 
   /**
-   * 取某用户的整棵树（一次查全，树在内存里拼）
-   * @param {number|string} ownerId 归属用户
+   * 取全局唯一的分類树（一次查全，树在内存里拼）
+   *
+   * §11：分类树归平台、全局唯一，不再按 owner 过滤。保留 ownerId 形参只为兼容
+   * 旧调用方（service 仍传当前用户），内部忽略。
+   *
+   * @param {number|string} [_ownerId] 兼容参数，忽略
    * @returns {Promise<object[]>} 行数组（按 parent/sortOrder 排序）
    */
-  async listByOwner(ownerId) {
+  async listByOwner(_ownerId) {
     const rows = await model().findAll({
-      where: { ownerId: Number(ownerId) },
       order: [
         ['parentId', 'ASC'],
         ['sortOrder', 'ASC'],
@@ -64,13 +67,13 @@ class CollectionDao {
   }
 
   /**
-   * 取某父节点下的直接子节点
-   * @param {number|string} ownerId 归属用户
+   * 取某父节点下的直接子节点（全局树）
+   * @param {number|string} [_ownerId] 兼容参数，忽略
    * @param {number|string|null} parentId 父集合主键（null = 根）
    * @returns {Promise<object[]>} 行数组
    */
-  async listChildren(ownerId, parentId) {
-    const where = { ownerId: Number(ownerId) };
+  async listChildren(_ownerId, parentId) {
+    const where = {};
     where.parentId = parentId === null || parentId === undefined ? null : Number(parentId);
     const rows = await model().findAll({
       where,
@@ -104,13 +107,13 @@ class CollectionDao {
   }
 
   /**
-   * 子节点计数（删前校验）
-   * @param {number|string} ownerId 归属用户
+   * 子节点计数（全局树，删前校验）
+   * @param {number|string} [_ownerId] 兼容参数，忽略
    * @param {number|string} parentId 父集合主键
    * @returns {Promise<number>} 子节点数
    */
-  async countChildren(ownerId, parentId) {
-    return Number(await model().count({ where: { ownerId: Number(ownerId), parentId: Number(parentId) } }));
+  async countChildren(_ownerId, parentId) {
+    return Number(await model().count({ where: { parentId: Number(parentId) } }));
   }
 }
 

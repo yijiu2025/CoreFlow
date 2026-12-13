@@ -47,44 +47,44 @@ export function coverFlowStyleOf(config: unknown): CoverFlowStyle {
 export const TEMPLATE_BLOCK_META: Record<TemplateBlockCode, TemplateBlockMeta> = {
   'layout-overview': {
     code: 'layout-overview',
-    name: '版式概况积木',
+    name: '版式概况',
     short: '概况',
     desc: '版式概况：名字 · 简介 · 标签 · 预览图封面流 · publicId。数据来自条目 title/summary/tags 与预览图文件，不单独收集',
     icon: 'image'
   },
   'layout-specbar': {
     code: 'layout-specbar',
-    name: '规格速览积木',
+    name: '规格速览',
     short: '规格速览',
     desc: '版式规格速览：比例 / 断点 / 列行 / 配色 4 张指标卡，数据读 meta.specbar（缺省时从 canvas/grid 派生）',
     icon: 'bar-chart'
   },
   'layout-structure': {
     code: 'layout-structure',
-    name: '结构图积木',
+    name: '结构图',
     short: '结构图',
     desc: '版式结构图：画布比例 · 轨道树 place · 尺寸 ratios · 断点 collapse · 相对关系 rel · 验收框 assert，数据读 meta 结构化字段',
     icon: 'boxes'
   },
   'layout-prompt': {
     code: 'layout-prompt',
-    name: '提示词积木',
+    name: '复刻提示词',
     short: '提示词',
     desc: '版式复刻提示词：把结构化字段反写成可复制的复刻说明（画布→轨道树→尺寸→验收坐标→输出要求），作者可手改存 meta.prompt',
     icon: 'pen'
   },
   'layout-files': {
     code: 'layout-files',
-    name: '文件积木',
+    name: '文件清单',
     short: '文件',
     desc: '文件清单：条目全部文件按 role 分组；额外上传的文件不进预览图',
     icon: 'paperclip'
   },
   'layout-meta': {
     code: 'layout-meta',
-    name: 'meta 积木',
+    name: '结构化字段',
     short: 'meta',
-    desc: 'meta 原文：结构化字段的原始 JSON（tech / canvas / grid / place / rel / assert 等），折叠只读',
+    desc: '结构化字段的原始 JSON（tech / canvas / grid / place / rel / assert 等），供 AI 经接口读取复刻；折叠只读',
     icon: 'file-json'
   }
 };
@@ -119,13 +119,17 @@ export function templateBlockIcon(code: string): string {
  */
 export function iconSvg(name: string, size = 15): string {
   const paths: Record<string, string> = {
-    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+    image:
+      '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
     'bar-chart': '<path d="M12 20V10M18 20V4M6 20v-4"/>',
     boxes: '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 7 9 5 9-5v10l-9 5-9-5V7Z"/>',
     pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-    paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
-    'file-json': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15h.01M12 15h.01M16 15h.01"/>',
-    puzzle: '<path d="M4 7h3a1 1 0 0 0 1-1V4a1 1 0 0 1 2 0v2a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0-1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 0-1 1v2a1 1 0 0 1-2 0v-2a1 1 0 0 0-1-1H4a1 1 0 0 1-1-1v-3a1 1 0 0 0 1-1V8a1 1 0 0 1 1-1Z"/>'
+    paperclip:
+      '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+    'file-json':
+      '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15h.01M12 15h.01M16 15h.01"/>',
+    puzzle:
+      '<path d="M4 7h3a1 1 0 0 0 1-1V4a1 1 0 0 1 2 0v2a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0-1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 0-1 1v2a1 1 0 0 1-2 0v-2a1 1 0 0 0-1-1H4a1 1 0 0 1-1-1v-3a1 1 0 0 0 1-1V8a1 1 0 0 1 1-1Z"/>'
   };
   const body = paths[name] ?? paths.puzzle;
   return (

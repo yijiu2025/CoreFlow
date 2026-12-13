@@ -17,8 +17,10 @@ import type {
   UpsertTemplatePayload,
   VaultBlock,
   VaultBlockDeleteResult,
+  VaultBlockRecord,
   VaultBlocksResult,
   VaultCatalog,
+  VaultCatalogTemplate,
   VaultCollection,
   VaultFile,
   VaultItem,
@@ -27,8 +29,10 @@ import type {
   VaultSearchResult,
   VaultTaxonomy,
   VaultTemplate,
+  VaultTemplateRecord,
   VaultTemplatesResult
 } from './types';
+import { fromBlockView, fromTemplateView, toBlockView, toTemplateView } from '@/utils/template-view';
 
 const BASE = '/api/vault/v1';
 
@@ -61,11 +65,11 @@ export function fetchTaxonomy(): Promise<VaultTaxonomy> {
   return get<VaultTaxonomy>(`${BASE}/taxonomy`);
 }
 
-/** 分类树 + 各 kind 计数 + 标签云 */
+/** 分类树 + 各模板计数 + 标签云 */
 export async function fetchCatalog(): Promise<VaultCatalog> {
   const raw = await get<Partial<VaultCatalog>>(`${BASE}/catalog`);
   return {
-    kinds: asList<{ key: string; label?: string; count: number }>(raw?.kinds),
+    templates: asList<VaultCatalogTemplate>(raw?.templates),
     collections: asList<VaultCollection>(raw?.collections),
     tags: asList<{ tag: string; count: number }>(raw?.tags),
     totals: raw?.totals,
@@ -73,14 +77,14 @@ export async function fetchCatalog(): Promise<VaultCatalog> {
   };
 }
 
-/** 检索（q / kind[] / collection / tags[] / visibility / 分页） */
+/** 检索（q / templateId[] / collection / tags[] / visibility / 分页） */
 export async function searchItems(params: VaultSearchParams): Promise<VaultSearchResult> {
   const query: Record<string, unknown> = {
     page: params.page ?? 1,
     pageSize: params.pageSize ?? 24
   };
   if (params.q?.trim()) query.q = params.q.trim();
-  if (params.kind?.length) query.kind = params.kind.join(',');
+  if (params.templateId?.length) query.templateId = params.templateId.join(',');
   /*
    * 集合过滤支持两种形态：
    *   · 单个 id  —— 精确匹配（老行为）
@@ -94,6 +98,7 @@ export async function searchItems(params: VaultSearchParams): Promise<VaultSearc
   }
   if (params.tags?.length) query.tags = params.tags.join(',');
   if (params.visibility) query.visibility = params.visibility;
+  if (params.mine) query.mine = '1';
   if (params.sort) query.sort = params.sort;
 
   /*
@@ -117,26 +122,21 @@ export async function searchItems(params: VaultSearchParams): Promise<VaultSearc
  * `data.missingRequiredRoles` 这些 `fetchItem` 摊平时丢掉的字段），所以这里把
  * 信封原样留一份。两条路径共用同一段拆包逻辑，避免「预览显示一套、页面用另一套」。
  */
-export async function fetchItemEnvelope(
-  publicId: string
-): Promise<{ item: VaultItem; envelope: Envelope<unknown> }> {
+export async function fetchItemEnvelope(publicId: string): Promise<{ item: VaultItem; envelope: Envelope<unknown> }> {
   /*
-   * [!] 后端这个端点**包了一层**：`{ item, files, collection, missingRequiredRoles }`
-   *    （`item.service.js#getByPublicId`）。这里曾经直接 `{ ...raw, files }` 摊开，
-   *    于是 `item.title` / `item.kind` / `item.summary` 全是 undefined —— 详情页
-   *    表现为「有文件、没标题、品类显示 undefined」，而 TypeScript 因为类型是手写的
-   *    一句话都不说。判据：**凡是 `{ 单数名: {...} }` 的包装，读之前必须拆**。
+   * [!] 后端这个端点**包了一层**：`{ item, files, blocks, collection }`
+   *    （`item.service.js#getByPublicId`）。直接摊开会丢掉 title / blocks。
+   *    判据：**凡是 `{ 单数名: {...} }` 的包装，读之前必须拆**。
    */
-  const envelope = await getEnvelope<Record<string, unknown> & { item?: VaultItem; files?: unknown }>(
+  const envelope = await getEnvelope<Record<string, unknown> & { item?: VaultItem; files?: unknown; blocks?: unknown }>(
     `${BASE}/items/${encodeURIComponent(publicId)}`
   );
   const raw = envelope?.data ?? {};
-  // 后端正常返回 `{ item: {...} }`；裸返回（老端点兜底）时 raw 本身就是条目。
-  // 两条分支都按 VaultItem 收口 —— 否则 TypeScript 只认其中一支，另一支报缺字段。
   const flat = (raw?.item ?? raw) as VaultItem;
   const item: VaultItem = {
     ...flat,
-    files: asList<VaultFile>(raw?.files),
+    files: asList<VaultFile>(raw?.files ?? flat?.files),
+    blocks: asList<VaultItem['blocks'][number]>(raw?.blocks ?? flat?.blocks),
     collection: (raw?.collection ?? null) as VaultItem['collection'],
     tags: Array.isArray(flat?.tags) ? flat.tags : []
   };
@@ -148,7 +148,7 @@ export async function fetchItem(publicId: string): Promise<VaultItem> {
   return (await fetchItemEnvelope(publicId)).item;
 }
 
-/** 建元数据 → 返回 publicId（两阶段上传的第一阶段） */
+/** 建条目 → 返回 publicId（templateCode + blocks 一次提交，同事务校验） */
 export async function createItem(payload: CreateItemPayload): Promise<string> {
   const raw = await post<{ publicId?: string } | string>(`${BASE}/items`, payload);
   const publicId = typeof raw === 'string' ? raw : raw?.publicId;
@@ -156,7 +156,7 @@ export async function createItem(payload: CreateItemPayload): Promise<string> {
   return publicId;
 }
 
-/** 改元数据（kind 不可改） */
+/** 改元数据 / 积木位局部更新（模板不可改） */
 export function updateItem(publicId: string, payload: UpdateItemPayload): Promise<unknown> {
   return patch(`${BASE}/items/${encodeURIComponent(publicId)}`, payload);
 }
@@ -316,25 +316,26 @@ export function deleteCollection(id: number): Promise<unknown> {
 /** 获取模板清单（`includeDisabled = true` 时一并返回已停用项） */
 export async function fetchTemplates(includeDisabled = false): Promise<VaultTemplatesResult> {
   const query = includeDisabled ? { includeDisabled: '1' } : undefined;
-  const raw = await get<Partial<VaultTemplatesResult>>(`${BASE}/templates`, query);
+  const raw = await get<Partial<{ templates: VaultTemplateRecord[]; canManage: boolean }>>(`${BASE}/templates`, query);
   return {
-    templates: asList<VaultTemplate>(raw?.templates ?? raw),
+    templates: asList<VaultTemplateRecord>(raw?.templates).map(toTemplateView),
     canManage: Boolean(raw?.canManage)
   };
 }
 
 /** 获取单模板规格 */
 export async function fetchTemplate(code: string): Promise<VaultTemplate> {
-  const raw = await get<{ template?: VaultTemplate } & VaultTemplate>(
-    `${BASE}/templates/${encodeURIComponent(code)}`
-  );
-  return (raw?.template ?? raw) as VaultTemplate;
+  const raw = await get<{ template?: VaultTemplateRecord }>(`${BASE}/templates/${encodeURIComponent(code)}`);
+  return toTemplateView((raw?.template ?? raw) as VaultTemplateRecord);
 }
 
 /** 新建模板（需要 vault_admin） */
 export async function createTemplate(payload: UpsertTemplatePayload): Promise<VaultTemplate> {
-  const raw = await post<{ template?: VaultTemplate } & VaultTemplate>(`${BASE}/templates`, payload);
-  return (raw?.template ?? raw) as VaultTemplate;
+  const raw = await post<{ template?: VaultTemplateRecord }>(
+    `${BASE}/templates`,
+    fromTemplateView(payload as VaultTemplate)
+  );
+  return toTemplateView((raw?.template ?? raw) as VaultTemplateRecord);
 }
 
 /** 更新 / 启停 / 覆写模板（需要 vault_admin） */
@@ -342,11 +343,11 @@ export async function updateTemplate(
   code: string,
   payload: Partial<Omit<UpsertTemplatePayload, 'code'>>
 ): Promise<VaultTemplate> {
-  const raw = await patch<{ template?: VaultTemplate } & VaultTemplate>(
+  const raw = await patch<{ template?: VaultTemplateRecord }>(
     `${BASE}/templates/${encodeURIComponent(code)}`,
-    payload
+    fromTemplateView({ ...payload, code } as VaultTemplate)
   );
-  return (raw?.template ?? raw) as VaultTemplate;
+  return toTemplateView((raw?.template ?? raw) as VaultTemplateRecord);
 }
 
 /** 导入单个模板 JSON 文件（需要 vault_admin） */
@@ -354,10 +355,11 @@ export async function importTemplateFile(
   template: Record<string, unknown>,
   allowOverwrite = false
 ): Promise<{ template: VaultTemplate; action: 'created' | 'updated' }> {
-  return post<{ template: VaultTemplate; action: 'created' | 'updated' }>(`${BASE}/templates/import`, {
-    template,
+  const raw = await post<{ template: VaultTemplateRecord; action: 'created' | 'updated' }>(`${BASE}/templates/import`, {
+    template: fromTemplateView(template as VaultTemplate),
     allowOverwrite
   });
+  return { ...raw, template: toTemplateView(raw.template) };
 }
 
 /** 删除自定义模板或还原内置覆写（需要 vault_admin） */
@@ -367,48 +369,86 @@ export function deleteTemplate(code: string): Promise<{ action: 'deleted' | 'rev
 
 /* ── 积木库管理 ──────────────────────────────────────────────────────── */
 
-/** 获取积木清单（内置 + 自定义；includeDisabled 时含停用项） */
+/** 获取积木清单（DB 记录 + 前端注册表 UI；includeDisabled 时含停用项） */
 export async function fetchBlocks(includeDisabled = false): Promise<VaultBlocksResult> {
   const query = includeDisabled ? { includeDisabled: '1' } : undefined;
-  const raw = await get<Partial<VaultBlocksResult>>(`${BASE}/blocks`, query);
+  const raw = await get<Partial<{ blocks: VaultBlockRecord[]; canManage: boolean }>>(`${BASE}/blocks`, query);
   return {
-    blocks: asList<VaultBlock>(raw?.blocks ?? raw),
+    blocks: asList<VaultBlockRecord>(raw?.blocks).map(toBlockView),
     canManage: Boolean(raw?.canManage)
   };
 }
 
-/** 获取单块积木（含未安装的内置积木） */
+/** 获取单块积木 */
 export async function fetchBlock(code: string): Promise<VaultBlock> {
-  const raw = await get<{ block?: VaultBlock } & VaultBlock>(
-    `${BASE}/blocks/${encodeURIComponent(code)}`
-  );
-  return (raw?.block ?? raw) as VaultBlock;
+  const raw = await get<{ block?: VaultBlockRecord }>(`${BASE}/blocks/${encodeURIComponent(code)}`);
+  return toBlockView((raw?.block ?? raw) as VaultBlockRecord);
 }
 
-/** 新建自定义积木（需要 vault_admin） */
+/** 新建自定义积木（需要 vault_admin）；UI 元数据由前端注册表提供，不提交 UI 字段 */
 export async function createBlock(payload: UpsertBlockPayload): Promise<VaultBlock> {
-  const raw = await post<{ block?: VaultBlock } & VaultBlock>(`${BASE}/blocks`, payload);
-  return (raw?.block ?? raw) as VaultBlock;
+  const raw = await post<{ block?: VaultBlockRecord }>(`${BASE}/blocks`, fromBlockView(payload as VaultBlock));
+  return toBlockView((raw?.block ?? raw) as VaultBlockRecord);
 }
 
-/** 更新积木（内置需先安装；需要 vault_admin） */
+/** 更新积木（需要 vault_admin） */
 export async function updateBlock(code: string, payload: UpsertBlockPayload): Promise<VaultBlock> {
-  const raw = await patch<{ block?: VaultBlock } & VaultBlock>(
+  const raw = await patch<{ block?: VaultBlockRecord }>(
     `${BASE}/blocks/${encodeURIComponent(code)}`,
-    payload
+    fromBlockView({ ...payload, code } as VaultBlock)
   );
-  return (raw?.block ?? raw) as VaultBlock;
+  return toBlockView((raw?.block ?? raw) as VaultBlockRecord);
 }
 
-/** 安装内置积木到数据库（需要 vault_admin） */
+/** 恢复软删的内置积木（兼容旧 API；需要 vault_admin） */
 export async function installBuiltinBlock(code: string): Promise<VaultBlock> {
-  const raw = await post<{ block?: VaultBlock } & VaultBlock>(
-    `${BASE}/blocks/${encodeURIComponent(code)}/install`
-  );
-  return (raw?.block ?? raw) as VaultBlock;
+  const raw = await post<{ block?: VaultBlockRecord }>(`${BASE}/blocks/${encodeURIComponent(code)}/install`);
+  return toBlockView((raw?.block ?? raw) as VaultBlockRecord);
 }
 
 /** 删除自定义积木 / 还原内置积木（需要 vault_admin） */
 export function deleteBlock(code: string): Promise<VaultBlockDeleteResult> {
   return del(`${BASE}/blocks/${encodeURIComponent(code)}`);
+}
+
+/* ── 本应用登录设备（个人中心用） ──────────────────────────────────── */
+
+/**
+ * 一台登录过藏宝阁的设备
+ *
+ * [!] 数据只来自 `/api/vault/v1/devices`（vault 自己的表），后端已按 owner 收口，
+ *    前端不做任何 `appId` 过滤。返回字段里没有完整设备码，只有打码值。
+ */
+export interface VaultDevice {
+  id: number;
+  maskedId: string;
+  ip: string;
+  lastActive: string;
+  isCurrent: boolean;
+}
+
+/** 下线结果 */
+export interface VaultKickResult {
+  id: number;
+  current: boolean;
+  kicked: number;
+  revoked: number;
+  clearedRefresh: number;
+}
+
+/** 读本应用设备列表（后端只返回 vault 自己的设备） */
+export async function fetchDevices(): Promise<VaultDevice[]> {
+  const raw = await get<{ devices?: VaultDevice[] }>(`${BASE}/devices`);
+  return asList<VaultDevice>(raw?.devices ?? raw);
+}
+
+/** 下线一台设备（传行 id；后端按 id+owner 反查设备码并销毁 vault 会话） */
+export async function kickDevice(id: number): Promise<VaultKickResult> {
+  const raw = await post<{ result?: VaultKickResult } & VaultKickResult>(`${BASE}/devices/kick`, { id });
+  return (raw?.result ?? raw) as VaultKickResult;
+}
+
+/** 下线除当前外的全部本应用设备 */
+export async function kickOtherDevices(): Promise<{ kicked: number }> {
+  return post<{ kicked: number }>(`${BASE}/devices/kick-others`, {});
 }

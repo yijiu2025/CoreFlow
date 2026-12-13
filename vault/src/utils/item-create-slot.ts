@@ -80,9 +80,7 @@ export function parseMetaObject(raw: string): Record<string, unknown> {
   if (!raw.trim()) return {};
   try {
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   } catch (err) {
     log.warn('meta 解析失败，返回空对象', { err });
     return {};

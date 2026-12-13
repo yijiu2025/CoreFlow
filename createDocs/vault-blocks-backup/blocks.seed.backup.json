@@ -1,0 +1,370 @@
+{
+  "version": 1,
+  "generatedBy": "scripts/gen-vault-block-seed.mjs",
+  "generatedAt": "2026-12-13",
+  "note": "内置积木数据契约种子；ui/renderer/display/codeHtml/display.html 不进种子（前端注册表代码）",
+  "blocks": [
+    {
+      "code": "any-file",
+      "name": "任意文件",
+      "description": "不受格式白名单限制的附件槽位",
+      "groupId": "other",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "files",
+          "accept": "",
+          "multiple": true,
+          "required": false
+        }
+      ],
+      "specPrompt": "不受格式白名单限制的附件槽位",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 80,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "audio",
+      "name": "音频",
+      "description": "MP3 / WAV 音频，详情页原生播放器",
+      "groupId": "media",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "files",
+          "accept": "audio/*",
+          "multiple": false,
+          "required": false
+        }
+      ],
+      "specPrompt": "MP3 / WAV 音频，详情页原生播放器",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 40,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "card-flow",
+      "name": "横向卡片流",
+      "description": "自定义排版示例：用代码片段把多张图排成横向滑动卡片",
+      "groupId": "visual",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "files",
+          "accept": "image/*",
+          "multiple": true,
+          "required": false
+        }
+      ],
+      "specPrompt": "自定义排版示例：用代码片段把多张图排成横向滑动卡片",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 90,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "code-snippet",
+      "name": "源码 / 代码片段",
+      "description": "HTML / JS / CSS 源码，详情页 iframe 沙箱运行",
+      "groupId": "code",
+      "fieldSchema": [
+        {
+          "key": "text",
+          "type": "text",
+          "label": "源码"
+        }
+      ],
+      "fileSlots": [
+        {
+          "slot": "files",
+          "accept": ".html,.htm,.js,.ts,.css,.json,.md",
+          "multiple": true,
+          "required": false
+        }
+      ],
+      "specPrompt": "HTML / JS / CSS 源码，详情页 iframe 沙箱运行",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 20,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "document",
+      "name": "文档",
+      "description": "PDF / Markdown / Word 等文档附件",
+      "groupId": "doc",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "files",
+          "accept": ".pdf,.md,.doc,.docx,.txt",
+          "multiple": true,
+          "required": false
+        }
+      ],
+      "specPrompt": "PDF / Markdown / Word 等文档附件",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 60,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "image-preview",
+      "name": "图片预览",
+      "description": "图片 / GIF 预览，可排成图集或横向封面流",
+      "groupId": "visual",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "files",
+          "accept": "image/*",
+          "multiple": true,
+          "required": false
+        }
+      ],
+      "specPrompt": "图片 / GIF 预览，可排成图集或横向封面流",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 10,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "layout-files",
+      "name": "文件积木",
+      "description": "展示当前内容的全部文件（含额外上传的文件）。额外上传的图片不进入预览图封面流。",
+      "groupId": "layout",
+      "fieldSchema": [],
+      "fileSlots": [],
+      "specPrompt": "展示当前内容的全部文件（含额外上传的文件）。额外上传的图片不进入预览图封面流。",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 50,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "layout-meta",
+      "name": "meta 积木",
+      "description": "meta 原文，结构化字段的原始 JSON。既是详情页的兜底展示，也是「专属字段」编辑的数据底座。",
+      "groupId": "layout",
+      "fieldSchema": [],
+      "fileSlots": [],
+      "specPrompt": "meta 原文，结构化字段的原始 JSON。既是详情页的兜底展示，也是「专属字段」编辑的数据底座。",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 60,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "layout-overview",
+      "name": "版式概况积木",
+      "description": "条目身份与预览图：名字 · 简介 · 标签 · 预览图（可多张、手动排序） · publicId。预览图封面流样式可在模板里配置（coverflow / grid / row）。",
+      "groupId": "layout",
+      "fieldSchema": [],
+      "fileSlots": [],
+      "specPrompt": "条目身份与预览图：名字 · 简介 · 标签 · 预览图（可多张、手动排序） · publicId。预览图封面流样式可在模板里配置（coverflow / grid / row）。",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 10,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "layout-prompt",
+      "name": "提示词积木",
+      "description": "复刻提示词，一条内容一份。整段复制给其他模型可生成同构结构，数据写在 meta.prompt。",
+      "groupId": "layout",
+      "fieldSchema": [
+        {
+          "key": "prompt",
+          "type": "text",
+          "label": "复刻提示词"
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "复刻提示词，一条内容一份。整段复制给其他模型可生成同构结构，数据写在 meta.prompt。",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 40,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "layout-specbar",
+      "name": "规格速览积木",
+      "description": "4 个关键指标卡片（比例 / 断点 / 列行 / 配色）。数据来自条目 meta.specbar 统一 JSON，留空时从画布、栅格字段派生。",
+      "groupId": "layout",
+      "fieldSchema": [
+        {
+          "key": "specbar",
+          "type": "json",
+          "label": "指标 JSON",
+          "hint": "{ratio,breakpoint,columns,themes} 留空自动派生"
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "4 个关键指标卡片（比例 / 断点 / 列行 / 配色）。数据来自条目 meta.specbar 统一 JSON，留空时从画布、栅格字段派生。",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 20,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "layout-structure",
+      "name": "结构图积木",
+      "description": "声明式规格板块：从条目 meta 的 tech/canvas/grid/ratios/place/rel/collapse/assert 渲染结构缩略图、比例表、放置树、断点与相对关系。不收文件，数据写在「专属字段」。",
+      "groupId": "doc",
+      "fieldSchema": [
+        {
+          "key": "tech",
+          "type": "array",
+          "label": "技术栈",
+          "hint": "字符串数组",
+          "itemType": "string"
+        },
+        {
+          "key": "canvas",
+          "type": "json",
+          "label": "画布",
+          "hint": "ratio / scaleMethod / breakpoint / themes"
+        },
+        {
+          "key": "grid",
+          "type": "json",
+          "label": "栅格轨道",
+          "hint": "columns / rows / note"
+        },
+        {
+          "key": "ratios",
+          "type": "json",
+          "label": "比例表",
+          "hint": "元素 / size / note 数组"
+        },
+        {
+          "key": "place",
+          "type": "json",
+          "label": "放置树",
+          "hint": "嵌套轨道树，节点含 id/size/dir/gap/tracks"
+        },
+        {
+          "key": "rel",
+          "type": "json",
+          "label": "相对关系",
+          "hint": "ratio / equal / align 约束数组"
+        },
+        {
+          "key": "collapse",
+          "type": "json",
+          "label": "断点",
+          "hint": "at / trackLabel / changeText 数组"
+        },
+        {
+          "key": "assert",
+          "type": "json",
+          "label": "断言框",
+          "hint": "id / rect / label 数组"
+        },
+        {
+          "key": "useCase",
+          "type": "string",
+          "label": "适用场景",
+          "hint": "何时使用这套版式"
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "声明式规格板块：从条目 meta 的 tech/canvas/grid/ratios/place/rel/collapse/assert 渲染结构缩略图、比例表、放置树、断点与相对关系。不收文件，数据写在「专属字段」。",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 30,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "markdown",
+      "name": "Markdown 原文",
+      "description": "直接写 Markdown 文本，不传文件",
+      "groupId": "doc",
+      "fieldSchema": [
+        {
+          "key": "text",
+          "type": "text",
+          "label": "Markdown"
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "直接写 Markdown 文本，不传文件",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 70,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "model3d",
+      "name": "3D 模型",
+      "description": "glTF / GLB / OBJ 模型预览槽位",
+      "groupId": "model3d",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "files",
+          "accept": ".glb,.gltf,.obj",
+          "multiple": false,
+          "required": false
+        }
+      ],
+      "specPrompt": "glTF / GLB / OBJ 模型预览槽位",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 50,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "video",
+      "name": "视频",
+      "description": "MP4 / WebM 视频，详情页原生播放器",
+      "groupId": "media",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "files",
+          "accept": "video/*",
+          "multiple": false,
+          "required": false
+        }
+      ],
+      "specPrompt": "MP4 / WebM 视频，详情页原生播放器",
+      "sampleValues": null,
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 30,
+      "enabled": true,
+      "source": "builtin"
+    }
+  ]
+}

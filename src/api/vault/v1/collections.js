@@ -15,9 +15,18 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import collectionService from '../../../app/vault/services/collection.service.js';
 import itemService from '../../../app/vault/services/item.service.js';
+import { VAULT_PERMISSIONS } from '../../../app/vault/permission/index.js';
 
 /** 集合 id 路径参数 */
 const ID_SCHEMA = { type: 'integer', minimum: 1 };
+
+/** 写接口的会话上下文（读接口不需要） */
+function writerCtx(request) {
+  return {
+    roles: request.state?.user?.roles || [],
+    permissions: request.state?.user?.permissions || {}
+  };
+}
 
 async function registerCollectionRoutes(fastify) {
   registerGroupMetadata({
@@ -52,6 +61,7 @@ async function registerCollectionRoutes(fastify) {
     method: 'POST',
     url: '/collections',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.COLLECTION.WRITE,
     schema: {
       body: {
         type: 'object',
@@ -71,7 +81,11 @@ async function registerCollectionRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const ownerId = itemService.requireUserId(request.state?.user);
-        const collection = await collectionService.create({ ownerId, input: request.body || {} });
+        const collection = await collectionService.create({
+          ownerId,
+          ...writerCtx(request),
+          input: request.body || {}
+        });
         return reply.result.success('已创建', { collection });
       } catch (err) {
         return itemService.mapServiceError(reply, err, '新建集合失败');
@@ -85,6 +99,7 @@ async function registerCollectionRoutes(fastify) {
     method: 'PATCH',
     url: '/collections/:id',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.COLLECTION.WRITE,
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: ID_SCHEMA } },
       body: {
@@ -106,6 +121,7 @@ async function registerCollectionRoutes(fastify) {
         const ownerId = itemService.requireUserId(request.state?.user);
         const collection = await collectionService.update({
           ownerId,
+          ...writerCtx(request),
           id: request.params.id,
           input: request.body || {}
         });
@@ -122,11 +138,12 @@ async function registerCollectionRoutes(fastify) {
     method: 'DELETE',
     url: '/collections/:id',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.COLLECTION.WRITE,
     schema: { params: { type: 'object', required: ['id'], properties: { id: ID_SCHEMA } } },
     handler: async (request, reply) => {
       try {
         const ownerId = itemService.requireUserId(request.state?.user);
-        const result = await collectionService.remove({ ownerId, id: request.params.id });
+        const result = await collectionService.remove({ ownerId, ...writerCtx(request), id: request.params.id });
         return reply.result.success('已删除', result);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '删除集合失败');

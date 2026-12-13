@@ -11,6 +11,7 @@
 import type { VaultBlock } from '@/api/types';
 import { buildSandboxBootstrap } from './block-protocol';
 import { BLOCK_DISPLAY_CSS, isBuiltinBlockCode, renderBuiltinBlock } from './block-display';
+import { readBlockMeta, writeBlockMeta } from './meta-blocks';
 
 export interface PreviewFile {
   role: string;
@@ -60,20 +61,27 @@ function svgDataUrl(label: string, hue: number, width = 480, height = 300): stri
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-/** 版式积木共用的结构化假 meta（字段名与详情页读取处一致） */
+/**
+ * 版式积木共用的结构化假 meta（新契约：积木字段收进 blocks 命名空间）
+ *
+ * 🔴 身份字段（title/summary/tags/publicId）不在 meta 里 —— 它们是 __VAULT_DATA__ 顶层字段
+ *    （见 buildPreviewData / BlockDisplayData）。这里只用 writeBlockMeta 装积木字段，
+ *    模拟真实条目的 meta.blocks 结构，让预览走与线上一致的双读路径。
+ */
 export function mockLayoutMeta(): Record<string, unknown> {
-  return {
-    title: '示例条目 · 版式预览',
-    summary: '一句话介绍：用假数据填入积木组件，查看加载后的显示效果。',
-    tags: ['示例', '版式', '预览'],
-    publicId: 'PREVIEW000',
-    prompt: '复刻这份版式：通栏主视觉吃满宽度，右侧窄栏放信息卡；820px 以下转单列。',
+  let meta: Record<string, unknown> = {};
+  meta = writeBlockMeta(meta, 'layout-prompt', {
+    prompt: '复刻这份版式：通栏主视觉吃满宽度，右侧窄栏放信息卡；820px 以下转单列。'
+  });
+  meta = writeBlockMeta(meta, 'layout-specbar', {
     specbar: [
       { label: '画布比例', value: '14:9' },
       { label: '栅格轨道', value: 'repeat(12, 1fr)' },
       { label: '断点', value: '820px' },
       { label: '主题', value: 'light / dark' }
-    ],
+    ]
+  });
+  meta = writeBlockMeta(meta, 'layout-structure', {
     tech: ['HTML', 'CSS', 'container-query'],
     canvas: { ratio: '14:9', scaleMethod: 'cqw 派生 em', breakpoint: '820px', themes: ['light', 'dark'] },
     grid: { columns: 'repeat(12, 1fr)', rows: 'auto', note: '主区 8 栏 + 侧栏 4 栏' },
@@ -97,7 +105,11 @@ export function mockLayoutMeta(): Record<string, unknown> {
       { id: 'root.side', box: [0.76, 0.08, 0.2, 0.6], label: '右栏' }
     ],
     useCase: '产品落地页首屏 / 作品集整页展示'
-  };
+  });
+  meta = writeBlockMeta(meta, 'layout-overview', {
+    interactions: ['点击卡片居中', '左右箭头', '键盘方向键', '鼠标滚轮', '触摸横滑', '进度滑块']
+  });
+  return meta;
 }
 
 /** 按积木 ui/accept/renderer 造一组假数据 */
@@ -185,18 +197,43 @@ function specPreviewHtml(data: PreviewData): string {
       ? (v.filter(x => x && typeof x === 'object' && !Array.isArray(x)) as Record<string, unknown>[])
       : [];
   const txt = (v: unknown): string => (typeof v === 'string' ? v : '');
-  const canvas = obj(data.meta.canvas);
-  const grid = obj(data.meta.grid);
-  const ratios = arr(data.meta.ratios);
-  const tracks = arr(obj(data.meta.place).tracks);
+  // 结构积木字段：双读兼容老扁平 meta 与新 meta.blocks['layout-structure']
+  const m = readBlockMeta(data.meta, 'layout-structure');
+  const canvas = obj(m.canvas);
+  const grid = obj(m.grid);
+  const ratios = arr(m.ratios);
+  const tracks = arr(obj(m.place).tracks);
   const rows: Array<[string, string]> = [
-    ['技术', arr(data.meta.tech).map(x => txt(x)).filter(Boolean).join(' / ')],
+    [
+      '技术',
+      arr(m.tech)
+        .map(x => txt(x))
+        .filter(Boolean)
+        .join(' / ')
+    ],
     ['画布', [txt(canvas.ratio), txt(canvas.breakpoint)].filter(Boolean).join(' · ')],
     ['栅格', [txt(grid.columns), txt(grid.rows)].filter(Boolean).join(' · ')],
-    ['比例', ratios.map(x => `${txt(x.element)} ${txt(x.w)}×${txt(x.h)}`).filter(Boolean).join(' · ')],
-    ['放置树', tracks.map(x => txt(x.label) || txt(x.id)).filter(Boolean).join(' → ')],
-    ['断点', arr(data.meta.collapse).map(x => `${txt(x.at)} ${txt(x.track)} ${txt(x.note)}`).join(' · ')],
-    ['断言框', `${arr(data.meta.assert).length} 块`]
+    [
+      '比例',
+      ratios
+        .map(x => `${txt(x.element)} ${txt(x.w)}×${txt(x.h)}`)
+        .filter(Boolean)
+        .join(' · ')
+    ],
+    [
+      '放置树',
+      tracks
+        .map(x => txt(x.label) || txt(x.id))
+        .filter(Boolean)
+        .join(' → ')
+    ],
+    [
+      '断点',
+      arr(m.collapse)
+        .map(x => `${txt(x.at)} ${txt(x.track)} ${txt(x.note)}`)
+        .join(' · ')
+    ],
+    ['断言框', `${arr(m.assert).length} 块`]
   ];
   return (
     '<div style="font:13px/1.6 system-ui,sans-serif;color:#334155;padding:8px">' +

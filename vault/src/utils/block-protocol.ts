@@ -88,7 +88,7 @@ export function isAllowedResourceUrl(raw: unknown): boolean {
       const url = new URL(normalized, location.href);
       return url.protocol === 'http:' || url.protocol === 'https:';
     } catch (err) {
-    log.warn('URL 白名单校验解析失败，按不安全处理', { err });
+      log.warn('URL 白名单校验解析失败，按不安全处理', { err });
       return false;
     }
   }

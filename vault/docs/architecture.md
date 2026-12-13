@@ -88,21 +88,25 @@ POST /api/admin/v1/apps/vault/web/session     requireLogin，只要登录即可�
 **第二条 Bearer 通道在框架层就不存在**，所以「只读库令牌」改由
 `visibility: 'public'` 表达 —— 语义是**跨用户可读（仍需登录）**，不是匿名可读（见 §5）。
 
-## 1. 权限判据：owner 归属，不是 PBAC
+## 1. 权限判据：owner 归属 + 管理面权限码（两层）
 
 `loadUserPermissions(userId, appId)` 严格按 `iam_role.app_id IN (appId,'GLOBAL')` 过滤
-（`permission-loader.js:131`）。个人 Token 的命名空间是 `admin`，**永远取不到 `vault:*`**。
+（`permission-loader.js:131`）。个人 Token 的命名空间是 `admin`（`api-token-auth.js#TOKEN_PERMISSION_APP`），
+取不到 `vault:*` —— 但这是**数据面不挂权限码**的理由，不是"不建权限码"的理由。
 
-因此 vault **不声明任何权限码**，也不建 `permission/` 目录。判据只有一条：
+### 两层判据
 
-```
-item.owner_id === request.state.user.userId   （或 owner_id 为 0 且 visibility='public'）
-```
+| 面 | 判据 | 原因 |
+|---|---|---|
+| 数据面（条目/文件/搜索 = AI 与 Token 主通道） | **owner 归属**：`item.owner_id === request.state.user.userId`（或 owner_id=0 且 `visibility='public'`） | PBAC 判不了"这条是不是你的"；且 Token 取不到 `vault:*`，挂码会让 AI 通道整体 403 |
+| 管理面（模板/积木写操作、应用配置） | **权限码**：路由挂 `requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE` 等 | 管理员操作本就不该走 Token 通道，Token 403 是期望行为 |
 
-这比 PBAC 更准确 —— PBAC 只能判「有没有写权限」，判不了「这条是不是你的」。
-所有写接口 `requireLogin: true`，归属在 service 层判；不通过返回 403。
+权限码按 notice 范式建在 `permission/index.js`（`createPermissionRegistry('vault', ...)`），
+loader 自动加载、import 期自动注册，`GET /admin/iam/v1/actions/dictionary` 可取全量字典。
+`permission/roles.js` 三档会员按档挂码：`vault_member`/`vault_vip` 挂 item 读写删 + template 读，
+`vault_admin` 再加 template 写 / collection 写 / admin config。
 
-`config.js` 不声明 `access` 闸门：每个登录用户都有自己的库，互不可见。
+不声明 `access` 闸门：每个登录用户都有自己的库，互不可见。
 
 ## 2. 数据模型（3 张表）
 

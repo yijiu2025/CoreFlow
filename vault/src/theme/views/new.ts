@@ -12,12 +12,7 @@
  */
 import type { ComputedRef, Ref } from 'vue';
 import { defineThemePage } from 'skinsuite/vue';
-import type {
-  TemplateBlockCode,
-  VaultTemplate,
-  VaultTemplateMetaField,
-  VaultTemplateSlot
-} from '@/api/types';
+import type { TemplateBlockCode, VaultTemplate, VaultTemplateMetaField, VaultTemplateSlot } from '@/api/types';
 import type { TemplateBlockMeta } from '@/utils/template-blocks';
 
 /** 集合下拉项（`depth` 用于缩进） */

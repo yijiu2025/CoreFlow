@@ -6,9 +6,11 @@
  *   · 主题包只有一套（`default`），页面按业务域拆
  *   · 代理多一条 `/auth`（401 跳转目标由后端 `webapps/oauth21` 挂载）
  *
- * 🔴 `skinsuite/vite` 必须走**相对源码路径**：vite 配置由 esbuild 单独打包，
- *    **不走** `resolve.alias`（alias 只作用于应用代码），而包的 exports 指向未构建产物。
- *    写包名会在 `vite` / `vite build` 启动阶段直接报 "Cannot find package 'skinsuite'"。
+ * 🔴 `skinsuite/vite` 在 vite.config 里**直接写包名**（与 oauth21 同构）：配置由 Node
+ *    在加载阶段按包 exports 解析到 `dist/vite/index.js`（编译产物），不走 resolve.alias。
+ *    不要写 `../packages/theme-core/...` 相对源码路径 —— 那是把 npm 包当本地目录引用，
+ *    脱离本 monorepo（独立仓 / 开源用户 npm 装包即用）就找不到路径。详见
+ *    oauth21/config/aliases.ts 文件头「双形态」说明。
  *
  * @author yijiu2025
  * @since 2026-12-07
@@ -16,7 +18,7 @@
 import { defineConfig, loadEnv, type PluginOption } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { fileURLToPath, URL } from 'node:url';
-import { themeAssets } from '../packages/theme-core/src/vite/index.ts';
+import { themeAssets } from 'skinsuite/vite';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -32,10 +34,13 @@ export default defineConfig(({ mode }) => {
     /*
      * 主题域扫描：`VITE_THEME_DIR`（缺省 `src/theme`）→ 虚拟模块 `virtual:theme`。
      *
-     * `eagerPages` 只留壳页 `library`：它是首屏（配色作用域锚点），静态引入保证首帧
-     * 零请求；条目详情 / 新建 / 集合三页各自已有懒加载路由 chunk，不再重复打进主包。
+     * `eagerPages` 收首屏两页：
+     *   · `shell`  —— 应用外壳版式（顶栏 + 内容区），每次进应用必渲染，必须静态引入
+     *                 保证首帧零请求（否则首帧 activeView 为 null，闪一下空白壳）；
+     *   · `library` —— 配色作用域锚点（配色只声明在这页下），首屏即需 token。
+     * 其余内容页各自已有懒加载路由 chunk，不再重复打进主包。
      */
-    plugins: [themeAssets({ eagerPages: ['library'] }) as unknown as PluginOption, vue()],
+    plugins: [themeAssets({ eagerPages: ['shell', 'library'] }) as unknown as PluginOption, vue()],
     resolve: {
       /*
        * 🔴 dedupe 必须有：`skinsuite` 走源码直供，它旁边可能带一份自己的 `vue`。
@@ -62,10 +67,9 @@ export default defineConfig(({ mode }) => {
         ignored: ['**/.tmp/**', '**/.chrome-debug-profile/**', '**/node_modules/**']
       },
       /*
-       * 允许 `*.localhost` 访问。⚠️ 本地联调请用**裸 localhost**：
-       * `sid_admin` cookie 只按 host 划分（端口不参与），先用 `localhost:5175`
-       * 登录后台，再开 `localhost:5178` 才能直接带上同一份会话。
-       * 改成 `vault.localhost` 会因 host 不同而拿不到 `localhost` 的 cookie。
+       * 允许 `*.localhost` 访问。vault 用自己独立的 `sid_vault`，与后台 `sid_admin`
+       * 无关，不依赖"裸 localhost 跨端口共享 cookie"那一套；登录走 oauth21 iframe，
+       * 同源部署时只要后端 `/auth` 可达即可。
        */
       allowedHosts: ['.localhost'],
       proxy: {

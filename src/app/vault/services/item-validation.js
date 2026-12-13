@@ -10,8 +10,8 @@
 import { createLogger } from '../../../framework/support/log/index.js';
 
 const log = createLogger('app.vault.item.validation');
-/** 可见性闭集 */
-const VISIBILITIES = ['private', 'public'];
+/** 可见性闭集（§11 会员等级分层：全员 / vip+ / 仅超管） */
+const VISIBILITIES = ['public', 'vip_only', 'admin_only'];
 /** 状态闭集 */
 const STATUSES = ['draft', 'ready', 'archived'];
 
@@ -317,11 +317,12 @@ function buildSearchText(fields) {
 /**
  * 归一可见性
  * @param {unknown} value 原始值
- * @returns {string} private | public
+ * @returns {string} public | vip_only | admin_only
  * @throws {Error} `INVALID_PARAM:`
  */
 function normalizeVisibility(value) {
-  if (value === undefined || value === null || value === '') return 'private';
+  // §11：默认 public（全员可读），旧默认值 private 废弃
+  if (value === undefined || value === null || value === '') return 'public';
   const text = String(value).trim();
   if (!VISIBILITIES.includes(text)) throw new Error(`INVALID_PARAM:visibility 只能是 ${VISIBILITIES.join(' / ')}`);
   return text;

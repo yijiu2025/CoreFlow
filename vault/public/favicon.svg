@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="藏宝阁">
+  <!--
+    藏宝阁 favicon —— 百宝箱意象，主色靛紫 #6366f1（与 vault 主题 mauth-primary token 同色相）。
+
+    设计约束：
+      · 必须在 16×16 下仍可辨认 ⇒ 只用大色块 + 粗描边，不放细纹 / 文字 / 渐变。
+      · 不用 color(display-p3)：部分老内核不认会整块丢色；统一 sRGB 十六进制。
+      · viewBox 64×64 正方形：favicon / PWA / Apple Touch 共用一份，避免多套图不一致。
+      · 背景用圆角实心块：浅色标签页（白底）与深色标签页都能看清箱体轮廓。
+
+    路径：根目录 `vault/public/favicon.svg` ⇒ Vite 原样拷到 `dist/favicon.svg`
+    ⇒ 部署副本 `webapps/vault/favicon.svg` ⇒ 浏览器请求 `/vault/favicon.svg` 命中真实文件。
+  -->
+  <rect width="64" height="64" rx="14" fill="#4f46e5" />
+  <!-- 箱体 -->
+  <path d="M13 28h38v20a4 4 0 0 1-4 4H17a4 4 0 0 1-4-4V28z" fill="#e0e7ff" />
+  <!-- 箱盖（拱形） -->
+  <path d="M13 28v-5a19 19 0 0 1 38 0v5H13z" fill="#c7d2fe" />
+  <!-- 箱盖金属箍 -->
+  <path d="M13 27h38" stroke="#312e81" stroke-width="4" stroke-linecap="round" />
+  <!-- 竖向束带 -->
+  <path d="M25 28v24M39 28v24" stroke="#818cf8" stroke-width="5" />
+  <!-- 锁扣 -->
+  <rect x="28" y="30" width="8" height="12" rx="2" fill="#fbbf24" stroke="#312e81" stroke-width="2" />
+  <circle cx="32" cy="35" r="1.8" fill="#312e81" />
+</svg>

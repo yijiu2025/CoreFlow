@@ -2,8 +2,8 @@
 /**
  * AI 入库规范 · 版式（桌面端）
  *
- * 一张表回答入库前的全部疑问：选哪个 kind、每类要哪些 role、meta 里要写什么。
- * 表是**纯静态**的 —— 没有按钮、没有请求、没有终态，因为 kind 是闭集（改它就要发版）。
+ * 一张表列出当前可用的内容模板：槽位、动态字段与「去新建」入口。
+ * 表是**纯静态**的 —— 没有复杂交互，模板清单由服务端下发。
  *
  * 窄屏一律 `overflow-x: auto` 横向滚动，**不写媒体查询**：四列语义缺一列就读不懂，
  * 折行比滑动更难对齐全表。
@@ -15,7 +15,7 @@ import type { SpecViewContext } from '@/theme/views/spec';
 
 const props = defineProps<{ ctx: SpecViewContext }>();
 
-const { kinds, templates, useTemplate, goTemplates } = props.ctx;
+const { templates, useTemplate, goTemplates } = props.ctx;
 </script>
 
 <template>
@@ -23,49 +23,7 @@ const { kinds, templates, useTemplate, goTemplates } = props.ctx;
     <section class="spec__hero panel">
       <p class="spec__eyebrow">SPEC · AI 入库规范</p>
       <h1>AI 入库规范</h1>
-      <p class="spec__lead">
-        kind 是闭集，共 {{ kinds.length }} 类。选错 kind 会让必需 role 校验失败（接口直接 400）。下表是每一类的必需文件角色与专属 meta 字段 —— 按这张表准备文件，一次就能入库成功。
-      </p>
-    </section>
-
-    <section class="panel spec__table-wrap">
-      <div class="spec__scroll">
-        <table class="spec__table">
-          <colgroup>
-            <col style="width: 18%" />
-            <col style="width: 32%" />
-            <col style="width: 26%" />
-            <col style="width: 24%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>品类</th>
-              <th>是什么</th>
-              <th>必需 role</th>
-              <th>专属 meta</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in kinds" :key="row.id">
-              <td>
-                <strong>{{ row.name }}</strong>
-                <code class="spec__id">{{ row.id }}</code>
-              </td>
-              <td class="spec__hint">{{ row.hint }}</td>
-              <td>
-                <!-- `required` 为空是真实存在的一档（kind=prompt）：没有硬性 role 要求。
-                     此时再说「任一即可」会让人以为"总得有一个"，所以单独给一句。 -->
-                <span v-if="!row.required.length" class="spec__flag">无硬性 role</span>
-                <template v-else>
-                  <span v-for="role in row.required" :key="role" class="spec__role">{{ role }}</span>
-                  <span class="spec__flag">{{ row.requiredAny ? '任一即可' : '全部必需' }}</span>
-                </template>
-              </td>
-              <td><code class="spec__meta">{{ row.metaHint }}</code></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <p class="spec__lead">选一个内容模板开始入库：模板已经配好输入槽位与字段，创建时直接选用即可。</p>
     </section>
 
     <section class="panel spec__table-wrap">
@@ -117,9 +75,7 @@ const { kinds, templates, useTemplate, goTemplates } = props.ctx;
       </div>
     </section>
 
-    <p class="spec__foot faint">
-      入库走两阶段：先 POST /items 建条目（拿 publicId），再逐个 POST /items/:publicId/files 挂文件并标 role。role 缺项会在第二阶段被拒。
-    </p>
+    <p class="spec__foot faint">选一个模板后按槽位准备文件即可；模板之外的字段可在新建页自由补充 JSON。</p>
   </div>
 </template>
 
@@ -199,11 +155,6 @@ const { kinds, templates, useTemplate, goTemplates } = props.ctx;
   font-family: var(--mauth-font-mono, ui-monospace, monospace);
 }
 
-.spec__hint {
-  color: var(--mauth-text-mid);
-  font-size: 12.5px;
-}
-
 .spec__role {
   display: inline-block;
   margin: 0 4px 4px 0;
@@ -221,13 +172,6 @@ const { kinds, templates, useTemplate, goTemplates } = props.ctx;
   margin: 0 0 4px;
   font-size: 11px;
   color: var(--mauth-text-faint);
-}
-
-.spec__meta {
-  font-family: var(--mauth-font-mono, ui-monospace, monospace);
-  font-size: 11.5px;
-  color: var(--mauth-text-mid);
-  white-space: pre-wrap;
 }
 
 .spec__foot {

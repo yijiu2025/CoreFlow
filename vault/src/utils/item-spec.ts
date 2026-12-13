@@ -8,27 +8,43 @@
  * @since 2026-12-12
  */
 import type {
-  ItemPlaceNode, ItemSpec, ItemSpecCanvas, ItemSpecGrid, ItemSpecRatio,
-  ItemSpecRel, ItemSpecCollapse, ItemSpecAssert
+  ItemPlaceNode,
+  ItemSpec,
+  ItemSpecCanvas,
+  ItemSpecGrid,
+  ItemSpecRatio,
+  ItemSpecRel,
+  ItemSpecCollapse,
+  ItemSpecAssert
 } from '@/theme/views/item';
+import { readBlockMeta } from './meta-blocks';
 
 const DIR_TEXT: Record<string, string> = { row: '横排', column: '竖排' };
 const AXIS_TEXT: Record<string, string> = { w: '宽', h: '高' };
 const EDGE_TEXT: Record<string, string> = { left: '左', right: '右', top: '上', bottom: '下', center: '中' };
 const ALIGN_TEXT: Record<string, string> = {
-  start: '交叉首端', center: '交叉居中', end: '交叉末端', stretch: '交叉撑满'
+  start: '交叉首端',
+  center: '交叉居中',
+  end: '交叉末端',
+  stretch: '交叉撑满'
 };
 const JUSTIFY_TEXT: Record<string, string> = {
-  start: '首端对齐', center: '主轴居中', end: '末端对齐', between: '两端对齐', around: '环绕分布'
+  start: '首端对齐',
+  center: '主轴居中',
+  end: '末端对齐',
+  between: '两端对齐',
+  around: '环绕分布'
 };
 const REL_TYPE_TEXT: Record<string, string> = {
-  equal: '等量', align: '对齐', ratio: '占比', pin: '贴靠', overhang: '越界'
+  equal: '等量',
+  align: '对齐',
+  ratio: '占比',
+  pin: '贴靠',
+  overhang: '越界'
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 function asText(value: unknown): string {
@@ -49,9 +65,7 @@ function asPercent(value: unknown): string {
 function ratioToCss(ratio: string): string {
   const parts = ratio.split(':').map(part => Number(part.trim()));
   const [w, h] = parts;
-  return parts.length === 2 && Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0
-    ? `${w} / ${h}`
-    : '';
+  return parts.length === 2 && Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 ? `${w} / ${h}` : '';
 }
 
 /**
@@ -231,15 +245,7 @@ function flattenPlace(raw: unknown, assertKeys: Set<string> = new Set()): ItemPl
   return out;
 }
 
-export {
-  asPercent,
-  ratioToCss,
-  stripRoot,
-  baseLabel,
-  relValue,
-  sharePct,
-  flattenPlace
-};
+export { asPercent, ratioToCss, stripRoot, baseLabel, relValue, sharePct, flattenPlace };
 
 /**
  * 从条目 meta 派生完整版式规格
@@ -263,8 +269,11 @@ export function deriveItemSpec(
     hasSpec: false
   };
 
-  const meta = asRecord(metaValue);
-  if (!meta) return empty;
+  // 🔴 结构积木字段：双读兼容老扁平 meta 与新 meta.blocks['layout-structure']
+  //    后面的 tech/canvas/grid/ratios/place/rel/collapse/assert/useCase 全部改从 meta 读，
+  //    readBlockMeta 已负责「新结构优先、老字段回落」，因此下游零改动。
+  const meta = readBlockMeta(metaValue, 'layout-structure');
+  if (!Object.keys(meta).length) return empty;
 
   const tech = (Array.isArray(meta.tech) ? meta.tech : []).map(asText).filter(Boolean);
 
@@ -461,17 +470,19 @@ export function deriveItemSpec(
   // 规格板块两种开启方式：① 旧模板的 detailSections:['spec']；② 模板槽位声明
   // display.renderer:'spec'（绑定 layout-spec 积木）。两种开启态由调用方传入，
   // 本函数保持纯函数：输出只依赖入参，不读组件响应式状态。
-  const hasSpec = (opts.hasSpecDetail || opts.specSlotEnabled) && Boolean(
-    tech.length ||
-    canvas ||
-    grid ||
-    ratios.length ||
-    place.length ||
-    rel.length ||
-    collapse.length ||
-    assert.length ||
-    useCase
-  );
+  const hasSpec =
+    (opts.hasSpecDetail || opts.specSlotEnabled) &&
+    Boolean(
+      tech.length ||
+      canvas ||
+      grid ||
+      ratios.length ||
+      place.length ||
+      rel.length ||
+      collapse.length ||
+      assert.length ||
+      useCase
+    );
 
   return { tech, canvas, grid, ratios, useCase, place, rel, collapse, assert, hasSpec };
 }

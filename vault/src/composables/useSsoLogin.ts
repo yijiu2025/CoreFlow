@@ -5,9 +5,12 @@
  *   1. **origin + event.source 双校验** —— 只认 SSO 域且必须来自当前 iframe 窗口；
  *   2. `SSO_READY` 才是「iframe 内 Vue 已挂载、监听器就绪」的可靠信号，用它关加载态；
  *      `iframe @load` 只启动兜底超时（3s），防握手丢失导致永久 loading；
- *   3. `LOGIN_SUCCESS` → **先 `adoptDeviceId` 再 `bindSession`**（顺序不可颠倒，
+ *   3. `LOGIN_SUCCESS` → **先 `adoptDeviceId` 再上抛 token**（顺序不可颠倒，
  *      否则登录基准指纹与后续请求不一致，会触发「设备环境变更」风控）；
- *   4. 绑定成功后由调用方刷新账号并跳转。
+ *   4. 绑定会话 / 拉账号 / 跳页**不在这里做** —— 本 composable 只上抛
+ *      `sessionToken`，由 session store 的 `establishSession()` 统一收口。
+ *      好处：SSO 与将来的其它登录方式共用同一条「建会话」链路，不会出现
+ *      「iframe 登录绑定了但没拉账号 / 页面跳了但 store 还是 anonymous」的错位。
  *
  * === 本应用与 scaffold 的唯一差别：`appName` ===
  * 后台用 `appName=admin`，登录票据的 `appId` 是 `admin`，于是 `bind-session` 写的是
@@ -29,7 +32,6 @@
  */
 import { computed, onMounted, onUnmounted, ref, type Ref } from 'vue';
 import { adoptDeviceId } from 'stable-deviceid';
-import { bindSession } from '@/api/session';
 import { ApiError } from '@/api/http';
 import { createLogger } from 'wb-logkit';
 
@@ -110,10 +112,10 @@ export function buildSsoLoginUrl(nonce: string = crypto.randomUUID()): string {
 /**
  * 组合式：iframe 登录
  *
- * @param onSuccess 登录并绑定会话成功后的回调（通常是拉账号并跳转）
+ * @param onSessionToken 拿到临时凭证后的回调（由调用方交给 session store 建会话）
  * @returns iframe 引用、加载态、消息处理、iframe load 回调与重载入口
  */
-export function useSsoLogin(onSuccess: () => Promise<void> | void) {
+export function useSsoLogin(onSessionToken: (token: string) => Promise<void> | void) {
   const iframeRef: Ref<HTMLIFrameElement | null> = ref(null);
   const loading = ref(true);
   const errorMessage = ref('');
@@ -183,7 +185,7 @@ export function useSsoLogin(onSuccess: () => Promise<void> | void) {
 
     if (data.type === 'CHALLENGE_REQUIRED') {
       loading.value = false;
-      errorMessage.value = '登录被人机验证拦截。请先打开 /admin/ 完成一次验证，再回到本页重试。';
+      errorMessage.value = '登录触发了安全验证，请稍后重试本页；若持续出现，请先在平台完成一次人机验证后再回来。';
       return;
     }
 
@@ -193,16 +195,14 @@ export function useSsoLogin(onSuccess: () => Promise<void> | void) {
     errorMessage.value = '';
     denied.value = false;
     try {
-      // 1. 设备身份归一（必须在绑定会话之前）
+      // 1. 设备身份归一（必须在绑定会话之前：绑定请求携带的是统一设备 ID，
+      //    登录基准指纹要与后续请求一致，否则会触发「设备环境变更」风控）
       if (data.deviceId) adoptDeviceId(data.deviceId);
 
-      // 2. 用临时 session_token 换本应用 Cookie（准入判定就在这一步的服务端）
+      // 2. 上抛临时凭证：bind → 拉账号 → ready 统一由 session store 收口
       const sessionToken = data.sessionToken || data.token;
       if (!sessionToken) throw new Error('登录响应缺少会话凭证');
-      await bindSession(sessionToken);
-
-      // 3. 拉取账号并交由调用方跳转
-      await onSuccess();
+      await onSessionToken(sessionToken);
     } catch (err) {
       // 403 = 该账号通过认证但没有本应用权限（后端在开会话之前就拒了）
       denied.value = err instanceof ApiError && err.status === 403;

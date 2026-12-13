@@ -9,6 +9,7 @@
  * @since 2026-12-12
  */
 import { templateBlockName, templateBlockIcon, iconSvg } from './template-blocks';
+import { readBlockMeta } from './meta-blocks';
 
 export interface DisplayFile {
   role: string;
@@ -102,20 +103,20 @@ function renderOverview(data: BlockDisplayData, flow: string): string {
     `<span class="bd-pid"><b>PUBLICID</b> <code>${esc(data.publicId || 'PREVIEW000')}</code></span>` +
     '</div>' +
     (cover ? `<div class="bd-cover"><img src="${esc(cover.url)}" alt="示例封面"></div>` : '') +
-    (slides
-      ? `<div class="bd-stage"><div class="bd-flow ${flowClass(flow)}">${slides}</div></div>`
-      : '') +
+    (slides ? `<div class="bd-stage"><div class="bd-flow ${flowClass(flow)}">${slides}</div></div>` : '') +
     '</section>'
   );
 }
 
 /** 规格速览积木：4 张指标卡 */
 function renderSpecbar(data: BlockDisplayData): string {
-  const raw = arr(data.meta.specbar);
+  const meta = readBlockMeta(data.meta, 'layout-specbar');
+  const raw = arr(meta.specbar);
   let cards = raw.map(x => ({ label: txt(x.label), value: txt(x.value) })).filter(x => x.label || x.value);
   if (!cards.length) {
-    const canvas = obj(data.meta.canvas);
-    const grid = obj(data.meta.grid);
+    const structure = readBlockMeta(data.meta, 'layout-structure');
+    const canvas = obj(structure.canvas);
+    const grid = obj(structure.grid);
     cards = [
       { label: '画布比例', value: txt(canvas.ratio) },
       { label: '栅格轨道', value: txt(grid.columns) },
@@ -135,22 +136,35 @@ function renderSpecbar(data: BlockDisplayData): string {
 
 /** 结构图积木：按真实 meta 字段渲染规格表 */
 function renderStructure(data: BlockDisplayData): string {
-  const canvas = obj(data.meta.canvas);
-  const grid = obj(data.meta.grid);
-  const ratios = arr(data.meta.ratios);
-  const place = obj(data.meta.place);
+  const m = readBlockMeta(data.meta, 'layout-structure');
+  const canvas = obj(m.canvas);
+  const grid = obj(m.grid);
+  const ratios = arr(m.ratios);
+  const place = obj(m.place);
   const tracks = arr(place.tracks);
-  const collapse = arr(data.meta.collapse);
-  const asserts = arr(data.meta.assert);
+  const collapse = arr(m.collapse);
+  const asserts = arr(m.assert);
   const rows: Array<[string, string]> = [
-    ['技术', arr(data.meta.tech).map(txt).filter(Boolean).join(' / ')],
+    ['技术', arr(m.tech).map(txt).filter(Boolean).join(' / ')],
     ['画布', [txt(canvas.ratio), txt(canvas.breakpoint), txt(canvas.scaleMethod)].filter(Boolean).join(' · ')],
     ['栅格', [txt(grid.columns), txt(grid.rows), txt(grid.note)].filter(Boolean).join(' · ')],
-    ['比例', ratios.map(x => `${txt(x.element)} ${txt(x.w)}×${txt(x.h)}`).filter(Boolean).join(' · ')],
-    ['放置树', tracks.map(x => txt(x.label) || txt(x.id)).filter(Boolean).join(' → ')],
+    [
+      '比例',
+      ratios
+        .map(x => `${txt(x.element)} ${txt(x.w)}×${txt(x.h)}`)
+        .filter(Boolean)
+        .join(' · ')
+    ],
+    [
+      '放置树',
+      tracks
+        .map(x => txt(x.label) || txt(x.id))
+        .filter(Boolean)
+        .join(' → ')
+    ],
     ['断点', collapse.map(x => `${txt(x.at)} ${txt(x.track)} ${txt(x.note)}`).join(' · ')],
     ['断言框', asserts.length ? `${asserts.length} 块：${asserts.map(x => txt(x.label) || txt(x.id)).join('、')}` : ''],
-    ['场景', txt(data.meta.useCase)]
+    ['场景', txt(m.useCase)]
   ];
   return (
     '<table class="bd-table"><tbody>' +
@@ -162,28 +176,52 @@ function renderStructure(data: BlockDisplayData): string {
   );
 }
 
-/** 提示词积木 */
+/** 复刻提示词 */
 function renderPrompt(data: BlockDisplayData): string {
-  const prompt = txt(data.meta.prompt).trim();
+  const prompt = txt(readBlockMeta(data.meta, 'layout-prompt').prompt).trim();
   return `<pre class="bd-pre">${esc(prompt || '（示例：把这份版式结构交给其他 AI 复刻）')}</pre>`;
 }
 
-/** 文件积木 */
+/** 文件清单 */
 function renderFiles(data: BlockDisplayData): string {
   return data.files.length
-    ? `<ul class="bd-files">${data.files
-        .map(f => `<li> ${esc(f.name)} <em>${esc(f.role)}</em></li>`)
-        .join('')}</ul>`
+    ? `<ul class="bd-files">${data.files.map(f => `<li> ${esc(f.name)} <em>${esc(f.role)}</em></li>`).join('')}</ul>`
     : '<p class="bd-empty">（示例：暂无文件）</p>';
 }
 
-/** meta 积木 */
+/** 结构化字段（meta 原文） */
 function renderMeta(data: BlockDisplayData): string {
   return `<pre class="bd-pre">${esc(JSON.stringify(data.meta, null, 2))}</pre>`;
 }
 
+/**
+ * 从积木自带的 display.html 提取可内联进预览页的片段
+ *
+ * display.html 是完整 HTML 文档（含 <html>/<style>/<script>），直接塞进预览页会破坏结构。
+ * 这里只取 <body> 内的内容：脚本读 window.__VAULT_DATA__（预览 bootstrap 已注入），
+ * 自带 CSS 用 <style> 一并带出（srcdoc 作用域内，不污染宿主）。
+ *
+ * @param html 积木 display.html 全文
+ * @returns body 片段（含内联 style）；无 body 时返回空串
+ */
+export function inlineBlockDisplay(html: string): string {
+  if (!html || typeof html !== 'string') return '';
+  const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  if (!bodyMatch) return '';
+  let body = bodyMatch[1];
+  // display.html 的 head 里那段 <style> 一并内联，保证积木自带样式生效
+  const styleMatch = html.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
+  const style = styleMatch ? `<style>${styleMatch[1]}</style>` : '';
+  // 去掉文档里对 vaultReady 的调用：预览页是单一 sandbox，不需要每块都报 ready
+  body = body.replace(/if\s*\(window\.vaultReady\)\s*window\.vaultReady\(\);?/g, '');
+  return style + body;
+}
+
 /** 渲染一块内置积木（只输出该块），未知编码给通用占位 */
-export function renderBuiltinBlock(code: string, data: BlockDisplayData, flow = 'coverflow'): string {
+export function renderBuiltinBlock(code: string, data: BlockDisplayData, flow = 'coverflow', customHtml = ''): string {
+  // 积木自带展示片段优先：body 自带完整的 .bd-block 结构，直接返回不再包裹，真正自治
+  const injected = inlineBlockDisplay(customHtml);
+  if (injected) return injected;
   const head =
     '<header class="bd-head"><span class="bd-icon">' +
     iconSvg(templateBlockIcon(code as Parameters<typeof templateBlockIcon>[0])) +

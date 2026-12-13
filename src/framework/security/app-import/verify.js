@@ -9,7 +9,7 @@
  * @author yijiu2025
  * @since 2026-12-04
  */
-import { readBundleEntries, computeBundleHash, DEFAULT_ZIP_LIMITS } from './zip.js';
+import { readBundleEntries, computeBundleHash, DEFAULT_ZIP_LIMITS, normalizeExtraFiles } from './zip.js';
 import { verifyBundleSignature } from './signature.js';
 import { getVerifierConfig } from './key-store.js';
 import { parseAppVersion, compareAppVersions } from '../../config/app-manifest.js';
@@ -115,6 +115,24 @@ function checkManifest(raw) {
       };
     }
   }
+  /*
+   * extraFiles（可选）：app 自描述的额外文件白名单规则（如积木的 prompt.md / display.html）。
+   * 框架不认识任何具体 app，规则由被签名的 manifest 自带，防止框架层反向依赖某个 app。
+   * 这里只做合法性归一化：非法规则被丢弃并告警，不会扩大安全面；归一化结果随
+   * manifest 透传给落盘/自检，确保"校验时用的规则"与"打包时用的规则"是同一份。
+   */
+  let extraFiles = [];
+  if (raw.extraFiles !== undefined && raw.extraFiles !== null) {
+    if (!Array.isArray(raw.extraFiles)) {
+      errors.push('INVALID_BUNDLE:manifest.extraFiles 必须是数组');
+    } else {
+      const normalized = normalizeExtraFiles(raw.extraFiles);
+      if (normalized.length !== raw.extraFiles.length) {
+        warnings.push('manifest.extraFiles 含非法规则，已忽略被丢弃的项');
+      }
+      extraFiles = normalized;
+    }
+  }
   const manifest = {
     appId,
     name: typeof raw.name === 'string' ? raw.name.trim() : appId,
@@ -122,7 +140,8 @@ function checkManifest(raw) {
     version: version.value,
     dependsOn,
     apiSystems,
-    ...(web ? { web } : {})
+    ...(web ? { web } : {}),
+    ...(extraFiles.length ? { extraFiles } : {})
   };
   return { ok: errors.length === 0, errors, warnings, manifest };
 }

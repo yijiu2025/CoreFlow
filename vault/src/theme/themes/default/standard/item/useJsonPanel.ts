@@ -13,7 +13,8 @@ import { createLogger } from 'wb-logkit';
 
 const log = createLogger('vault:theme-item-jsonpanel');
 
-const JSON_TOKEN_RE = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],:])/g;
+const JSON_TOKEN_RE =
+  /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],:])/g;
 
 export interface JsonPanelOptions {
   metaJson: Ref<string>;

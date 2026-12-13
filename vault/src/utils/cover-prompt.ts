@@ -15,8 +15,7 @@
  */
 
 /** 内容空位的默认回填文案（使用者没填时，提示他这里该写什么） */
-export const COVER_BRIEF_PLACEHOLDER =
-  '（在这里写你想要的封面内容，如：深海发光水母、赛博城市夜景、金黄麦田的波浪）';
+export const COVER_BRIEF_PLACEHOLDER = '（在这里写你想要的封面内容，如：深海发光水母、赛博城市夜景、金黄麦田的波浪）';
 
 /**
  * 提示词模板。{{CONTENT}} 是唯一空位；buildCoverPrompt 会把使用者填的内容替换进去。

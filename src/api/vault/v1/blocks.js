@@ -1,12 +1,15 @@
 /**
  * 藏宝阁积木接口
  *
- *   GET    /api/vault/v1/blocks               积木列表（内置 + 自定义，带 installed 标记）
+ *   GET    /api/vault/v1/blocks               积木列表（只读 vault_blocks 表）
  *   GET    /api/vault/v1/blocks/:code         积木详情
  *   POST   /api/vault/v1/blocks               新建自定义积木（需 vault_admin）
- *   POST   /api/vault/v1/blocks/:code/install 安装内置积木到数据库（需 vault_admin）
+ *   POST   /api/vault/v1/blocks/:code/install 恢复软删的内置积木（兼容旧 API，需 vault_admin）
  *   PATCH  /api/vault/v1/blocks/:code         更新积木（需 vault_admin）
- *   DELETE /api/vault/v1/blocks/:code         删除自定义 / 还原内置（需 vault_admin）
+ *   DELETE /api/vault/v1/blocks/:code         软删积木（需 vault_admin）
+ *
+ * 🔴 2026-12-13 DB 驱动：内置积木启动时由 app/vault/config.js#init 同步入库，
+ *    不再有"未安装内置积木"概念；UI/renderer 归前端注册表，不在 DB/API 落库。
  *
  * 权限判据在 blockService 内部（vault_admin）；路由只做参数校验、取会话与错误翻译。
  *
@@ -16,6 +19,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import blockService from '../../../app/vault/services/block.service.js';
 import itemService from '../../../app/vault/services/item.service.js';
+import { VAULT_PERMISSIONS } from '../../../app/vault/permission/index.js';
 
 const CODE_PARAM_SCHEMA = {
   type: 'object',
@@ -25,17 +29,21 @@ const CODE_PARAM_SCHEMA = {
   }
 };
 
+/**
+ * 积木写入体 schema（2026-12-13 新数据契约）
+ * 🔴 积木定义全部入 DB；UI/renderer/display/codeHtml 属于前端注册表，不再通过 API 落库。
+ */
 const BLOCK_BODY_PROPS = {
   code: { type: 'string', minLength: 2, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]*$' },
   name: { type: 'string', minLength: 1, maxLength: 80 },
   description: { type: 'string', maxLength: 500 },
   groupId: { type: 'string', minLength: 1, maxLength: 32 },
-  accept: { type: 'string', maxLength: 500 },
-  ui: { type: 'string', enum: blockService.BLOCK_UIS },
-  renderer: { type: 'string', enum: blockService.BLOCK_RENDERERS },
-  editor: { type: 'object' },
-  display: { type: 'object' },
-  codeHtml: { type: 'string', maxLength: 100000 },
+  fieldSchema: { type: 'array', items: { type: 'object' } },
+  fileSlots: { type: 'array', items: { type: 'object' } },
+  specPrompt: { type: 'string', maxLength: 16000 },
+  sampleValues: { type: ['object', 'null'] },
+  version: { type: 'integer', minimum: 1 },
+  protocol: { type: 'integer', minimum: 1 },
   enabled: { type: 'boolean' },
   sortOrder: { type: 'integer' }
 };
@@ -102,6 +110,7 @@ async function registerBlockRoutes(fastify) {
     method: 'POST',
     url: '/blocks',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
     schema: {
       body: {
         type: 'object',
@@ -128,6 +137,7 @@ async function registerBlockRoutes(fastify) {
     method: 'POST',
     url: '/blocks/:code/install',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
     schema: { params: CODE_PARAM_SCHEMA },
     handler: async (request, reply) => {
       try {
@@ -147,6 +157,7 @@ async function registerBlockRoutes(fastify) {
     method: 'PATCH',
     url: '/blocks/:code',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
     schema: {
       params: CODE_PARAM_SCHEMA,
       body: {
@@ -178,6 +189,7 @@ async function registerBlockRoutes(fastify) {
     method: 'DELETE',
     url: '/blocks/:code',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
     schema: { params: CODE_PARAM_SCHEMA },
     handler: async (request, reply) => {
       try {

@@ -14,13 +14,15 @@
 import type { ComputedRef, Ref } from 'vue';
 import { defineThemePage } from 'skinsuite/vue';
 
-/** 一台在线设备（已过滤掉历史残留，字段都可直接渲染） */
+/**
+ * 一台登录过藏宝阁的设备（数据只来自 vault 自己的 `/devices`）
+ *
+ * [!] 不含完整设备码，只有打码值 `maskedId`；行 `id` 用于下发下线指令。
+ */
 export interface MeDevice {
   id: number;
-  /** 应用显示名（`藏宝阁` / `管理后台` …），没有映射时回落原值 */
-  appLabel: string;
-  /** 打码后的设备码（只用于辨认，不用于请求） */
-  deviceId: string;
+  /** 打码设备码（只用于辨认，不用于请求） */
+  maskedId: string;
   ip: string;
   /** 最近活跃（已格式化成"3 小时前"这类可读文本） */
   lastActive: string;
@@ -46,8 +48,6 @@ export interface MeViewContext {
 
   /** 昵称草稿 */
   name: Ref<string>;
-  /** 简介草稿 */
-  bio: Ref<string>;
   /** 草稿与服务端是否不一致（决定保存按钮是否可用） */
   dirty: ComputedRef<boolean>;
 

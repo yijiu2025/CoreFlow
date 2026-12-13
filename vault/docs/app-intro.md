@@ -202,8 +202,9 @@ GET /search?collection=7              # 只要 7 这一层（不含它的子集�
   用 vault 的 cookie 读不到 `/api/admin/*`，反之亦然。
 - 个人 Token 的 `appId` 被钉在 `admin`，那是**权限命名空间**，不是受众 ——
   框架层对 `api_token` 有专门例外，不会因此判 401。
-- 🔴 vault **没有权限码体系**。判据只有一条：`item.owner_id === 当前用户`。
-  不要去找 `vault:*` 这类权限码，它们不存在。
+- 权限判据分两层（数据面 owner / 管理面权限码），互不替代：
+  - 🔴 **数据面**（条目/文件/搜索，AI 与 Token 主通道）判据只有一条：`item.owner_id === 当前用户`。个人 Token 的 `appId` 钉在 `admin`（权限命名空间），取不到 `vault:*`，所以**数据面路由不挂权限码**——挂了会让 AI 通道整体 403。
+  - 🔴 **管理面**（模板/积木写操作）按 notice 范式用 `permission/index.js` 声明 `vault:*` 权限码，自动注册到 `GET /admin/iam/v1/actions/dictionary`。Token 取不到而 403 是期望行为。
 
 ### `GET /me` 的形状
 

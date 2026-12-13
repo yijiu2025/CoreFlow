@@ -2,12 +2,17 @@
 /**
  * 个人中心 —— 业务容器
  *
- * 三件事：我是谁（头像 / 昵称 / 简介）、我在哪些设备上登录着、怎么离开。
- * 数据全部来自平台自服务接口（`/api/user/v1/*`）：账号是平台账号，
- * 藏宝阁没有自己的账号体系，所以这里不做任何本地副本。
+ * 三件事：我是谁（昵称 / 邮箱 / 头像）、我在哪些设备上登录着、怎么离开。
+ * 账号资料来自平台自服务接口（`/api/user/v1/*`，平台账号无本地副本）；
+ * **设备数据只来自 vault 自己的 `/api/vault/v1/devices`**（vault_devices 表），
+ * 不读共享 `/user/v1/sessions/*`，更不在前端按 appId 过滤。
  *
- * [!] 设备行的键是 `id`（行主键），不是 `deviceId`（打码值）。
- *    拿打码值去踢，服务端按完整设备码比对，恒不相等 —— 表现为"点了没反应"。
+ * [!] 不读也不写 `bio` / `city` / `gender` / `age` / `personal_id`：这些是
+ *     平台共享 `User` 表里**别的 app 写入的真实资料**（`personal_id` 形如
+ *     `pose_craft_xxx`）。vault 只读自己的昵称/邮箱/头像。
+ *
+ * [!] 设备的键是行 `id`（后端按 id+owner 反查完整设备码），前端只拿到打码值
+ *     `maskedId` 用于显示 —— 完整设备码从不下发到浏览器。
  *
  * [!] 保存资料后要 `session.load(true)`：顶栏的称呼/头像都在那个 store 里，
  *    不重取的话页面上改了、右上角还是旧名字，看起来像没保存。
@@ -20,16 +25,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
 import { useSessionStore } from '@/stores/session';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
-import {
-  fetchDevices,
-  fetchProfile,
-  kickDevice,
-  kickOtherSessions,
-  updateProfile,
-  uploadAvatar,
-  type DeviceRow,
-  type UserProfile
-} from '@/api/user';
+import { fetchProfile, updateProfile, uploadAvatar, type UserProfile } from '@/api/user';
+import { fetchDevices, kickDevice, kickOtherDevices, type VaultDevice } from '@/api/vault';
 import { relativeTime } from '@/utils/format';
 import { createLogger } from 'wb-logkit';
 import type { MeDevice, MeViewContext } from '@/theme/views/me';
@@ -41,29 +38,17 @@ const route = useRoute();
 const session = useSessionStore();
 const device = useRenderDevice();
 
-/**
- * 应用显示名
- *
- * 只列"用户可能在设备列表里看见的"几个。缺映射时直接显示 `appId` —— 那时
- * 更重要的是让人看出"这是个没见过的应用"，而不是给它编一个好听的名字。
- */
-const APP_LABELS: Record<string, string> = {
-  vault: '藏宝阁',
-  admin: '管理后台',
-  oauth21: '统一登录'
-};
-
 const profile = ref<UserProfile | null>(null);
 const loading = ref(true);
 const busy = ref(false);
 const error = ref('');
 const notice = ref('');
 
-/** 昵称 / 简介草稿（保存前不动服务端） */
+/** 昵称草稿（保存前不动服务端；简介 etc 是别的 app 的资料，vault 不碰） */
 const name = ref('');
-const bio = ref('');
 
-const rows = ref<DeviceRow[]>([]);
+/** 本应用设备（后端已按 owner 收口，前端不做任何过滤） */
+const rows = ref<VaultDevice[]>([]);
 const devicesLoading = ref(false);
 
 /** 头像：资料页拿到的优先（刚换完要立刻生效），否则用会话里的 */
@@ -74,9 +59,7 @@ const memberLevelName = computed(() => session.memberLevelName);
 const memberLevelRank = computed(() => session.memberLevelRank);
 
 /** 草稿是否偏离服务端（决定保存按钮可用性） */
-const dirty = computed(
-  () => name.value !== (profile.value?.username ?? '') || bio.value !== (profile.value?.bio ?? '')
-);
+const dirty = computed(() => name.value !== (profile.value?.username ?? ''));
 
 /**
  * 从「登录设备」入口进来（`?tab=devices`）：窄屏把设备卡提到第一块
@@ -87,20 +70,19 @@ const dirty = computed(
 const leadWithDevices = computed(() => route.query.tab === 'devices');
 
 /**
- * 只渲染"此刻真的在线"的行：`revoked` 是历史令牌，`stale` 是会话已消失的残留。
- * 只显示本应用会话：管理后台 / oauth21 等是别的应用，不属于藏宝阁的设备列表。
+ * 本应用设备 → 版式可渲染行
+ *
+ * [!] 后端只返回 vault 自己的设备（vault_devices 表），这里**不做** appId 过滤；
+ *     完整设备码后端不返回，只有 maskedId 供显示。
  */
 const devices = computed<MeDevice[]>(() =>
-  rows.value
-    .filter(row => row.appId === 'vault' && !row.revoked && !row.stale)
-    .map(row => ({
-      id: row.id,
-      appLabel: APP_LABELS[row.appId] || row.appId,
-      deviceId: row.deviceId,
-      ip: row.ip || '—',
-      lastActive: relativeTime(row.lastActive),
-      isCurrent: row.isCurrent
-    }))
+  rows.value.map(row => ({
+    id: row.id,
+    maskedId: row.maskedId || '未知设备',
+    ip: row.ip || '—',
+    lastActive: relativeTime(row.lastActive),
+    isCurrent: row.isCurrent
+  }))
 );
 
 /** 清掉一次性提示（每次新动作前调用，避免两条消息叠着显示） */
@@ -119,7 +101,7 @@ async function loadProfile(): Promise<void> {
     const data = await fetchProfile();
     profile.value = data;
     name.value = data.username || '';
-    bio.value = data.bio || '';
+    // 只取昵称；bio / city / gender / age / personal_id 是别的 app 的资料，不进草稿。
   } catch (err) {
     error.value = err instanceof Error ? err.message : '资料读取失败';
     log.warn('读取资料失败', err);
@@ -138,7 +120,7 @@ async function loadDevices(): Promise<void> {
   devicesLoading.value = true;
   try {
     const data = await fetchDevices();
-    rows.value = data.devices ?? [];
+    rows.value = data;
   } catch (err) {
     log.warn('读取登录设备失败', err);
     rows.value = [];
@@ -160,7 +142,10 @@ async function refresh(): Promise<void> {
 }
 
 /**
- * 保存昵称与简介
+ * 保存昵称
+ *
+ * [!] 只提交 `username`。`bio` 等字段属于共享 User 表里别的 app 的资料，
+ *     vault 即便从 /profile 读到了也不碰 —— 更不能通过 PUT 回写。
  *
  * @returns 无
  */
@@ -173,7 +158,7 @@ async function saveProfile(): Promise<void> {
   clearMessages();
   busy.value = true;
   try {
-    const updated = await updateProfile({ username: trimmed, bio: bio.value });
+    const updated = await updateProfile({ username: trimmed });
     // [!] 合并而不是替换：`PUT /user/v1/update` 只回写它管得着的字段
     //    （username/avatar/gender/age/city/bio/personal_id），**没有 `uid` 与 `email`**。
     //    直接赋值会把这两项抹成 undefined，头像与邮箱只剩 session store 那一路兜底。
@@ -211,19 +196,20 @@ async function pickAvatar(file: File): Promise<void> {
 }
 
 /**
- * 踢掉一台设备
+ * 下线一台本应用设备（真正销毁该设备的 sid_vault 会话）
  *
- * @param row 目标行
+ * @param row 目标行（传行 id，后端反查设备码）
  * @returns 无
  */
 async function kick(row: MeDevice): Promise<void> {
-  if (!window.confirm(`「${row.appLabel}」的这台设备会立刻退出登录，需要重新登录才能继续用。`)) return;
+  const label = row.isCurrent ? '当前这台' : `「${row.maskedId}」`;
+  if (!window.confirm(`${label}设备会立刻退出藏宝阁，需要重新登录才能继续用。`)) return;
   clearMessages();
   busy.value = true;
   try {
     const result = await kickDevice(row.id);
     if (result.current) {
-      // 踢的是自己：服务端已清 cookie，直接去登录页，别让用户停在"点了没反应"的页面
+      // 踢的是自己：服务端已销毁会话并清 cookie，直接去登录页
       await router.replace({ name: 'login' });
       return;
     }
@@ -237,17 +223,17 @@ async function kick(row: MeDevice): Promise<void> {
 }
 
 /**
- * 踢掉除本机外的全部会话
+ * 下线除本机外的全部本应用设备
  *
  * @returns 无
  */
 async function kickOthers(): Promise<void> {
-  if (!window.confirm('除本机外的所有设备都会退出登录，包括手机与其他浏览器。')) return;
+  if (!window.confirm('除这台设备外，其它登录过藏宝阁的设备都会退出登录，需要重新登录。')) return;
   clearMessages();
   busy.value = true;
   try {
-    const { kicked } = await kickOtherSessions();
-    notice.value = kicked > 0 ? `已下线 ${kicked} 个会话` : '没有需要下线的会话';
+    const { kicked } = await kickOtherDevices();
+    notice.value = kicked > 0 ? `已下线 ${kicked} 台设备` : '没有需要下线的设备';
     await loadDevices();
   } catch (err) {
     error.value = err instanceof Error ? err.message : '操作失败';
@@ -260,7 +246,7 @@ async function kickOthers(): Promise<void> {
  * 退出登录
  *
  * [!] 与顶栏那个按钮走同一条链：`session.logout()` 打 `/api/auth/v1/logout`
- *    真销毁服务端会话，并在本应用进入登出抑制期（否则登录页探活会把人又换签回来）。
+ *    真销毁 `sid_vault` 服务端会话；vault 不读后台 `sid_admin`，退出就是真的退出。
  *
  * @returns 无
  */
@@ -283,7 +269,6 @@ const ctx: MeViewContext = {
   memberLevelName,
   memberLevelRank,
   name,
-  bio,
   dirty,
   devices,
   devicesLoading,

@@ -206,10 +206,10 @@ const POINTS = [
   z-index: -2;
   pointer-events: none;
   background:
-    radial-gradient(closest-side, color-mix(in srgb, var(--mauth-primary) 26%, transparent), transparent) 12% 18% /
-      46% 68% no-repeat,
-    radial-gradient(closest-side, color-mix(in srgb, var(--mauth-accent) 20%, transparent), transparent) 90% 76% /
-      42% 60% no-repeat;
+    radial-gradient(closest-side, color-mix(in srgb, var(--mauth-primary) 26%, transparent), transparent) 12% 18% / 46%
+      68% no-repeat,
+    radial-gradient(closest-side, color-mix(in srgb, var(--mauth-accent) 20%, transparent), transparent) 90% 76% / 42%
+      60% no-repeat;
   filter: blur(14px);
 }
 

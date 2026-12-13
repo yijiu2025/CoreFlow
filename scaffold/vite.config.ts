@@ -10,11 +10,10 @@
 import { defineConfig, loadEnv, type PluginOption } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { fileURLToPath, URL } from 'node:url';
-// 🔴 这里必须走**相对源码路径**，不能写 `skinsuite/vite`：
-//    vite 配置在加载时由 esbuild 单独打包，**不走 resolve.alias**（alias 只作用于
-//    应用代码），而 packages/theme-core 的 exports 指向未构建的 dist。
-//    写包名会在 `vite` / `vite build` 启动阶段直接报 "Cannot find package 'skinsuite'"。
-import { themeAssets } from '../packages/theme-core/src/vite/index.ts';
+// 🔴 `skinsuite/vite` 直接写包名（与 oauth21 同构）：vite 配置由 Node 在加载阶段
+//    按包 exports 解析到 dist/vite/index.js（编译产物），不走 resolve.alias。
+//    不要写 `../packages/theme-core/...` 相对源码路径 —— 那是把 npm 包当本地目录引用。
+import { themeAssets } from 'skinsuite/vite';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');

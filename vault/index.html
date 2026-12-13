@@ -2,23 +2,87 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!--
+      🔴 viewport 必须单行，且只保留通用键。跨多行写或被整条丢弃（小米/夸克实测），
+      退化成桌面站点式渲染：布局视口 980px 再等比缩放，字与控件被缩到 1/2.45。
+      viewport-fit=cover：全站 env(safe-area-inset-*)（底栏 / Toast / 弹窗按钮）靠它才拿到真实值，
+      缺了 iOS 上这些 inset 恒为 0，内容被刘海与 Home Indicator 压住。
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+
+    <!--
+      🔴 favicon 必须指向 public/ 下真实存在的文件（vault/public/favicon.svg）。
+      写 Vite 模板残留的 /vite.svg 或压根不写，请求会落进 SPA fallback 被吞成 index.html
+      （浏览器拿到 text/html 直接丢弃）—— 标签页图标静默失效，还白背一次 HTML。
+      用相对 ./favicon.svg 而非绝对 /favicon.svg：vite base='./'，生产由后端注入
+      <base href="/vault/">，两种环境都解析到正确前缀（深链 /vault/item/xxx 下亦然）。
+    -->
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+
+    <!-- ===== 网站说明（SEO / 分享 / 移动端行为）=====
+         顺序按「通用 → 分享 → 移动端」排，新增条目不插中间。
+         vault 是登录后才能看的资源库 ⇒ 不给搜索引擎收录（noindex）。 -->
+    <title>藏宝阁</title>
+    <meta
+      name="description"
+      content="AI 读得懂的个人资源库：收藏、整理与检索图片、文档与灵感，让每一份资料都能被自然语言找到。"
+    />
+    <meta name="keywords" content="藏宝阁,个人资源库,知识管理,AI 检索,素材收藏" />
+    <meta name="author" content="yijiu2025" />
+    <meta name="robots" content="noindex, nofollow" />
+    <!--
+      color-scheme：让原生控件（表单 / 滚动条 / 默认按钮）跟随明暗，避免
+      「页面是深色、滚动条却白得刺眼」。取值与主题的两档明暗对应，非 CSS 变量可替代。
+    -->
+    <meta name="color-scheme" content="light dark" />
+    <!--
+      theme-color：移动端地址栏 / 任务栏染色。theme-color 不支持 CSS 变量，只能写死；
+      取 vault 配色 white / black 的 --mauth-bg（#f6f8f7 / #0f1214）。
+      换整体底色时记得同步这两条，以及主题配色文件里的 --mauth-bg。
+    -->
     <meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f1214" media="(prefers-color-scheme: dark)" />
-    <title>藏宝阁</title>
-    <!--
-      暗色首帧预置：样式加载前就把 .dark 挂到 <html>，避免"先白后黑"闪屏。
-      键名与 skinsuite 的持久化键一致（mode 单键存字符串，非 JSON）。
-    -->
+    <!-- format-detection：关掉 iOS 对电话 / 邮箱 / 地址的自动蓝色链接化，
+         否则资源库里的手机号、邮箱文本会被"识别"成不可编辑的链接。 -->
+    <meta name="format-detection" content="telephone=no, email=no, address=no" />
+
+    <!-- Open Graph / Twitter Card：分享卡片数据源。
+         og:image 刻意不放 —— OG 要 png/jpg 绝对 URL，本仓只有 favicon.svg，抓取器不认 SVG；
+         部署方如需分享缩略图，放一张 1200×630 的图再补 og:image / twitter:image。 -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="藏宝阁" />
+    <meta property="og:title" content="藏宝阁 · AI 读得懂的个人资源库" />
+    <meta
+      property="og:description"
+      content="收藏、整理与检索图片、文档与灵感，让每一份资料都能被自然语言找到。"
+    />
+    <meta property="og:locale" content="zh_CN" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="藏宝阁 · AI 读得懂的个人资源库" />
+    <meta name="twitter:description" content="收藏、整理与检索图片、文档与灵感，让每一份资料都能被自然语言找到。" />
+
+    <!-- ===== 暗色首帧预置（防先白后黑闪屏）=====
+         模块脚本（main.ts）是 deferred，store 在 app.mount 之后才给 <html> 挂 .dark，
+         中间有一帧浅色底。这段内联脚本同步执行，先把 class 挂对。
+         🔴 判定口径必须与 skinsuite 的 readInitialMode()（packages/theme-core/src/vue/store/
+            theme-persistence.ts）逐字一致：
+            ① 新键 'mauth:mode' 缺席时回退旧键 'theme'（0.7.x 存量迁移）；
+            ② 只认 'system'/'light'/'dark' 三态，其余一律 'system'。
+            ③ 只挂 .dark 类，不自造 data-theme —— 那会成为与主题机制并行的第二套真相。
+            改 store 的判定逻辑时必须回来同步这里，否则预置与 store 初始值打架，
+            会出现「闪一下另一种主题」的更差效果。
+         🔴 若部署方 CSP 禁内联脚本，改成同源外部文件 <script src="/theme-init.js">，逻辑原样搬走。 -->
     <script>
       (function () {
         try {
-          var mode = localStorage.getItem('mauth:mode') || 'system';
+          var saved = localStorage.getItem('mauth:mode');
+          if (saved === null) saved = localStorage.getItem('theme'); // 旧键回退迁移
+          var mode = saved === 'system' || saved === 'light' || saved === 'dark' ? saved : 'system';
           var dark =
             mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (dark) document.documentElement.classList.add('dark');
+          document.documentElement.classList.toggle('dark', dark);
         } catch (e) {
-          /* 隐私模式下 localStorage 不可用，退回浅色 */
+          /* 隐私模式读不了 localStorage：保持默认浅色，与 store 兜底一致 */
         }
       })();
     </script>

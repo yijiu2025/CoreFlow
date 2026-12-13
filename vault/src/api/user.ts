@@ -1,10 +1,16 @@
 /**
- * 平台自服务接口（个人中心用）
+ * 平台自服务接口（个人中心「账号资料」用）
  *
  * 这一组打的是 `/api/user/v1/*` —— **共享系统**，不是 `/api/vault/*`。
  * 为什么不用藏宝阁自己的命名空间：账号是平台账号（藏宝阁没有账号体系），
- * 资料、头像、登录设备都是"人"的属性，不属于任何一个库。共享系统在服务端
- * 对 `sid_*` 全候选，`sid_vault` 一样能认出来，所以不需要额外换签。
+ * 昵称与头像都是"人"的属性，不属于任何一个库。共享系统在服务端
+ * 对 `sid_*` 全候选，`sid_vault` 一样能认出来，不需要后台会话。
+ *
+ * [!] 这里**只保留资料（昵称/头像）与邮箱的读写**。设备列表 / 下线设备一律
+ *    走 vault 自己的 `/api/vault/v1/devices`（数据存 vault_devices），
+ *    绝不读共享 `/user/v1/sessions/*` —— 那会拉全平台设备再前端过滤，越权且串味。
+ *    `bio/city/gender/age/personal_id` 是别的 app 写入共享 User 表的真实资料，
+ *    vault 既不读也不写（见 `VaultEditableProfileField`）。
  *
  * [!] 头像上传是 multipart，字段名 `file`；服务端 `request.file()` 取第一个文件。
  *    手写 `Content-Type` 会丢掉 boundary，必须交给浏览器（见 `upload()`）。
@@ -12,7 +18,7 @@
  * @author yijiu2025
  * @since 2026-12-08
  */
-import { get, post, put, upload } from './http';
+import { get, put, upload } from './http';
 
 /** 平台账号资料（`GET /api/user/v1/profile` 的形状） */
 export interface UserProfile {
@@ -26,36 +32,20 @@ export interface UserProfile {
   gender: number | null;
   age: number | null;
   city: string;
+  /** ⚠️ 其他 app（pose_craft 等）写入的真实资料，vault 不读不写，仅如实描述接口形状 */
   bio: string;
   personal_id: string;
 }
 
 /**
- * 一台登录设备（`GET /api/user/v1/sessions/devices` 的一行）
+ * vault 允许修改的字段
  *
- * [!] `deviceId` 是**打码值**，只能显示不能当键；踢设备要用 `id`（行主键）。
+ * [!] 只开放 `username`。平台 `User` 表是**多应用共享**的，`bio` / `city` /
+ *    `gender` / `age` / `personal_id`（pose_craft_xxx）是别的 app 写入的真实资料。
+ *    vault 若开放这些字段，等于从藏宝阁改掉用户在另一个 app 的档案 —— 跨应用串味。
+ *    头像走专门的 multipart 接口（`uploadAvatar`），不在这里。
  */
-export interface DeviceRow {
-  id: number;
-  /** 会话归属应用（`vault` / `admin` …） */
-  appId: string;
-  deviceId: string;
-  ip: string;
-  userAgent: string;
-  lastActive: string;
-  revoked: boolean;
-  /** 服务端判定：Redis 里已经没有对应会话了（历史残留） */
-  stale: boolean;
-  isCurrent: boolean;
-}
-
-/** 踢设备的结果 */
-export interface KickResult {
-  kicked: number;
-  revoked: number;
-  clearedRefresh: number;
-  current: boolean;
-}
+export type VaultEditableProfileField = 'username';
 
 /** 读自己的资料 */
 export function fetchProfile(): Promise<UserProfile> {
@@ -68,7 +58,7 @@ export function fetchProfile(): Promise<UserProfile> {
  * 只传要改的字段：后端按 `allowedFields` 白名单逐个挑，
  * 不传的字段保持不动 —— 传空对象等于一次空写。
  */
-export function updateProfile(fields: Partial<Pick<UserProfile, 'username' | 'avatar' | 'bio'>>): Promise<UserProfile> {
+export function updateProfile(fields: Partial<Pick<UserProfile, VaultEditableProfileField>>): Promise<UserProfile> {
   return put<UserProfile>('/api/user/v1/update', fields);
 }
 
@@ -77,23 +67,4 @@ export function uploadAvatar(file: File): Promise<{ avatar: string }> {
   const form = new FormData();
   form.append('file', file);
   return upload<{ avatar: string }>('/api/user/v1/avatar', form);
-}
-
-/** 我的登录设备（含历史残留行，前端自己按 `stale` 过滤） */
-export function fetchDevices(): Promise<{ devices: DeviceRow[]; total: number }> {
-  return get<{ devices: DeviceRow[]; total: number }>('/api/user/v1/sessions/devices');
-}
-
-/**
- * 踢掉某一台设备
- *
- * @param id 设备**行 id**（不是 `deviceId`，那个是打码值）
- */
-export function kickDevice(id: number): Promise<KickResult> {
-  return post<KickResult>('/api/user/v1/sessions/kick-device', { id });
-}
-
-/** 踢掉除当前设备外的所有会话 */
-export function kickOtherSessions(): Promise<{ kicked: number }> {
-  return post<{ kicked: number }>('/api/user/v1/sessions/kick-all', {});
 }

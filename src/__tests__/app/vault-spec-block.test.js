@@ -1,14 +1,16 @@
 /**
- * 藏宝阁「规格图」积木契约测试
+ * 藏宝阁「规格图」积木契约测试（DB 驱动 · 种子来源）
  *
  * 覆盖：
- *   1. 真实扫描 *.block.json，layout-structure 声明存在且字段/渲染器正确；
- *   2. spec 已进入积木 ui / renderer 闭集（声明式规格图是一等渲染类型）；
- *   3. 模板校验接受 spec 槽位（block=layout-structure + display.renderer=spec），
- *      并拒绝未知 ui（防止「配了不生效」的静默失效）。
+ *   1. 内置积木种子里有 layout-structure，声明式字段 schema 正确；
+ *   2. spec 已进入前端注册表控件 / 渲染器闭集常量；
+ *   3. 模板校验接受 spec 积木，并拒绝未知 ui（防止「配了不生效」的静默失效）。
+ *
+ * 🔴 2026-12-13：积木定义改为 DB 驱动，UI/renderer/codeHtml 不再落库/进种子，
+ *    本测试从「扫描 manifest 的 UI 字段」改为「验证数据契约字段」。
  *
  * @author yijiu2025
- * @since 2026-12-11
+ * @since 2026-12-11（重构 2026-12-13）
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -21,7 +23,7 @@ describe('Vault 规格图积木（layout-structure）', () => {
     jest.restoreAllMocks();
   });
 
-  it('内置清单里有 layout-structure，声明式渲染且带结构化字段 schema', () => {
+  it('内置种子里有 layout-structure，带结构化字段契约（fieldSchema）', () => {
     jest.spyOn(blockDao, 'listAll').mockResolvedValue([]);
     const blocks = blockService.getBuiltinBlocks();
     const spec = blocks.find(item => item.code === 'layout-structure');
@@ -29,18 +31,18 @@ describe('Vault 规格图积木（layout-structure）', () => {
     expect(spec).toBeTruthy();
     expect(spec).toMatchObject({
       code: 'layout-structure',
-      ui: 'spec',
-      renderer: 'spec',
-      codeHtml: '',
-      display: { renderer: 'spec', source: 'meta' }
+      source: 'builtin'
     });
-    const keys = (spec?.editor?.fields ?? []).map(f => f.key);
+    // 数据契约是唯一真相源：fieldSchema 覆盖结构图的关键字段
+    const keys = (spec?.fieldSchema ?? []).map(f => f.key);
     expect(keys).toEqual(
       expect.arrayContaining(['canvas', 'grid', 'ratios', 'place', 'rel', 'collapse', 'assert', 'useCase'])
     );
+    // UI/renderer/codeHtml 不再进种子/DB，归前端注册表
+    expect(spec).not.toHaveProperty('codeHtml');
   });
 
-  it('spec 已进入积木 ui / renderer 闭集', () => {
+  it('spec 已进入前端注册表控件 / 渲染器闭集常量', () => {
     expect(BLOCK_UIS).toContain('spec');
     expect(BLOCK_RENDERERS).toContain('spec');
   });

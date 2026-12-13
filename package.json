@@ -48,6 +48,9 @@
     ],
     "oauth21/src/**/*.{ts,vue}": [
       "eslint --fix --config oauth21/eslint.config.js"
+    ],
+    "vault/src/**/*.{ts,vue,js,css}": [
+      "prettier --write"
     ]
   },
   "keywords": [],

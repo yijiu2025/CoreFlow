@@ -16,7 +16,9 @@
   border-radius: 999px;
   border: 1px solid var(--mauth-border);
   background: var(--mauth-surface);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .lib__search:focus-within {
@@ -77,7 +79,9 @@
   background: var(--mauth-surface);
   color: var(--mauth-text-mid);
   cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
 }
 
 .lib__refresh svg {
@@ -164,7 +168,10 @@
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    border-color 0.15s;
 }
 
 .lib__nav-row:hover {
@@ -253,7 +260,10 @@
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.14s, color 0.14s, border-color 0.14s;
+  transition:
+    background-color 0.14s,
+    color 0.14s,
+    border-color 0.14s;
 }
 
 .lib__row:hover {
@@ -328,7 +338,10 @@
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 12px 24px -16px color-mix(in srgb, var(--mauth-primary) 95%, transparent);
-  transition: transform 0.15s, box-shadow 0.15s, filter 0.15s;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s,
+    filter 0.15s;
 }
 
 .lib__cta:hover {
@@ -383,7 +396,10 @@
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background-color 0.15s;
 }
 
 .lib__back svg {
@@ -486,7 +502,10 @@
   background: var(--mauth-surface);
   overflow: hidden;
   cursor: pointer;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition:
+    transform 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .lib__tile:hover {
@@ -515,7 +534,11 @@
   inset: -35%;
   background:
     radial-gradient(38% 38% at 32% 30%, color-mix(in srgb, var(--mauth-primary) 30%, transparent), transparent 72%),
-    radial-gradient(34% 34% at 70% 66%, color-mix(in srgb, var(--mauth-primary-2, var(--mauth-primary)) 22%, transparent), transparent 72%);
+    radial-gradient(
+      34% 34% at 70% 66%,
+      color-mix(in srgb, var(--mauth-primary-2, var(--mauth-primary)) 22%, transparent),
+      transparent 72%
+    );
   animation: libTileFlow 11s ease-in-out infinite alternate;
   pointer-events: none;
 }
@@ -609,7 +632,11 @@
 }
 .lib__miniflow-card:nth-child(2) {
   animation-delay: -1s;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--mauth-primary) 80%, white), color-mix(in srgb, var(--mauth-primary) 75%, black));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--mauth-primary) 80%, white),
+    color-mix(in srgb, var(--mauth-primary) 75%, black)
+  );
 }
 .lib__miniflow-card:nth-child(3) {
   animation-delay: -2s;
@@ -617,7 +644,11 @@
 }
 .lib__miniflow-card:nth-child(4) {
   animation-delay: -3s;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--mauth-primary) 85%, black), color-mix(in srgb, var(--mauth-primary) 45%, white));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--mauth-primary) 85%, black),
+    color-mix(in srgb, var(--mauth-primary) 45%, white)
+  );
 }
 .lib__miniflow-card:nth-child(5) {
   animation-delay: -4s;
@@ -889,6 +920,223 @@
   font-size: var(--fs-sm);
 }
 
+/* ── 设置封面弹窗（集合卡片右键入口，复用 editmodal 骨架）────────────── */
+
+/* 封面弹窗比编辑集合弹窗略宽：预设缩略图横排需要空间 */
+.lib__covermodal {
+  max-width: min(640px, 94vw);
+}
+
+.lib__cover-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--mauth-surface-3);
+  border: 1px solid var(--mauth-border);
+}
+
+.lib__cover-tab {
+  flex: 1 1 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.lib__cover-tab--on {
+  background: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+  font-weight: 600;
+}
+
+.lib__cover-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lib__cover-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 10px;
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.lib__cover-preset--on {
+  border-color: var(--mauth-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mauth-primary) 24%, transparent);
+}
+
+.lib__cover-preset-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 0;
+  border-radius: 6px;
+  background: var(--mauth-surface-3);
+  /* iframe 是独立浏览上下文，点击会被它吞掉、不冒泡到外层按钮 ⇒
+     没有这一行时点缩略图等于什么都没选，pickPreset 不执行、保存的是空封面。
+     与其它封面 iframe 一样 pointer-events:none，让点击穿透到 .lib__cover-preset。 */
+  pointer-events: none;
+}
+
+/* 上传区：整块可点/可拖，未选文件时显示占位，选中后就地显示预览 */
+.lib__cover-dropzone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 148px;
+  padding: 16px;
+  border: 1.5px dashed var(--mauth-border);
+  border-radius: 10px;
+  background: var(--mauth-surface-3);
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.lib__cover-dropzone:hover,
+.lib__cover-dropzone--on {
+  border-color: var(--mauth-primary);
+  background: color-mix(in srgb, var(--mauth-primary) 6%, var(--mauth-surface-3));
+}
+.lib__cover-dropzone:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.lib__cover-dropzone--filled {
+  padding: 0;
+  border-style: solid;
+}
+.lib__cover-dropzone-icon {
+  width: 30px;
+  height: 30px;
+  color: var(--mauth-primary);
+}
+.lib__cover-dropzone > strong {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.lib__cover-dropzone-hint {
+  max-width: 340px;
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  text-align: center;
+}
+.lib__cover-dropzone-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  background: #0b1020;
+  /* iframe 是独立浏览上下文，点击会被吞掉、不冒泡到外层按钮 ⇒ 穿透到 .lib__cover-dropzone */
+  pointer-events: none;
+}
+.lib__cover-dropzone-change {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+  font-size: var(--fs-sm);
+}
+
+.lib__cover-file {
+  display: none;
+}
+
+.lib__cover-area {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-sm);
+}
+
+.lib__cover-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--mauth-surface-3);
+}
+
+.lib__cover-preview-frame {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  object-fit: cover;
+}
+
+.lib__cover-preview-empty {
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-sm);
+}
+
+.lib__cover-url {
+  width: 100%;
+}
+
+.lib__cover-prompt {
+  border: 1px solid var(--mauth-border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.lib__cover-prompt summary {
+  cursor: pointer;
+  color: var(--mauth-text-mid);
+  font-size: var(--fs-sm);
+}
+
+.lib__cover-prompt-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.lib__cover-prompt-text {
+  max-height: 180px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--mauth-text-mid);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
 /* 层级切换：下钻 zoom-in / 回跳 zoom-out，强化空间纵深 */
 @keyframes libDrillIn {
   from {
@@ -962,7 +1210,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .card:hover {
@@ -1113,11 +1364,7 @@
   /* 比例 / 圆角 / overflow / 居中由共用的 .lib__fractal-cover 提供，这里只保留
      叶子卡专属的占位底 —— 内联 cardBg 会整块盖掉这层 background。 */
   background:
-    radial-gradient(
-      120% 96% at 50% 0%,
-      color-mix(in srgb, var(--mauth-primary) 8%, transparent),
-      transparent 72%
-    ),
+    radial-gradient(120% 96% at 50% 0%, color-mix(in srgb, var(--mauth-primary) 8%, transparent), transparent 72%),
     var(--mauth-surface-2);
 }
 
@@ -1235,7 +1482,10 @@
   color: var(--mauth-text-mid);
   font: inherit;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
 }
 
 .card__id:hover {

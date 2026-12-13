@@ -17,7 +17,7 @@
  */
 import path from 'node:path';
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
-import { isAcceptableRole } from '../../../app/vault/utils/kind.js';
+import { isAcceptableRole } from '../../../app/vault/utils/mime.js';
 import itemService from '../../../app/vault/services/item.service.js';
 import fileService from '../../../app/vault/services/file.service.js';
 
@@ -72,11 +72,12 @@ async function registerFileRoutes(fastify) {
     },
     handler: async (request, reply) => {
       try {
-        const ownerId = itemService.requireUserId(request.state?.user);
-        // 先判归属再收文件体：别人的条目不该白白吃掉 100MB 带宽（管理员同样可写）
+        const viewerId = itemService.requireUserId(request.state?.user);
+        // 先判写权限再收文件体：别人的条目不该白白吃掉 100MB 带宽（创作者本人/管理员可写）
         const item = await itemService.loadOwned({
-          ownerId,
+          viewerId,
           roles: request.state?.user?.roles || [],
+          permissions: request.state?.user?.permissions || {},
           publicId: request.params.publicId
         });
 
@@ -203,10 +204,11 @@ async function registerFileRoutes(fastify) {
     },
     handler: async (request, reply) => {
       try {
-        // 归属判据在 service（`loadOwned`）：owner 本人或 `vault_admin`
+        // 写权限判据在 service（`loadOwned`）：创作者本人或管理员
         const result = await fileService.removeFile({
-          ownerId: itemService.requireUserId(request.state?.user),
+          viewerId: itemService.requireUserId(request.state?.user),
           roles: request.state?.user?.roles || [],
+          permissions: request.state?.user?.permissions || {},
           publicId: request.params.publicId,
           role: request.params.role,
           index: request.query?.i ?? 0

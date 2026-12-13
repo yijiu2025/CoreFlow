@@ -1,20 +1,19 @@
 /**
- * 藏宝阁内容模板模型（vault_templates）
+ * 藏宝阁模板模型（vault_templates）—— 定义层
  *
- * 与 `vault_items.kind` 的关系：`kind`（9 个闭集）决定存储校验与渲染内核；
- * `template`（开放可扩展）是落在该内核之上的输入框架配置（槽位、默认 meta、动态表单、AI 提示词）。
+ * 一行 = 一个内容结构模板：声明类别、身份/发布信息、AI 语义提示词。
+ * 模板通过 VaultTemplateBlock（关联表）主动声明绑定哪些积木 + 顺序。
+ * 🔴 模板表不存 UI（editor_ui/display_ui 已删除）：展示层归前端积木注册表，
+ *    模板级布局差异走 vault_template_blocks.config。
  *
- * JSON 列均在 get/set 归一，防止历史/驱动返回字符串时上层拆包崩掉。
+ * 设计依据：createDocs/vault-template-block-db-design.md §1.2
+ *
+ * JSON 列在 get/set 归一（历史/驱动可能返回字符串）。
  *
  * @author yijiu2025
- * @since 2026-12-11
+ * @since 2026-12-13（重构）
  */
 
-/**
- * JSON 数组列归一
- * @param {unknown} value 原始值
- * @returns {Array} 规范化后的数组
- */
 function normalizeJsonArray(value) {
   let cur = value;
   for (let i = 0; i < 3 && typeof cur === 'string'; i++) {
@@ -25,23 +24,6 @@ function normalizeJsonArray(value) {
     }
   }
   return Array.isArray(cur) ? cur : [];
-}
-
-/**
- * JSON 对象列归一
- * @param {unknown} value 原始值
- * @returns {object} 规范化后的普通对象
- */
-function normalizeJsonObject(value) {
-  let cur = value;
-  for (let i = 0; i < 3 && typeof cur === 'string'; i++) {
-    try {
-      cur = JSON.parse(cur);
-    } catch {
-      return {};
-    }
-  }
-  return cur && typeof cur === 'object' && !Array.isArray(cur) ? cur : {};
 }
 
 const defineVaultTemplate = (sequelize, DataTypes) => {
@@ -57,12 +39,12 @@ const defineVaultTemplate = (sequelize, DataTypes) => {
       code: {
         type: DataTypes.STRING(64),
         allowNull: false,
-        comment: '模板唯一编码（小写字母/数字/短横线）'
+        comment: '模板技术代码（唯一、稳定、供程序/接口引用）'
       },
-      kind: {
-        type: DataTypes.STRING(24),
+      category: {
+        type: DataTypes.STRING(64),
         allowNull: false,
-        comment: '模板品类标签（开放输入，不再限制 9 类闭集）'
+        comment: '类别文字说明（取代 kind，如 网页复刻/提示词/数据集）'
       },
       name: {
         type: DataTypes.STRING(80),
@@ -73,102 +55,36 @@ const defineVaultTemplate = (sequelize, DataTypes) => {
         type: DataTypes.STRING(500),
         allowNull: true,
         defaultValue: '',
-        comment: '模板说明'
+        comment: '说明'
       },
-      slots: {
+      tags: {
         type: DataTypes.JSON,
+        allowNull: true,
+        comment: '标签 string[]（≤20）',
+        get() {
+          return normalizeJsonArray(this.getDataValue('tags'));
+        },
+        set(value) {
+          this.setDataValue('tags', normalizeJsonArray(value));
+        }
+      },
+      version: {
+        type: DataTypes.STRING(32),
         allowNull: false,
-        comment: '文件与专属字段槽位定义数组',
-        get() {
-          return normalizeJsonArray(this.getDataValue('slots'));
-        },
-        set(value) {
-          this.setDataValue('slots', normalizeJsonArray(value));
-        }
+        defaultValue: '1.0',
+        comment: '模板版本号'
       },
-      metaFields: {
-        type: DataTypes.JSON,
-        allowNull: true,
-        field: 'meta_fields',
-        comment: '结构化表单字段定义数组',
-        get() {
-          return normalizeJsonArray(this.getDataValue('metaFields'));
-        },
-        set(value) {
-          this.setDataValue('metaFields', normalizeJsonArray(value));
-        }
-      },
-      defaults: {
-        type: DataTypes.JSON,
-        allowNull: true,
-        comment: '新建内容时的默认预填（tags/visibility/meta）',
-        get() {
-          return normalizeJsonObject(this.getDataValue('defaults'));
-        },
-        set(value) {
-          this.setDataValue('defaults', normalizeJsonObject(value));
-        }
-      },
-      detailSections: {
-        type: DataTypes.JSON,
-        allowNull: true,
-        field: 'detail_sections',
-        comment: '详情页启用的区块清单',
-        get() {
-          return normalizeJsonArray(this.getDataValue('detailSections'));
-        },
-        set(value) {
-          this.setDataValue('detailSections', normalizeJsonArray(value));
-        }
+      visibility: {
+        type: DataTypes.ENUM('private', 'unlisted', 'public'),
+        allowNull: false,
+        defaultValue: 'private',
+        comment: '公开与否（新建条目时可继承）'
       },
       aiPrompt: {
         type: DataTypes.TEXT,
         allowNull: true,
         field: 'ai_prompt',
-        comment: '给 AI 的生成提示词'
-      },
-      /**
-       * 模板积木编排：固定封面之外的 6 块积木。
-       * 缺省 null = 老模板走 slots/detailSections 旧渲染。
-       */
-      blocks: {
-        type: DataTypes.JSON,
-        allowNull: true,
-        comment: '模板积木编排（6 块积木的开关与配置）',
-        get() {
-          const value = normalizeJsonArray(this.getDataValue('blocks'));
-          return value.length ? value : null;
-        },
-        set(value) {
-          const list = normalizeJsonArray(value);
-          this.setDataValue('blocks', list.length ? list : null);
-        }
-      },
-      /** 编辑新增内容的 UI 声明（一个模板带两套 UI） */
-      editorUi: {
-        type: DataTypes.JSON,
-        allowNull: true,
-        field: 'editor_ui',
-        comment: '编辑新增内容的 UI 声明（layout / codeHtml / options）',
-        get() {
-          return normalizeJsonObject(this.getDataValue('editorUi'));
-        },
-        set(value) {
-          this.setDataValue('editorUi', normalizeJsonObject(value));
-        }
-      },
-      /** 内容显示的 UI 声明（一个模板带两套 UI） */
-      displayUi: {
-        type: DataTypes.JSON,
-        allowNull: true,
-        field: 'display_ui',
-        comment: '内容显示的 UI 声明（layout / codeHtml / options）',
-        get() {
-          return normalizeJsonObject(this.getDataValue('displayUi'));
-        },
-        set(value) {
-          this.setDataValue('displayUi', normalizeJsonObject(value));
-        }
+        comment: '模板级语义提示词；各积木规范由 buildGenerationSpec 运行时按 sort_order 拼接'
       },
       enabled: {
         type: DataTypes.BOOLEAN,
@@ -179,9 +95,20 @@ const defineVaultTemplate = (sequelize, DataTypes) => {
       sortOrder: {
         type: DataTypes.INTEGER,
         allowNull: false,
-        defaultValue: 0,
+        defaultValue: 100,
         field: 'sort_order',
-        comment: '排序权重（小的在前）'
+        comment: '排序'
+      },
+      source: {
+        type: DataTypes.STRING(16),
+        allowNull: true,
+        comment: 'builtin / custom'
+      },
+      seedHash: {
+        type: DataTypes.STRING(64),
+        allowNull: true,
+        field: 'seed_hash',
+        comment: '种子内容哈希'
       },
       createdBy: {
         type: DataTypes.BIGINT.UNSIGNED,
@@ -194,26 +121,55 @@ const defineVaultTemplate = (sequelize, DataTypes) => {
         allowNull: true,
         field: 'updated_by',
         comment: '最后修改人 user.id'
+      },
+      deletedBy: {
+        type: DataTypes.BIGINT.UNSIGNED,
+        allowNull: true,
+        field: 'deleted_by',
+        comment: '删除人 user.id'
+      },
+      createdAt: {
+        type: DataTypes.DATE,
+        allowNull: false,
+        field: 'created_at',
+        comment: '创建时间（timestamps 生成，显式声明便于契约可读）'
+      },
+      updatedAt: {
+        type: DataTypes.DATE,
+        allowNull: false,
+        field: 'updated_at',
+        comment: '最后修改时间（timestamps 生成，显式声明便于契约可读）'
+      },
+      deletedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'deleted_at',
+        comment: '软删时间；null=未删除。不启用 paranoid'
       }
     },
     {
       tableName: 'vault_templates',
       timestamps: true,
       underscored: true,
-      comment: '藏宝阁内容模板（声明式入库框架与表单配置）',
+      comment: '藏宝阁内容模板（定义层）',
       indexes: [
-        {
-          fields: ['code'],
-          unique: true,
-          name: 'uk_vault_templates_code'
-        },
-        {
-          fields: ['enabled', 'sortOrder'],
-          name: 'idx_vault_templates_enabled_sort'
-        }
+        { fields: ['code'], unique: true, name: 'uk_vault_templates_code' },
+        { fields: ['enabled', 'sortOrder'], name: 'idx_vault_templates_enabled_sort' },
+        { fields: ['deletedAt'], name: 'idx_vault_templates_deleted' }
       ]
     }
   );
+
+  VaultTemplate.associate = models => {
+    VaultTemplate.hasMany(models.VaultTemplateBlock, {
+      as: 'templateBlocks',
+      foreignKey: 'templateId'
+    });
+    VaultTemplate.hasMany(models.VaultItem, {
+      as: 'items',
+      foreignKey: 'templateId'
+    });
+  };
 
   return VaultTemplate;
 };

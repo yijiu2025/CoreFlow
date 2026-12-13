@@ -42,7 +42,8 @@ export function toggleHtmlRule(slot: VaultTemplateSlot, checked: boolean): void 
     delete slot.onPick;
     return;
   }
-  const metaPatch: Record<string, unknown> = slot.role === 'cover' ? { coverIsHtml: true } : { animatedCover: true };
+  const metaPatch: Record<string, unknown> =
+    slot.role === 'cover' ? { cover: { type: 'html' } } : { cover: { animated: true } };
   slot.onPick = [{ whenExt: ['html', 'htm'], setMeta: metaPatch }];
 }
 

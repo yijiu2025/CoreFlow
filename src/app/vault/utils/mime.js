@@ -8,15 +8,67 @@
  *   3. 嗅探失败不许「猜一个差不多的」：识别不出的二进制一律 `application/octet-stream`，
  *      由 `assertMimeForRole` 决定放不放行（只有 `attachment` / `original` 收它）。
  *
- * role 闭集不在这里定义 —— 从 `./kind.js` import，那里是唯一来源。
+ * 🔴 role 闭集在本文件定义（唯一来源）：上传链路、模板槽位、文件 API、taxonomy 都从这里 import。
+ *    kind 闭集（品类）已随"模板即类别"删除 —— 类别由 vault_templates 承载。
  *
  * @author yijiu2025
- * @since 2026-12-10
+ * @since 2026-12-13（吸收 role 闭集，kind.js 删除）
  */
-import { isAcceptableRole, isRole } from './kind.js';
 import { createLogger } from '../../../framework/support/log/index.js';
 
 const log = createLogger('app.utils-mime-js');
+
+/**
+ * file role 闭集（22 个）
+ *
+ * 一个 item 的同一 role 至多一个文件（vault_files 的 `unique(item_id, role)` 是硬约束）。
+ * 不搞 `preview-1` / `preview-2` —— AI 取文件时永远不该问「取哪一张」。
+ * @type {string[]}
+ */
+const ROLES = [
+  'cover',
+  'preview',
+  'thumb',
+  'source',
+  'bundle',
+  'model',
+  'texture',
+  'turnaround-front',
+  'turnaround-back',
+  'turnaround-left',
+  'turnaround-right',
+  'turnaround-top',
+  'turnaround-bottom',
+  'script',
+  'storyboard',
+  'video',
+  'audio',
+  'subtitle',
+  'doc',
+  'data',
+  'original',
+  'attachment'
+];
+
+/** 是否预设 role */
+function isRole(value) {
+  return typeof value === 'string' && ROLES.includes(value);
+}
+
+/**
+ * 自定义角色：预设 22 类之外，允许上传时填「三视图」这类自定义归属标签。
+ * role 会进 URL 路径与磁盘文件名，故只收中英文/数字/下划线/短横线，长度 ≤32。
+ * @param {unknown} value 待判定值
+ * @returns {boolean}
+ */
+function isCustomRole(value) {
+  return typeof value === 'string' && /^[\u4e00-\u9fa5A-Za-z0-9_-]{1,32}$/.test(value);
+}
+
+/** 上传/槽位可接受的 role：预设闭集 + 自定义标签 */
+function isAcceptableRole(value) {
+  return isRole(value) || isCustomRole(value);
+}
 
 /** 通配：role 接受任意嗅探结果（仅 attachment 使用） */
 const ANY_MIME = '*';
@@ -255,7 +307,7 @@ function normalizeMime(mime) {
 /**
  * 校验嗅探结果是否被该 role 接受
  *
- * @param {string} role 文件角色（闭集见 utils/kind.js）
+ * @param {string} role 文件角色（闭集见本文件 ROLES）
  * @param {string} mime `sniffMime()` 的结果（**不是**客户端 Content-Type）
  * @returns {{ok: boolean, error: string}} `error` 为人类可读原因，ok 时为空串
  */
@@ -280,4 +332,15 @@ function extForMime(mime) {
   return EXT_BY_MIME[normalizeMime(mime)] || '.bin';
 }
 
-export { MIME_GROUPS, ROLE_MIME, EXT_BY_MIME, sniffMime, assertMimeForRole, extForMime };
+export {
+  ROLES,
+  isRole,
+  isCustomRole,
+  isAcceptableRole,
+  MIME_GROUPS,
+  ROLE_MIME,
+  EXT_BY_MIME,
+  sniffMime,
+  assertMimeForRole,
+  extForMime
+};

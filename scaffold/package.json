@@ -32,6 +32,7 @@
     "gsap": "^3.12.5",
     "lucide-vue-next": "^0.468.0",
     "pinia": "^3.0.1",
+    "skinsuite": "^1.0.0",
     "stable-deviceid": "*",
     "vue": "^3.5.13",
     "vue-codemirror": "^6.1.1",

@@ -2,8 +2,8 @@
  * 藏宝阁文件服务：上传 / 追加 / 删除 / 读流
  *
  * 三条判据：
- *   1. **(kind, role) 先校验后落盘**：拼错 role（`preivew`）在写盘前就 400，
- *      不留下一堆「文件名里带着错误 role」的孤儿文件；
+ *   1. **role 先校验后落盘**：拼错 role（`preivew`）在写盘前就 400，
+ *      不留下一堆「文件名里带着错误 role」的孤儿文件（kind 已删除，类别由模板承载）；
  *   2. **同 role 追加**：一个 role 可以有多个文件，顺序就是行主键 `id` 升序
  *      （上传先后即展示顺序，第一张是主图），索引 `(item_id, role, id)` 只服务排序、
  *      不再有唯一约束 —— 所以「同 role 再传一次」是追加，不是覆盖；
@@ -21,7 +21,7 @@
  */
 import fs from 'node:fs';
 import { createLogger } from '../../../framework/support/log/index.js';
-import { validateKindRole } from '../utils/kind.js';
+import { isAcceptableRole } from '../utils/mime.js';
 import fileDao from '../dao/file.dao.js';
 import storageService from './storage.service.js';
 import { loadOwned, listFileViews, recalculateStats, toFileView } from './item.service.js';
@@ -98,19 +98,18 @@ function probeImageSize(buffer, mime) {
  * 同 role 同 `sha256` 视为重复上传 —— 直接返回已有那一行，不落盘也不建行。
  *
  * @param {object} params 参数
- * @param {object} params.item 条目行（需含 id / ownerId / publicId / kind / visibility）
- * @param {string} params.role 文件角色（闭集）
+ * @param {object} params.item 条目行（需含 id / ownerId / publicId / visibility）
+ * @param {string} params.role 文件角色（闭集或自定义标签）
  * @param {Buffer} params.buffer 文件内容
  * @param {string} [params.filename] 原文件名（仅展示）
  * @param {string} [params.clientMime] 客户端声明的 MIME（仅日志）
  * @returns {Promise<object>} 文件视图（含该 role 内的位置 `index`）
- * @throws {Error} `INVALID_KIND:` / `INVALID_ROLE:` / `MIME_NOT_ALLOWED:` / `FILE_TOO_LARGE:`
+ * @throws {Error} `INVALID_ROLE:` / `MIME_NOT_ALLOWED:` / `FILE_TOO_LARGE:`
  */
 async function upload({ item, role, buffer, filename, clientMime }) {
   const roleName = String(role || '').trim();
-  // 先校验 (kind, role)：kind 未知或 role 拼错，连嗅探都不必做
-  const verdict = validateKindRole(item.kind, roleName);
-  if (!verdict.ok) throw new Error(verdict.error);
+  // 先校验 role（kind 已删除）：拼错连嗅探都不必做
+  if (!isAcceptableRole(roleName)) throw new Error(`INVALID_ROLE:未知文件角色 ${roleName}`);
 
   // 同 role 已有行：既用于去重判断，也用于算新行的位置（追加在末尾）
   const siblings = await fileDao.listByItemRole(item.id, roleName);
@@ -155,15 +154,15 @@ async function upload({ item, role, buffer, filename, clientMime }) {
  *
  * 判据：`index` 是**该 role 当前列表里的位置**（从 0 起），不是行 id；
  * 越界一律 `NOT_FOUND:`。只删这一行，不按 role 全删。
- * 归属判据落在本文件（`itemService.loadOwned`）：owner 本人或 `vault_admin`。
+ * 写权限判据落在本文件（`itemService.loadOwned`，§11）：创作者本人或管理员。
  *
- * @param {{ownerId: number, roles?: string[], publicId: string, role: string, index?: number}} params 参数
+ * @param {{viewerId: number, roles?: string[], permissions?: object, publicId: string, role: string, index?: number}} params 参数
  * @returns {Promise<{role: string, index: number, removed: boolean}>} 结果
  * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:`
  */
-async function removeFile({ ownerId, roles = [], publicId, role, index = 0 }) {
+async function removeFile({ viewerId, roles = [], permissions, publicId, role, index = 0 }) {
   const roleName = String(role || '').trim();
-  const item = await loadOwned({ ownerId, roles, publicId });
+  const item = await loadOwned({ viewerId, roles, permissions, publicId });
 
   const rows = await fileDao.listByItemRole(item.id, roleName);
   const at = Math.max(Number(index) || 0, 0);

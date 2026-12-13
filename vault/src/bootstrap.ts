@@ -2,10 +2,15 @@
  * 启动编排器
  *
  * 顺序：设备 ID 同步 → createApp → 全局错误处理 → pinia → router → 主题域
- * → 路由就绪 → 挂载。
+ * → 会话探活 → 路由就绪 → 挂载。
  *
  * [!] 设备 ID 必须在首次请求之前同步：axios 实例创建时就会读它注入 `x-device-id`
  *    （`api/http.ts` 的 `setupDeviceSync`），晚一步首个请求就缺头。
+ *
+ * [!] `session.boot()` 必须在 `app.use(pinia)` 之后、`app.mount` 之前：它需要
+ *    activePinia，且要赶在路由守卫第一次运行前确定会话状态。boot 失败不阻塞
+ *    挂载 —— 只是把 status 置为 anonymous，由路由守卫决定去不去登录页。
+ *    探活本身就是一次 `/me`，成功则本页首访不再吃 401（401 退化为运行中过期兜底）。
  *
  * @author yijiu2025
  * @since 2026-12-07
@@ -17,6 +22,7 @@ import type { Plugin } from 'vue';
 import { theme } from 'skinsuite/vue';
 import App from './App.vue';
 import router from './router';
+import { useSessionStore } from './stores/session';
 import { createLogger } from 'wb-logkit';
 
 const log = createLogger('vault:bootstrap');
@@ -48,9 +54,16 @@ app.use(router);
 // 类型桥接：库的插件声明带可选 options 泛型，与 Vue 的 Plugin 重载不完全同形
 app.use(theme as unknown as Plugin, { router });
 
-// 3. 路由就绪后再挂载，避免首屏闪一个空壳
-router
-  .isReady()
+// 4. 会话探活 + 路由就绪 → 挂载
+//    boot 是 async，用 promise 链串在 `app.use(pinia)` 之后：既保证 activePinia
+//    已就位、又赶在首次路由守卫之前定好状态；boot 失败不阻塞挂载（降级为 anonymous）。
+const session = useSessionStore();
+void session
+  .boot()
+  .catch(err => {
+    log.error('会话探活失败，按未登录处理', err);
+  })
+  .then(() => router.isReady())
   .then(() => app.mount('#app'))
   .catch(err => {
     log.error('路由初始化失败，降级挂载', err);

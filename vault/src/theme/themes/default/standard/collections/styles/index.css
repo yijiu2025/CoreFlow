@@ -21,7 +21,10 @@
   font-size: 11.5px;
   color: var(--mauth-text-faint);
   text-align: center;
-  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background-color 0.15s;
 }
 
 .cols__root--drop {
@@ -48,7 +51,10 @@
   border: 1px solid transparent;
   font-size: 13px;
   background: transparent;
-  transition: background-color 0.12s, border-color 0.12s, opacity 0.12s;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    opacity 0.12s;
 }
 
 .tree__row:hover {
@@ -166,7 +172,10 @@
   background: transparent;
   color: var(--mauth-text-mid);
   cursor: pointer;
-  transition: color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease,
+    transform 0.18s ease;
 }
 
 .c-modal__close svg {
@@ -225,7 +234,9 @@
   margin-top: -7.5px;
   color: var(--mauth-text-faint);
   pointer-events: none;
-  transition: transform 0.22s ease, color 0.22s ease;
+  transition:
+    transform 0.22s ease,
+    color 0.22s ease;
 }
 
 .c-select-wrap:hover .c-select__arrow,

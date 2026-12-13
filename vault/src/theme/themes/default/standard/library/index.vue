@@ -41,6 +41,15 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import BlockIcon from '@/components/BlockIcon.vue';
 import type { LibraryCard, LibraryViewContext } from '@/theme/views/library';
+import { buildCoverPrompt, COVER_BRIEF_PLACEHOLDER } from '@/utils/cover-prompt';
+import {
+  COVER_PRESETS,
+  COVER_HTML_MAX,
+  fileToCoverHtml,
+  emptyCoverTabs,
+  type CoverEditorTab,
+  type CoverHtmlByTab
+} from '@/utils/cover-editor';
 const props = defineProps<{ ctx: LibraryViewContext }>();
 
 const {
@@ -195,11 +204,15 @@ watch(crumbKey, () => {
   galleryKey.value += 1;
 });
 
-/** 顶层不可返回；集合层返回父级，一级集合返回顶层 */
-const canGoBack = computed(() => crumb.value.length > 0);
+/** 顶层不可返回；集合层返回父级，一级集合 / 未归类返回顶层（精选） */
+const canGoBack = computed(() => crumb.value.length > 0 || unfiled.value);
 
 /** 返回上一级（与面包屑回跳共用同一个容器函数） */
 function goBack(): void {
+  if (unfiled.value) {
+    selectFeatured();
+    return;
+  }
   const depth = crumb.value.length;
   if (!depth) return;
   const parent = depth > 1 ? crumb.value[depth - 2] : null;
@@ -322,6 +335,9 @@ interface CollectionMenuTarget {
   id: number;
   name: string;
   docMd: string;
+  /** 封面现值，供「设置封面」弹窗回填（改封面时不洗掉另一个字段） */
+  cover: string;
+  coverHtml: string;
   x: number;
   y: number;
 }
@@ -334,6 +350,8 @@ function openCollectionMenu(event: MouseEvent, item: Extract<GalleryItem, { type
     id: item.id,
     name: item.name,
     docMd: item.docMd,
+    cover: item.cover,
+    coverHtml: item.coverHtml,
     x: Math.max(8, Math.min(event.clientX, window.innerWidth - 196)),
     y: Math.max(8, Math.min(event.clientY, window.innerHeight - 96))
   };
@@ -389,31 +407,174 @@ async function saveEdit(): Promise<void> {
   }
 }
 
-/** 弹窗开着就锁滚动 + 听 Esc；immediate 必须有（挂载时可能已开） */
-let editScrollBefore = '';
-let editLocked = false;
-function onEditKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') closeEdit();
+/* ── 设置封面弹窗（库页集合卡片右键新增入口）───────────────────────────
+ * 封面编辑的纯逻辑（预设 / 文件转 HTML / 压缩 / 400KB 上限）收在
+ * utils/cover-editor，与集合管理页共用一份；这里只管弹窗的显示态。
+ */
+const coverEditing = ref<{ id: number; name: string; cover: string; coverHtml: string } | null>(null);
+const coverTab = ref<CoverEditorTab>('preset');
+const coverTabs = ref<CoverHtmlByTab>(emptyCoverTabs());
+const coverUrl = ref('');
+const activePreset = ref('');
+const coverUploading = ref(false);
+const coverSaving = ref(false);
+const coverError = ref('');
+const coverFileInput = ref<HTMLInputElement | null>(null);
+const coverDragging = ref(false);
+
+/** 当前 tab 的 HTML（提交/预览都取它） */
+const currentCoverHtml = computed(() => coverTabs.value[coverTab.value]);
+
+/** 生成封面的提示词（与集合管理页同一模板） */
+const promptBrief = ref('');
+const generatedPrompt = computed(() => buildCoverPrompt(promptBrief.value));
+const promptCopied = ref(false);
+let promptTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function copyPrompt(): Promise<void> {
+  const text = generatedPrompt.value;
+  try {
+    await navigator.clipboard.writeText(text);
+    promptCopied.value = true;
+    if (promptTimer) clearTimeout(promptTimer);
+    promptTimer = setTimeout(() => (promptCopied.value = false), 1800);
+  } catch {
+    window.prompt('复制下面的提示词，贴给 AI 生成封面代码：', text);
+  }
+}
+
+/** 右键「设置封面…」→ 关菜单、开弹窗，用右键时抓到的现值回填 */
+function menuEditCover(): void {
+  const target = collectionMenu.value;
+  closeCollectionMenu();
+  closeCoverMenu();
+  closeEdit();
+  if (!target) return;
+  coverEditing.value = { id: target.id, name: target.name, cover: target.cover, coverHtml: target.coverHtml };
+  coverTabs.value = emptyCoverTabs();
+  coverTabs.value.code = target.coverHtml;
+  // 已有 HTML 封面 → 落在代码 tab；只有图片 URL → 保留 URL、落在预设页
+  coverTab.value = target.coverHtml ? 'code' : 'preset';
+  activePreset.value = '';
+  coverUrl.value = target.cover;
+  coverError.value = '';
+  promptBrief.value = '';
+}
+
+function closeCoverEditor(): void {
+  coverEditing.value = null;
+  coverError.value = '';
+}
+
+function onCoverMaskClick(event: MouseEvent): void {
+  if (event.target === event.currentTarget) closeCoverEditor();
+}
+
+/** 选预设：写进 preset tab，清掉图片 URL（二者互斥，优先 HTML） */
+function pickPreset(preset: (typeof COVER_PRESETS)[number]): void {
+  activePreset.value = preset.id;
+  coverTabs.value = { ...coverTabs.value, preset: preset.html };
+  coverUrl.value = '';
+  coverError.value = '';
+}
+
+function setCoverTab(tab: CoverEditorTab): void {
+  coverTab.value = tab;
+}
+
+/** 文件 → 封面 HTML：走共享的 fileToCoverHtml，超限拦截（点击选择与拖拽共用） */
+async function applyCoverFile(file: File): Promise<void> {
+  coverUploading.value = true;
+  coverError.value = '';
+  try {
+    const html = await fileToCoverHtml(file);
+    if (html.length > COVER_HTML_MAX) {
+      coverError.value = '封面太大（上限 400KB），换张小一点的图';
+      return;
+    }
+    coverTabs.value = { ...coverTabs.value, upload: html };
+    coverTab.value = 'upload';
+    coverUrl.value = '';
+    activePreset.value = '';
+  } catch (err) {
+    coverError.value = err instanceof Error ? err.message : '读取文件失败';
+  } finally {
+    coverUploading.value = false;
+  }
+}
+
+/** input change：取第一个文件后清空 value，保证同一个文件能再次选 */
+async function onCoverFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  await applyCoverFile(file);
+}
+
+/** 拖拽文件到上传区 */
+function onCoverDrop(event: DragEvent): void {
+  coverDragging.value = false;
+  if (coverUploading.value) return;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) void applyCoverFile(file);
+}
+
+/** 清掉封面：提交两个空串，卡片回到默认流光 */
+function clearCover(): void {
+  coverTabs.value = emptyCoverTabs();
+  coverUrl.value = '';
+  activePreset.value = '';
+  coverTab.value = 'preset';
+}
+
+/** 保存封面：只提交 cover + coverHtml，不碰名字/说明 */
+async function saveCover(): Promise<void> {
+  const target = coverEditing.value;
+  if (!target || coverSaving.value || coverUploading.value) return;
+  coverSaving.value = true;
+  coverError.value = '';
+  try {
+    const ok = await updateCollection(target.id, {
+      cover: coverUrl.value.trim(),
+      coverHtml: currentCoverHtml.value.trim()
+    });
+    if (ok) closeCoverEditor();
+    else coverError.value = error.value || '保存封面失败，请重试';
+  } finally {
+    coverSaving.value = false;
+  }
+}
+
+/** 编辑弹窗 / 封面弹窗共用一个滚动锁 —— 两个 watch 各锁一次会互相覆盖 */
+let dialogScrollBefore = '';
+let dialogLocked = false;
+function onDialogKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return;
+  if (coverEditing.value) closeCoverEditor();
+  else if (editingCollection.value) closeEdit();
 }
 watch(
-  editingCollection,
-  target => {
-    if (target) {
-      editScrollBefore = document.body.style.overflow;
+  [editingCollection, coverEditing],
+  ([edit, cover]) => {
+    const open = Boolean(edit || cover);
+    if (open && !dialogLocked) {
+      dialogScrollBefore = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-      editLocked = true;
-      document.addEventListener('keydown', onEditKeydown);
-    } else if (editLocked) {
-      document.body.style.overflow = editScrollBefore;
-      editLocked = false;
-      document.removeEventListener('keydown', onEditKeydown);
+      dialogLocked = true;
+      document.addEventListener('keydown', onDialogKeydown);
+    } else if (!open && dialogLocked) {
+      document.body.style.overflow = dialogScrollBefore;
+      dialogLocked = false;
+      document.removeEventListener('keydown', onDialogKeydown);
     }
   },
   { immediate: true }
 );
 onBeforeUnmount(() => {
-  if (editLocked) document.body.style.overflow = editScrollBefore;
-  document.removeEventListener('keydown', onEditKeydown);
+  if (dialogLocked) document.body.style.overflow = dialogScrollBefore;
+  document.removeEventListener('keydown', onDialogKeydown);
+  if (promptTimer) clearTimeout(promptTimer);
 });
 
 /** 点空白处 / Esc 关菜单（挂 document，菜单本身 @click.stop 不误关） */
@@ -435,7 +596,6 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
     document.removeEventListener('keydown', onDocKeydown);
   }
 });
-
 </script>
 
 <template>
@@ -496,12 +656,7 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
           </div>
 
           <div class="lib__rows">
-            <button
-              class="lib__row"
-              :class="{ 'lib__row--on': allRow?.active }"
-              type="button"
-              @click="selectFeatured"
-            >
+            <button class="lib__row" :class="{ 'lib__row--on': allRow?.active }" type="button" @click="selectFeatured">
               <svg
                 class="lib__row-icon"
                 viewBox="0 0 24 24"
@@ -535,7 +690,9 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
                   stroke-linejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4l1.8 2.3h7.8a1.7 1.7 0 0 1 1.7 1.7v9.3a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z" />
+                  <path
+                    d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4l1.8 2.3h7.8a1.7 1.7 0 0 1 1.7 1.7v9.3a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z"
+                  />
                 </svg>
                 <span class="lib__row-name">{{ row.name }}</span>
                 <span class="lib__row-n">{{ row.count }}</span>
@@ -563,12 +720,7 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
                  collection_id 是 NULL」—— 那是给写 SQL 的人看的。用户只需要知道
                  这一行是"还没归到任何集合里的那些"，`(null)` 与 `collection_id`
                  都是实现词汇。 -->
-            <button
-              class="lib__row"
-              :class="{ 'lib__row--on': unfiled }"
-              type="button"
-              @click="selectUnfiled"
-            >
+            <button class="lib__row" :class="{ 'lib__row--on': unfiled }" type="button" @click="selectUnfiled">
               <svg
                 class="lib__row-icon"
                 viewBox="0 0 24 24"
@@ -579,7 +731,9 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
                 stroke-linejoin="round"
                 aria-hidden="true"
               >
-                <path d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4l1.8 2.3h7.8a1.7 1.7 0 0 1 1.7 1.7v9.3a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z" />
+                <path
+                  d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4l1.8 2.3h7.8a1.7 1.7 0 0 1 1.7 1.7v9.3a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z"
+                />
                 <path d="M9.5 13.6h5" />
               </svg>
               <span class="lib__row-name">未归类</span>
@@ -626,13 +780,7 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
              「库里的全部条目」是在解释界面自己。命中条数在分页里已经有，整句删掉。
              （判据见 `docs/standards/ui-copy-density.md`） -->
         <div class="lib__head">
-          <button
-            class="lib__back"
-            type="button"
-            :disabled="!canGoBack"
-            title="返回上一级画廊"
-            @click="goBack"
-          >
+          <button class="lib__back" type="button" :disabled="!canGoBack" title="返回上一级画廊" @click="goBack">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m14.5 5.5-6 6.5 6 6.5" />
             </svg>
@@ -646,7 +794,18 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
                现在：在集合里只画集合自己的路径；精选态单独画一枚「精选」。
                回精选走侧栏那一行或「返回」，都不经过这条面包屑。 -->
           <nav class="lib__trail" aria-label="当前位置">
-            <template v-if="crumb.length">
+            <!-- 未归类是与精选并列的一级视图，不是它的子级 ⇒ 不画「精选 › 未归类」，
+                 只画一枚高亮的「未归类」；点击回精选（与下面 v-else 那枚同职）。 -->
+            <button
+              v-if="unfiled"
+              class="lib__trail-node lib__trail-node--on"
+              type="button"
+              title="返回精选"
+              @click="selectFeatured"
+            >
+              未归类
+            </button>
+            <template v-else-if="crumb.length">
               <template v-for="(node, index) in crumb" :key="node.id">
                 <svg v-if="index > 0" class="lib__trail-arrow" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="m9.5 5 7 7-7 7" />
@@ -774,7 +933,14 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
                     loading="lazy"
                   />
                   <span v-else class="lib__tile-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
                       <rect x="3.5" y="3.5" width="7" height="7" rx="1.4" />
                       <rect x="13.5" y="3.5" width="7" height="7" rx="1.4" />
                       <rect x="3.5" y="13.5" width="7" height="7" rx="1.4" />
@@ -831,7 +997,9 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
                       loading="lazy"
                       @error="markBroken(item.card.coverUrl as string)"
                     />
-                    <span v-else class="lib__tile-ph" aria-hidden="true">{{ (item.card.title || '藏').slice(0, 1) }}</span>
+                    <span v-else class="lib__tile-ph" aria-hidden="true">{{
+                      (item.card.title || '藏').slice(0, 1)
+                    }}</span>
                   </template>
                   <span v-if="item.card.kindName" class="lib__tile-kind">{{ item.card.kindName }}</span>
                 </button>
@@ -874,7 +1042,7 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
       </section>
     </div>
 
-    <!-- 集合卡片右键菜单：编辑名字 / 纯文字说明（封面仍在集合管理页改） -->
+    <!-- 集合卡片右键菜单：编辑名字/说明 + 设置封面（就地弹窗，不必跳集合管理页） -->
     <Teleport to="body">
       <div
         v-if="collectionMenu"
@@ -888,10 +1056,11 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
           class="lib__covermenu-item lib__covermenu-item--on"
           type="button"
           role="menuitem"
-          @click="menuEditCollection"
+          @click="menuEditCover"
         >
-          编辑集合…
+          设置封面…
         </button>
+        <button class="lib__covermenu-item" type="button" role="menuitem" @click="menuEditCollection">编辑集合…</button>
       </div>
     </Teleport>
 
@@ -901,13 +1070,9 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
         <div class="lib__editmodal" role="dialog" aria-modal="true" aria-label="编辑集合">
           <div class="lib__editmodal-head">
             <strong>编辑集合</strong>
-            <button
-              class="lib__editmodal-close"
-              type="button"
-              aria-label="关闭"
-              title="关闭"
-              @click="closeEdit"
-            ><BlockIcon name="x" /></button>
+            <button class="lib__editmodal-close" type="button" aria-label="关闭" title="关闭" @click="closeEdit">
+              <BlockIcon name="x" />
+            </button>
           </div>
           <div class="lib__editmodal-body">
             <label class="lib__editlabel" for="lib-edit-name">集合名</label>
@@ -944,6 +1109,175 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
       </div>
     </Teleport>
 
+    <!-- 设置封面弹窗：Teleport 到 body（结果卡 overflow 会裁）；
+         封面四种方式（预设/上传/代码/URL）的纯逻辑与集合管理页共用 utils/cover-editor。 -->
+    <Teleport to="body">
+      <div v-if="coverEditing" class="lib__editmask" @click="onCoverMaskClick">
+        <div class="lib__editmodal lib__covermodal" role="dialog" aria-modal="true" aria-label="设置封面">
+          <div class="lib__editmodal-head">
+            <strong>设置封面 · {{ coverEditing.name }}</strong>
+            <button class="lib__editmodal-close" type="button" aria-label="关闭" title="关闭" @click="closeCoverEditor">
+              <BlockIcon name="x" />
+            </button>
+          </div>
+          <div class="lib__editmodal-body">
+            <div class="lib__cover-tabs" role="tablist">
+              <button
+                v-for="tab in ['preset', 'upload', 'code'] as CoverEditorTab[]"
+                :key="tab"
+                class="lib__cover-tab"
+                :class="{ 'lib__cover-tab--on': coverTab === tab }"
+                type="button"
+                role="tab"
+                :aria-selected="coverTab === tab"
+                @click="setCoverTab(tab)"
+              >
+                {{ tab === 'preset' ? '预设' : tab === 'upload' ? '上传' : '代码' }}
+              </button>
+            </div>
+
+            <!-- 预设 -->
+            <div v-if="coverTab === 'preset'" class="lib__cover-presets">
+              <button
+                v-for="preset in COVER_PRESETS"
+                :key="preset.id"
+                class="lib__cover-preset"
+                :class="{ 'lib__cover-preset--on': activePreset === preset.id }"
+                type="button"
+                @click="pickPreset(preset)"
+              >
+                <iframe
+                  class="lib__cover-preset-thumb"
+                  :srcdoc="preset.html"
+                  sandbox=""
+                  tabindex="-1"
+                  aria-hidden="true"
+                ></iframe>
+                <span>{{ preset.label }}</span>
+              </button>
+            </div>
+
+            <!-- 上传：整块即上传区，点哪都能选文件，也能直接拖进来；有文件就地显示预览 -->
+            <div v-else-if="coverTab === 'upload'">
+              <button
+                type="button"
+                class="lib__cover-dropzone"
+                :class="{ 'lib__cover-dropzone--on': coverDragging, 'lib__cover-dropzone--filled': !!coverTabs.upload }"
+                :disabled="coverUploading"
+                @click="coverFileInput?.click()"
+                @dragover.prevent="coverDragging = true"
+                @dragleave.prevent="coverDragging = false"
+                @drop.prevent="onCoverDrop"
+              >
+                <template v-if="coverTabs.upload">
+                  <iframe
+                    class="lib__cover-dropzone-preview"
+                    :srcdoc="coverTabs.upload"
+                    sandbox="allow-scripts"
+                    title="上传封面预览"
+                  ></iframe>
+                  <span class="lib__cover-dropzone-change">{{ coverUploading ? '读取中…' : '点击更换封面' }}</span>
+                </template>
+                <template v-else>
+                  <svg class="lib__cover-dropzone-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <strong>{{
+                    coverDragging ? '松开即可上传' : coverUploading ? '读取中…' : '点击选择文件，或拖到这里'
+                  }}</strong>
+                  <span class="lib__cover-dropzone-hint"
+                    >图片自动压到 640px 以内；GIF 保留动画；支持 SVG / HTML。上限 400KB，建议 1:1。</span
+                  >
+                </template>
+              </button>
+              <input
+                ref="coverFileInput"
+                class="lib__cover-file"
+                type="file"
+                accept="image/*,.svg,.html,.htm"
+                @change="onCoverFile"
+              />
+            </div>
+
+            <!-- 代码 -->
+            <div v-else class="lib__cover-code">
+              <textarea
+                v-model="coverTabs.code"
+                class="input lib__cover-area"
+                rows="7"
+                spellcheck="false"
+                placeholder="<style>…</style><div>…</div>（自包含 HTML，内联 CSS/JS）"
+              ></textarea>
+              <p class="lib__edithint">在 sandbox iframe 里渲染：脚本能跑，但拿不到页面 cookie/DOM。上限 400KB。</p>
+              <details class="lib__cover-prompt">
+                <summary>生成提示词（点开查看 · 可折叠）</summary>
+                <div class="lib__cover-prompt-inner">
+                  <button class="btn btn--ghost btn--sm" type="button" @click="copyPrompt">
+                    {{ promptCopied ? '已复制' : '复制提示词' }}
+                  </button>
+                  <pre class="lib__cover-prompt-text">{{ generatedPrompt }}</pre>
+                  <label class="lib__editlabel" for="lib-cover-brief">补充：具体要生成啥内容（可选）</label>
+                  <textarea
+                    id="lib-cover-brief"
+                    v-model="promptBrief"
+                    class="input"
+                    rows="2"
+                    :placeholder="COVER_BRIEF_PLACEHOLDER"
+                  ></textarea>
+                </div>
+              </details>
+            </div>
+
+            <!-- 预览 + URL 兜底（预设/上传页各自带缩略图，只有代码页需要这块预览） -->
+            <div v-if="coverTab === 'code'" class="lib__cover-preview">
+              <iframe
+                v-if="currentCoverHtml"
+                class="lib__cover-preview-frame"
+                :srcdoc="currentCoverHtml"
+                sandbox="allow-scripts"
+                title="封面预览"
+              ></iframe>
+              <img v-else-if="coverUrl" class="lib__cover-preview-frame" :src="coverUrl" alt="封面预览" />
+              <span v-else class="lib__cover-preview-empty">还没有封面内容</span>
+            </div>
+            <input
+              v-model="coverUrl"
+              class="input lib__cover-url"
+              maxlength="500"
+              placeholder="或填图片 URL（http(s)），留空则用上面的封面"
+            />
+            <p v-if="coverError" class="lib__editerror">{{ coverError }}</p>
+          </div>
+          <div class="lib__editmodal-foot">
+            <button
+              v-if="coverEditing.cover || coverEditing.coverHtml"
+              class="btn btn--ghost btn--sm"
+              type="button"
+              @click="clearCover"
+            >
+              清除封面
+            </button>
+            <button class="btn btn--ghost btn--sm" type="button" @click="closeCoverEditor">取消</button>
+            <button
+              class="btn btn--primary btn--sm"
+              type="button"
+              :disabled="coverSaving || coverUploading"
+              @click="saveCover"
+            >
+              {{ coverSaving ? '保存中…' : '保存封面' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
     <!-- 卡片右键菜单：Teleport 到 body，脱离结果卡的 overflow；
          令牌挂在 documentElement 上，所以这里继续用 --mauth-* 变量即可。
          换封面进行中整张卡片降透明度 + 禁止再点，避免并发删/传。 -->
@@ -965,12 +1299,8 @@ watch([coverMenu, collectionMenu], ([cover, collection]) => {
         >
           {{ replacingCover === coverMenu.publicId ? '更换中…' : '更换封面…' }}
         </button>
-        <button class="lib__covermenu-item" type="button" role="menuitem" @click="menuOpenItem">
-          查看详情
-        </button>
-        <button class="lib__covermenu-item" type="button" role="menuitem" @click="menuCopyId">
-          复制 ID
-        </button>
+        <button class="lib__covermenu-item" type="button" role="menuitem" @click="menuOpenItem">查看详情</button>
+        <button class="lib__covermenu-item" type="button" role="menuitem" @click="menuCopyId">复制 ID</button>
       </div>
       <input
         ref="coverInput"

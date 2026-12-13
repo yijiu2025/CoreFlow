@@ -17,6 +17,7 @@ import { buildSandboxBootstrap } from './block-protocol';
 import { renderMarkdown } from './markdown';
 import { mockLayoutMeta } from './block-preview';
 import { BLOCK_DISPLAY_CSS, renderBuiltinBlock } from './block-display';
+import { readBlockMeta } from './meta-blocks';
 
 function escapeHtml(raw: string): string {
   return raw.replace(/[<>&"']/g, ch => {
@@ -108,26 +109,69 @@ function renderSpecPreview(meta: Record<string, unknown>): string {
   const cell = (label: string, value: string): string =>
     value ? `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>` : '';
 
-  const canvas = obj(meta.canvas);
-  const grid = obj(meta.grid);
-  const ratios = arr(meta.ratios);
-  const place = obj(meta.place);
-  const rel = arr(meta.rel);
-  const collapse = arr(meta.collapse);
-  const assertBoxes = arr(meta.assert);
+  // 结构积木字段：双读兼容老扁平 meta 与新 meta.blocks['layout-structure']
+  const m = readBlockMeta(meta, 'layout-structure');
+  const canvas = obj(m.canvas);
+  const grid = obj(m.grid);
+  const ratios = arr(m.ratios);
+  const place = obj(m.place);
+  const rel = arr(m.rel);
+  const collapse = arr(m.collapse);
+  const assertBoxes = arr(m.assert);
   const tracks = arr(place.tracks);
 
   const rows: string[] = [];
-  rows.push(cell('技术', arr(meta.tech).map(x => txt(x)).filter(Boolean).join(' / ')));
-  rows.push(cell('画布', [txt(canvas.ratio), txt(canvas.breakpoint), txt(canvas.scaleMethod)].filter(Boolean).join(' · ')));
-  rows.push(cell('配色', arr(canvas.themes).map(x => txt(x)).filter(Boolean).join(' · ')));
+  rows.push(
+    cell(
+      '技术',
+      arr(m.tech)
+        .map(x => txt(x))
+        .filter(Boolean)
+        .join(' / ')
+    )
+  );
+  rows.push(
+    cell('画布', [txt(canvas.ratio), txt(canvas.breakpoint), txt(canvas.scaleMethod)].filter(Boolean).join(' · '))
+  );
+  rows.push(
+    cell(
+      '配色',
+      arr(canvas.themes)
+        .map(x => txt(x))
+        .filter(Boolean)
+        .join(' · ')
+    )
+  );
   rows.push(cell('栅格', [txt(grid.columns), txt(grid.rows), txt(grid.note)].filter(Boolean).join(' · ')));
-  rows.push(cell('比例', ratios.map(x => `${txt(x.element)} ${txt(x.size)}`).filter(Boolean).join(' · ')));
-  rows.push(cell('放置树', tracks.map(x => txt(x.label) || txt(x.id)).filter(Boolean).join(' → ')));
+  rows.push(
+    cell(
+      '比例',
+      ratios
+        .map(x => `${txt(x.element)} ${txt(x.size)}`)
+        .filter(Boolean)
+        .join(' · ')
+    )
+  );
+  rows.push(
+    cell(
+      '放置树',
+      tracks
+        .map(x => txt(x.label) || txt(x.id))
+        .filter(Boolean)
+        .join(' → ')
+    )
+  );
   rows.push(cell('相对关系', rel.map(x => `${txt(x.type)} ${txt(x.a)}→${txt(x.b)}`).join(' · ')));
   rows.push(cell('断点', collapse.map(x => `${txt(x.at)} ${txt(x.changeText)}`).join(' · ')));
-  rows.push(cell('断言框', assertBoxes.length ? `${assertBoxes.length} 块：${assertBoxes.map(x => txt(x.label) || txt(x.id)).join('、')}` : ''));
-  rows.push(cell('场景', txt(meta.useCase)));
+  rows.push(
+    cell(
+      '断言框',
+      assertBoxes.length
+        ? `${assertBoxes.length} 块：${assertBoxes.map(x => txt(x.label) || txt(x.id)).join('、')}`
+        : ''
+    )
+  );
+  rows.push(cell('场景', txt(m.useCase)));
   return `<table class="pv-table"><tbody>${rows.join('')}</tbody></table>`;
 }
 
@@ -151,14 +195,14 @@ function asDisplayData(tpl: VaultTemplate, data: TemplatePreviewData) {
   };
 }
 
-/** 概况积木：直接复用积木显示组件（假数据），不再手写简化封面 */
-function renderHero(tpl: VaultTemplate, data: TemplatePreviewData): string {
-  return renderBuiltinBlock('layout-overview', asDisplayData(tpl, data), coverFlowOf(tpl));
+/** 每块积木正文：优先用积木自带 display.html，回落内置渲染器 */
+function renderBlockBody(code: string, tpl: VaultTemplate, data: TemplatePreviewData, customHtml = ''): string {
+  return renderBuiltinBlock(code, asDisplayData(tpl, data), coverFlowOf(tpl), customHtml);
 }
 
-/** 每块积木正文：复用同一套积木显示组件，只渲染这一块 */
-function renderBlockBody(code: string, tpl: VaultTemplate, data: TemplatePreviewData): string {
-  return renderBuiltinBlock(code, asDisplayData(tpl, data), coverFlowOf(tpl));
+/** 按积木编码取自带展示片段（来自 /blocks 的 displayHtml） */
+function displayHtmlOf(blocks: Array<{ code: string; displayHtml?: string }> | undefined, code: string): string {
+  return blocks?.find(b => b.code === code)?.displayHtml || '';
 }
 
 /** detailSections 示意（老模板回落路径，与详情页旧板块一一对应） */
@@ -174,9 +218,7 @@ function renderDetailSection(key: string, tpl: VaultTemplate, data: TemplatePrev
     if (!rows.length) return '<p class="pv-empty">（模板未配置专属字段）</p>';
     return (
       '<table class="pv-table"><tbody>' +
-      rows
-        .map(f => `<tr><th>${escapeHtml(f.label || f.key)}</th><td>示例值</td></tr>`)
-        .join('') +
+      rows.map(f => `<tr><th>${escapeHtml(f.label || f.key)}</th><td>示例值</td></tr>`).join('') +
       '</tbody></table>'
     );
   }
@@ -270,19 +312,27 @@ const PREVIEW_CSS =
   '</style>';
 
 /** 生成模板展示页预览 srcdoc（整页，自包含，可看填入假数据后的效果） */
-export function buildTemplateDisplayPreview(tpl: VaultTemplate): string {
+export function buildTemplateDisplayPreview(
+  tpl: VaultTemplate,
+  blockDefs?: Array<{ code: string; displayHtml?: string }>
+): string {
   const data = buildTemplatePreviewData(tpl);
   // blocks 声明优先（与详情页 / 新建页同口径：enabled + order）；老模板回落 detailSections
   const blocks = tpl.blocks?.length ? [...tpl.blocks].sort((a, b) => a.order - b.order) : null;
 
   let html = PREVIEW_CSS + BLOCK_DISPLAY_CSS + '<div class="pv">';
-  html += renderHero(tpl, data);
+  html += renderBuiltinBlock(
+    'layout-overview',
+    asDisplayData(tpl, data),
+    coverFlowOf(tpl),
+    displayHtmlOf(blockDefs, 'layout-overview')
+  );
   html += '<div class="pv-note">[提示] 这是用假数据渲染的展示页预览，不会写入数据库；实际效果以条目详情页为准。</div>';
 
   if (blocks) {
     for (const block of blocks) {
       if (!block.enabled || block.code === 'layout-overview') continue;
-      html += renderBlockBody(block.code, tpl, data);
+      html += renderBlockBody(block.code, tpl, data, displayHtmlOf(blockDefs, block.code));
     }
   } else {
     for (const key of tpl.detailSections ?? []) {

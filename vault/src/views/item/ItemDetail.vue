@@ -30,24 +30,13 @@ import {
   uploadItemFile
 } from '@/api/vault';
 import type { VaultBlock, VaultCollection, VaultItem, VaultTemplate } from '@/api/types';
-import {
-  DEFAULT_TEMPLATES,
-  KIND_META,
-  PREVIEW_ROLES,
-  ROLES,
-  ROLE_GROUPS,
-  ROLE_META,
-  isVaultKind,
-  roleBlock,
-  roleLabel
-} from '@/constants/vault';
+import { PREVIEW_ROLES, ROLES, ROLE_GROUPS, ROLE_META, roleBlock, roleLabel } from '@/constants/vault';
+import { useTemplateStore } from '@/stores/templates';
+import { useTaxonomyStore } from '@/stores/taxonomy';
 import { copyText, formatBytes, formatDateTime, isImageMime } from '@/utils/format';
 import { renderMarkdown } from '@/utils/markdown';
-import {
-  getFileVersion,
-  replaceItemCover,
-  replaceItemRoleFiles
-} from '@/utils/cover';
+import { getFileVersion, replaceItemCover, replaceItemRoleFiles } from '@/utils/cover';
+import { readCover } from '@/utils/meta-blocks';
 import { flattenTree, pathTo } from '@/utils/tree';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { createLogger } from 'wb-logkit';
@@ -60,7 +49,14 @@ import { useItemEditSlots } from '@/utils/useItemEditSlots';
 import { useItemFileActions } from '@/utils/useItemFileActions';
 import { parseMetaText as parseMetaTextBase } from '@/utils/item-edit-utils';
 import {
-  asPercent, ratioToCss, stripRoot, baseLabel, relValue, sharePct, flattenPlace, deriveItemSpec
+  asPercent,
+  ratioToCss,
+  stripRoot,
+  baseLabel,
+  relValue,
+  sharePct,
+  flattenPlace,
+  deriveItemSpec
 } from '@/utils/item-spec';
 import { blockAlive, TEMPLATE_BLOCK_ORDER, coverFlowStyleOf, type CoverFlowStyle } from '@/utils/template-blocks';
 import { buildSandboxBootstrap, DISPLAY_MESSAGE_TYPES, parseVaultMessage, randomToken } from '@/utils/block-protocol';
@@ -89,6 +85,8 @@ const log = createLogger('vault:item');
 const route = useRoute();
 const router = useRouter();
 const device = useRenderDevice();
+const templateStore = useTemplateStore();
+const taxonomy = useTaxonomyStore();
 
 const item = ref<VaultItem | null>(null);
 const itemTemplate = ref<VaultTemplate | null>(null);
@@ -307,7 +305,7 @@ const liveHtmlSrc = computed(() => {
   const data = item.value;
   const meta = data?.meta && typeof data.meta === 'object' ? (data.meta as Record<string, unknown>) : null;
   const hasSource = (data?.files ?? []).some(file => file.role === 'source');
-  if (meta?.animatedCover === true && hasSource) {
+  if (readCover(meta).animated === true && hasSource) {
     // 版本戳只认 `source`：换卡片封面不会重载这里，换展示图才会。
     return liveCoverUrl(publicId.value, 0, getFileVersion(publicId.value, 'source'));
   }
@@ -332,7 +330,7 @@ let loadSeq = 0;
  * 不再让 itemTemplate=null 导致编辑槽位空、板块全开、页面"没模板"的样子。
  */
 function fallbackTemplate(code: string, kind: string): VaultTemplate | null {
-  const list = DEFAULT_TEMPLATES;
+  const list = templateStore.templates;
   return (
     list.find(tpl => tpl.code === code) ??
     list.find(tpl => tpl.code === kind) ??
@@ -350,7 +348,10 @@ async function load(): Promise<void> {
     const [detail, catalog] = await Promise.all([
       fetchItemEnvelope(publicId.value),
       // 集合树失败不该挡住详情
-      fetchCatalog().catch(() => null)
+      fetchCatalog().catch(() => null),
+      // 模板清单 + 权威枚举：兜底模板 / 品类名都从服务端读
+      templateStore.load(),
+      taxonomy.load()
     ]);
     if (seq !== loadSeq) return; // 已被更新的加载取代，丢弃这份过期响应
     item.value = detail.item;
@@ -358,9 +359,10 @@ async function load(): Promise<void> {
     collections.value = catalog?.collections ?? [];
     catalogTags.value = catalog?.tags ?? [];
     const metaObj = detail.item.meta && typeof detail.item.meta === 'object' ? detail.item.meta : null;
-    const tplCode = typeof metaObj?.templateCode === 'string' && metaObj.templateCode.trim()
-      ? metaObj.templateCode.trim()
-      : detail.item.kind;
+    const tplCode =
+      typeof metaObj?.templateCode === 'string' && metaObj.templateCode.trim()
+        ? metaObj.templateCode.trim()
+        : detail.item.kind;
     const tpl = await fetchTemplate(tplCode).catch(() => null);
     if (seq !== loadSeq) return;
     // 模板缺失（老条目 / 模板已删）按 kind 套内置模板，保证每条内容都有模板显示
@@ -457,7 +459,6 @@ const apiItemUrl = computed(() => {
 
 /* ── 规格：把 meta 里的结构化字段解成人能读的东西 ────────────────────── */
 
-
 /** 转展示文本（对象/数组不展开，交给 `metaJson`） */
 function asText(value: unknown): string {
   if (value == null) return '';
@@ -474,10 +475,10 @@ function asText(value: unknown): string {
  */
 const spec = computed<ItemSpec>(() =>
   deriveItemSpec(item.value?.meta, {
-    hasSpecDetail: hasDetailSection("spec"),
+    hasSpecDetail: hasDetailSection('spec'),
     specSlotEnabled: (itemTemplate.value?.slots ?? []).some(slot => {
       const display = (slot.display ?? {}) as Record<string, unknown>;
-      return display.renderer === "spec" || slot.ui === "spec";
+      return display.renderer === 'spec' || slot.ui === 'spec';
     })
   })
 );
@@ -491,36 +492,100 @@ const spec = computed<ItemSpec>(() =>
 const stageRatioCss = computed(() => spec.value.canvas?.ratioCss || '16 / 10');
 
 const {
-  docEnabled, docMd, docHtml, docEditing, docDraft, docDraftHtml,
-  docSaving, docError, startDocEdit, cancelDocEdit, saveDoc
+  docEnabled,
+  docMd,
+  docHtml,
+  docEditing,
+  docDraft,
+  docDraftHtml,
+  docSaving,
+  docError,
+  startDocEdit,
+  cancelDocEdit,
+  saveDoc
 } = useItemDoc({ item, itemTemplate, hasDetailSection, publicId, reload: load });
 
 const {
-  kindName, statusText, visibilityText, collectionCrumbs, updatedText,
-  filesSummary, SPEC_META_KEYS, metaRows, metaJson
+  kindName,
+  statusText,
+  visibilityText,
+  collectionCrumbs,
+  updatedText,
+  filesSummary,
+  SPEC_META_KEYS,
+  structuredMetaKeys,
+  metaRows,
+  metaJson
 } = useItemDisplay({ item, itemTemplate, collections, hasDetailSection });
 
 const {
-  gallery, galleryIndex, galleryCurrent, galleryGo, galleryPrev, galleryNext, lightboxOpen, openLightbox, closeLightbox,
-  previewUrl, previewCaption, previewHint, previewFileName
+  gallery,
+  galleryIndex,
+  galleryCurrent,
+  galleryGo,
+  galleryPrev,
+  galleryNext,
+  lightboxOpen,
+  openLightbox,
+  closeLightbox,
+  previewUrl,
+  previewCaption,
+  previewHint,
+  previewFileName
 } = useItemGallery({ item, publicId });
 
 const {
-  mdSlotSections, EDIT_SLOT_UI_LABELS, editSlots, editSlotContents,
-  patchEditSlotContent, resetEditSlotContents, uploadEditSlotFile, removeEditSlotFile
-} = useItemEditSlots({ item, itemTemplate, publicId, uploadFileTo: (r, f) => uploadFileTo(r, f), removeFile: k => removeFile(k) });
+  mdSlotSections,
+  EDIT_SLOT_UI_LABELS,
+  editSlots,
+  editSlotContents,
+  patchEditSlotContent,
+  resetEditSlotContents,
+  uploadEditSlotFile,
+  removeEditSlotFile
+} = useItemEditSlots({
+  item,
+  itemTemplate,
+  publicId,
+  uploadFileTo: (r, f) => uploadFileTo(r, f),
+  removeFile: k => removeFile(k)
+});
 
 /** 封面 / 展示图替换中的标记（供文件操作 composable 注入使用） */
 const replacingCover = ref(false);
 const replacingDisplay = ref(false);
 
 const {
-  uploadRoles, openUpload, uploadFileTo, uploadFile, uploadGalleryImage,
-  replaceCover, replaceDisplay, groups, doCopyPublicId, doPublish, doUnpublish, doRemove
+  uploadRoles,
+  openUpload,
+  uploadFileTo,
+  uploadFile,
+  uploadGalleryImage,
+  replaceCover,
+  replaceDisplay,
+  groups,
+  doCopyPublicId,
+  doPublish,
+  doUnpublish,
+  doRemove
 } = useItemFileActions({
-  item, publicId, startEdit, load, router, galleryCurrent, copied,
-  uploadRole, uploadError, uploadProgress, uploading, attachOpen,
-  replacingCover, replacingDisplay, error, publishing, publishError
+  item,
+  publicId,
+  startEdit,
+  load,
+  router,
+  galleryCurrent,
+  copied,
+  uploadRole,
+  uploadError,
+  uploadProgress,
+  uploading,
+  attachOpen,
+  replacingCover,
+  replacingDisplay,
+  error,
+  publishing,
+  publishError
 });
 
 const { promptText, uploadPromptText } = useItemPrompts({
@@ -529,16 +594,6 @@ const { promptText, uploadPromptText } = useItemPrompts({
   kindName,
   hasDetailSection
 });
-
-/**
- * 本条目 `meta` 里实际存在的结构化字段名
- *
- * `SPEC_META_KEYS` 是「哪些键由规格区按语义渲染」的名单，但**用户实际写没写**是另一件事。
- * 版式里不写死字段清单，就靠这个 —— 换一套模板（`layout` / `anchors`）时这串自动跟着变。
- */
-const structuredMetaKeys = computed(() =>
-  Object.keys(item.value?.meta ?? {}).filter(key => SPEC_META_KEYS.has(key))
-);
 
 /* ── AI 复现提示词 ──────────────────────────────────────────────────────
  *
@@ -550,7 +605,6 @@ const structuredMetaKeys = computed(() =>
  * [!] 验收坐标那一节必须留：没有可核对的数字，生成方只能"看着像"，
  *    结果尺寸比例全靠猜，复刻出来的东西对不上一处。
  */
-
 
 /** 复制提示词的短暂反馈 */
 const promptCopied = ref(false);
@@ -611,7 +665,6 @@ let promptBaseline = '';
 
 /** `meta` 对象 → 编辑区文本（缩进两格，人能改得动的形态） */
 
-
 /**
  * 进编辑态
  *
@@ -657,7 +710,6 @@ function cancelEdit(): void {
   uploadError.value = '';
   attachOpen.value = false;
 }
-
 
 /**
  * 保存元数据
@@ -803,7 +855,9 @@ function goCollection(id: number): void {
 }
 
 function parseMetaTextWrapped(text: string): Record<string, unknown> | null {
-  return parseMetaTextBase(text, msg => { metaError.value = msg; });
+  return parseMetaTextBase(text, msg => {
+    metaError.value = msg;
+  });
 }
 
 const ctx: ItemViewContext = {

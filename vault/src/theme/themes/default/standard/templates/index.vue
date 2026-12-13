@@ -14,12 +14,7 @@ import TemplateCard from './TemplateCard.vue';
 import { useDialogChrome, onMaskClick } from '@/utils/useTemplateDialogs';
 import BlockLibrary from './BlockLibrary.vue';
 import type { TemplatesViewContext } from '@/theme/views/templates';
-import type {
-  VaultBlock,
-  VaultTemplate,
-  VaultTemplateMetaField,
-  VaultTemplateSlot
-} from '@/api/types';
+import type { VaultBlock, VaultTemplate, VaultTemplateMetaField, VaultTemplateSlot } from '@/api/types';
 import {
   templateBlockDesc,
   templateBlockIcon,
@@ -29,8 +24,17 @@ import {
 } from '@/utils/template-blocks';
 import { createLogger } from 'wb-logkit';
 import {
-  sourceBadge, uiLabel, hasHtmlRule, toggleHtmlRule,
-  enumValuesText, setEnumValues, parseJsonObject, blockSourceBadge, RENDERER_OPTIONS, UI_OPTIONS, GROUP_OPTIONS
+  sourceBadge,
+  uiLabel,
+  hasHtmlRule,
+  toggleHtmlRule,
+  enumValuesText,
+  setEnumValues,
+  parseJsonObject,
+  blockSourceBadge,
+  RENDERER_OPTIONS,
+  UI_OPTIONS,
+  GROUP_OPTIONS
 } from '@/utils/template-display-utils';
 
 const log = createLogger('vault:theme-themes-default-standard-templates-index-vue');
@@ -140,7 +144,7 @@ const defaultsMetaText = computed({
         editorDraft.value.defaults = { ...(editorDraft.value.defaults ?? {}), meta: parsed };
       }
     } catch (err) {
-    log.warn('默认 meta JSON 解析失败（录入中），保留输入态', { err });
+      log.warn('默认 meta JSON 解析失败（录入中），保留输入态', { err });
       // 保留输入过程态，切换到 JSON tab 或保存时统一提示
     }
   }
@@ -190,7 +194,12 @@ const COVER_FLOW_OPTIONS: Array<{ value: string; label: string }> = COVER_FLOW_S
           : '层叠轮播'
 }));
 
-function overviewBlockEntry(): { code: string; enabled: boolean; order: number; config?: Record<string, unknown> } | null {
+function overviewBlockEntry(): {
+  code: string;
+  enabled: boolean;
+  order: number;
+  config?: Record<string, unknown>;
+} | null {
   return editorBlocks.value.find(item => item.code === 'layout-overview') ?? null;
 }
 
@@ -323,7 +332,14 @@ function findBlock(value: string) {
   if (value === 'markdown') return markdownBlock;
   if (value === '__custom__') return customBlock;
   if (value === 'meta') {
-    return { value: 'meta', label: '专属字段提示', hint: '引导在下方专属字段里填写', accept: '', ui: 'document', group: 'doc' };
+    return {
+      value: 'meta',
+      label: '专属字段提示',
+      hint: '引导在下方专属字段里填写',
+      accept: '',
+      ui: 'document',
+      group: 'doc'
+    };
   }
   for (const group of roleGroups) {
     const block = group.blocks.find(b => b.value === value);
@@ -386,8 +402,6 @@ function toggleDetailSection(key: string): void {
 
 /* ── 积木编辑弹窗 ────────────────────────────────────────────────────── */
 
-
-
 const blockEditorText = computed({
   get: () => JSON.stringify(blockDraft.value.editor ?? {}, null, 2),
   set: val => {
@@ -439,12 +453,7 @@ useDialogChrome({
     </section>
 
     <section class="panel tpl-bar">
-      <input
-        v-model="keyword"
-        class="input tpl-bar__search"
-        type="search"
-        placeholder="搜索模板名、编码或说明…"
-      />
+      <input v-model="keyword" class="input tpl-bar__search" type="search" placeholder="搜索模板名、编码或说明…" />
       <label class="tpl-check">
         <input v-model="showDisabled" type="checkbox" />
         <span>显示已停用</span>
@@ -493,318 +502,324 @@ useDialogChrome({
     <Teleport to="body">
       <div v-if="editorOpen" class="tpl-mask" @click="onMaskClick($event, closeEditor)">
         <section class="panel tpl-dialog" role="dialog" aria-modal="true" aria-label="编辑模板">
-        <header class="tpl-dialog__head">
-          <div>
-            <h2>{{ editorMode === 'create' ? '新建模板' : `编辑模板 · ${editorDraft.code}` }}</h2>
-            <p class="faint">支持可视化配置或直接编辑 `.template.json` 单文件源码</p>
-          </div>
-          <div class="tpl-dialog__head-actions">
-            <div class="tpl-dialog__tabs">
+          <header class="tpl-dialog__head">
+            <div>
+              <h2>{{ editorMode === 'create' ? '新建模板' : `编辑模板 · ${editorDraft.code}` }}</h2>
+              <p class="faint">支持可视化配置或直接编辑 `.template.json` 单文件源码</p>
+            </div>
+            <div class="tpl-dialog__head-actions">
+              <div class="tpl-dialog__tabs">
+                <button
+                  type="button"
+                  class="tpl-tab"
+                  :class="{ 'tpl-tab--on': editorTab === 'visual' }"
+                  @click="switchEditorTab('visual')"
+                >
+                  可视化表单
+                </button>
+                <button
+                  type="button"
+                  class="tpl-tab"
+                  :class="{ 'tpl-tab--on': editorTab === 'json' }"
+                  @click="switchEditorTab('json')"
+                >
+                  单文件 JSON
+                </button>
+              </div>
               <button
                 type="button"
-                class="tpl-tab"
-                :class="{ 'tpl-tab--on': editorTab === 'visual' }"
-                @click="switchEditorTab('visual')"
+                class="btn btn--primary btn--sm"
+                title="按当前草稿填入假数据，预览条目的展示页效果"
+                @click="openTemplatePreview"
               >
-                可视化表单
-              </button>
-              <button
-                type="button"
-                class="tpl-tab"
-                :class="{ 'tpl-tab--on': editorTab === 'json' }"
-                @click="switchEditorTab('json')"
-              >
-                单文件 JSON
+                预览展示页
               </button>
             </div>
-            <button
-              type="button"
-              class="btn btn--primary btn--sm"
-              title="按当前草稿填入假数据，预览条目的展示页效果"
-              @click="openTemplatePreview"
-            >
-              预览展示页
-            </button>
-          </div>
-        </header>
+          </header>
 
-        <div class="tpl-dialog__body">
-          <p v-if="editorError" class="tpl-error">{{ editorError }}</p>
+          <div class="tpl-dialog__body">
+            <p v-if="editorError" class="tpl-error">{{ editorError }}</p>
 
-          <div v-if="editorTab === 'json'" class="tpl-json-wrap">
-            <textarea v-model="editorJson" class="textarea tpl-json" spellcheck="false"></textarea>
-          </div>
+            <div v-if="editorTab === 'json'" class="tpl-json-wrap">
+              <textarea v-model="editorJson" class="textarea tpl-json" spellcheck="false"></textarea>
+            </div>
 
-          <div v-else class="tpl-form">
-            <!-- ① 固定头部：名字与介绍必填 -->
-            <section class="tpl-fixed">
-              <div class="tpl-fixed__label">
-                <strong>① 基础信息</strong>
-                <em>名字与介绍必填，固定在最上面</em>
+            <div v-else class="tpl-form">
+              <!-- ① 固定头部：名字与介绍必填 -->
+              <section class="tpl-fixed">
+                <div class="tpl-fixed__label">
+                  <strong>① 基础信息</strong>
+                  <em>名字与介绍必填，固定在最上面</em>
+                </div>
+                <div class="tpl-form__grid">
+                  <label class="field">
+                    <span>模板编码（code，唯一英文短标识）</span>
+                    <input v-model="editorDraft.code" class="input" placeholder="如 landing-page / shader-card" />
+                    <em v-if="editorMode === 'edit'" class="tpl-code-tip"
+                      >改编码 = 新建新编码模板并删除旧模板，已有内容不自动迁移</em
+                    >
+                  </label>
+                  <label class="field">
+                    <span>模板名称 <b class="tpl-req">*</b></span>
+                    <input v-model="editorDraft.name" class="input" placeholder="如：落地页版式" />
+                  </label>
+                  <label class="field">
+                    <span>排序权重（数字越小越靠前）</span>
+                    <input v-model.number="editorDraft.sortOrder" class="input" type="number" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>一句话介绍 <b class="tpl-req">*</b></span>
+                  <input v-model="editorDraft.description" class="input" placeholder="这个模板收录什么内容、给谁用" />
+                </label>
+              </section>
+
+              <!-- ② 固定封面槽 -->
+              <section v-if="coverSlot" class="tpl-fixed tpl-fixed--cover">
+                <div class="tpl-fixed__label">
+                  <strong>② 窗口封面（固定必需槽）</strong>
+                  <em>入口卡片封面，不可删除、不参与排序</em>
+                </div>
+                <div class="tpl-slot-card__head">
+                  <span class="tpl-slot-card__no">封</span>
+                  <input v-model="coverSlot.key" class="input tpl-slot-card__key" disabled />
+                  <input v-model="coverSlot.label" class="input tpl-slot-card__name" placeholder="显示名称" />
+                  <label class="tpl-check">
+                    <input type="checkbox" checked disabled />
+                    <span>必填</span>
+                  </label>
+                </div>
+                <div class="tpl-slot-card__body">
+                  <span class="tpl-slot-chip" title="积木配置请到「积木库」编辑">
+                    <b><BlockIcon name="puzzle" /> {{ slotBlockLabel(coverSlot) }}</b>
+                    <code>{{ slotBlockValue(coverSlot) }}</code>
+                  </span>
+                </div>
+                <input
+                  v-model="coverSlot.hint"
+                  class="input tpl-slot-card__hint"
+                  placeholder="封面生成约束（尺寸 / 格式 / 自包含要求）"
+                />
+                <details class="tpl-slot-card__advanced">
+                  <summary>高级覆盖：格式 / 控件 / HTML 联效</summary>
+                  <div class="tpl-slot-card__meta">
+                    格式 <code>{{ coverSlot.accept || '文本' }}</code>
+                    <span class="tpl-slot-card__sep">·</span>
+                    控件 <b>{{ uiLabel(coverSlot.ui) }}</b>
+                    <template v-if="coverSlot.block">
+                      <span class="tpl-slot-card__sep">·</span>
+                      积木 <code>{{ coverSlot.block }}</code>
+                    </template>
+                  </div>
+                  <label
+                    v-if="coverSlot.type === 'file'"
+                    class="tpl-check"
+                    title="选到 HTML 文件时自动打开实时预览开关"
+                  >
+                    <input
+                      :checked="hasHtmlRule(coverSlot)"
+                      type="checkbox"
+                      @change="toggleHtmlRule(coverSlot, ($event.target as HTMLInputElement).checked)"
+                    />
+                    <span>HTML 自动联效</span>
+                  </label>
+                </details>
+              </section>
+
+              <!-- ③ 积木编排：固定封面之外的积木，可增删、拖拽排序 -->
+              <section class="tpl-subsec tpl-blocks-edit">
+                <div class="tpl-subsec__head">
+                  <strong>③ 积木编排 · 固定封面之外</strong>
+                  <em
+                    >开关决定收集 /
+                    展示，顺序决定新建、编辑、详情的呈现次序；收什么数据由积木开发时决定，模板不配槽位</em
+                  >
+                </div>
+                <div
+                  v-for="(blk, idx) in editorBlocks"
+                  :key="blk.code"
+                  class="tpl-blockitem"
+                  :class="{ 'tpl-blockitem--off': !blk.enabled }"
+                >
+                  <div
+                    class="tpl-blockrow"
+                    :class="{
+                      'tpl-blockrow--dragging': blockDragFrom === idx,
+                      'tpl-blockrow--over': blockDragOver === idx && blockDragFrom !== idx,
+                      'tpl-blockrow--off': !blk.enabled
+                    }"
+                    draggable="true"
+                    @dragstart="onBlockDragStart(idx, $event)"
+                    @dragover="onBlockDragOver(idx, $event)"
+                    @drop.prevent="onBlockDrop(idx)"
+                    @dragend="onBlockDragEnd"
+                  >
+                    <span class="tpl-blockrow__drag" title="拖拽排序">⠿</span>
+                    <span class="tpl-blockrow__no">{{ idx + 1 }}</span>
+                    <label class="tpl-check tpl-blockrow__toggle">
+                      <input v-model="blk.enabled" type="checkbox" />
+                      <span><BlockIcon :name="rowBlockIcon(blk.code)" /> {{ rowBlockName(blk.code) }}</span>
+                    </label>
+                    <span class="tpl-blockrow__desc">{{ rowBlockDesc(blk.code) }}</span>
+                    <!-- 概况积木：封面流样式只在它身上配 -->
+                    <select
+                      v-if="blk.code === 'layout-overview'"
+                      class="input tpl-blockrow__flow"
+                      :value="coverFlowStyle"
+                      @change="setCoverFlowStyle(($event.target as HTMLSelectElement).value)"
+                    >
+                      <option v-for="opt in COVER_FLOW_OPTIONS" :key="opt.value" :value="opt.value">
+                        {{ opt.label }}
+                      </option>
+                    </select>
+                    <button
+                      class="btn btn--ghost btn--sm tpl-blockrow__settings"
+                      type="button"
+                      title="设置这块积木"
+                      @click="openBlockSettings(blk.code)"
+                    >
+                      <BlockIcon name="settings" /> 设置
+                    </button>
+                    <button
+                      class="btn btn--ghost btn--sm"
+                      type="button"
+                      :disabled="idx === 0"
+                      title="上移"
+                      @click="moveTemplateBlock(idx, -1)"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      class="btn btn--ghost btn--sm"
+                      type="button"
+                      :disabled="idx === editorBlocks.length - 1"
+                      title="下移"
+                      @click="moveTemplateBlock(idx, 1)"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      class="btn btn--ghost btn--sm tpl-blockrow__remove"
+                      type="button"
+                      title="从本模板移除这块积木"
+                      @click="removeTemplateBlock(idx)"
+                    >
+                      <BlockIcon name="x" />
+                    </button>
+                  </div>
+                </div>
+                <div class="tpl-blockrow-add">
+                  <select v-model="blockAddPick" class="input">
+                    <option value="" disabled>选一块积木加入编排…</option>
+                    <option v-for="block in addableBlocks" :key="block.code" :value="block.code" :disabled="block.used">
+                      {{ block.name }}（{{ block.code }}）{{ block.used ? ' · 已加入' : ''
+                      }}{{ block.enabled === false ? ' · 已停用' : '' }}
+                    </option>
+                  </select>
+                  <button class="btn btn--sm" type="button" :disabled="!blockAddPick" @click="confirmAddBlock">
+                    + 添加积木
+                  </button>
+                </div>
+                <p v-if="!editorBlocks.length" class="tpl-subsec__tip">还没有积木编排，从上方添加一块开始。</p>
+              </section>
+
+              <div class="tpl-subsec">
+                <div class="tpl-subsec__head">
+                  <strong>动态表单字段（metaFields，可选）</strong>
+                  <button class="btn btn--sm" type="button" @click="addMetaField">+ 添加字段</button>
+                </div>
+                <div v-for="(field, idx) in editorDraft.metaFields ?? []" :key="idx" class="tpl-field-row">
+                  <input v-model="field.key" class="input" placeholder="meta 键名" />
+                  <input v-model="field.label" class="input" placeholder="显示名称" />
+                  <select v-model="field.type" class="input">
+                    <option v-for="opt in fieldTypeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                  </select>
+                  <input
+                    v-if="field.type === 'enum'"
+                    :value="enumValuesText(field)"
+                    class="input"
+                    placeholder="枚举选项，逗号分隔"
+                    @input="setEnumValues(field, ($event.target as HTMLInputElement).value)"
+                  />
+                  <input v-else v-model="field.placeholder" class="input" placeholder="占位提示" />
+                  <button class="btn btn--ghost btn--sm tpl-danger" type="button" @click="removeMetaField(idx)">
+                    删
+                  </button>
+                </div>
               </div>
+
               <div class="tpl-form__grid">
                 <label class="field">
-                  <span>模板编码（code，唯一英文短标识）</span>
-                  <input
-                    v-model="editorDraft.code"
-                    class="input"
-                    placeholder="如 landing-page / shader-card"
-                  />
-                  <em v-if="editorMode === 'edit'" class="tpl-code-tip">改编码 = 新建新编码模板并删除旧模板，已有内容不自动迁移</em>
+                  <span>默认推荐标签（逗号分隔）</span>
+                  <input v-model="defaultsTagsText" class="input" placeholder="如 3D, 卡片" />
                 </label>
                 <label class="field">
-                  <span>模板名称 <b class="tpl-req">*</b></span>
-                  <input v-model="editorDraft.name" class="input" placeholder="如：落地页版式" />
-                </label>
-                <label class="field">
-                  <span>排序权重（数字越小越靠前）</span>
-                  <input v-model.number="editorDraft.sortOrder" class="input" type="number" />
+                  <span>默认 meta 骨架（JSON）</span>
+                  <textarea v-model="defaultsMetaText" class="textarea tpl-mono" rows="4"></textarea>
                 </label>
               </div>
-              <label class="field">
-                <span>一句话介绍 <b class="tpl-req">*</b></span>
-                <input v-model="editorDraft.description" class="input" placeholder="这个模板收录什么内容、给谁用" />
-              </label>
-            </section>
 
-            <!-- ② 固定封面槽 -->
-            <section v-if="coverSlot" class="tpl-fixed tpl-fixed--cover">
-              <div class="tpl-fixed__label">
-                <strong>② 窗口封面（固定必需槽）</strong>
-                <em>入口卡片封面，不可删除、不参与排序</em>
-              </div>
-              <div class="tpl-slot-card__head">
-                <span class="tpl-slot-card__no">封</span>
-                <input v-model="coverSlot.key" class="input tpl-slot-card__key" disabled />
-                <input v-model="coverSlot.label" class="input tpl-slot-card__name" placeholder="显示名称" />
-                <label class="tpl-check">
-                  <input type="checkbox" checked disabled />
-                  <span>必填</span>
-                </label>
-              </div>
-              <div class="tpl-slot-card__body">
-                <span class="tpl-slot-chip" title="积木配置请到「积木库」编辑">
-                  <b><BlockIcon name="puzzle" /> {{ slotBlockLabel(coverSlot) }}</b>
-                  <code>{{ slotBlockValue(coverSlot) }}</code>
-                </span>
-              </div>
-              <input v-model="coverSlot.hint" class="input tpl-slot-card__hint" placeholder="封面生成约束（尺寸 / 格式 / 自包含要求）" />
-              <details class="tpl-slot-card__advanced">
-                <summary>高级覆盖：格式 / 控件 / HTML 联效</summary>
-                <div class="tpl-slot-card__meta">
-                  格式 <code>{{ coverSlot.accept || '文本' }}</code>
-                  <span class="tpl-slot-card__sep">·</span>
-                  控件 <b>{{ uiLabel(coverSlot.ui) }}</b>
-                  <template v-if="coverSlot.block">
-                    <span class="tpl-slot-card__sep">·</span>
-                    积木 <code>{{ coverSlot.block }}</code>
-                  </template>
-                </div>
-                <label
-                  v-if="coverSlot.type === 'file'"
-                  class="tpl-check"
-                  title="选到 HTML 文件时自动打开实时预览开关"
-                >
-                  <input
-                    :checked="hasHtmlRule(coverSlot)"
-                    type="checkbox"
-                    @change="toggleHtmlRule(coverSlot, ($event.target as HTMLInputElement).checked)"
-                  />
-                  <span>HTML 自动联效</span>
-                </label>
-              </details>
-            </section>
-
-            <!-- ③ 积木编排：固定封面之外的积木，可增删、拖拽排序 -->
-            <section class="tpl-subsec tpl-blocks-edit">
-              <div class="tpl-subsec__head">
-                <strong>③ 积木编排 · 固定封面之外</strong>
-                <em>开关决定收集 / 展示，顺序决定新建、编辑、详情的呈现次序；收什么数据由积木开发时决定，模板不配槽位</em>
-              </div>
-              <div
-                v-for="(blk, idx) in editorBlocks"
-                :key="blk.code"
-                class="tpl-blockitem"
-                :class="{ 'tpl-blockitem--off': !blk.enabled }"
-              >
-              <div
-                class="tpl-blockrow"
-                :class="{
-                  'tpl-blockrow--dragging': blockDragFrom === idx,
-                  'tpl-blockrow--over': blockDragOver === idx && blockDragFrom !== idx,
-                  'tpl-blockrow--off': !blk.enabled
-                }"
-                draggable="true"
-                @dragstart="onBlockDragStart(idx, $event)"
-                @dragover="onBlockDragOver(idx, $event)"
-                @drop.prevent="onBlockDrop(idx)"
-                @dragend="onBlockDragEnd"
-              >
-                <span class="tpl-blockrow__drag" title="拖拽排序">⠿</span>
-                <span class="tpl-blockrow__no">{{ idx + 1 }}</span>
-                <label class="tpl-check tpl-blockrow__toggle">
-                  <input v-model="blk.enabled" type="checkbox" />
-                  <span><BlockIcon :name="rowBlockIcon(blk.code)" /> {{ rowBlockName(blk.code) }}</span>
-                </label>
-                <span class="tpl-blockrow__desc">{{ rowBlockDesc(blk.code) }}</span>
-                <!-- 概况积木：封面流样式只在它身上配 -->
-                <select
-                  v-if="blk.code === 'layout-overview'"
-                  class="input tpl-blockrow__flow"
-                  :value="coverFlowStyle"
-                  @change="setCoverFlowStyle(($event.target as HTMLSelectElement).value)"
-                >
-                  <option v-for="opt in COVER_FLOW_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                </select>
-                <button
-                  class="btn btn--ghost btn--sm tpl-blockrow__settings"
-                  type="button"
-                  title="设置这块积木"
-                  @click="openBlockSettings(blk.code)"
-                >
-                  <BlockIcon name="settings" /> 设置
-                </button>
-                <button
-                  class="btn btn--ghost btn--sm"
-                  type="button"
-                  :disabled="idx === 0"
-                  title="上移"
-                  @click="moveTemplateBlock(idx, -1)"
-                >
-                  ↑
-                </button>
-                <button
-                  class="btn btn--ghost btn--sm"
-                  type="button"
-                  :disabled="idx === editorBlocks.length - 1"
-                  title="下移"
-                  @click="moveTemplateBlock(idx, 1)"
-                >
-                  ↓
-                </button>
-                <button
-                  class="btn btn--ghost btn--sm tpl-blockrow__remove"
-                  type="button"
-                  title="从本模板移除这块积木"
-                  @click="removeTemplateBlock(idx)"
-                >
-                  <BlockIcon name="x" />
-                </button>
-              </div>
-              </div>
-              <div class="tpl-blockrow-add">
-                <select v-model="blockAddPick" class="input">
-                  <option value="" disabled>选一块积木加入编排…</option>
-                  <option
-                    v-for="block in addableBlocks"
-                    :key="block.code"
-                    :value="block.code"
-                    :disabled="block.used"
-                  >
-                    {{ block.name }}（{{ block.code }}）{{ block.used ? ' · 已加入' : '' }}{{ block.enabled === false ? ' · 已停用' : '' }}
-                  </option>
-                </select>
-                <button
-                  class="btn btn--sm"
-                  type="button"
-                  :disabled="!blockAddPick"
-                  @click="confirmAddBlock"
-                >
-                  + 添加积木
-                </button>
-              </div>
-              <p v-if="!editorBlocks.length" class="tpl-subsec__tip">还没有积木编排，从上方添加一块开始。</p>
-            </section>
-
-            <div class="tpl-subsec">
-              <div class="tpl-subsec__head">
-                <strong>动态表单字段（metaFields，可选）</strong>
-                <button class="btn btn--sm" type="button" @click="addMetaField">+ 添加字段</button>
-              </div>
-              <div v-for="(field, idx) in editorDraft.metaFields ?? []" :key="idx" class="tpl-field-row">
-                <input v-model="field.key" class="input" placeholder="meta 键名" />
-                <input v-model="field.label" class="input" placeholder="显示名称" />
-                <select v-model="field.type" class="input">
-                  <option v-for="opt in fieldTypeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                </select>
-                <input
-                  v-if="field.type === 'enum'"
-                  :value="enumValuesText(field)"
-                  class="input"
-                  placeholder="枚举选项，逗号分隔"
-                  @input="setEnumValues(field, ($event.target as HTMLInputElement).value)"
-                />
-                <input v-else v-model="field.placeholder" class="input" placeholder="占位提示" />
-                <button class="btn btn--ghost btn--sm tpl-danger" type="button" @click="removeMetaField(idx)">删</button>
+              <div class="tpl-subsec">
+                <div class="tpl-subsec__head"><strong>给其他 AI 的提示词（aiPrompt）</strong></div>
+                <p class="tpl-subsec__tip">
+                  别的 AI 通过 <code>GET /api/vault/v1/templates/{code}</code> 取到它，据此生成同款资源。
+                </p>
+                <textarea
+                  v-model="editorDraft.aiPrompt"
+                  class="textarea tpl-prompt"
+                  rows="6"
+                  placeholder="写清要生成什么、格式限制、字段含义、写入顺序…"
+                ></textarea>
               </div>
             </div>
-
-            <div class="tpl-form__grid">
-              <label class="field">
-                <span>默认推荐标签（逗号分隔）</span>
-                <input v-model="defaultsTagsText" class="input" placeholder="如 3D, 卡片" />
-              </label>
-              <label class="field">
-                <span>默认 meta 骨架（JSON）</span>
-                <textarea v-model="defaultsMetaText" class="textarea tpl-mono" rows="4"></textarea>
-              </label>
-            </div>
-
-            <div class="tpl-subsec">
-              <div class="tpl-subsec__head"><strong>给其他 AI 的提示词（aiPrompt）</strong></div>
-              <p class="tpl-subsec__tip">
-                别的 AI 通过 <code>GET /api/vault/v1/templates/{code}</code> 取到它，据此生成同款资源。
-              </p>
-              <textarea
-                v-model="editorDraft.aiPrompt"
-                class="textarea tpl-prompt"
-                rows="6"
-                placeholder="写清要生成什么、格式限制、字段含义、写入顺序…"
-              ></textarea>
-            </div>
-
           </div>
-        </div>
 
-        <footer class="tpl-dialog__foot">
-          <button class="btn" type="button" :disabled="editorSaving" @click="closeEditor">取消</button>
-          <button class="btn btn--primary" type="button" :disabled="editorSaving" @click="saveEditor">
-            {{ editorSaving ? '保存中…' : '保存模板' }}
-          </button>
-        </footer>
-      </section>
+          <footer class="tpl-dialog__foot">
+            <button class="btn" type="button" :disabled="editorSaving" @click="closeEditor">取消</button>
+            <button class="btn btn--primary" type="button" :disabled="editorSaving" @click="saveEditor">
+              {{ editorSaving ? '保存中…' : '保存模板' }}
+            </button>
+          </footer>
+        </section>
       </div>
     </Teleport>
 
     <!-- 积木设置弹窗：编排行 设置 进入；板块开关只在这里配，不占模板编辑正文 -->
     <Teleport to="body">
-      <div v-if="blockSettingsOpen" class="tpl-mask tpl-mask--settings" @click="onMaskClick($event, closeBlockSettings)">
+      <div
+        v-if="blockSettingsOpen"
+        class="tpl-mask tpl-mask--settings"
+        @click="onMaskClick($event, closeBlockSettings)"
+      >
         <section class="panel tpl-dialog tpl-settingsdialog" role="dialog" aria-modal="true" aria-label="积木设置">
           <header class="tpl-dialog__head">
             <div>
               <h2>积木设置 · {{ settingsBlockName }}</h2>
               <p class="faint">{{ blockSettingsCode }} · 只影响当前模板</p>
             </div>
-            <button class="btn btn--ghost btn--sm" type="button" title="关闭设置" @click="closeBlockSettings"><BlockIcon name="x" /></button>
+            <button class="btn btn--ghost btn--sm" type="button" title="关闭设置" @click="closeBlockSettings">
+              <BlockIcon name="x" />
+            </button>
           </header>
           <div class="tpl-dialog__body">
             <div v-if="settingsDoc" class="tpl-subsec">
               <div class="tpl-subsec__head"><strong>Markdown 文档板块</strong></div>
               <p class="tpl-subsec__tip">
-                勾选后条目详情页出现可编辑的 Markdown 文档区，内容存 <code>item.meta.docMd</code>；未勾选不渲染，也不影响入库。
+                勾选后条目详情页出现可编辑的 Markdown 文档区，内容存
+                <code>item.meta.docMd</code>；未勾选不渲染，也不影响入库。
               </p>
               <label class="tpl-check">
-                <input
-                  type="checkbox"
-                  :checked="hasDetailSection('doc')"
-                  @change="toggleDetailSection('doc')"
-                />
+                <input type="checkbox" :checked="hasDetailSection('doc')" @change="toggleDetailSection('doc')" />
                 <span>启用 Markdown 文档（可编辑）</span>
               </label>
             </div>
             <div v-else-if="settingsFlow" class="tpl-subsec">
               <div class="tpl-subsec__head"><strong>封面流样式</strong></div>
-              <select class="input tpl-blockrow__flow" :value="coverFlowStyle" @change="setCoverFlowStyle(($event.target as HTMLSelectElement).value)">
+              <select
+                class="input tpl-blockrow__flow"
+                :value="coverFlowStyle"
+                @change="setCoverFlowStyle(($event.target as HTMLSelectElement).value)"
+              >
                 <option v-for="opt in COVER_FLOW_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
               </select>
             </div>
@@ -832,7 +847,12 @@ useDialogChrome({
             <div class="tpl-form__grid">
               <label class="field">
                 <span>积木编码（code，英文短标识）</span>
-                <input v-model="blockDraft.code" class="input" :disabled="blockEditorMode === 'edit'" placeholder="如 image-carousel" />
+                <input
+                  v-model="blockDraft.code"
+                  class="input"
+                  :disabled="blockEditorMode === 'edit'"
+                  placeholder="如 image-carousel"
+                />
               </label>
               <label class="field">
                 <span>积木名字 <b class="tpl-req">*</b></span>
@@ -851,7 +871,12 @@ useDialogChrome({
             </div>
             <label class="field">
               <span>积木介绍 <b class="tpl-req">*</b></span>
-              <textarea v-model="blockDraft.description" class="textarea" rows="2" placeholder="一句话说明这块积木收什么、怎么排版"></textarea>
+              <textarea
+                v-model="blockDraft.description"
+                class="textarea"
+                rows="2"
+                placeholder="一句话说明这块积木收什么、怎么排版"
+              ></textarea>
             </label>
             <div class="tpl-form__grid">
               <label class="field">
@@ -872,7 +897,9 @@ useDialogChrome({
               </label>
               <label class="field">
                 <span>启用</span>
-                <label class="tpl-check"><input v-model="blockDraft.enabled" type="checkbox" /><span>启用这块积木</span></label>
+                <label class="tpl-check"
+                  ><input v-model="blockDraft.enabled" type="checkbox" /><span>启用这块积木</span></label
+                >
               </label>
             </div>
             <div class="tpl-form__grid">
@@ -917,7 +944,9 @@ useDialogChrome({
               <h2>积木预览 · {{ blockPreviewBlock?.name || '未命名' }}</h2>
               <p class="faint">用假数据填入积木组件渲染，不写入数据库</p>
             </div>
-            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="closeBlockPreview"><BlockIcon name="x" /></button>
+            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="closeBlockPreview">
+              <BlockIcon name="x" />
+            </button>
           </header>
           <div class="tpl-previewdialog__tabs">
             <button
@@ -937,7 +966,8 @@ useDialogChrome({
               编辑控件
             </button>
             <span class="faint tpl-previewdialog__hint">
-              {{ blockPreviewBlock?.code }} · {{ blockPreviewMode === 'display' ? '内容显示预览' : '编辑/新增弹窗预览' }}
+              {{ blockPreviewBlock?.code }} ·
+              {{ blockPreviewMode === 'display' ? '内容显示预览' : '编辑/新增弹窗预览' }}
             </span>
           </div>
           <div class="tpl-previewdialog__body">
@@ -968,7 +998,9 @@ useDialogChrome({
               <h2>展示页预览 · {{ editorDraft.name || editorDraft.code || '未命名模板' }}</h2>
               <p class="faint">草稿积木逐块填假数据渲染；不嵌真实条目，不写入数据库</p>
             </div>
-            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="closeTemplatePreview"><BlockIcon name="x" /></button>
+            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="closeTemplatePreview">
+              <BlockIcon name="x" />
+            </button>
           </header>
           <div class="tpl-tplpreview__body">
             <iframe

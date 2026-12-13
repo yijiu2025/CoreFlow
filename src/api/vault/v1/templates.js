@@ -16,6 +16,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import templateService from '../../../app/vault/services/template.service.js';
 import itemService from '../../../app/vault/services/item.service.js';
+import { VAULT_PERMISSIONS } from '../../../app/vault/permission/index.js';
 
 const CODE_PARAM_SCHEMA = {
   type: 'object',
@@ -27,18 +28,14 @@ const CODE_PARAM_SCHEMA = {
 
 const TEMPLATE_BODY_PROPS = {
   code: { type: 'string', minLength: 2, maxLength: 64 },
-  kind: { type: 'string', maxLength: 24 },
+  category: { type: 'string', minLength: 1, maxLength: 64 },
   name: { type: 'string', maxLength: 80 },
   description: { type: 'string', maxLength: 500 },
-  slots: { type: 'array', minItems: 1 },
-  metaFields: { type: 'array' },
-  defaults: { type: 'object' },
-  detailSections: { type: 'array', items: { type: 'string' } },
+  tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 20 },
+  version: { type: 'string', maxLength: 32 },
+  visibility: { type: 'string', enum: ['private', 'unlisted', 'public'] },
   aiPrompt: { type: 'string', maxLength: 16000 },
-  editorUi: { type: ['object', 'null'] },
-  displayUi: { type: ['object', 'null'] },
-  // 模板编排与展示 UI 由模板管理页随表单一起提交；漏在白名单里会被
-  // additionalProperties:false 拦成 400，表现为「保存模板失败」但界面不说原因。
+  // 绑定的积木位：[{blockCode, sortOrder, enabled, config}]（写库映射到 vault_template_blocks）
   blocks: { type: 'array' },
   enabled: { type: 'boolean' },
   sortOrder: { type: 'integer' }
@@ -106,11 +103,12 @@ async function registerTemplateRoutes(fastify) {
     method: 'POST',
     url: '/templates',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
     schema: {
       body: {
         type: 'object',
         additionalProperties: false,
-        required: ['code', 'kind', 'name', 'slots'],
+        required: ['code', 'category', 'name'],
         properties: TEMPLATE_BODY_PROPS
       }
     },
@@ -132,6 +130,7 @@ async function registerTemplateRoutes(fastify) {
     method: 'POST',
     url: '/templates/import',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
     schema: {
       body: {
         type: 'object',
@@ -166,6 +165,7 @@ async function registerTemplateRoutes(fastify) {
     method: 'PATCH',
     url: '/templates/:code',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
     schema: {
       params: CODE_PARAM_SCHEMA,
       body: {
@@ -197,6 +197,7 @@ async function registerTemplateRoutes(fastify) {
     method: 'DELETE',
     url: '/templates/:code',
     requireLogin: true,
+    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
     schema: { params: CODE_PARAM_SCHEMA },
     handler: async (request, reply) => {
       try {

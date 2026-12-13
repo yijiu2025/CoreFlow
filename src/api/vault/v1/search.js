@@ -1,16 +1,15 @@
 /**
  * 藏宝阁检索
  *
- * `GET /api/vault/v1/search?q=&kind=&collection=&tags=&visibility=&status=&page=&pageSize=&mine=`
+ * `GET /api/vault/v1/search?q=&templateId=&collection=&tags=&visibility=&page=&pageSize=&mine=`
  *
- * 检索靠 `search_text`（title + summary + tags + meta 扁平化）做 LIKE ——
- * 见 `services/item.service.js` 的 `buildSearchText` 注释：不分词、不建全文索引，
- * 因此 **summary 写得好不好直接决定搜不搜得到**，这也是 `/taxonomy` 反复强调它的原因。
+ * 检索靠 `search_text`（title + summary + tags + 积木文本字段白名单扁平化）做 LIKE。
+ * 类别过滤用 `templateId`（模板即类别，逗号分隔多选），不再是 kind 闭集。
  *
- * 范围：自己的全部 + 别人的 public；`visibility=private` 只看自己的私有条目。
+ * 范围（§11）：按 `visibility` + IAM 会员角色分层；`mine=1` 只看自己创建的条目。
  *
  * @author yijiu2025
- * @since 2026-12-10
+ * @since 2026-12-13（模板即类别）
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import itemService from '../../../app/vault/services/item.service.js';
@@ -19,7 +18,7 @@ async function registerSearchRoutes(fastify) {
   registerGroupMetadata({
     name: 'vaultSearch',
     alias: '藏宝阁检索',
-    description: '按关键词 / 品类 / 集合 / 标签 / 可见性检索资源',
+    description: '按关键词 / 模板 / 集合 / 标签 / 可见性检索资源',
     prefix: '/v1',
     enabled: true,
     requireLogin: true
@@ -37,16 +36,10 @@ async function registerSearchRoutes(fastify) {
         properties: {
           q: { type: 'string', maxLength: 200 },
           /*
-           * 单个品类，或**逗号分隔的多个品类**（库页的品类胶囊是多选，`item.service`
-           * 侧按 `Op.in` 处理）。
-           *
-           * 🔴 别按"单个品类"卡 24（那是 `vault_item.kind` 的列宽，不是这个参数的宽度）：
-           *    9 个品类拼起来 64 字符，卡 24 会让"选两个以上品类"直接 400，而 400 发生在
-           *    schema 校验阶段 —— 服务层一行都跑不到，前端只看到
-           *    `must not have more than 24 characters` 这么一句与品类毫无关系的话。
-           *    上限按"每个品类 16 字符 × 16 个"留足余量，真正的合法性由服务层校验。
+           * 模板 id（模板即类别），单个或逗号分隔的多个（item.service 侧按 Op.in 处理）。
+           * 上限按"每个 id 12 字符 × 20 个"留余量，真正的合法性由服务层校验。
            */
-          kind: { type: 'string', maxLength: 256 },
+          templateId: { type: 'string', maxLength: 256 },
           /*
            * 单个集合 id、`none`，或**逗号分隔的多个 id**（前端选中一级分类时会把整棵子树
            * 展开成一串传过来，`item.service` 侧按 `Op.in` 处理，上限 200 个）。
@@ -69,8 +62,7 @@ async function registerSearchRoutes(fastify) {
             maxItems: 20,
             maxLength: 1024
           },
-          visibility: { type: 'string', enum: ['private', 'public'] },
-          status: { type: 'string', enum: ['draft', 'ready', 'archived'] },
+          visibility: { type: 'string', enum: ['public', 'vip_only', 'admin_only'] },
           mine: { type: 'string', enum: ['1', '0'] },
           /**
            * 排序：`featured` = 精选（按访问量降序，同热度按更新时间）；缺省按更新时间。
@@ -84,9 +76,10 @@ async function registerSearchRoutes(fastify) {
     },
     handler: async (request, reply) => {
       try {
-        const ownerId = itemService.requireUserId(request.state?.user);
+        const viewerId = itemService.requireUserId(request.state?.user);
+        const roles = request.state?.user?.roles || [];
         const filter = { ...request.query, mine: request.query?.mine === '1' };
-        const result = await itemService.search({ ownerId, filter });
+        const result = await itemService.search({ viewerId, roles, filter });
         return reply.result.paginated(result.rows, result.total, result.page, result.pageSize);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '检索失败');

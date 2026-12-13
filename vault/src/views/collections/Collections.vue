@@ -32,12 +32,7 @@ import type { VaultCollection, VaultItemSummary } from '@/api/types';
 import { findNode, flattenTree, toTree } from '@/utils/tree';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { createLogger } from 'wb-logkit';
-import type {
-  CollectionDraft,
-  CollectionRow,
-  CollectionsViewContext,
-  PreviewItem
-} from '@/theme/views/collections';
+import type { CollectionDraft, CollectionRow, CollectionsViewContext, PreviewItem } from '@/theme/views/collections';
 
 const log = createLogger('vault:collections');
 
@@ -89,7 +84,7 @@ const rows = computed<CollectionRow[]>(() =>
 
 /** 同级重名检查（后端也会校验，这里先拦一次省一次往返） */
 function siblingNameTaken(name: string, parentId: number | null, exceptId?: number): boolean {
-  const siblings = parentId == null ? tree.value : findNode(tree.value, parentId)?.children ?? [];
+  const siblings = parentId == null ? tree.value : (findNode(tree.value, parentId)?.children ?? []);
   return siblings.some(node => node.id !== exceptId && node.name.trim() === name.trim());
 }
 
@@ -278,7 +273,7 @@ async function dropOn(parentId: number | null): Promise<void> {
 async function reorder(row: CollectionRow, delta: number): Promise<void> {
   const node = findNode(tree.value, row.id);
   if (!node) return;
-  const siblings = node.parentId == null ? tree.value : findNode(tree.value, node.parentId)?.children ?? [];
+  const siblings = node.parentId == null ? tree.value : (findNode(tree.value, node.parentId)?.children ?? []);
   const index = siblings.findIndex(item => item.id === row.id);
   const target = index + delta;
   if (index < 0 || target < 0 || target >= siblings.length) return;

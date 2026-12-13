@@ -64,7 +64,9 @@ const {
       <div class="docsec__foot">
         <span class="docsec__hint">支持标题 / 列表 / 代码块 / 表格 / 引用 / 粗斜体 / 链接；图片走外链</span>
         <span class="docsec__btns">
-          <button class="btn btn--ghost btn--sm" type="button" :disabled="docSaving" @click="cancelDocEdit">取消</button>
+          <button class="btn btn--ghost btn--sm" type="button" :disabled="docSaving" @click="cancelDocEdit">
+            取消
+          </button>
           <button class="btn btn--primary btn--sm" type="button" :disabled="docSaving" @click="saveDoc">
             {{ docSaving ? '保存中…' : '保存文档' }}
           </button>

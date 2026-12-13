@@ -2,13 +2,12 @@
 /**
  * 登录页 · 业务容器
  *
- * 只做四件事，版式一概不碰：
- *   ① 进入页面先探一次会话 —— 已有 `sid_vault` 直接进；只有 `sid_admin` 时
- *      拦截器会顺手换签（`ensureAppSession`），用户不必再输密码；
- *      **但刚退出登录的那一次不探**（抑制期内探活会把自己又换签登录回去）；
- *   ② 拿不到会话就把 oauth21 的 `/mini-login` 嵌进 iframe 走 SSO；
- *   ③ `LOGIN_SUCCESS` → 绑定会话（写 `sid_vault`）→ 重取账号；
- *   ④ 回到 `?redirect=` 指的原页面（校验同源 + 落在本应用前缀内，防开放重定向）。
+ * 只做三件事，版式一概不碰：
+ *   ① 进入页面若已有 `sid_vault`（boot 阶段探活成功）就直接回原页；
+ *   ② 没有会话则停在登录页，把 oauth21 的 `/mini-login` 嵌进 iframe 走 SSO；
+ *      vault 与后台 `sid_admin` 无关，不读它、不换签；
+ *   ③ `LOGIN_SUCCESS` → 上抛临时凭证 → session store 收口（bind + 拉账号）
+ *      → 回到 `?redirect=` 指的原页面（校验同源 + 落在本应用前缀内，防开放重定向）。
  *
  * [!] `device` 在挂载时**定格**（`ref(useRenderDevice().value)`），不跟随视口变化：
  *    device 一变就换版式组件 ⇒ iframe 被重建 ⇒ SSO 重新握手、用户输入全丢。
@@ -23,7 +22,6 @@ import { ThemeView } from 'skinsuite/vue';
 import { useSessionStore } from '@/stores/session';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useSsoLogin } from '@/composables/useSsoLogin';
-import { isSignedOut } from '@/api/http';
 import { historyBase } from '@/utils/base';
 import type { LoginViewContext } from '@/theme/views/login';
 import { createLogger } from 'wb-logkit';
@@ -80,13 +78,10 @@ async function finish(): Promise<void> {
   await router.replace('/');
 }
 
-const { iframeRef, loading, errorMessage, busy, denied, loginUrl, reload, onIframeLoad } = useSsoLogin(
-  async () => {
-    const ok = await session.load(true);
-    if (!ok) throw new Error('会话已建立，但读取账号信息失败');
-    await finish();
-  }
-);
+const { iframeRef, loading, errorMessage, busy, denied, loginUrl, reload, onIframeLoad } = useSsoLogin(async token => {
+  await session.establishSession(token);
+  await finish();
+});
 
 /**
  * 上下文：**getter 形态**，不是快照
@@ -120,22 +115,11 @@ const ctx = reactive<LoginViewContext>({
 
 onMounted(async () => {
   /*
-   * [!] 刚退出登录（抑制期内）**不探活、也不换签**。
-   *
-   * 探活这条请求本身就是"三种情况一次判完"——
-   *   · 已有 `sid_vault` → 200，直接进；
-   *   · 只有 `sid_admin`  → 401 → 拦截器换签 → 重放 → 200，直接进；
-   *   · 什么都没有        → 401 → 换签也失败 → 停在登录页，iframe 已就位。
-   * 不额外写一套判断，避免出现"前端以为登录了、后端说没有"的第二套真相。
-   *
-   * 但第二种情况在"刚点过退出登录"时是**有害**的：用户手上的 `sid_admin` 还活着，
-   * 探活 → 401 → 静默换签 → 立刻又拿到一份 `sid_vault` → `finish()` 跳回库浏览。
-   * 用户看到的是一闪而过的登录页，结论是"退出登录没用"。
-   * 抑制期内跳过探活，让登录页老老实实停在 iframe 表单上，想进来就动一次手。
+   * 探活已由 bootstrap 的 session.boot() 完成，这里不再发第二条 /me。
+   * 已有会话（isReady）说明用户是主动来登录页的（比如手动输地址），直接回原页；
+   * 否则安静停在登录页等 iframe SSO —— 与 sid_admin 无关，也不做任何换签。
    */
-  if (isSignedOut()) return;
-  const ok = await session.load();
-  if (ok) await finish();
+  if (session.isReady) await finish();
 });
 </script>
 

@@ -191,9 +191,7 @@ export function renderMarkdown(md: string): string {
         i += 1;
       }
       const thead = header.map(cell => `<th>${renderInline(cell)}</th>`).join('');
-      const tbody = rows
-        .map(row => `<tr>${row.map(cell => `<td>${renderInline(cell)}</td>`).join('')}</tr>`)
-        .join('');
+      const tbody = rows.map(row => `<tr>${row.map(cell => `<td>${renderInline(cell)}</td>`).join('')}</tr>`).join('');
       out.push(`<table><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table>`);
       continue;
     }

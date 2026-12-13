@@ -4,24 +4,29 @@
  * 约定（与 scaffold 同构，只保留藏宝阁需要的三条）：
  *   • 同源请求（vite 代理 `/api` 到后端），`withCredentials: true`；
  *   • 响应统一 `{ code, message, data }`，由 `unwrap()` 解包成 data；
- *   • 401 统一收口：**只有这一处**处理登录失效 —— 先静默换签（拿本应用自己的
- *     `sid_vault`），换不到才跳本应用登录页 `/vault/login?redirect=<当前完整地址>`。
+ *   • 401 统一收口：**只有这一处**处理登录失效 —— 直接跳本应用登录页
+ *     `/login?redirect=<当前完整地址>`，由 oauth21 iframe 重新登录。
  *
- * [!] 藏宝阁有**自己的 cookie**，不与后台共用。
+ * [!] 藏宝阁有**自己的 cookie**（`sid_vault`），**与后台的 `sid_admin` 无关**。
  *    `session.cookieScopedByApp` 已开 ⇒ cookie 名是 `sid_<appId>`，同源也不共享会话。
  *    本应用在 oauth21 注册了自己的客户端（`src/app/vault/config.js` 的
  *    `oauth_client`，client_id = `vault`），登录页的 iframe 用 `appName=vault`
  *    走 SSO，`bind-session` 直接下发 `sid_vault`。
+ *    没有 `sid_vault` 就是没登录 → 跳登录页；**不读、不换 `sid_admin`**。
  *
- *    另有一条"先登录过后台"的路径：手上只有 `sid_admin` 时不必再输密码，
- *    `ensureAppSession()` 会拿它换一份 `sid_vault`（换签不扩权，见后端
- *    `grantAppSession`）。早先这里就是"直接复用 `sid_admin`"——那等于所有应用
- *    共用一份凭证，一个应用被登出/顶号，其他应用一起掉线，也无法按应用单独吊销。
+ * [!] 401 必须有 `_retry` 标记：一次页面加载里列表 + 目录 + 详情常常并发，
+ *    三条请求同时 401 会各跳一次登录页（地址栏刷新两三下）。标记 + 模块级
+ *    `redirecting` 双保险，且禁止同一条请求被无限重放。
  *
- * [!] 401 必须有 `_scopeTried` / `_retry` 两个标记：一次页面加载里列表 + 目录 + 详情
- *    常常并发，三条请求同时 401 会各跳一次登录页（地址栏刷新两三下），也会各换一次签
- *    （后一次把前一次刚拿到的会话顶掉）。标记 + 模块级 `redirecting` / `scoped`
- *    双保险，且禁止同一条请求被无限重放。
+ * [!] 401 现在是**兜底**而非首访必经：bootstrap 先 `session.boot()` 探活，
+ *    只有 ready（确认登录过）状态下发生的 401 才跳登录页 —— 那是运行中会话过期。
+ *    boot 阶段的 401（status 还是 anonymous/unknown）静默抛出，由 boot 收口，
+ *    否则首访会先跳一次登录页再被探活拉回来（闪一下 + 多一次整页加载）。
+ *    http 不 import store（会循环依赖），由 store 启动时注入 `isReady` provider。
+ *
+ * [!] `redirect` 只放**站内相对路径**：绝对 URL 既能被 Open Redirect 利用，
+ *    整页 replace 后在子路径部署下还会拼错。这里只取 pathname+search+hash 并
+ *    校验落在 `historyBase()` 前缀内，登录页再按同样规则二次校验。
  *
  * @author yijiu2025
  * @since 2026-12-07
@@ -29,7 +34,7 @@
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import { setupDeviceSync } from 'stable-deviceid';
 import { createLogger } from 'wb-logkit';
-import { appUrl } from '@/utils/base';
+import { appUrl, historyBase } from '@/utils/base';
 
 const log = createLogger('vault:http');
 
@@ -64,34 +69,13 @@ export interface Envelope<T> {
   __risk__?: RiskPayload;
 }
 
-/** 带「已处理 401」标记的请求配置 */
+/** 带「已处理 401 / 已验证」标记的请求配置 */
 type RetryAwareConfig = InternalAxiosRequestConfig & {
-  /** 已为本次请求尝试过换签（每条请求只试一次，防无界重试） */
-  _scopeTried?: boolean;
   /** 已触发过跳登录 */
   _retry?: boolean;
   /** 已因风险拦截验证并重发过一次（防「弹窗 → 重发 → 403 → 弹窗」死循环） */
   _riskRetried?: boolean;
 };
-
-/**
- * 本应用的 appId —— 换签端点要用它，且它决定 cookie 名（`sid_vault`）
- *
- * [!] 与 `src/app/vault/config.js` 的 `app_id` 必须逐字一致。写错的后果不是报错，
- *    而是"换签成功但读不到"：服务端给 `sid_<你写的>` 发了 cookie，而
- *    `/api/vault/*` 只读 `sid_vault`，表现成登录后仍然 401。
- */
-const APP_ID = 'vault';
-
-/**
- * 换签端点地址
- *
- * 单独抽成常量是为了让响应拦截器能**认出换签请求自身**：换签请求也走在 `http`
- * 实例上，它自己返回 401 时会再进拦截器；若不排除，`ensureAppSession()` 拿到的
- * 是「当前正在等待的同一个 Promise」——A 等 B、B 等 A，永远不 resolve，
- * 表现成页面一直转圈（axios 的 timeout 只覆盖「没收到响应」，这里响应已经收到了）。
- */
-const SCOPE_URL = `/api/admin/v1/apps/${APP_ID}/web/session`;
 
 /** 业务错误：保留后端 code 与 HTTP 状态，`authExpired` 让调用方静默 */
 export class ApiError extends Error {
@@ -123,12 +107,49 @@ setupDeviceSync(http);
 let redirecting = false;
 
 /**
+ * "当前是否处于 ready（确认登录过）"的 provider
+ *
+ * 由 session store 在模块加载时注入。http 不 import store，避免
+ * `session.ts → http.ts → session.ts` 的循环依赖；拦截器运行时 store 一定已实例化。
+ * provider 未注入时按 false 处理（最保守：boot 阶段的 401 不跳登录页）。
+ */
+let isSessionReadyProvider: () => boolean = () => false;
+
+/** 供 session store 注入 ready 判定（见上方说明） */
+export function setSessionReadyProvider(provider: () => boolean): void {
+  isSessionReadyProvider = provider;
+}
+
+/**
+ * 把当前地址收敛成站内的回跳路径
+ *
+ * 只保留 pathname+search+hash，并校验落在 `historyBase()` 前缀内：
+ *   · 不带 origin ⇒ 不是开放重定向向量；
+ *   · 限定应用前缀 ⇒ 不会被送到同域下的其它应用；
+ *   · 排除登录页自身 ⇒ 不会在登录页上反复重建 iframe。
+ *
+ * @returns 形如 `/xxx?a=b#c` 的站内路径；不合法返回 null
+ */
+function safeRedirectPath(): string | null {
+  try {
+    const here = new URL(window.location.href);
+    // 深链在挂载前缀之外（理论不会发生）时不给跳，避免绕回别的应用
+    if (!here.pathname.startsWith(historyBase())) return null;
+    if (here.pathname.endsWith('/login')) return null;
+    const path = `${here.pathname}${here.search}${here.hash}`;
+    return path || null;
+  } catch (err) {
+    log.warn('回跳地址解析失败，忽略 redirect', { err });
+    return null;
+  }
+}
+
+/**
  * 跳登录页（**全站唯一入口**）
  *
  * 目标是本应用自己的 `/login`（`views/auth/Login.vue`），不是平台的 `/auth/`：
  * 藏宝阁有自己的 OAuth 客户端（`config.js` 的 `oauth_client`），登录后拿的是
- * `sid_vault`，所以登录页也归本应用。跳平台登录页会拿到 `sid_admin`，
- * 之后还得再换签一次，白白多一跳。
+ * `sid_vault`，所以登录页也归本应用。
  *
  * 用 `appUrl()` 拼前缀而不是相对路径：产物 base 是 `'./'`，深链在
  * `/vault/item/x` 时相对跳转会拼成 `/vault/item/login`（404）。
@@ -144,121 +165,10 @@ function redirectToLogin(): void {
    */
   if (window.location.pathname.endsWith('/login')) return;
   redirecting = true;
-  const here = window.location.href;
-  log.warn('登录已失效，跳转登录页', { redirect: here });
-  window.location.replace(`${appUrl('login')}?redirect=${encodeURIComponent(here)}`);
-}
-
-/** 本次文档加载里是否已经换签成功（成功后不再重复换，见下方注释） */
-let scoped = false;
-/** 进行中的换签（并发 401 共享同一个 Promise） */
-let scoping: Promise<boolean> | null = null;
-
-/**
- * 登出抑制期：从用户点「退出登录」到下一次**显式**登录之间，禁止静默换签
- *
- * [!] 为什么需要这个东西：用户点了退出，服务端会话已经销毁、cookie 也清了，
- *    前端把他送到登录页 —— 登录页挂载就探一次 `GET /me`，拿 401，
- *    拦截器于是调 `ensureAppSession()` 用仍然活着的 `sid_admin` 换了一份新的
- *    `sid_vault`，401 重放变 200 …… 用户眼睁睁看着自己被"退"出去又被拉回来。
- *    体验上就是「退出登录根本没生效」。更糟的是登录页还会 `finish()` 跳回库浏览，
- *    地址栏一闪，看起来像什么都没发生。
- *
- *    SSO 语境下这是必然的：退出应用 ≠ 退出平台。平台会话还在，静默换签就一定成功。
- *    所以"退出"只能在**本应用**的语义里成立 —— 必须有一个窗口期明确禁止静默重建，
- *    用户想回来就得显式走一次登录（iframe 表单或授权页，动一次手）。
- *
- * [!] 状态落在 `sessionStorage` 而不只是模块变量：退出失败时拦截器可能用
- *    `window.location.replace` 整页跳登录，模块变量随之清空 —— 标记等于没设。
- *    从存储里恢复它，才能覆盖"整页刷新"这条路径。同一个标签页有效，换标签页不受影响。
- *
- * 清除时机只有两处：`bindSession()` 成功（用户真登录了）、或超过 `SIGNED_OUT_TTL`
- * （陈旧标记不能永久挡着自动登录）。不用"登录页挂载即清除"：那样登录页自己的探测
- * 又会把会话换回来。
- */
-const SIGNED_OUT_KEY = 'vault:signed-out-at';
-/** 抑制期上限：超过就当标记过期，避免一个陈旧的键把用户永远挡在自动登录之外 */
-const SIGNED_OUT_TTL = 5 * 60_000;
-
-/** 读存储里的标记（隐私模式下 sessionStorage 可能抛异常，一律当没有） */
-function readSignedOutAt(): number {
-  try {
-    const raw = Number(window.sessionStorage.getItem(SIGNED_OUT_KEY));
-    return Number.isFinite(raw) && raw > 0 ? raw : 0;
-  } catch (err) {
-    log.warn('signedOutAt 解析失败，回落 0', { err });
-    return 0;
-  }
-}
-
-let signedOutAt = readSignedOutAt();
-
-/** 进入登出抑制期（由 `logout()` 调用） */
-export function markSignedOut(): void {
-  signedOutAt = Date.now();
-  try {
-    window.sessionStorage.setItem(SIGNED_OUT_KEY, String(signedOutAt));
-  } catch (err) {
-    log.warn('sessionStorage 写入失败，仅保留内存标记', { err });
-    /* 存储不可用就只保留内存标记，退化为"本次文档加载内有效" */
-  }
-}
-
-/** 是否处于登出抑制期（登录页据此跳过自动探活，换签据此直接拒绝） */
-export function isSignedOut(): boolean {
-  if (!signedOutAt) return false;
-  if (Date.now() - signedOutAt > SIGNED_OUT_TTL) {
-    markSignedIn();
-    return false;
-  }
-  return true;
-}
-
-/** 退出登出抑制期（由 `bindSession()` 成功时调用） */
-export function markSignedIn(): void {
-  signedOutAt = 0;
-  try {
-    window.sessionStorage.removeItem(SIGNED_OUT_KEY);
-  } catch (err) {
-    log.warn('sessionStorage 清除失败，仅保留内存标记', { err });
-    /* 同上 */
-  }
-}
-
-/**
- * 用后台会话静默换一份**本应用自己的** cookie（`sid_vault`）
- *
- * 正常路径不需要它：登录页用 `appName=vault` 走 oauth21，`bind-session` 直接
- * 下发 `sid_vault`。这里覆盖的是**另一条真实存在的路径** —— 用户先在后台
- * （`/admin/`）登录过，手上有 `sid_admin` 但没登录过藏宝阁。此时不该让人再输
- * 一次密码，拿现有后台会话换一份过来即可。
- *
- * [!] 一次文档加载里**只换一次**（`scoped` 标志 + `scoping` 共享 Promise）。
- *    理由不是省请求：`createSession` 会按 `(userId, appId, deviceType)` 顶掉同类型
- *    的旧会话，连换两次会把刚拿到的那份顶下线，表现成"刷新一下就掉线"。
- *    失败后不清 `scoped`，下一次页面导航可以再试。
- *
- * [!] 登出抑制期内直接返回 `false`，**连请求都不发**（见 `markSignedOut` 的注释）。
- *
- * @returns 是否拿到了本应用会话
- */
-export function ensureAppSession(): Promise<boolean> {
-  // 登出抑制期：静默换签会把用户刚退掉的会话原样重建，见 markSignedOut 的注释
-  if (isSignedOut()) return Promise.resolve(false);
-  if (scoped) return Promise.resolve(true);
-  if (!scoping) {
-    scoping = http
-      .post(SCOPE_URL)
-      .then(() => {
-        scoped = true;
-        return true;
-      })
-      .catch(() => false)
-      .finally(() => {
-        scoping = null;
-      });
-  }
-  return scoping;
+  const redirect = safeRedirectPath();
+  log.warn('登录已失效，跳转登录页', { redirect });
+  const query = redirect ? `?redirect=${encodeURIComponent(redirect)}` : '';
+  window.location.replace(`${appUrl('login')}${query}`);
 }
 
 /** 失败响应可能是 Blob（下载接口），单独解一次信封 */
@@ -269,7 +179,7 @@ async function readErrorBody(error: AxiosError<unknown>): Promise<Envelope<unkno
     try {
       return JSON.parse(await data.text()) as Envelope<unknown>;
     } catch (err) {
-    log.warn('风险响应体解析失败，按普通错误处理', { err });
+      log.warn('风险响应体解析失败，按普通错误处理', { err });
       return undefined;
     }
   }
@@ -402,29 +312,17 @@ http.interceptors.response.use(
 
     if (status === 401) {
       /*
-       * 先换签，再跳登录。
+       * 登录失效 = 没有本应用的 `sid_vault` → 跳本应用登录页走 oauth21 iframe。
        *
-       * 401 在这里有两种完全不同的含义，混在一起处理就是"一进页面就跳登录"：
-       *   ① **本应用还没有 cookie**（`sid_vault` 不存在）—— 首次访问、或后台换了
-       *      账号。此时后台会话（`sid_admin`）是好的，换一份过来即可，不该打扰用户；
-       *   ② **后台会话本身也没了** —— 换签会失败，这时才该去登录页。
+       * [!] 这里**不换签**：vault 与后台的 `sid_admin` 无关，不读它、也不拿它换
+       *    `sid_vault`。登录只有一条路 —— iframe `appName=vault` → `bind-session`。
        *
-       * [!] 三个条件缺一不可：
-       *   • `config.url !== SCOPE_URL` —— 换签请求自己 401 时不能再触发换签（死锁，
-       *     见 `SCOPE_URL` 注释）；
-       *   • `_scopeTried` —— 每条请求只试一次，防止"换签 → 401 → 换签"打转；
-       *   • 换签失败仍落到下面的跳登录。
+       * [!] 只有 ready（确认登录过）才跳：boot 阶段的 401 由 boot 自己收口成
+       *    anonymous。若这里也跳，首访会先跳登录页再被探活拉回，闪一下且多一次
+       *    整页加载；authenticating 阶段的 401 更不能跳（换 token 时用的旧凭证）。
+       *    只跳一次：`_retry` 标记 + 模块级 `redirecting` 防并发重复跳转。
        */
-      const isScopeCall = config?.url === SCOPE_URL;
-      if (config && !isScopeCall && !config._scopeTried) {
-        config._scopeTried = true;
-        if (await ensureAppSession()) return http.request(config);
-      }
-      /*
-       * 只跳一次：已标记过的请求不再触发跳转（它就是被 401 挡下的那一条），
-       * 但仍旧按"登录失效"抛出，调用方据此静默 —— 不把跳转中的页面再涂一层错误。
-       */
-      if (!config?._retry) {
+      if (!config?._retry && isSessionReadyProvider()) {
         if (config) config._retry = true;
         redirectToLogin();
       }
@@ -458,16 +356,10 @@ http.interceptors.response.use(
         // 用户主动取消：这条要留在页面上（否则「点了保存什么都没发生」），但话术要准
         throw new ApiError('已取消人机验证，操作未执行', 403, 403);
       }
-      throw new ApiError(
-        stripCodePrefix(body?.message || '人机验证未生效，请刷新页面后重试'),
-        403,
-        403
-      );
+      throw new ApiError(stripCodePrefix(body?.message || '人机验证未生效，请刷新页面后重试'), 403, 403);
     }
 
-    const message =
-      body?.message ||
-      (status === 0 ? '网络异常，请检查连接后重试' : `请求失败（HTTP ${status}）`);
+    const message = body?.message || (status === 0 ? '网络异常，请检查连接后重试' : `请求失败（HTTP ${status}）`);
     log.warn('请求失败', { status, url: error.config?.url, message });
     throw new ApiError(stripCodePrefix(message), body?.code ?? status, status);
   }
@@ -522,10 +414,7 @@ export interface PaginatedEnvelope<T> {
  * @param params 查询参数
  * @returns 数据与分页信息（非分页响应时 `pagination` 缺省）
  */
-export async function getPaginated<T>(
-  url: string,
-  params?: Record<string, unknown>
-): Promise<PaginatedEnvelope<T>> {
+export async function getPaginated<T>(url: string, params?: Record<string, unknown>): Promise<PaginatedEnvelope<T>> {
   const response = await http.get(url, { params });
   const payload = response.data;
   if (payload && typeof payload === 'object' && 'data' in payload) {
@@ -543,10 +432,7 @@ export async function getPaginated<T>(
  * 用户根本看不出来 —— 那就失去「核对返回全不全」的意义。这里原样返回响应体，
  * 后端将来加字段，预览自动跟着变。
  */
-export async function getEnvelope<T>(
-  url: string,
-  params?: Record<string, unknown>
-): Promise<Envelope<T>> {
+export async function getEnvelope<T>(url: string, params?: Record<string, unknown>): Promise<Envelope<T>> {
   const response = await http.get(url, { params });
   return response.data as Envelope<T>;
 }

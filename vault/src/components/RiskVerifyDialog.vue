@@ -176,8 +176,14 @@ onUnmounted(() => {
     <div class="risk-card">
       <div class="risk-head">
         <span class="risk-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-               stroke-linecap="round" stroke-linejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
             <path d="M12 3 4.5 6.5v5.2c0 4.3 3.1 8.2 7.5 9.3 4.4-1.1 7.5-5 7.5-9.3V6.5L12 3Z" />
             <path d="M12 9v4" />
             <path d="M12 16.2v.1" />
@@ -192,8 +198,15 @@ onUnmounted(() => {
         <div ref="trackRef" class="risk-track" :class="{ 'is-done': done, 'is-busy': verifying }">
           <span class="risk-track__fill" :style="{ width: `${offset + THUMB}px` }" aria-hidden="true"></span>
           <span class="risk-track__hint" :style="{ opacity: String(1 - progress) }">
-            <svg v-if="verifying" class="risk-spin" viewBox="0 0 24 24" fill="none"
-                 stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg
+              v-if="verifying"
+              class="risk-spin"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
               <path d="M21 12a9 9 0 1 1-6.2-8.6" />
             </svg>
             {{ done ? '验证通过' : verifying ? '验证中…' : '向右滑动完成验证' }}
@@ -211,16 +224,37 @@ onUnmounted(() => {
             @pointerdown="onPointerDown"
             @keydown="onKeydown"
           >
-            <svg v-if="verifying" class="risk-spin" viewBox="0 0 24 24" fill="none"
-                 stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <svg
+              v-if="verifying"
+              class="risk-spin"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
               <path d="M21 12a9 9 0 1 1-6.2-8.6" />
             </svg>
-            <svg v-else-if="done" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg
+              v-else-if="done"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
               <path d="m5 12.5 4.5 4.5L19 7" />
             </svg>
-            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg
+              v-else
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
               <path d="M5 12h13" />
               <path d="m12 5 7 7-7 7" />
             </svg>
@@ -243,8 +277,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* [!] z-index 4000：本应用现有最高是个人信息浮层的 3000（AppShell.vue），
-   验证框必须高于一切 —— 它出现时其它交互都该被挡住。 */
+/* [!] z-index 4000：本应用现有最高是个人信息浮层的 3000（shell 壳版式
+   theme/themes/default/standard/shell/index.vue），验证框必须高于一切。 */
 .risk-mask {
   position: fixed;
   inset: 0;
