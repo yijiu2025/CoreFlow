@@ -155,7 +155,7 @@ useOverlayKeys({ editing, cancelEdit });
 
       <div v-if="item && canEdit" class="detail__bar-actions">
         <button
-          class="btn btn--ghost btn--sm detail__preview"
+          class="btn btn--ghost detail__preview"
           :class="{ 'is-on': previewMode }"
           type="button"
           :title="previewMode ? '回到编辑视角' : '以访客视角查看'"
@@ -164,11 +164,9 @@ useOverlayKeys({ editing, cancelEdit });
           {{ previewMode ? '退出预览' : '预览' }}
         </button>
         <template v-if="!previewMode">
-          <button class="btn btn--sm" :class="{ 'btn--primary': isPublic }" type="button" @click="startEdit">
-            编辑资料
-          </button>
+          <button class="btn" :class="{ 'btn--primary': isPublic }" type="button" @click="startEdit">编辑资料</button>
           <button
-            class="btn btn--sm detail__publish"
+            class="btn detail__publish"
             :class="{ 'btn--primary': !isPublic }"
             type="button"
             :disabled="isPublishing"
@@ -180,7 +178,7 @@ useOverlayKeys({ editing, cancelEdit });
           </button>
           <button
             v-if="canDelete"
-            class="btn btn--ghost btn--sm detail__danger"
+            class="btn btn--ghost detail__danger"
             type="button"
             aria-label="删除条目"
             title="删除条目"
@@ -207,8 +205,8 @@ useOverlayKeys({ editing, cancelEdit });
     <!-- 未就绪态：错误优先于加载，加载中占位；已就绪时走下方正文 -->
     <PageState v-if="!item" :error="error" :loading="loading" loading-text="正在读取条目…">
       <template #actions>
-        <button class="btn btn--sm" type="button" :disabled="loading" @click="reload">重试</button>
-        <button class="btn btn--ghost btn--sm" type="button" @click="goLibrary">回库浏览</button>
+        <button class="btn" type="button" :disabled="loading" @click="reload">重试</button>
+        <button class="btn btn--ghost" type="button" @click="goLibrary">回库浏览</button>
       </template>
     </PageState>
 

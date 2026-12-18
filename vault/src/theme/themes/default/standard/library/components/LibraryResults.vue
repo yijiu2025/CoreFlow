@@ -97,12 +97,7 @@ const { galleryAnim, galleryKey, galleryItems, canGoBack, goBack, drillCollectio
         <button v-else class="lib__trail-node lib__trail-node--on" type="button" @click="selectFeatured">精选</button>
       </nav>
 
-      <button
-        v-if="mobile"
-        class="btn btn--ghost btn--sm lib__filter-toggle"
-        type="button"
-        @click="emit('open-filters')"
-      >
+      <button v-if="mobile" class="btn btn--ghost lib__filter-toggle" type="button" @click="emit('open-filters')">
         筛选
       </button>
 
@@ -141,7 +136,7 @@ const { galleryAnim, galleryKey, galleryItems, canGoBack, goBack, drillCollectio
 
     <div v-if="error" class="empty lib__empty">
       <strong>{{ error }}</strong>
-      <button class="btn btn--ghost btn--sm" type="button" :disabled="loading" @click="refresh">重试</button>
+      <button class="btn btn--ghost" type="button" :disabled="loading" @click="refresh">重试</button>
     </div>
 
     <div v-if="!error && loading && !galleryItems.length" class="lib__grid" :class="{ 'lib__grid--mobile': mobile }">
@@ -154,7 +149,7 @@ const { galleryAnim, galleryKey, galleryItems, canGoBack, goBack, drillCollectio
 
     <div v-else-if="!error && !galleryItems.length" class="empty lib__empty">
       <strong>这个口径下没有条目</strong>
-      <button class="btn btn--ghost btn--sm" type="button" @click="goCreate">上传第一条</button>
+      <button class="btn btn--ghost" type="button" @click="goCreate">上传第一条</button>
     </div>
 
     <template v-else-if="!error">
@@ -180,7 +175,7 @@ const { galleryAnim, galleryKey, galleryItems, canGoBack, goBack, drillCollectio
       <div class="lib__pager">
         <button
           v-if="pageCount > 1"
-          class="btn btn--sm"
+          class="btn"
           type="button"
           :disabled="page <= 1 || loading"
           @click="setPage(page - 1)"
@@ -192,7 +187,7 @@ const { galleryAnim, galleryKey, galleryItems, canGoBack, goBack, drillCollectio
         </span>
         <button
           v-if="pageCount > 1"
-          class="btn btn--sm"
+          class="btn"
           type="button"
           :disabled="page >= pageCount || loading"
           @click="setPage(page + 1)"

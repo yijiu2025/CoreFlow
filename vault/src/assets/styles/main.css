@@ -392,6 +392,11 @@ p {
   line-height: 1.6;
 }
 
+/* 标签内嵌的图标/移除键收成单行盒，跟着胶囊 flex 居中，不再把标签撑歪 */
+.tag > * {
+  line-height: 1;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

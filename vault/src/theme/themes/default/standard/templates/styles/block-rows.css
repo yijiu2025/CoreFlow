@@ -78,14 +78,6 @@
   min-width: 0;
 }
 
-.tpl-blockrow__flow {
-  flex: 0 0 auto;
-  width: 170px;
-  height: 30px;
-  padding: 0 8px;
-  font-size: 12px;
-}
-
 .tpl-blockrow__remove {
   color: color-mix(in srgb, var(--mauth-danger) 82%, var(--mauth-text));
 }
@@ -133,10 +125,4 @@
 
 .tpl-blockrow-add .input {
   flex: 1 1 220px;
-}
-
-@media (max-width: 820px) {
-  .tpl-blockrow__flow {
-    width: 100%;
-  }
 }

@@ -160,7 +160,7 @@ const hasFiles = computed(() => props.group.slots.some(slot => slot.files.length
       <!-- ② 再选文件 -->
       <div class="fe__drop">
         <button
-          class="btn btn--sm"
+          class="btn"
           type="button"
           :disabled="ctx.busy.value || Boolean(slotRoleError(slot))"
           @click="triggerSlot(slot.key)"
