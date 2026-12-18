@@ -154,8 +154,8 @@ onBeforeUnmount(() => {
         <h1>集合管理</h1>
       </div>
       <div class="cols__head-actions">
-        <button class="btn btn--ghost btn--sm" type="button" :disabled="loading" @click="refresh">刷新</button>
-        <button class="btn btn--primary btn--sm" type="button" @click="openCreate">+ 新建集合</button>
+        <button class="btn btn--ghost" type="button" :disabled="loading" @click="refresh">刷新</button>
+        <button class="btn btn--primary" type="button" @click="openCreate">+ 新建集合</button>
       </div>
     </div>
 
@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
          「还没有集合」，把"没读到"说成"你还没建"。 -->
     <div v-if="error" class="panel empty cols__error">
       <strong>{{ error }}</strong>
-      <button class="btn btn--ghost btn--sm" type="button" :disabled="loading" @click="refresh">重试</button>
+      <button class="btn btn--ghost" type="button" :disabled="loading" @click="refresh">重试</button>
     </div>
 
     <!-- 树 -->
@@ -210,8 +210,8 @@ onBeforeUnmount(() => {
               @keydown.enter.prevent="commitRename"
               @keydown.esc="cancelRename"
             />
-            <button class="btn btn--primary btn--sm" type="button" :disabled="busy" @click="commitRename">保存</button>
-            <button class="btn btn--ghost btn--sm" type="button" @click="cancelRename">取消</button>
+            <button class="btn btn--primary" type="button" :disabled="busy" @click="commitRename">保存</button>
+            <button class="btn btn--ghost" type="button" @click="cancelRename">取消</button>
           </template>
 
           <template v-else>
@@ -219,16 +219,16 @@ onBeforeUnmount(() => {
             <span class="badge badge--muted">{{ row.itemCount }} 条</span>
 
             <span class="tree__actions">
-              <button class="btn btn--ghost btn--sm" type="button" @click="openPreview(row)">查看</button>
-              <button class="btn btn--ghost btn--sm" type="button" @click="openEditCover(row)">封面</button>
-              <button class="btn btn--ghost btn--sm" type="button" @click="openEditDoc(row)">说明</button>
-              <button v-if="row.canAddChild" class="btn btn--ghost btn--sm" type="button" @click="openChild(row)">
+              <button class="btn btn--ghost" type="button" @click="openPreview(row)">查看</button>
+              <button class="btn btn--ghost" type="button" @click="openEditCover(row)">封面</button>
+              <button class="btn btn--ghost" type="button" @click="openEditDoc(row)">说明</button>
+              <button v-if="row.canAddChild" class="btn btn--ghost" type="button" @click="openChild(row)">
                 + 子集
               </button>
-              <button class="btn btn--ghost btn--sm" type="button" @click="startRename(row)">改名</button>
-              <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="reorder(row, -1)">↑</button>
-              <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="reorder(row, 1)">↓</button>
-              <button class="btn btn--danger btn--sm" type="button" :disabled="busy" @click="remove(row)">删除</button>
+              <button class="btn btn--ghost" type="button" @click="startRename(row)">改名</button>
+              <button class="btn btn--ghost" type="button" :disabled="busy" @click="reorder(row, -1)">↑</button>
+              <button class="btn btn--ghost" type="button" :disabled="busy" @click="reorder(row, 1)">↓</button>
+              <button class="btn btn--danger" type="button" :disabled="busy" @click="remove(row)">删除</button>
             </span>
           </template>
         </li>

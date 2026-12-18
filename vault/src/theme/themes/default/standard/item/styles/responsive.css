@@ -42,11 +42,13 @@
   }
 
   .detail__bar .btn {
+    height: var(--rail-h);
     padding: 0 12px;
   }
 
   .detail__bar .btn.detail__danger {
     width: var(--rail-h);
+    min-width: var(--rail-h);
     padding: 0;
   }
 

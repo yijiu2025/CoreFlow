@@ -80,23 +80,33 @@
   gap: 8px;
 }
 
+/* 标签页与右侧主键同高：容器取控件高，内部 tab 撑满。
+   原来 28px 的 tpl-tab 与 28px 的 btn--sm 勉强等高，但视觉上 tab 字更小一档，
+   且换成全尺寸按钮后会矮一圈 —— 统一做成等高的分段开关。 */
 .tpl-dialog__tabs {
   display: inline-flex;
+  align-items: stretch;
   gap: 2px;
+  box-sizing: border-box;
+  height: var(--control-h);
   padding: 3px;
   border-radius: 10px;
   background: var(--mauth-surface-3);
 }
 
 .tpl-tab {
-  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--mauth-text-mid);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   transition:
     background-color 0.15s,
@@ -114,6 +124,25 @@
   box-shadow:
     0 1px 3px var(--mauth-shadow-color),
     0 0 0 1px var(--mauth-border);
+}
+
+/* 头部纯图标关闭键：与分段开关等高（控件高），方键无框、hover 才铺底 */
+.tpl-dialog__close {
+  width: var(--control-h);
+  min-width: var(--control-h);
+  padding: 0;
+  color: var(--mauth-text-mid);
+}
+
+.tpl-dialog__close:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mauth-text) 6%, transparent);
+  color: var(--mauth-text);
+}
+
+.tpl-dialog__close svg,
+.tpl-dialog__close :deep(svg) {
+  width: 15px;
+  height: 15px;
 }
 
 .tpl-dialog__body {

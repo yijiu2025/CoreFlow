@@ -157,8 +157,8 @@ const { kindName, visibilityOptions, editing, draft, saving, editError, collecti
         <footer class="mdl__foot">
           <span class="mdl__foot-hint">取消不保存本次改动</span>
           <div class="mdl__foot-actions">
-            <button class="btn btn--ghost btn--sm" type="button" :disabled="saving" @click="cancelEdit">取消</button>
-            <button class="btn btn--primary btn--sm" type="submit" form="item-edit-form" :disabled="saving">
+            <button class="btn btn--ghost" type="button" :disabled="saving" @click="cancelEdit">取消</button>
+            <button class="btn btn--primary" type="submit" form="item-edit-form" :disabled="saving">
               {{ saving ? '保存中…' : '保存' }}
             </button>
           </div>

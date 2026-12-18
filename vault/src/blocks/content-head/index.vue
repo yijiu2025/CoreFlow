@@ -149,35 +149,49 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-/* ── publicId 胶囊 ────────────────────────────────────────────────── */
+/* ── publicId 胶囊 ──────────────────────────────────────────────────
+   三段（label / 等宽 ID / 复制键）必须共用一个行盒：
+   中文与等宽字体的 ascent/descent 不同，若让各段按自身基线排版就会
+   一高一低；统一 inline-flex + align-items:center，并给三段相同的
+   line-height:1 与外层等高约束，视觉基线才对得齐。
+   ID 是这行的重点：主色 + 700 重 + 浅主色底托住，label 退成辅助灰。 */
 .ch__id {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   max-width: 100%;
-  min-height: 30px;
-  padding: 2px 4px 2px 10px;
+  height: 32px;
+  padding: 0 4px 0 11px;
   border: 1px solid var(--mauth-border);
   border-radius: 999px;
   background: var(--mauth-surface-2);
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .ch__id-label {
   flex: none;
   font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.02em;
   color: var(--mauth-text-faint);
 }
 
 .ch__id-code {
   min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--mauth-text-mid);
+  display: inline-block;
   overflow: hidden;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mauth-primary) 9%, transparent);
+  color: var(--mauth-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -186,15 +200,16 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 9px 0 7px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
   color: var(--mauth-text-mid);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -202,6 +217,16 @@ onBeforeUnmount(() => {
     background-color 0.15s,
     border-color 0.15s,
     color 0.15s;
+}
+
+.ch__copy :deep(svg) {
+  flex: none;
+  display: block;
+}
+
+.ch__copy span {
+  display: inline-block;
+  line-height: 1;
 }
 
 .ch__copy:hover {

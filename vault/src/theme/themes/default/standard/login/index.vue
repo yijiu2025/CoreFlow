@@ -136,7 +136,7 @@ const POINTS = [
             <p class="lg__alert-title">{{ ctx.denied ? '没有访问权限' : '登录未完成' }}</p>
             <p class="lg__alert-text">{{ ctx.errorMessage }}</p>
           </div>
-          <button class="btn btn--ghost btn--sm" type="button" @click="ctx.reload">
+          <button class="btn btn--ghost" type="button" @click="ctx.reload">
             <svg
               class="lg__btn-icon"
               viewBox="0 0 24 24"

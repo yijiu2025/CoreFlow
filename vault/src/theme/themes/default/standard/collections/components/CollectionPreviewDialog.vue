@@ -158,8 +158,8 @@ function goToLibrary(): void {
         </div>
 
         <div class="c-modal__foot">
-          <button class="btn btn--ghost btn--sm" type="button" @click="close">关闭</button>
-          <button class="btn btn--primary btn--sm" type="button" @click="goToLibrary">去库浏览看全部</button>
+          <button class="btn btn--ghost" type="button" @click="close">关闭</button>
+          <button class="btn btn--primary" type="button" @click="goToLibrary">去库浏览看全部</button>
         </div>
       </div>
     </div>

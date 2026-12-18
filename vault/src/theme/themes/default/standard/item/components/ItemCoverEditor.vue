@@ -88,7 +88,7 @@ async function onClear(): Promise<void> {
         <strong>{{ current.label }}</strong>
         <span class="icv__state">{{ summary }}</span>
       </div>
-      <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="open = true">
+      <button class="btn btn--ghost" type="button" :disabled="busy" @click="open = true">
         {{ hasCover ? '更换封面' : '设置封面' }}
       </button>
     </div>

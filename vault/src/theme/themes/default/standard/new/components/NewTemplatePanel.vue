@@ -32,9 +32,7 @@ function onSelectChange(event: Event): void {
   <section class="panel make__section">
     <div class="make__section-head">
       <strong>④ 内容模板</strong>
-      <button class="btn btn--ghost btn--sm make__tpl-manage" type="button" @click="emit('go-templates')">
-        管理模板
-      </button>
+      <button class="btn btn--ghost make__tpl-manage" type="button" @click="emit('go-templates')">管理模板</button>
     </div>
     <div class="field make__tpl-pick">
       <label for="vault-template">选择内容模板</label>

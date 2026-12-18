@@ -103,7 +103,7 @@ const previewTitle = computed(() => props.draft.name || props.draft.code || '未
                 访客视角
               </button>
             </div>
-            <button class="btn btn--ghost btn--sm" type="button" title="关闭预览" @click="emit('close')">
+            <button class="btn btn--ghost tpl-dialog__close" type="button" title="关闭预览" @click="emit('close')">
               <BlockIcon name="x" />
             </button>
           </div>

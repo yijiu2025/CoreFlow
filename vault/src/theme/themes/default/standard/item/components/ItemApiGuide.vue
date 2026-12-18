@@ -33,8 +33,8 @@ async function copyApiPayload(): Promise<void> {
     </summary>
     <div class="edit__guide__body">
       <div class="edit__api-actions">
-        <a class="btn btn--sm" :href="apiItemUrl" target="_blank" rel="noopener">打开接口</a>
-        <button class="btn btn--sm" type="button" @click="copyApiPayload">
+        <a class="btn" :href="apiItemUrl" target="_blank" rel="noopener">打开接口</a>
+        <button class="btn" type="button" @click="copyApiPayload">
           {{ apiCopied ? '已复制' : '复制 JSON' }}
         </button>
       </div>

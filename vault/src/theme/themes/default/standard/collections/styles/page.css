@@ -94,15 +94,28 @@
 .tree__actions {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   margin-left: auto;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 
+/* 行内动作键统一为紧凑的 ghost 键：比页面主控小一档（28 高 / 12.5 字），
+   而不是全尺寸 36 把整行撑高。只覆盖几何与字阶，颜色/交互沿用全局按钮。 */
+.tree__actions .btn {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1;
+}
+
+/* 重命名输入与同排按钮（全尺寸 36）等高居中对齐 */
 .tree__rename {
   max-width: 280px;
-  min-height: 30px;
+  height: var(--control-h);
+  padding-block: 0;
 }
 
 @media (max-width: 820px) {
@@ -116,10 +129,5 @@
     flex-basis: 100%;
     justify-content: flex-start;
     margin-left: 24px;
-  }
-
-  .tree__actions .btn {
-    height: 26px;
-    padding: 0 8px;
   }
 }

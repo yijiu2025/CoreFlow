@@ -23,20 +23,20 @@ defineProps<{ ctx: CreateViewContext }>();
       <span class="faint">{{ ctx.overallPercent.value }}%</span>
     </div>
 
+    <!-- 同排一律全尺寸（不再夹 btn--sm）：高 28 / 40 混用会让「开始上传」显大一圈、
+         其余小半圈，主次勉强对但像两套系统拼在一起。层级只靠 primary / ghost 表达。 -->
     <div class="make__bar-right">
-      <button v-if="ctx.publicId.value" class="btn btn--sm" type="button" @click="ctx.openItem()">打开条目</button>
-      <button v-if="ctx.publicId.value" class="btn btn--ghost btn--sm" type="button" @click="ctx.resetForm()">
-        再建一条
-      </button>
+      <button v-if="ctx.publicId.value" class="btn btn--ghost" type="button" @click="ctx.resetForm()">再建一条</button>
       <button
         v-if="ctx.publicId.value"
-        class="btn btn--sm"
+        class="btn"
         type="button"
         :disabled="!ctx.busy.value"
         @click="ctx.retryFailed()"
       >
         重试失败项
       </button>
+      <button v-if="ctx.publicId.value" class="btn" type="button" @click="ctx.openItem()">打开条目</button>
       <button class="btn btn--primary" type="button" :disabled="!ctx.canSubmit.value" @click="ctx.submit()">
         {{ ctx.busy.value ? '处理中…' : ctx.publicId.value ? '再次上传' : '开始上传' }}
       </button>

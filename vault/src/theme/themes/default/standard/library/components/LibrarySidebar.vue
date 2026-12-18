@@ -55,7 +55,7 @@ const {
   <aside class="lib__side panel" :class="{ 'lib__side--drawer': drawer }" aria-label="导航视图">
     <div v-if="drawer" class="lib__drawer-head">
       <strong>导航视图</strong>
-      <button class="btn btn--ghost btn--sm" type="button" @click="emit('close')">收起</button>
+      <button class="btn btn--ghost" type="button" @click="emit('close')">收起</button>
     </div>
 
     <div class="lib__side-head">

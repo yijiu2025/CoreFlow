@@ -67,7 +67,7 @@ function onClear(): void {
         <span class="label">目录封面</span>
         <div class="make__cover-row">
           <span class="make__cover-state">{{ coverSummary }}</span>
-          <button class="btn btn--ghost btn--sm" type="button" @click="open = true">
+          <button class="btn btn--ghost" type="button" @click="open = true">
             {{ ctx.dirCover.value ? '更换封面' : '设置封面' }}
           </button>
         </div>
@@ -96,7 +96,7 @@ function onClear(): void {
       >
         {{ ctx.dirBusy.value ? '处理中…' : '新建目录' }}
       </button>
-      <button class="btn btn--ghost btn--sm" type="button" @click="emit('back-content')">切回新建内容</button>
+      <button class="btn btn--ghost" type="button" @click="emit('back-content')">切回新建内容</button>
     </div>
 
     <CoverDialog
@@ -117,7 +117,9 @@ function onClear(): void {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 10px;
+  box-sizing: border-box;
+  min-height: var(--control-h);
+  padding: 0 6px 0 10px;
   border: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius-sm);
   background: var(--mauth-surface-2);

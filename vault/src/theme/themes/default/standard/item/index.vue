@@ -188,12 +188,12 @@ useOverlayKeys({ editing, cancelEdit });
           >
             <svg
               aria-hidden="true"
-              width="16"
-              height="16"
+              width="15"
+              height="15"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              stroke-width="2"
+              stroke-width="1.9"
               stroke-linecap="round"
               stroke-linejoin="round"
             >

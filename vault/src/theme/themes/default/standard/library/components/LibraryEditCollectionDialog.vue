@@ -116,8 +116,8 @@ async function save(): Promise<void> {
           <p v-if="localError" class="lib__editerror">{{ localError }}</p>
         </div>
         <div class="lib__editmodal-foot">
-          <button class="btn btn--ghost btn--sm" type="button" @click="close">取消</button>
-          <button class="btn btn--primary btn--sm" type="button" :disabled="saving || !name.trim()" @click="save">
+          <button class="btn btn--ghost" type="button" @click="close">取消</button>
+          <button class="btn btn--primary" type="button" :disabled="saving || !name.trim()" @click="save">
             {{ saving ? '保存中…' : '保存' }}
           </button>
         </div>

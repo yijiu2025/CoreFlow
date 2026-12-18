@@ -66,6 +66,13 @@
   min-width: 150px;
 }
 
+/* 行内可选中的文字（拖柄 / 序号 / 勾选标签）与按钮同高居中对齐 */
+.tpl-blockrow__drag,
+.tpl-blockrow__no,
+.tpl-blockrow__toggle {
+  line-height: 1;
+}
+
 .tpl-blockrow__spacer {
   flex: 1 1 auto;
   min-width: 0;
@@ -83,11 +90,45 @@
   color: color-mix(in srgb, var(--mauth-danger) 82%, var(--mauth-text));
 }
 
+.tpl-blockrow__remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mauth-danger) 9%, transparent);
+  color: var(--mauth-danger);
+}
+
 .tpl-blockrow-add {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+/* 行内动作键统一几何：30 高 / 8 圆角 / 12.5 字，图标 14 方盒。
+   覆盖全局全尺寸 36（这里一行要塞 4 个操作），但高度/字号/圆角对齐
+   详情工具条的 30px 体系，不再出现 28 小一圈的 tpl-tab 式拼盘。 */
+.tpl-blockrow .btn {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: var(--fs-sm, 12.5px);
+  line-height: 1;
+}
+
+.tpl-blockrow .btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: block;
+}
+
+/* 纯图标键（上移/下移/移除）给方键宽度，与带字键同高 */
+.tpl-blockrow .btn:not(.tpl-blockrow__preview) {
+  min-width: 30px;
+  padding-inline: 0;
+}
+
+.tpl-blockrow .tpl-blockrow__preview {
+  padding-inline: 10px;
 }
 
 .tpl-blockrow-add .input {

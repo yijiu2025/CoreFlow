@@ -86,7 +86,7 @@ function onClear(): void {
         <strong class="make__cover-title">封面</strong>
         <span class="make__cover-state">{{ coverSummary }}</span>
         <p class="hint make__cover-tip">支持预设 / 上传图片 / 图片 URL / 自包含 HTML 代码；提交时随条目一起上传。</p>
-        <button class="btn btn--ghost btn--sm" type="button" :disabled="ctx.busy.value" @click="open = true">
+        <button class="btn btn--ghost" type="button" :disabled="ctx.busy.value" @click="open = true">
           {{ rawCover ? '更换封面' : '设置封面' }}
         </button>
       </div>

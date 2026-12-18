@@ -71,7 +71,7 @@ function onAvatarChange(event: Event): void {
         <h1>个人中心</h1>
       </div>
       <div class="me__head-actions">
-        <button class="btn btn--ghost btn--sm" type="button" :disabled="loading" @click="refresh">刷新</button>
+        <button class="btn btn--ghost" type="button" :disabled="loading" @click="refresh">刷新</button>
       </div>
     </div>
 
@@ -109,12 +109,8 @@ function onAvatarChange(event: Event): void {
           </label>
 
           <div class="me__foot">
-            <button class="btn btn--primary btn--sm" type="button" :disabled="busy || !dirty" @click="saveProfile">
-              保存
-            </button>
-            <button class="btn btn--danger btn--sm me__out" type="button" :disabled="busy" @click="signOut">
-              退出登录
-            </button>
+            <button class="btn btn--primary" type="button" :disabled="busy || !dirty" @click="saveProfile">保存</button>
+            <button class="btn btn--danger me__out" type="button" :disabled="busy" @click="signOut">退出登录</button>
           </div>
         </template>
       </section>
@@ -125,9 +121,7 @@ function onAvatarChange(event: Event): void {
       <section class="panel me__card me__card--devices" :class="{ 'me__card--lead': leadWithDevices }">
         <div class="me__cardhead">
           <h2>登录设备</h2>
-          <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="kickOthers">
-            下线其他设备
-          </button>
+          <button class="btn btn--ghost" type="button" :disabled="busy" @click="kickOthers">下线其他设备</button>
         </div>
 
         <p v-if="devicesLoading && !devices.length" class="empty">正在读取…</p>
@@ -144,13 +138,7 @@ function onAvatarChange(event: Event): void {
               <span>{{ row.ip }}</span>
               <span class="faint">{{ row.lastActive }}</span>
             </div>
-            <button
-              v-if="!row.isCurrent"
-              class="btn btn--ghost btn--sm"
-              type="button"
-              :disabled="busy"
-              @click="kick(row)"
-            >
+            <button v-if="!row.isCurrent" class="btn btn--ghost" type="button" :disabled="busy" @click="kick(row)">
               下线
             </button>
           </li>

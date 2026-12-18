@@ -58,9 +58,7 @@ const filtered = () => Boolean(props.keyword.trim() || props.showDisabled);
         <strong>还没有模板</strong>
         <p>模板决定一条内容用哪些积木。先建一个模板，再把积木编排进去。</p>
       </template>
-      <button v-if="canManage" class="btn btn--primary btn--sm" type="button" @click="emit('create')">
-        + 新建模板
-      </button>
+      <button v-if="canManage" class="btn btn--primary" type="button" @click="emit('create')">+ 新建模板</button>
     </div>
 
     <div v-else class="tw-grid">

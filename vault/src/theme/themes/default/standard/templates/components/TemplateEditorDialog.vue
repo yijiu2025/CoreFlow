@@ -225,7 +225,7 @@ function setVisibility(value: string): void {
             </div>
             <button
               type="button"
-              class="btn btn--primary btn--sm"
+              class="btn btn--primary"
               title="按当前草稿填入假数据，预览条目的展示页效果"
               @click="emit('preview')"
             >
@@ -366,7 +366,7 @@ function setVisibility(value: string): void {
                   </label>
                   <span class="tpl-blockrow__spacer"></span>
                   <button
-                    class="btn btn--ghost btn--sm tpl-blockrow__preview"
+                    class="btn btn--ghost tpl-blockrow__preview"
                     type="button"
                     title="预览这块积木渲染出来的样子"
                     @click="previewTemplateBlock(blk.code)"
@@ -374,7 +374,7 @@ function setVisibility(value: string): void {
                     <BlockIcon name="eye" /> 预览
                   </button>
                   <button
-                    class="btn btn--ghost btn--sm"
+                    class="btn btn--ghost"
                     type="button"
                     :disabled="idx === 0"
                     title="上移"
@@ -383,7 +383,7 @@ function setVisibility(value: string): void {
                     ↑
                   </button>
                   <button
-                    class="btn btn--ghost btn--sm"
+                    class="btn btn--ghost"
                     type="button"
                     :disabled="idx === editorBlocks.length - 1"
                     title="下移"
@@ -392,7 +392,7 @@ function setVisibility(value: string): void {
                     ↓
                   </button>
                   <button
-                    class="btn btn--ghost btn--sm tpl-blockrow__remove"
+                    class="btn btn--ghost tpl-blockrow__remove"
                     type="button"
                     title="从本模板移除这块积木"
                     @click="removeTemplateBlock(idx)"
@@ -417,7 +417,7 @@ function setVisibility(value: string): void {
                   </option>
                 </select>
                 <button
-                  class="btn btn--sm"
+                  class="btn"
                   type="button"
                   :disabled="!pickedAddable || pickedAddable.state !== 'available'"
                   @click="confirmAddBlock"

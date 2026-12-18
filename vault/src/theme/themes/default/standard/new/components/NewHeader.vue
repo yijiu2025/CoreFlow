@@ -57,7 +57,7 @@ function resetDisabled(): boolean {
           新建目录
         </button>
       </div>
-      <button class="btn btn--ghost btn--sm" type="button" :disabled="resetDisabled()" @click="emit('reset')">
+      <button class="btn btn--ghost" type="button" :disabled="resetDisabled()" @click="emit('reset')">
         {{ mode === 'directory' ? '清空目录表单' : '清空重来' }}
       </button>
     </div>

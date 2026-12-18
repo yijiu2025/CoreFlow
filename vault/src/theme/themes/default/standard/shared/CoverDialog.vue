@@ -514,12 +514,12 @@ const hasContent = computed(() => {
         </div>
 
         <div class="cvdlg-foot">
-          <button v-if="hasContent" class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="clear">
+          <button v-if="hasContent" class="btn btn--ghost" type="button" :disabled="busy" @click="clear">
             清除{{ activeTarget?.label || '封面' }}
           </button>
           <span class="cvdlg-foot-spacer"></span>
-          <button class="btn btn--ghost btn--sm" type="button" :disabled="props.busy" @click="close">取消</button>
-          <button class="btn btn--primary btn--sm" type="button" :disabled="busy" @click="save">
+          <button class="btn btn--ghost" type="button" :disabled="props.busy" @click="close">取消</button>
+          <button class="btn btn--primary" type="button" :disabled="busy" @click="save">
             {{ props.busy ? '保存中…' : '保存' }}
           </button>
         </div>

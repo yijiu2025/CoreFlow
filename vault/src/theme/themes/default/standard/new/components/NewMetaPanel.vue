@@ -33,7 +33,7 @@ defineProps<{ ctx: CreateViewContext }>();
         </li>
       </ul>
       <div class="make__ai-actions">
-        <button class="btn btn--sm" type="button" @click="ctx.copyKindPrompt()">
+        <button class="btn" type="button" @click="ctx.copyKindPrompt()">
           {{ ctx.kindPromptCopied.value ? '已复制' : '复制该框架 AI 提示词' }}
         </button>
       </div>

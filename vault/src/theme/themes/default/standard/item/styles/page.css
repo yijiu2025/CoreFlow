@@ -97,10 +97,11 @@
    左侧 1px 竖线把它与「编辑与可见性」组隔开（纯 CSS 伪元素，不改 DOM）。 */
 .detail__bar .btn.detail__danger {
   position: relative;
-  width: var(--rail-h);
-  padding: 0;
   flex: 0 0 auto;
+  width: var(--rail-h);
+  min-width: var(--rail-h);
   margin-left: 6px;
+  padding: 0;
   border-color: transparent;
   background: transparent;
   color: var(--mauth-text-mid);
@@ -121,6 +122,12 @@
   border-color: transparent;
   background: color-mix(in srgb, var(--mauth-danger) 8%, transparent);
   color: var(--mauth-danger);
+}
+
+/* 删除图标：固定 15px 方盒，不随文字行盒漂移 */
+.detail__bar .btn.detail__danger svg {
+  width: 15px;
+  height: 15px;
 }
 
 /* 返回：同排控件里唯一带底色的实体键（其余按钮是 surface 白底）。
@@ -207,18 +214,27 @@
   font-weight: 500;
 }
 
-/* 工具条内的按钮统一一套几何：30 高 / 8 圆角 / 12.5 字 / 500 重。
+/* 工具条内的按钮统一一套几何：30 高 / 8 圆角 / 12.5 字。
    覆盖全局 `.btn--sm`（28 高 / 12 圆角 / 12px 字，12px 不在页内五级刻度里）。
-   三档权重：主操作 = 主色实心（一屏唯一）；次操作 = 白底描边；模式开关 = ghost 透明。 */
+   一律 inline-flex 居中 + line-height 1 —— 原生 button 默认按内容盒排版，
+   中文与等宽图标夹在 flex 里时基线一高一低，显式锁死行盒才对得齐。
+   四级权重（从强到弱）：主操作 = 主色实心 600；次操作 = 白底描边 500；
+   模式开关 = ghost 透明；危险动作 = 透明纯图标，hover 才显红。 */
 .detail__bar .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   height: var(--rail-h);
-  padding: 0 11px;
+  min-width: var(--rail-h);
+  padding: 0 12px;
   border-radius: var(--r-ctl);
-  border: 1px solid var(--mauth-border);
+  border: 1px solid var(--mauth-border-strong, var(--mauth-border));
   background: var(--mauth-surface);
   color: var(--mauth-text);
   font-size: var(--fs-sm);
   font-weight: 500;
+  line-height: 1;
 }
 
 .detail__bar .btn:hover:not(:disabled) {
@@ -227,11 +243,14 @@
   color: var(--mauth-primary);
 }
 
+/* 主操作：全条唯一实心块。字重 600 + 主色底 + 主色描边，
+   与次操作（白底 500）拉开「一眼知道该点哪个」的差距。 */
 .detail__bar .btn--primary {
   border-color: var(--mauth-primary);
   background: var(--mauth-primary);
   color: var(--mauth-primary-fg);
   font-weight: 600;
+  box-shadow: 0 4px 10px -6px color-mix(in srgb, var(--mauth-primary) 62%, transparent);
 }
 
 .detail__bar .btn--primary:hover:not(:disabled) {
@@ -245,6 +264,7 @@
   border-color: transparent;
   background: transparent;
   color: var(--mauth-text-mid);
+  font-weight: 500;
 }
 
 .detail__bar .btn--ghost:hover:not(:disabled) {
@@ -282,7 +302,7 @@
 
 /* 发布键：文案变（发布为公开 ↔ 发布中…）时给个定宽，整行不跟着抖 */
 .detail__publish {
-  min-width: 84px;
+  min-width: 88px;
 }
 
 /* 焦点环：条内不裁 overflow，默认 2px offset 2 就够；这里收 1px 让环贴住控件边，

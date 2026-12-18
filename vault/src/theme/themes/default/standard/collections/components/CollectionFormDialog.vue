@@ -210,7 +210,7 @@ async function submit(): Promise<void> {
             <span class="c-label">封面</span>
             <div class="c-coversum">
               <span class="c-coversum__state">{{ summaryOf(draft.cover) }}</span>
-              <button class="btn btn--ghost btn--sm" type="button" @click="coverOpen = true">设置封面</button>
+              <button class="btn btn--ghost" type="button" @click="coverOpen = true">设置封面</button>
             </div>
           </div>
 
@@ -231,9 +231,9 @@ async function submit(): Promise<void> {
         </div>
 
         <div class="c-modal__foot">
-          <button class="btn btn--ghost btn--sm" type="button" @click="close">取消</button>
+          <button class="btn btn--ghost" type="button" @click="close">取消</button>
           <button
-            class="btn btn--primary btn--sm"
+            class="btn btn--primary"
             type="button"
             :disabled="ctx.busy.value || !draft.name.trim()"
             @click="submit"

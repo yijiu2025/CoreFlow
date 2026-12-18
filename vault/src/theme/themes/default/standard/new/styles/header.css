@@ -19,8 +19,13 @@
   flex-wrap: wrap;
 }
 
+/* 模式切换与右侧清空键同高：容器取控件高，内部 tab 撑满扣除边框与内衬后的高度。
+   之前 tab 靠 padding 撑高（约 34px 上下不定），旁边 28px 的 btn--sm 显小一圈。 */
 .make__modes {
   display: inline-flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: var(--control-h);
   padding: 3px;
   border: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius-sm, 9px);
@@ -28,12 +33,18 @@
 }
 
 .make__mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
   border: 0;
   background: transparent;
   color: var(--mauth-text-mid);
-  padding: 6px 14px;
+  padding: 0 14px;
   border-radius: calc(var(--mauth-radius-sm, 9px) - 2px);
   font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
 }
 

@@ -204,6 +204,8 @@ p {
   background: var(--mauth-surface);
   color: var(--mauth-text);
   font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -211,6 +213,13 @@ p {
     border-color 0.15s,
     color 0.15s,
     opacity 0.15s;
+}
+
+.btn svg {
+  flex: none;
+  display: block;
+  width: 14px;
+  height: 14px;
 }
 
 .btn:hover:not(:disabled) {
@@ -350,6 +359,8 @@ p {
   background: var(--mauth-surface);
   color: var(--mauth-text-mid);
   font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -392,6 +403,7 @@ p {
   border: 1px solid color-mix(in srgb, var(--mauth-primary) 26%, transparent);
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
