@@ -4,6 +4,32 @@
   "note": "内置积木数据契约种子（由 vault/src/blocks/*/manifest.json 生成；不要手改，改 manifest 后跑 npm run blocks:sync）。每个积木对应前端 vault/src/blocks/<code>/ 下的组件包；组件包可提供 index.vue（展示）与 edit.vue（新建页编辑）。",
   "blocks": [
     {
+      "code": "content-head",
+      "name": "内容头",
+      "description": "展示条目头部信息：名称、简介、publicId 与标签。数据全部来自条目本身（新建/编辑资料时填写），无需额外配置字段或上传文件。",
+      "groupId": "other",
+      "fieldSchema": [],
+      "fileSlots": [],
+      "specPrompt": "",
+      "sampleValues": {
+        "item": {
+          "title": "示例条目名称",
+          "summary": "这是一句示例简介，用来预览内容头在详情页里的排版效果。",
+          "publicId": "DEMO000001",
+          "tags": [
+            "示例标签",
+            "视觉设计",
+            "角色设定"
+          ]
+        }
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 10,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
       "code": "file-block",
       "name": "文件积木",
       "description": "上传并展示当前条目下的全部文件，提供下载；有写权限者（创作者本人/管理员/超管）可删除，普通用户只能下载。文件名/路径/类型/大小由服务端上传时写入。",

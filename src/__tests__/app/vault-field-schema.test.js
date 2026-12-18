@@ -123,6 +123,23 @@ describe('generation-spec · 三字段正交 + 拼装', () => {
     expect(spec).toContain('参考格式：');
   });
 
+  it('预览保留键 files / item 不进参考格式，显式声明的同名字段保留', () => {
+    const spec = buildGenerationSpec({
+      specPrompt: '展示条目信息',
+      fieldSchema: [],
+      sampleValues: { item: { title: '示例' }, files: [{ role: 'cover' }] }
+    });
+    expect(spec).not.toContain('参考格式：');
+
+    const withDeclared = buildGenerationSpec({
+      specPrompt: '接收图片',
+      fieldSchema: [{ key: 'files', type: 'array', label: '文件' }],
+      sampleValues: { files: ['a.png'], item: { title: '示例' } }
+    });
+    expect(withDeclared).toContain('"files"');
+    expect(withDeclared).not.toContain('"item"');
+  });
+
   it('buildTemplateGenerationSpec 按 sort_order 拼装、跳过停用积木', () => {
     const blocks = new Map([
       ['b1', { specPrompt: '积木一', fieldSchema: [{ key: 'a', type: 'string' }] }],

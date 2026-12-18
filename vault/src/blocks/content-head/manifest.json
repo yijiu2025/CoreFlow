@@ -1,0 +1,23 @@
+{
+  "code": "content-head",
+  "name": "内容头",
+  "description": "展示条目头部信息：名称、简介、publicId 与标签。数据全部来自条目本身（新建/编辑资料时填写），无需额外配置字段或上传文件。",
+  "groupId": "other",
+  "version": 1,
+  "protocol": 1,
+  "sortOrder": 10,
+  "enabled": true,
+  "dataContract": {
+    "fieldSchema": [],
+    "fileSlots": [],
+    "specPrompt": "",
+    "sampleValues": {
+      "item": {
+        "title": "示例条目名称",
+        "summary": "这是一句示例简介，用来预览内容头在详情页里的排版效果。",
+        "publicId": "DEMO000001",
+        "tags": ["示例标签", "视觉设计", "角色设定"]
+      }
+    }
+  }
+}

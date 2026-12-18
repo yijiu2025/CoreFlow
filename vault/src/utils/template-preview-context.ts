@@ -282,6 +282,36 @@ export function buildTemplatePreviewContext(
 }
 
 /**
+ * 取积木样例里的「条目级信息样例」（`sampleValues.item` 保留键）
+ *
+ * 供展示条目基础字段（标题 / 简介 / publicId / 标签）的积木在预览时获得一份
+ * 可读的假数据；未声明时返回空对象，由预览上下文回落到默认假条目值。
+ *
+ * @param block 积木定义
+ * @returns 清洗后的条目样例（只取识别出的 4 个字段）
+ */
+function previewItemSample(block: VaultBlock): {
+  title?: string;
+  summary?: string;
+  publicId?: string;
+  tags?: string[];
+} {
+  const samples = block.sampleValues as Record<string, unknown> | null | undefined;
+  const raw = samples && typeof samples === 'object' && !Array.isArray(samples) ? samples.item : null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const row = raw as Record<string, unknown>;
+  const out: { title?: string; summary?: string; publicId?: string; tags?: string[] } = {};
+  if (typeof row.title === 'string' && row.title.trim()) out.title = row.title.trim();
+  if (typeof row.summary === 'string' && row.summary.trim()) out.summary = row.summary.trim();
+  if (typeof row.publicId === 'string' && row.publicId.trim()) out.publicId = row.publicId.trim();
+  if (Array.isArray(row.tags)) {
+    const tags = row.tags.map(tag => String(tag ?? '').trim()).filter(Boolean);
+    if (tags.length) out.tags = tags;
+  }
+  return out;
+}
+
+/**
  * 构造单块积木预览用的条目上下文
  *
  * 假条目数据完全来自该积木的 `sampleValues`（JSON 样例）或契约派生：
@@ -294,6 +324,7 @@ export function buildTemplatePreviewContext(
  */
 export function buildBlockPreviewContext(block: VaultBlock, options: { view?: PreviewView } = {}): ItemViewContext {
   const data = buildPreviewData(block);
+  const itemSample = previewItemSample(block);
   const files: VaultFile[] = data.files.map((f, i) => ({
     role: f.role,
     index: i,
@@ -308,11 +339,11 @@ export function buildBlockPreviewContext(block: VaultBlock, options: { view?: Pr
   const code = String(block.code || '');
   const name = block.name || code;
   const mockItem: VaultItem = {
-    publicId: 'PREVIEW000',
+    publicId: itemSample.publicId || 'PREVIEW000',
     templateId: null,
-    title: `${name} · 预览条目`,
-    summary: '积木预览 · 示例条目（假数据，不写库）',
-    tags: [],
+    title: itemSample.title || `${name} · 预览条目`,
+    summary: itemSample.summary || '积木预览 · 示例条目（假数据，不写库）',
+    tags: itemSample.tags ? [...itemSample.tags] : [],
     collectionId: null,
     visibility: 'public',
     fileCount: files.length,

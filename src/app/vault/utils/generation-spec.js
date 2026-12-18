@@ -41,6 +41,36 @@ function describeSchema(fieldSchema = []) {
 }
 
 /**
+ * 生成规范参考格式里剔除的预览专用保留键
+ *
+ * `files`（示例文件清单）与 `item`（条目级信息样例）只用于前端预览构造假条目，
+ * 不是 `other` 数据格式，不能进入 AI 参考格式（除非积木显式声明了同名业务字段）。
+ */
+const RESERVED_SAMPLE_KEYS = ['files', 'item'];
+
+/**
+ * 取用于参考格式的样例对象（去掉未声明的预览保留键；无剩余键时返回 null）
+ *
+ * @param {unknown} sampleValues 积木样例
+ * @param {Array<object>} fieldSchema 积木字段契约（声明了同名业务字段时保留）
+ * @returns {object|null}
+ */
+function sampleForReference(sampleValues, fieldSchema = []) {
+  if (!sampleValues || typeof sampleValues !== 'object' || Array.isArray(sampleValues)) return null;
+  const declared = new Set(
+    (Array.isArray(fieldSchema) ? fieldSchema : [])
+      .map(field => field?.key)
+      .filter(key => typeof key === 'string' && key)
+  );
+  const out = {};
+  for (const [key, value] of Object.entries(sampleValues)) {
+    if (RESERVED_SAMPLE_KEYS.includes(key) && !declared.has(key)) continue;
+    out[key] = value;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
  * 拼装单个积木的生成规范
  *
  * @param {object} block 积木定义（specPrompt / fieldSchema / sampleValues / name）
@@ -53,9 +83,10 @@ function buildGenerationSpec(block) {
   if (specPrompt) parts.push(specPrompt);
   const schemaText = describeSchema(block.fieldSchema);
   if (schemaText) parts.push('输出字段：' + schemaText);
-  if (block.sampleValues !== undefined && block.sampleValues !== null) {
+  const sample = sampleForReference(block.sampleValues, block.fieldSchema);
+  if (sample) {
     try {
-      parts.push('参考格式：' + JSON.stringify(block.sampleValues));
+      parts.push('参考格式：' + JSON.stringify(sample));
     } catch {
       // 循环引用等异常 JSON：跳过样例，不影响语义段与结构段
     }

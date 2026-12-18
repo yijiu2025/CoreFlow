@@ -108,18 +108,18 @@ export function buildPreviewData(block: VaultBlock): PreviewData {
   const accept = String(block.accept || '');
 
   // 字段样例：sampleValues（对象）优先，其次若为「场景 → 对象」多组样例取第一组对象
+  // 未声明的预览保留键（files 示例文件清单 / item 条目信息样例）不参与 other 字段
   const fields: Record<string, unknown> = {};
   const samples = block.sampleValues as Record<string, unknown> | null | undefined;
+  const declaredKeys = new Set((block.fieldSchema ?? []).map(field => field?.key).filter(Boolean));
+  const isReserved = (key: string): boolean => (key === 'files' || key === 'item') && !declaredKeys.has(key);
   if (samples && typeof samples === 'object' && !Array.isArray(samples)) {
-    const entries = Object.values(samples);
-    const firstObj = entries.find(v => v && typeof v === 'object' && !Array.isArray(v)) as
+    const entries = Object.entries(samples).filter(([key]) => !isReserved(key));
+    const firstObj = entries.find(([, v]) => v && typeof v === 'object' && !Array.isArray(v))?.[1] as
       Record<string, unknown> | undefined;
-    const isFlat = entries.every(v => v == null || typeof v !== 'object' || Array.isArray(v));
+    const isFlat = entries.every(([, v]) => v == null || typeof v !== 'object' || Array.isArray(v));
     if (isFlat) {
-      for (const [key, value] of Object.entries(samples)) {
-        if (key === 'files') continue; // 示例文件清单是预览专用保留键，不进 other
-        fields[key] = value;
-      }
+      for (const [key, value] of entries) fields[key] = value;
     } else if (firstObj) Object.assign(fields, firstObj);
   }
   let text = '';

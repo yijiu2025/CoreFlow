@@ -20,7 +20,7 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
     jest.restoreAllMocks();
   });
 
-  it('内置种子里有 file-block（空字段契约 + attachment 文件槽位），不再含旧布局积木', () => {
+  it('内置种子里有 file-block（空字段契约 + attachment 文件槽位），并含 content-head（空契约 + 条目信息样例），不再含旧布局积木', () => {
     jest.spyOn(blockDao, 'listAll').mockResolvedValue([]);
     const blocks = blockService.getBuiltinBlocks();
     const fileBlock = blocks.find(item => item.code === 'file-block');
@@ -46,6 +46,24 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
     ]);
     expect(fileBlock).not.toHaveProperty('codeHtml');
     expect(blocks.some(item => String(item.code).startsWith('layout-'))).toBe(false);
+
+    const contentHead = blocks.find(item => item.code === 'content-head');
+    expect(contentHead).toMatchObject({
+      code: 'content-head',
+      name: '内容头',
+      groupId: 'other',
+      sortOrder: 10,
+      source: 'builtin',
+      fieldSchema: [],
+      fileSlots: []
+    });
+    expect(contentHead.sampleValues).toMatchObject({
+      item: {
+        title: '示例条目名称',
+        publicId: 'DEMO000001',
+        tags: ['示例标签', '视觉设计', '角色设定']
+      }
+    });
   });
 
   it('模板校验接受 file-block、拒绝未安装的积木编码', () => {
