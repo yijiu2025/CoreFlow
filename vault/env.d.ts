@@ -16,6 +16,8 @@ declare module 'virtual:theme' {
 interface ImportMetaEnv {
   readonly VITE_PORT?: string;
   readonly VITE_API_TARGET?: string;
+  /** 生产 API 根（默认空 = 同源；独立部署 / 跨域时填写，供独立挑战页等裸 fetch 使用） */
+  readonly VITE_API_URL?: string;
   /**
    * SSO 服务地址（独立部署时才填；同源部署留空）
    *

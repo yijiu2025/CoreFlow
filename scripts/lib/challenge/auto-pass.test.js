@@ -76,14 +76,15 @@ describe('自动过人机验证', () => {
             __risk__: {
               verifyToken: 'one-shot-token',
               verifyUrl: '/api/auth/v1/verify-challenge',
-              verifyHeader: 'x-verify-token'
+              verifyHeader: 'x-verify-token',
+              appId: 'vault'
             }
           });
         }
         return json(200, powIssue());
       }
       if (url === '/api/auth/v1/verify-challenge') {
-        riskTokens.push(init.headers['x-verify-token']);
+        riskTokens.push({ token: init.headers['x-verify-token'], body: init.body });
         return json(200, { ok: true });
       }
       if (url === VERIFY_PATH) return json(200, { ok: true });
@@ -92,7 +93,7 @@ describe('自动过人机验证', () => {
 
     const result = await passChallenge(fakePage(), { retries: 2 });
 
-    expect(riskTokens).toEqual(['one-shot-token']);
+    expect(riskTokens).toEqual([{ token: 'one-shot-token', body: JSON.stringify({ app: 'vault' }) }]);
     expect(issueCount).toBe(2);
     expect(result.passed).toBe(true);
   });

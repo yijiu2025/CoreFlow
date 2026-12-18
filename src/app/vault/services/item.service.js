@@ -12,6 +12,7 @@
  * 归属判据（§11 服务商运营库，唯一一条）
  * ════════════════════════════════════════════════════════════════════
  *   写：创作者持 `vault:item:write` 且改的是**自己创建**的条目，或平台管理员；
+ *   删：持 `vault:item:delete` 且是该条目创建者本人，或平台管理员（与写分开判）；
  *   读：按 `visibility` + IAM 会员角色分层，不按 owner 过滤（owner 恒为平台超管）。
  *   判据落在 service 而非路由（复用点不会漏判）。
  *
@@ -42,9 +43,11 @@ import itemDao from '../dao/item.dao.js';
 import fileDao from '../dao/file.dao.js';
 import collectionDao from '../dao/collection.dao.js';
 import storageService from './storage.service.js';
+import catalogSnapshot from './catalog-snapshot.service.js';
 import { validateOther, flattenSearchText } from '../utils/field-schema.js';
 import blockCatalog from './block-catalog.js';
-import { canRead, canWrite, loadAccess, getPlatformOwnerId } from './access.service.js';
+import { canDelete, canRead, canWrite, loadAccess, getPlatformOwnerId } from './access.service.js';
+import { entitlementSnapshot, canPublishVisibility } from './entitlements.service.js';
 import {
   VISIBILITIES,
   TITLE_MAX,
@@ -113,8 +116,8 @@ async function allocatePublicId() {
 /**
  * 取模板 DB 行（新契约：template_id 必须是真实的 vault_templates.id）
  *
- * 模板即类别，条目必须绑定一个已存在的模板。只认 DB 行 —— 内置模板需先由
- * seed/template 管理落库，接口不接收"内存模板"的 code（否则 items.template_id 无 FK 可指）。
+ * 模板即类别，条目必须绑定一个已存在的模板。只认 DB 行 —— 模板必须先通过
+ * 管理接口或种子落库，接口不接收"内存模板"的 code（否则 items.template_id 无 FK 可指）。
  *
  * @param {string} templateCode 模板技术代码
  * @returns {Promise<{id: number, code: string, category: string, name: string, aiPrompt: string}>} 模板行
@@ -157,19 +160,71 @@ async function loadBlocksByCode() {
 }
 
 /**
+ * 解析文件 role 的白名单规则（role 定义权在积木）
+ *
+ * 上传时 role 必须出现在**该条目模板绑定的积木 fileSlots.role** 中，
+ * 或命中声明了 `allowCustomRoles: true` 的槽位（此时按该槽位的 mimes 白名单放行任意合法命名）：
+ *   item.templateId → template_blocks → blocks.fileSlots → 匹配 role 的 mimes。
+ * 这样 role 与 MIME 白名单都来自 DB，不再有 mime.js 预设闭集。
+ *
+ * @param {object} item 条目行（需含 templateId）
+ * @param {string} role 上传的 role
+ * @returns {Promise<{role: string, mimes: string[], slot: string, blockCode: string}>} 规则
+ * @throws {Error} `INVALID_ROLE:` role 未被该条目模板的任何积木声明
+ */
+async function resolveRoleRule(item, role) {
+  const roleName = String(role || '').trim();
+  if (!roleName) throw new Error('INVALID_ROLE:role 必填');
+  if (!/^[\u4e00-\u9fa5A-Za-z0-9_-]{1,32}$/.test(roleName)) {
+    throw new Error('INVALID_ROLE:role 只能是中英文/数字/下划线/短横线（≤32 字）');
+  }
+  const templateId = Number(item?.templateId);
+  if (!templateId) throw new Error('INVALID_ROLE:条目未绑定模板，无法确定文件 role');
+
+  const [tbRows, blocksByCode] = await Promise.all([templateBlockDao.listByTemplate(templateId), loadBlocksByCode()]);
+  // 模板积木位按 blockId 反查积木定义
+  const blocksById = new Map([...blocksByCode.values()].map(b => [Number(b.id), b]));
+  for (const tb of tbRows) {
+    const block = blocksById.get(Number(tb.blockId));
+    if (!block || !Array.isArray(block.fileSlots)) continue;
+    for (const slot of block.fileSlots) {
+      if (!slot) continue;
+      const declared = String(slot.role || '').trim();
+      const isDeclared = declared === roleName;
+      // 槽位声明 allowCustomRoles（如文件积木）：命名合法的任意 role 都走该槽位的 mimes 白名单
+      const isCustom = !isDeclared && slot.allowCustomRoles === true;
+      if (!isDeclared && !isCustom) continue;
+      const mimes = Array.isArray(slot.mimes) ? slot.mimes : [];
+      return {
+        role: roleName,
+        mimes,
+        slot: String(slot.slot || declared || roleName),
+        blockCode: String(block.code || '')
+      };
+    }
+  }
+  throw new Error(`INVALID_ROLE:role "${roleName}" 未被该模板的积木声明（文件角色由积木 file_slots 定义）`);
+}
+
+/**
  * 归一 files 引用（§1.5 / §5.3：只接 role/slot/index，不接路径）
  *
- * file.service 已做魔数嗅探 + role→MIME 白名单 + sha256 去重，这里只保留引用字段；
+ * file.service 已做魔数嗅探 + 积木 mimes 白名单 + sha256 去重，这里只保留引用字段；
  * `url` 一律服务端生成，丢弃客户端传入的 url（防路径穿越 / SSRF）。
+ * role 合法性按该积木的 fileSlots.role 校验（role 定义权在积木）。
  *
  * @param {unknown} raw 原始 files 数组
  * @param {string} publicId 条目对外标识（生成 url 用）
+ * @param {Array<object>} [fileSlots] 当前积木的 fileSlots（用于 role 白名单校验；空数组=不校验）
  * @returns {Array<{slot: string, role: string, index: number, name: string, mime: string, size: number, sha256?: string, url: string}>}
  */
-function normalizeBlockFiles(raw, publicId) {
+function normalizeBlockFiles(raw, publicId, fileSlots = []) {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new Error(`${INVALID}积木 files 必须是数组`);
   if (raw.length > 200) throw new Error(`${INVALID}积木 files 最多 200 项`);
+  const slots = Array.isArray(fileSlots) ? fileSlots : [];
+  const declaredRoles = new Set(slots.map(s => String(s?.role || '').trim()).filter(Boolean));
+  const allowsCustom = slots.some(s => s?.allowCustomRoles === true);
   return raw.map((entry, idx) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new Error(`${INVALID}files[${idx}] 必须是对象`);
@@ -178,6 +233,14 @@ function normalizeBlockFiles(raw, publicId) {
       .trim()
       .slice(0, 32);
     if (!role) throw new Error(`${INVALID}files[${idx}].role 必填`);
+    if (!/^[\u4e00-\u9fa5A-Za-z0-9_-]{1,32}$/.test(role)) {
+      throw new Error(`${INVALID}files[${idx}].role 只能是中英文/数字/下划线/短横线（≤32 字）`);
+    }
+    if (declaredRoles.size && !allowsCustom && !declaredRoles.has(role)) {
+      throw new Error(
+        `${INVALID}files[${idx}].role "${role}" 未被该积木声明（可选：${[...declaredRoles].join(' / ')}）`
+      );
+    }
     const at = Number.isInteger(Number(entry.index)) && Number(entry.index) >= 0 ? Number(entry.index) : idx;
     const roleSegment = encodeURIComponent(role);
     const file = {
@@ -256,7 +319,7 @@ async function planBlockValues({ blocks, templateId, publicId, existingValues = 
     const schema = Array.isArray(hit.block.fieldSchema) ? hit.block.fieldSchema : [];
     const other = validateOther(rawOther, schema, { isCreate: isCreate && !prev });
     const rawFiles = input.files !== undefined ? input.files : prev ? prev.files : [];
-    const files = normalizeBlockFiles(rawFiles, publicId);
+    const files = normalizeBlockFiles(rawFiles, publicId, hit.block.fileSlots);
 
     rows.push({
       itemId: null, // 事务内 createItem 拿到 item.id 后回填
@@ -296,16 +359,15 @@ function toFileView(row, itemPublicId, index = 0) {
 }
 
 /**
- * 条目行 → 对外视图
+ * 条目行 → 条目视图（标量字段）
  *
- * 类别用 `templateId`（新契约，取代 kind）；`flags` 只在详情传。
+ * 类别用 `templateId`（新契约，取代 kind）。`files` / `blocks` / `collection` /
+ * `permissions` 由 `buildItemDetail` 统一挂上，不在这里拼（避免同源字段出现两份）。
  * @param {object} row vault_items 行
- * @param {object[]|null} [files] 文件视图
- * @param {{viewerId?: number, roles?: string[], permissions?: object}|null} [flags] 权限标记
  * @returns {object} 条目视图
  */
-function toItemView(row, files = null, flags = null) {
-  const view = {
+function toItemView(row) {
+  return {
     publicId: row.publicId,
     templateId: row.templateId === null || row.templateId === undefined ? null : Number(row.templateId),
     title: row.title,
@@ -320,9 +382,6 @@ function toItemView(row, files = null, flags = null) {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
   };
-  if (files) view.files = files;
-  if (flags) Object.assign(view, loadAccess(flags, row));
-  return view;
 }
 
 /**
@@ -335,6 +394,19 @@ async function loadOwned({ viewerId, roles = [], permissions, publicId }) {
   const row = await itemDao.findByPublicId(String(publicId || ''));
   if (!row) throw new Error('NOT_FOUND:资源不存在');
   if (!canWrite({ viewerId, roles, permissions }, row)) throw new Error('FORBIDDEN:无权修改该资源');
+  return row;
+}
+
+/**
+ * 取条目并断言删除权限（§11 方案 C：`vault:item:delete` + 归属，管理员放行）
+ * @param {{viewerId: number, roles?: string[], permissions?: object, publicId: string}} params
+ * @returns {Promise<object>} 条目行
+ * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:`
+ */
+async function loadDeletable({ viewerId, roles = [], permissions, publicId }) {
+  const row = await itemDao.findByPublicId(String(publicId || ''));
+  if (!row) throw new Error('NOT_FOUND:资源不存在');
+  if (!canDelete({ viewerId, roles, permissions }, row)) throw new Error('FORBIDDEN:无权删除该资源');
   return row;
 }
 
@@ -362,6 +434,110 @@ async function recalculateStats(itemId) {
   const stats = { fileCount: rows.length, totalBytes };
   await itemDao.updateById(itemId, stats);
   return stats;
+}
+
+/**
+ * 检索结果摘要投影（列表卡片用）
+ *
+ * 与详情视图 `toItemView` 分开：列表只下发卡片实际渲染的字段，
+ * `creatorId` / `accessCount` / `totalBytes` / `createdAt` 等内部口径留在详情里，
+ * 不在每页 24 条的摘要里重复。
+ *
+ * @param {object} row vault_items 行
+ * @param {number} viewerId 当前查看者主键
+ * @returns {object} 检索摘要视图（cover 由 attachCovers 补）
+ */
+function toSearchItemView(row, viewerId) {
+  return {
+    publicId: row.publicId,
+    templateId: row.templateId === null || row.templateId === undefined ? null : Number(row.templateId),
+    title: row.title,
+    summary: row.summary || '',
+    collectionId: row.collectionId === null || row.collectionId === undefined ? null : Number(row.collectionId),
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    visibility: row.visibility,
+    fileCount: Number(row.fileCount || 0),
+    mine: Number(row.creatorId || 0) === Number(viewerId || 0),
+    updatedAt: row.updatedAt,
+    cover: null
+  };
+}
+
+/** 列表卡片的封面角色优先级：服务端选好，前端不再各写一套 */
+const COVER_ROLE_PRIORITY = ['cover', 'preview', 'thumb'];
+
+/**
+ * 给检索摘要批量补 `cover`（列表卡片封面：`{ role, isHtml } | null`）
+ *
+ * 文件行与条目是 1:N，单次 `fileDao.findByItemIds` 批量取回后按 itemId 分组，
+ * 避免每条目各查一次。按 `cover > preview > thumb` 选第一个有文件的 role，
+ * 并以该 role 的**第 0 张**（id 最小，即卡片实际渲染的那张）判定是否 HTML。
+ *
+ * 只用于 `/search`；`/manifest` 需要完整 `roles` 列表供 AI 拼文件地址，仍走 attachFileFlags。
+ *
+ * @param {object[]} rows 条目行（需含 id）
+ * @param {object[]} views 已组装好的检索摘要（与 rows 一一对应）
+ * @returns {Promise<object[]>} 带 cover 的视图
+ */
+async function attachCovers(rows, views) {
+  if (!rows.length) return views;
+  const files = await fileDao.findByItemIds(rows.map(row => row.id));
+  const grouped = new Map();
+  for (const file of files) {
+    const key = Number(file.itemId);
+    const byRole = grouped.get(key) || new Map();
+    const role = String(file.role || '');
+    // 同一 role 多张时只记第一行（findByItemIds 按 itemId/role/id 升序，首行 id 最小）
+    if (role && !byRole.has(role)) byRole.set(role, file);
+    grouped.set(key, byRole);
+  }
+  return views.map((view, index) => {
+    const byRole = grouped.get(Number(rows[index].id));
+    let cover = null;
+    if (byRole) {
+      for (const role of COVER_ROLE_PRIORITY) {
+        const first = byRole.get(role);
+        if (!first) continue;
+        cover = {
+          role,
+          isHtml: first.mime === 'text/html' || /\.html?$/i.test(String(first.name || ''))
+        };
+        break;
+      }
+    }
+    return { ...view, cover };
+  });
+}
+
+/**
+ * 给条目摘要批量补 `roles` / `coverIsHtml`（manifest 用：AI 据此拼 /files/{role}）
+ *
+ * 文件行与条目是 1:N，单次 `fileDao.findByItemIds` 批量取回后按 itemId 分组，
+ * 避免每条目各查一次。`roles` 是文件角色去重后的有序列表；`coverIsHtml` 表示
+ * cover 文件是否为自包含 HTML（按 MIME 或 `.html` 后缀判定，替代已删除的 meta 标记）。
+ *
+ * @param {object[]} rows 条目行（需含 id）
+ * @param {object[]} views 已组装好的对外视图（与 rows 一一对应）
+ * @returns {Promise<object[]>} 带 roles / coverIsHtml 的视图
+ */
+async function attachFileFlags(rows, views) {
+  if (!rows.length) return views;
+  const files = await fileDao.findByItemIds(rows.map(row => row.id));
+  const grouped = new Map();
+  for (const file of files) {
+    const key = Number(file.itemId);
+    const entry = grouped.get(key) || { roles: [], coverIsHtml: false };
+    const role = String(file.role || '');
+    if (role && !entry.roles.includes(role)) entry.roles.push(role);
+    if (role === 'cover' && !entry.coverIsHtml) {
+      entry.coverIsHtml = file.mime === 'text/html' || /\.html?$/i.test(String(file.name || ''));
+    }
+    grouped.set(key, entry);
+  }
+  return views.map((view, index) => {
+    const entry = grouped.get(Number(rows[index].id)) || { roles: [], coverIsHtml: false };
+    return { ...view, roles: entry.roles, coverIsHtml: entry.coverIsHtml };
+  });
 }
 
 /**
@@ -412,10 +588,44 @@ async function toBlockViews(itemId, valueRows) {
 }
 
 /**
+ * 组装完整条目详情视图（GET / POST / PATCH / publish 唯一形状：`{ item }`）
+ *
+ * 条目内容全部收进 `item`，顶层不再重复 `files` / `blocks`：
+ *   · `files`：条目级文件视图（`vault_files`，含 size/sha256/width/height/url）
+ *   · `blocks`：积木位数据；每项的 `files` 是槽位引用（`block_values.files`），
+ *     与条目级 `files` 不同源 —— 两个 `files` 同名但粒度不同，勿混用
+ *   · `collection`：所属集合摘要 `{ id, name, depth }` 或 `null`
+ *   · `permissions`：`{ owned }` 最小对象归属判据（能力看 /permissions 权限码）
+ *
+ * @param {object} row vault_items 行
+ * @param {{viewerId?: number, roles?: string[], permissions?: object}} ctx 会话上下文
+ * @returns {Promise<{item: object}>} 详情负载
+ */
+async function buildItemDetail(row, ctx = {}) {
+  const files = await listFileViews(row);
+  const values = await blockValueDao.listByItem(row.id);
+  const blocks = await toBlockViews(row.id, values);
+  let collection = null;
+  if (row.collectionId !== null && row.collectionId !== undefined) {
+    const found = await collectionDao.findById(row.collectionId);
+    if (found) collection = { id: Number(found.id), name: found.name, depth: Number(found.depth || 0) };
+  }
+  return {
+    item: {
+      ...toItemView(row),
+      files,
+      blocks,
+      collection,
+      permissions: loadAccess(ctx, row)
+    }
+  };
+}
+
+/**
  * 新建条目（items + block_values 同事务）
  *
  * @param {{ownerId: number, roles?: string[], permissions?: object, input: object}} params
- * @returns {Promise<object>} 条目视图（含 publicId）
+ * @returns {Promise<{item: object}>} 新建后的完整条目详情（含 publicId）
  * @throws {Error} `INVALID_PARAM:` / `FORBIDDEN:` / `NOT_FOUND:`
  */
 async function createItem({ ownerId: creatorId, roles = [], permissions, input }) {
@@ -423,6 +633,14 @@ async function createItem({ ownerId: creatorId, roles = [], permissions, input }
   if (!Number.isInteger(creator) || creator <= 0) throw new Error('FORBIDDEN:当前凭证没有用户身份');
   if (!canWrite({ viewerId: creator, roles, permissions }, null)) {
     throw new Error('FORBIDDEN:需要创作者权限才能新建条目（vault:item:write）');
+  }
+  // 权益配额：按会员档限制可创建条目数（maxItems=0 表示不限）。管理员檔通常不限。
+  const ent = entitlementSnapshot({ roles });
+  if (ent.maxItems > 0) {
+    const used = await itemDao.count({ creatorId: creator, deletedAt: null });
+    if (used >= ent.maxItems) {
+      throw new Error(`FORBIDDEN:条目数已达当前会员档上限（${ent.maxItems} 条），升级会员或清理后可继续`);
+    }
   }
   const platformOwner = (await getPlatformOwnerId()) || creator;
 
@@ -434,6 +652,10 @@ async function createItem({ ownerId: creatorId, roles = [], permissions, input }
     .slice(0, SUMMARY_MAX);
   const tags = normalizeTags(input?.tags);
   const visibility = normalizeVisibility(input?.visibility);
+  // 权益可见性上限：普通会员仅 public、vip 至多 vip_only、管理员不限（maxVisibility 的真实校验）
+  if (!canPublishVisibility({ roles }, visibility)) {
+    throw new Error(`FORBIDDEN:当前会员档不能发布 ${visibility} 可见性的条目，请降低可见性或升级会员`);
+  }
   const collectionId = await resolveCollectionId(input?.collectionId);
   const template = await resolveTemplate(input?.templateCode);
   const publicId = await allocatePublicId();
@@ -498,14 +720,15 @@ async function createItem({ ownerId: creatorId, roles = [], permissions, input }
   log.info(
     `📦 [Vault] 新建条目 ${publicId} template=${template.code} creator=${creator} owner=${platformOwner} blocks=${plan.rows.length}`
   );
-  return toItemView(row, []);
+  await catalogSnapshot.invalidate();
+  return buildItemDetail(row, { viewerId: creator, roles, permissions });
 }
 
 /**
  * 更新条目（元数据 + 可选积木位局部更新，同事务）
  *
  * @param {{ownerId: number, roles?: string[], permissions?: object, publicId: string, input: object}} params
- * @returns {Promise<object>} 更新后的条目视图（含 blocks）
+ * @returns {Promise<{item: object}>} 更新后的完整条目详情
  * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:` / `INVALID_PARAM:`
  */
 async function updateItem({ ownerId: viewerId, roles = [], permissions, publicId, input }) {
@@ -522,7 +745,13 @@ async function updateItem({ ownerId: viewerId, roles = [], permissions, publicId
       .trim()
       .slice(0, SUMMARY_MAX);
   if (input?.tags !== undefined) patch.tags = normalizeTags(input.tags);
-  if (input?.visibility !== undefined) patch.visibility = normalizeVisibility(input.visibility);
+  if (input?.visibility !== undefined) {
+    const visibility = normalizeVisibility(input.visibility);
+    if (!canPublishVisibility({ roles }, visibility)) {
+      throw new Error(`FORBIDDEN:当前会员档不能发布 ${visibility} 可见性的条目，请降低可见性或升级会员`);
+    }
+    patch.visibility = visibility;
+  }
 
   let movedFrom = null;
   let movedTo = null;
@@ -615,38 +844,23 @@ async function updateItem({ ownerId: viewerId, roles = [], permissions, publicId
   if (movedFrom !== null) await adjustCollectionCount(movedFrom, -1);
   if (movedTo !== null) await adjustCollectionCount(movedTo, 1);
 
+  await catalogSnapshot.invalidate();
   const fresh = await itemDao.findById(row.id);
-  const values = await blockValueDao.listByItem(fresh.id);
-  return { ...toItemView(fresh, await listFileViews(fresh)), blocks: await toBlockViews(fresh.id, values) };
+  return buildItemDetail(fresh, { viewerId, roles, permissions });
 }
 
 /**
- * 取详情（含 files + blocks + 权限标记；§6 去掉 missingRequiredRoles）
+ * 取详情（含 files + blocks + collection + permissions；§6 去掉 missingRequiredRoles）
  *
  * @param {{viewerId: number, roles?: string[], permissions?: object, publicId: string}} params
- * @returns {Promise<object>} { item, files, collection }
+ * @returns {Promise<{item: object}>} 详情负载（files/blocks/collection/permissions 均在 item 内）
  * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:`
  */
 async function getByPublicId({ viewerId, roles = [], permissions, publicId }) {
   const row = await loadReadable({ viewerId, roles, publicId });
+  // 累计访问量：DB 原子 +1（`/search?sort=featured` 按 access_count 排序用）
   void itemDao.incrementAccessCount(row.id).catch(err => log.warn(`条目 ${publicId} 访问量递增失败`, err));
-
-  const files = await listFileViews(row);
-  const values = await blockValueDao.listByItem(row.id);
-  const blocks = await toBlockViews(row.id, values);
-
-  let collection = null;
-  if (row.collectionId !== null && row.collectionId !== undefined) {
-    const found = await collectionDao.findById(row.collectionId);
-    if (found) collection = { id: Number(found.id), name: found.name, depth: Number(found.depth || 0) };
-  }
-
-  return {
-    item: { ...toItemView(row, files, { viewerId, roles, permissions }), blocks },
-    files,
-    blocks,
-    collection
-  };
+  return buildItemDetail(row, { viewerId, roles, permissions });
 }
 
 /**
@@ -657,6 +871,9 @@ async function getByPublicId({ viewerId, roles = [], permissions, publicId }) {
  */
 function buildWhere({ roles = [], filter = {} }) {
   const and = [];
+  // 🔴 软删行必须排除：模型未设 paranoid，Sequelize 不会自动过滤 deletedAt。
+  //    漏掉这条 → 已删条目仍出现在列表/检索里，用户看到"删不掉"的幽灵条目。
+  and.push({ deletedAt: null });
   const allowed = ['public', 'vip_only', 'admin_only'].filter(v => canRead(v, roles));
   const requested = filter.visibility ? String(filter.visibility).trim() : '';
   if (requested && allowed.includes(requested)) and.push({ visibility: requested });
@@ -725,11 +942,8 @@ async function search({ viewerId, roles = [], filter = {} }) {
           ['id', 'DESC']
         ];
   const { rows, total } = await itemDao.findAndCount({ where, order, limit: pageSize, offset: (page - 1) * pageSize });
-  const list = rows.map(row => ({
-    ...toItemView(row),
-    mine: Number(row.creatorId || 0) === Number(viewerId || 0)
-  }));
-  return { rows: list, total, page, pageSize };
+  const views = rows.map(row => toSearchItemView(row, viewerId));
+  return { rows: await attachCovers(rows, views), total, page, pageSize };
 }
 
 /**
@@ -755,7 +969,7 @@ async function manifest({ viewerId, roles = [] }) {
       'updatedAt'
     ]
   });
-  const items = rows.map(row => ({
+  const views = rows.map(row => ({
     publicId: row.publicId,
     templateId: row.templateId === null || row.templateId === undefined ? null : Number(row.templateId),
     title: row.title,
@@ -767,21 +981,22 @@ async function manifest({ viewerId, roles = [] }) {
     updatedAt: row.updatedAt,
     url: `/api/vault/v1/items/${row.publicId}`
   }));
+  const items = await attachFileFlags(rows, views);
   return { items, total: items.length, truncated: rows.length >= MANIFEST_LIMIT };
 }
 
 /**
  * 发布：visibility='public'（§6 不再返回 missingRequiredRoles）
  * @param {{ownerId: number, roles?: string[], permissions?: object, publicId: string}} params
- * @returns {Promise<object>} { item }
+ * @returns {Promise<{item: object}>} { item }
  */
 async function publish({ ownerId: viewerId, roles = [], permissions, publicId }) {
   const row = await loadOwned({ viewerId, roles, permissions, publicId });
   await itemDao.updateById(row.id, { visibility: 'public', updatedAt: new Date(), updatedBy: viewerId });
   const fresh = await itemDao.findById(row.id);
-  const values = await blockValueDao.listByItem(fresh.id);
   log.info(`🌍 [Vault] 发布条目 ${row.publicId}`);
-  return { item: { ...toItemView(fresh, await listFileViews(fresh)), blocks: await toBlockViews(fresh.id, values) } };
+  await catalogSnapshot.invalidate();
+  return buildItemDetail(fresh, { viewerId, roles, permissions });
 }
 
 /**
@@ -790,7 +1005,7 @@ async function publish({ ownerId: viewerId, roles = [], permissions, publicId })
  * @returns {Promise<object>} { publicId, deletedAt, removedFiles }
  */
 async function remove({ ownerId: viewerId, roles = [], permissions, publicId }) {
-  const row = await loadOwned({ viewerId, roles, permissions, publicId });
+  const row = await loadDeletable({ viewerId, roles, permissions, publicId });
   const ItemModel = getModel('VaultItem');
   const transaction = await ItemModel.sequelize.transaction();
   try {
@@ -810,58 +1025,8 @@ async function remove({ ownerId: viewerId, roles = [], permissions, publicId }) 
   if (collectionId) await adjustCollectionCount(collectionId, -1);
   await storageService.removeItemDir(row.ownerId, row.publicId);
   log.info(`🗑️ [Vault] 软删条目 ${row.publicId}（清理 ${removedFiles} 个文件行）`);
+  await catalogSnapshot.invalidate();
   return { publicId: row.publicId, deletedAt: new Date().toISOString(), removedFiles: Number(removedFiles || 0) };
-}
-
-/**
- * 库概览：按 templateId 分组计数 + 总量 + 最近更新（§6：kindCounts → templateCounts）
- * @param {{viewerId: number, roles?: string[], recentLimit?: number}} params
- * @returns {Promise<object>} catalog 数据
- */
-async function catalog({ viewerId, roles = [], recentLimit = 8 }) {
-  const where = buildWhere({ roles, filter: { viewerId } });
-  const rows = await itemDao.findAll({
-    where,
-    attributes: ['id', 'templateId', 'tags', 'fileCount', 'totalBytes', 'collectionId']
-  });
-  const templateCounts = new Map();
-  const tagCounts = new Map();
-  for (const row of rows) {
-    const tid = Number(row.templateId || 0);
-    if (tid) templateCounts.set(tid, (templateCounts.get(tid) || 0) + 1);
-    for (const tag of Array.isArray(row.tags) ? row.tags : []) {
-      const key = String(tag ?? '').trim();
-      if (key) tagCounts.set(key, (tagCounts.get(key) || 0) + 1);
-    }
-  }
-  const tags = [...tagCounts.entries()]
-    .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
-    .map(([tag, count]) => ({ tag, count }));
-  const totals = rows.reduce(
-    (acc, row) => {
-      acc.items += 1;
-      acc.files += Number(row.fileCount || 0);
-      acc.bytes += Number(row.totalBytes || 0);
-      if (row.collectionId === null || row.collectionId === undefined) acc.unfiled += 1;
-      return acc;
-    },
-    { items: 0, files: 0, bytes: 0, unfiled: 0 }
-  );
-  const recentRows = await itemDao.findAll({
-    where,
-    attributes: ['publicId', 'templateId', 'title', 'summary', 'tags', 'visibility', 'updatedAt'],
-    limit: Math.max(Number(recentLimit) || 8, 1)
-  });
-  const recent = recentRows.map(row => ({
-    publicId: row.publicId,
-    templateId: row.templateId === null || row.templateId === undefined ? null : Number(row.templateId),
-    title: row.title,
-    summary: row.summary || '',
-    tags: Array.isArray(row.tags) ? row.tags : [],
-    visibility: row.visibility,
-    updatedAt: row.updatedAt
-  }));
-  return { templateCounts: Object.fromEntries(templateCounts), totals, recent, tags };
 }
 
 const itemService = {
@@ -873,9 +1038,12 @@ const itemService = {
   normalizeTags,
   toItemView,
   toFileView,
+  buildItemDetail,
   requireUserId,
   loadOwned,
+  loadDeletable,
   loadReadable,
+  resolveRoleRule,
   recalculateStats,
   listFileViews,
   createItem,
@@ -884,14 +1052,7 @@ const itemService = {
   search,
   manifest,
   publish,
-  remove,
-  catalog,
-  // 兼容导出：旧测试 / 外部脚本可能引用；新契约不再使用
-  STATUSES: ['draft', 'ready', 'archived'],
-  normalizeMeta: value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}),
-  buildSearchText: fields => [fields.title, fields.summary, ...(fields.tags || [])].filter(Boolean).join(' '),
-  validateTemplateContract: () => {},
-  assertSlotContentsShape: () => {}
+  remove
 };
 
 export {
@@ -903,9 +1064,12 @@ export {
   normalizeTags,
   toItemView,
   toFileView,
+  buildItemDetail,
   requireUserId,
   loadOwned,
+  loadDeletable,
   loadReadable,
+  resolveRoleRule,
   recalculateStats,
   listFileViews,
   createItem,
@@ -915,8 +1079,6 @@ export {
   manifest,
   publish,
   remove,
-  catalog,
   buildWhere
 };
-export { TAG_MAX, TAGS_MAX_COUNT, SEARCH_TEXT_MAX } from './item-validation.js';
 export default itemService;

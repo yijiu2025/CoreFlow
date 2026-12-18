@@ -7,9 +7,10 @@
  * === 会话状态机（本轮重构的核心）===
  * 服务端 cookie 是唯一事实源，本 store 是前端唯一状态机：
  *   unknown        未探活（启动瞬间）
- *   anonymous      确认无会话（boot 失败 / 401 / 登出）
+ *   anonymous      确认无会话（401 / 登出）
  *   authenticating 正在 SSO 绑定（此时任何 401 都不许跳登录页）
  *   ready          探活成功，账号已就绪
+ *   unreachable    后端/网络暂不可达（探活不是 401），登录态未知 —— 不跳登录页
  *
  * [!] `boot()` 只在启动时调用一次（bootstrap 里 await），把"未登录"从
  *     「靠业务请求吃 401 发现」提前到「挂载前主动确认」。401 因此退化为
@@ -29,16 +30,32 @@
  */
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { setSessionReadyProvider } from '@/api/http';
-import { bindSession, fetchMe, logout as logoutApi, type CurrentUser } from '@/api/session';
+import { ApiError, setSessionReadyProvider } from '@/api/http';
+import {
+  bindSession,
+  fetchMe,
+  fetchPermissions,
+  logout as logoutApi,
+  type CurrentUser,
+  type VaultPermissions
+} from '@/api/session';
+import { matchPermission, VAULT_PERMISSION } from '@/utils/permission';
+import { useCollectionsStore } from '@/stores/collections';
+import { useLibraryStore } from '@/stores/library';
+import { useBlocksStore } from '@/stores/blocks';
 import { createLogger } from 'wb-logkit';
 
 const log = createLogger('vault:session');
 
-export type SessionStatus = 'unknown' | 'anonymous' | 'authenticating' | 'ready';
+export type SessionStatus = 'unknown' | 'anonymous' | 'authenticating' | 'ready' | 'unreachable';
+
+/** 探活结果：区分「确认没有会话」（401）与「后端/网络暂不可达」（其余错误） */
+type ProbeOutcome = 'ok' | 'unauthorized' | 'unreachable';
 
 export const useSessionStore = defineStore('session', () => {
   const me = ref<CurrentUser | null>(null);
+  /** 权限快照（/permissions 下发）；与账号独立拉取，失败回落空权限（只读） */
+  const permissions = ref<VaultPermissions | null>(null);
   const loading = ref(false);
   /** 会话状态机（见文件头） */
   const status = ref<SessionStatus>('unknown');
@@ -52,11 +69,13 @@ export const useSessionStore = defineStore('session', () => {
   // 拦截器运行时状态一定已注入（bootstrap 里 createPinia 之后 boot）。
   setSessionReadyProvider(() => status.value === 'ready');
 
-  /** 顶栏称呼：昵称 > 账号名 > 兜底 */
-  const displayName = computed(() => me.value?.profile?.nickname || me.value?.username || '我的库');
+  /** 顶栏称呼：应用内昵称 > 账号名 > 兜底 */
+  const displayName = computed(
+    () => me.value?.displayName || me.value?.profile?.nickname || me.value?.username || '我的库'
+  );
 
-  /** 头像（可空） */
-  const avatar = computed(() => me.value?.profile?.avatar || me.value?.avatar || '');
+  /** 头像（可空）—— /me 已优先返回 vault 自己的头像接口地址 */
+  const avatar = computed(() => me.value?.avatar || me.value?.profile?.avatar || '');
 
   /** 称呼首字（无头像时画一个字母圆牌，避免顶栏出现空方块） */
   const initial = computed(() => (displayName.value || '藏').trim().slice(0, 1).toUpperCase());
@@ -67,51 +86,123 @@ export const useSessionStore = defineStore('session', () => {
   /** 邮箱（个人信息浮层展示，可空） */
   const email = computed(() => me.value?.email || '');
 
-  /** 会员等级名（**本应用**角色里 rank 最高的那个）；没有则空串 */
-  const memberLevelName = computed(() => me.value?.memberLevel?.name?.trim() || '');
+  /** 对外账号 ID（UUID，非数据库主键；个人信息浮层展示用，可空） */
+  const uid = computed(() => me.value?.uid || '');
+
+  /*
+   * 会员等级展示位：直接消费后端 /permissions 下发的 entitlement.memberLevel。
+   *
+   * 🔴 等级是**藏宝阁自己的业务身份**（自有序号 lv 1/2/3），不是管理后台 IAM 的
+   *    rank_level（0-99 职级）。真相源在后端 entitlements.service.js，前端不再本地
+   *    按 roles 判一遍 —— 一份判据只在一处，改权益/档位无需改前端。
+   *
+   * 🔴 「创作者」不是等级，是附加身份（额外授予写码），由 isCreator 单独表达，
+   *    与等级正交、可叠加。等级未加载时回落普通会员，绝不因为快照没到就显示成管理员。
+   */
+  const FALLBACK_LEVEL = { lv: 1, name: '普通会员', tone: 'neutral' } as const;
+  const memberLevel = computed(() => permissions.value?.entitlement?.memberLevel ?? FALLBACK_LEVEL);
+  const memberLevelName = computed(() => memberLevel.value.name);
+  const memberLevelLv = computed(() => memberLevel.value.lv);
 
   /**
-   * 会员等级档位数字（顶栏账号卡上的 `Lv.N`）
+   * 创作者身份（附加标识，不覆盖等级）：持条目写码即为创作者
    *
-   * `0` 表示没有等级 —— 版式据此决定要不要画那个琥珀徽章，
-   * 不画「Lv.0」（那是把"没数据"当成了信息）。
+   * 与等级正交：高级会员可被授予写码成为创作者，普通会员也可。后端下发的 permissions
+   * 是"逐码跑过 hasCode 的有效集"（见 access.service#permissionSnapshot），所以这里
+   * 判等即可命中，无需前端再解释通配。
    */
-  const memberLevelRank = computed(() => Number(me.value?.memberLevel?.rankLevel) || 0);
+  const isCreator = computed(() => hasPermission(VAULT_PERMISSION.ITEM_WRITE));
 
-  /** 其余本应用角色名（等级之外的附加身份），已去掉等级本身 */
-  const otherRoleNames = computed(() => {
-    const levelName = memberLevelName.value;
-    return (me.value?.appRoles ?? []).map(role => role.name).filter(name => Boolean(name) && name !== levelName);
+  /**
+   * 会员权益（后端 /permissions 下发，配置驱动）
+   *
+   * 字段缺失（旧后端 / 快照未到）时为 null，会员等级字段自身有 FALLBACK_LEVEL 兜底。
+   */
+  const entitlement = computed(() => permissions.value?.entitlement ?? null);
+  /** 徽章色调：完全由后端 memberLevel.tone 驱动，前端不再按数值猜档位配色 */
+  const memberBadgeTone = computed(() => memberLevel.value.tone);
+
+  /**
+   * 会员剩余天数（UI 显示「VIP 剩 N 天」）
+   *
+   * 真相源是后端下发的 IAM user_role.expire_at。null/未到期字段 → null（显示「永久」，
+   * 不撒谎）；已过期理论上不会下发的角色里，这里也兜住负数 → 0。只算整天，向上取整
+   * （还剩 1 小时也显示「剩 1 天」，避免显示 0 天让人以为已过期）。
+   */
+  const memberDaysLeft = computed(() => {
+    const raw = entitlement.value?.memberExpiresAt;
+    if (!raw) return null;
+    const ts = new Date(raw).getTime();
+    if (Number.isNaN(ts)) return null;
+    const days = Math.ceil((ts - Date.now()) / 86400000);
+    return days > 0 ? days : 0;
   });
 
   /** 本会话归属应用（正常为 `vault`） */
   const appId = computed(() => me.value?.appId || 'vault');
 
-  /** 是否拥有模板管理写权限（服务端 /me 返回，真权限校验在后端服务层） */
-  const canManageTemplates = computed(() => Boolean(me.value?.canManageTemplates));
+  /**
+   * 权限判定（前端唯一入口，只作按钮显隐 / 路由引导，不是安全边界）
+   *
+   * 数据来自 /permissions 的扁平码表，通配匹配与后端 access.service.js#hasCode 同语义。
+   * 权限未加载时一律判「不通过」（只读兜底），绝不因为快照还没到就放行按钮。
+   * 真判定始终在后端 service 层用同一份会话码复核。
+   */
+  function hasPermission(code: string): boolean {
+    return matchPermission(permissions.value?.permissions, code);
+  }
 
-  /** 同时在飞的请求只发一条，后到者共享同一个 Promise（避免 boot/load 各发一条） */
-  let inflight: Promise<boolean> | null = null;
+  /** 同时在飞的探活只发一条，后到者共享同一个 Promise（避免 boot/load 各发一条） */
+  let inflight: Promise<ProbeOutcome> | null = null;
+
+  /**
+   * 拉取权限快照（与账号解耦）
+   *
+   * 失败不影响探活：拿不到权限就当作只读（permissions = 空），顶栏与库浏览照常可用。
+   * `force` 时强制重取（换账号后旧权限必须清掉，否则会短暂显示上一个人的按钮）。
+   */
+  async function loadPermissions(force = false): Promise<void> {
+    if (!force && permissions.value) return;
+    try {
+      permissions.value = await fetchPermissions();
+    } catch (error) {
+      // 失败不等于没权限（网络抖动 / 后端掉线）：保留已有快照，首次加载才回落只读空表
+      log.debug('读取权限快照失败，保留已有权限或按只读处理', error);
+      if (!permissions.value) permissions.value = { roles: [], permissions: [] };
+    }
+  }
 
   /**
    * 真正发 `/me` 的内部实现（不含状态迁移）
    *
+   * 账号与权限并行拉取：探活以 `/me` 为准，权限失败不拖垮登录（loadPermissions 自带兜底）。
+   *
+   * [!] 判断「是否未登录」只看 401：网络错误 / 后端 5xx 是**暂不可达**，登录态未知，
+   *     不能据此把用户送去登录页（否则后端一掉线整个应用都被踢回登录页）。
+   *
    * @param force 是否忽略缓存重取
-   * @returns 是否拿到了账号
+   * @returns `ok` 拿到账号；`unauthorized` 服务端明确 401；`unreachable` 其余失败（不可达）
    */
-  function fetchCurrentUser(force: boolean): Promise<boolean> {
-    if (!force && me.value) return Promise.resolve(true);
+  function fetchCurrentUser(force: boolean): Promise<ProbeOutcome> {
+    if (!force && me.value) return Promise.resolve('ok');
     if (inflight) return inflight;
-    inflight = (async () => {
+    inflight = (async (): Promise<ProbeOutcome> => {
       loading.value = true;
       try {
-        me.value = await fetchMe();
-        return true;
+        const [user] = await Promise.all([fetchMe(), loadPermissions(force)]);
+        me.value = user;
+        return 'ok';
       } catch (error) {
-        // 401 已由 http 拦截器收口（仅在 ready 时跳），这里不打扰用户
-        log.debug('读取账号信息失败，顶栏回落为「我的库」', error);
-        if (force) me.value = null;
-        return false;
+        if (error instanceof ApiError && error.status === 401) {
+          // 服务端明确说「没有这个会话」：清掉缓存身份与权限，交给调用方落 anonymous
+          log.debug('账号探活返回 401，确认当前无会话', error);
+          me.value = null;
+          permissions.value = null;
+          return 'unauthorized';
+        }
+        // 其它失败（网络断开 / 后端 5xx / 超时）：保留已有账号与权限缓存，登录态未知
+        log.debug('读取账号信息失败（后端或网络暂不可达），保留当前登录态', error);
+        return 'unreachable';
       } finally {
         loading.value = false;
       }
@@ -124,36 +215,47 @@ export const useSessionStore = defineStore('session', () => {
   /**
    * 启动探活（bootstrap 里 await）
    *
-   * 成功 → ready；失败 → anonymous。整个过程不跳登录页：401 拦截器在
-   * `status !== ready` 时静默抛出，由这里统一收口成 anonymous。
+   * 成功 → ready；**401** → anonymous；其余失败（网络 / 5xx）→ unreachable。
+   * 整个过程不跳登录页：401 拦截器在 `status !== ready` 时静默抛出，由这里统一收口；
+   * unreachable 不等于未登录，路由守卫会放行到页面，由页面展示错误并允许重试。
    *
-   * @returns 是否已有有效会话
+   * @returns 是否已有有效会话（ready）
    */
   async function boot(): Promise<boolean> {
     if (status.value === 'ready') return true;
     if (status.value === 'authenticating') return false;
-    const ok = await fetchCurrentUser(false);
-    status.value = ok ? 'ready' : 'anonymous';
+    const outcome = await fetchCurrentUser(false);
+    if (outcome === 'ok') status.value = 'ready';
+    else if (outcome === 'unauthorized') status.value = 'anonymous';
+    else status.value = 'unreachable';
     log.debug('启动探活完成', { status: status.value });
-    return ok;
+    return outcome === 'ok';
   }
 
   /**
    * 刷新当前账号（不负责跳转；探活用 boot，登录后用 establishSession）
+   *
+   * [!] 只有 401 才把登录态降为 anonymous；后端/网络不可达时保留原状态与缓存，
+   *     不把人误送去登录页。
    *
    * @param force 是否忽略缓存重取（换账号登录后必须为 true）
    * @returns 是否拿到了账号
    */
   async function load(force = false): Promise<boolean> {
     if (!force && me.value && status.value === 'ready') return true;
-    const ok = await fetchCurrentUser(force);
-    if (ok) {
-      if (status.value !== 'ready') status.value = 'ready';
-    } else if (status.value === 'ready') {
-      // 本来是登录态，刷新失败 ⇒ 会话过期
-      status.value = 'anonymous';
+    const outcome = await fetchCurrentUser(force);
+    if (outcome === 'ok') {
+      status.value = 'ready';
+      return true;
     }
-    return ok;
+    if (outcome === 'unauthorized') {
+      status.value = 'anonymous';
+      return false;
+    }
+    // unreachable：登录态未知 —— 已 ready 的保持 ready（旧的账号缓存还能撑住界面），
+    // 只有还没探活成功过（unknown）才记为 unreachable
+    if (status.value === 'unknown') status.value = 'unreachable';
+    return false;
   }
 
   /**
@@ -170,8 +272,14 @@ export const useSessionStore = defineStore('session', () => {
     status.value = 'authenticating';
     try {
       await bindSession(sessionToken);
-      const ok = await fetchCurrentUser(true);
-      if (!ok) throw new Error('会话已建立，但读取账号信息失败');
+      const outcome = await fetchCurrentUser(true);
+      if (outcome !== 'ok') {
+        throw new Error(
+          outcome === 'unauthorized'
+            ? '会话已建立，但账号信息未生效，请重试'
+            : '会话已建立，但读取账号信息失败，请检查网络后重试'
+        );
+      }
       status.value = 'ready';
       return true;
     } catch (error) {
@@ -180,10 +288,17 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
-  /** 清空缓存（登出 / 换账号时用） */
+  /** 清空缓存（登出 / 换账号时用）—— 权限必须一起清，否则下一个人会短暂继承旧按钮 */
   function reset(): void {
     me.value = null;
+    permissions.value = null;
     status.value = 'anonymous';
+    // 集合树是随账号变化的数据，换账号必须清掉，避免下一个人看到上一个人的集合
+    useCollectionsStore().reset();
+    // 积木库同样随账号权限变化（canManage 取决于会话角色），换账号要清缓存
+    useBlocksStore().reset();
+    // 库浏览数据（/catalog 统计 + /search 结果）随账号可见范围变化，换账号要清缓存
+    useLibraryStore().reset();
   }
 
   /** 正在退出（按钮防连点：退出是一次性动作，点两次会白吃一个 401） */
@@ -226,11 +341,16 @@ export const useSessionStore = defineStore('session', () => {
     initial,
     accountName,
     email,
+    uid,
     memberLevelName,
-    memberLevelRank,
-    otherRoleNames,
+    memberLevelLv,
+    isCreator,
+    entitlement,
+    memberBadgeTone,
+    memberDaysLeft,
     appId,
-    canManageTemplates,
+    permissions,
+    hasPermission,
     boot,
     load,
     establishSession,

@@ -1,0 +1,320 @@
+.lib__results {
+  min-width: 0;
+  align-self: stretch;
+  /* 与左栏同一套内边距（`.lib__side` 也是 14px）。两列的外框顶边对齐之后，
+     内部的第一个元素也要落在同一条基线上 —— 否则框齐了、字还是错开的。 */
+  padding: 14px;
+}
+
+/* 结果卡的表头：返回 + 位置 + 搜索 + 刷新，右对齐。
+   下面那条线是「控制区 / 内容区」的分界：没有它，搜索胶囊看起来就是网格里的
+   一个普通元素，用户会以为它跟着卡片一起滚。 */
+.lib__head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--mauth-border);
+}
+
+/* 返回上一级：顶层禁用，集合层可用。与面包屑共用 selectCollection */
+.lib__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 8px;
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.lib__back svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lib__back:hover:not(:disabled) {
+  color: var(--mauth-primary);
+  border-color: color-mix(in srgb, var(--mauth-primary) 38%, var(--mauth-border));
+  background: color-mix(in srgb, var(--mauth-primary) 8%, var(--mauth-surface));
+}
+
+.lib__back:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+/* 当前位置。`margin-right: auto` 把它顶到最左，右边搜索与刷新照旧靠右 ——
+   这样不用改 `.lib__head` 的 justify-content，也就不会让搜索框跳到中间去。 */
+.lib__trail {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.lib__trail-node {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib__trail-node:hover {
+  color: var(--mauth-text);
+  background: color-mix(in srgb, var(--mauth-text) 7%, transparent);
+}
+
+/* 末端 = 当前所在层，不再给 hover 反馈（点了也没地方去） */
+.lib__trail-node--on {
+  color: var(--mauth-text);
+  font-weight: 500;
+  cursor: default;
+}
+
+.lib__trail-arrow {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--mauth-text-faint);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+/* 结果卡里的条目：外层 `.panel` 已经带了一道 40px 的扩散影，里面这层再叠一道，
+   白底上会糊出一圈灰晕 —— 两层投影叠在一起，看起来像没擦干净。里面只留 1px
+   的贴地影，层级靠边框和 hover 的抬升区分。 */
+.lib__skeleton {
+  padding: 10px;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mauth-text) 8%, transparent);
+}
+
+.lib__skeleton-cover {
+  aspect-ratio: 4 / 3;
+  border-radius: var(--mauth-radius-sm, 12px);
+  background: var(--mauth-surface-2);
+}
+
+.lib__skeleton-line {
+  height: 11px;
+  margin-top: 9px;
+  border-radius: 5px;
+  background: var(--mauth-surface-2);
+}
+
+.lib__skeleton-line--short {
+  width: 60%;
+}
+
+.lib__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lib__pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 18px;
+  font-size: 12.5px;
+}
+
+/* ── 结果区表头：搜索胶囊 + 刷新 ────────────────────────────────────── */
+
+.lib__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 260px;
+  min-width: 168px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--mauth-border);
+  background: var(--mauth-surface);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.lib__search:focus-within {
+  border-color: var(--mauth-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mauth-primary) 14%, transparent);
+}
+
+.lib__search-icon {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: var(--mauth-text-faint);
+}
+
+.lib__search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--mauth-text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.lib__search-input::placeholder {
+  color: var(--mauth-text-faint);
+}
+
+.lib__search-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-primary) 12%, transparent);
+  color: var(--mauth-primary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.lib__search-btn:hover {
+  background: color-mix(in srgb, var(--mauth-primary) 20%, transparent);
+}
+
+.lib__refresh {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 999px;
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.lib__refresh svg {
+  width: 15px;
+  height: 15px;
+}
+
+.lib__refresh:hover:not(:disabled) {
+  color: var(--mauth-primary);
+  border-color: color-mix(in srgb, var(--mauth-primary) 34%, var(--mauth-border));
+}
+
+.lib__refresh:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 筛选按钮默认隐藏：仅手机端版式通过 showFilterToggle 显示（桌面端不需要抽屉） */
+.lib__filter-toggle {
+  display: none;
+}
+
+.lib__grid {
+  display: grid;
+  /* 密集小格子：固定列宽，不随容器拉伸；同一视图内每张完全等宽等高。 */
+  grid-template-columns: repeat(auto-fill, minmax(132px, 132px));
+  justify-content: start;
+  align-items: start;
+  gap: 12px;
+}
+
+.lib__grid > * {
+  width: 132px;
+  max-width: 100%;
+  min-width: 0;
+}
+/* 层级切换：下钻 zoom-in / 回跳 zoom-out，强化空间纵深 */
+@keyframes libDrillIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes libDrillOut {
+  from {
+    opacity: 0;
+    transform: scale(1.04) translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.lib__gallery--in {
+  animation: libDrillIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.lib__gallery--out {
+  animation: libDrillOut 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 手机端变体：均分填满一行（仍是等宽等高宫格），不新增断点 */
+.lib__grid--mobile {
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+/* 手机端变体：表头折行、筛选按钮显形、搜索占满剩余宽度（桌面端不出现筛选入口） */
+.lib__head--mobile {
+  gap: 8px;
+}
+
+.lib__head--mobile .lib__filter-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.lib__head--mobile .lib__search {
+  flex: 1 1 auto;
+  min-width: 0;
+}

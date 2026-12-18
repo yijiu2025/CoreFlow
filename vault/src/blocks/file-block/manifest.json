@@ -1,0 +1,72 @@
+{
+  "code": "file-block",
+  "name": "文件积木",
+  "description": "上传并展示当前条目下的全部文件，提供下载；有写权限者（创作者本人/管理员/超管）可删除，普通用户只能下载。文件名/路径/类型/大小由服务端上传时写入。",
+  "groupId": "other",
+  "version": 5,
+  "protocol": 1,
+  "sortOrder": 50,
+  "enabled": true,
+  "dataContract": {
+    "fieldSchema": [],
+    "fileSlots": [
+      {
+        "slot": "files",
+        "role": "attachment",
+        "label": "文件",
+        "mimes": ["*"],
+        "accept": "*/*",
+        "multiple": true,
+        "required": false,
+        "allowCustomRoles": true
+      }
+    ],
+    "specPrompt": "",
+    "sampleValues": {
+      "files": [
+        {
+          "role": "cover",
+          "name": "封面主视觉.png",
+          "mime": "image/png",
+          "size": 838860,
+          "updatedAt": "2026-12-15T10:24:00"
+        },
+        {
+          "role": "turnaround-left",
+          "name": "角色左视图.png",
+          "mime": "image/png",
+          "size": 524288,
+          "updatedAt": "2026-12-15T09:18:00"
+        },
+        {
+          "role": "turnaround-right",
+          "name": "角色右视图.png",
+          "mime": "image/png",
+          "size": 512000,
+          "updatedAt": "2026-12-14T16:42:00"
+        },
+        {
+          "role": "doc",
+          "name": "版式设计说明.pdf",
+          "mime": "application/pdf",
+          "size": 2457600,
+          "updatedAt": "2026-12-14T14:05:00"
+        },
+        {
+          "role": "source",
+          "name": "源文件.zip",
+          "mime": "application/zip",
+          "size": 12582912,
+          "updatedAt": "2026-12-13T11:30:00"
+        },
+        {
+          "role": "",
+          "name": "配色变量.json",
+          "mime": "application/json",
+          "size": 3072,
+          "updatedAt": "2026-12-12T18:56:00"
+        }
+      ]
+    }
+  }
+}

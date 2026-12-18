@@ -46,7 +46,7 @@ export async function up({ queryInterface, Sequelize }) {
       group_id: col(Sequelize.STRING(32), { allowNull: true, comment: '分组 id' }),
       field_schema: col(Sequelize.JSON, { allowNull: false, comment: 'other 的字段契约（类型/必填/长度/枚举/数组上限）' }),
       sample_values: col(Sequelize.JSON, { allowNull: true, comment: '格式参考：符合 field_schema 的示例值' }),
-      file_slots: col(Sequelize.JSON, { allowNull: false, comment: '文件槽位声明 [{slot,accept,multiple,required}]，不含真实文件' }),
+      file_slots: col(Sequelize.JSON, { allowNull: false, comment: '文件槽位声明 [{slot,role,label,mimes,accept,multiple,required}]；role 文件角色/寻址键、mimes MIME 白名单，不含真实文件' }),
       spec_prompt: col(Sequelize.TEXT, { allowNull: true, comment: '生成规范·语义段（只写语义，禁内嵌字段/JSON 示例）' }),
       version: col(Sequelize.INTEGER, { allowNull: false, defaultValue: 1, comment: 'schema 版本，结构变更时递增' }),
       protocol: col(Sequelize.INTEGER, { allowNull: false, defaultValue: 1, comment: '沙箱通信协议版本' }),

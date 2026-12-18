@@ -226,6 +226,34 @@ function safeResolve(root, rel) {
 }
 
 /**
+ * public/ 下的真实文件兜底直出
+ *
+ * 🔴 `/:prefix/*` 参数通配的优先级**高于** @fastify/static 的 `/*`。所以挂在 public/
+ *    下的文件（头像 `/admin/u/1/avatar-x.jpg`、用户上传 `/user/avatars/x.jpg`）会先
+ *    被本路由截住。若挂载点同名（`/admin` 既是前端产物又是上传目录），产物里没有
+ *    `u/1/...` 就会落进 SPA 回退把 index.html 当图片发出去 —— 浏览器解码失败显示裂图，
+ *    界面表现为「更换头像无效」，但上传其实成功了、控制台也没有任何报错。
+ *
+ * 不注入 <base>、不过 gateHtml：与 @fastify/static 行为一致，纯静态直出。
+ *
+ * @param {object} reply Fastify 响应
+ * @param {string} rel 相对 public/ 根的路径（如 `admin/u/1/avatar-x.jpg`）
+ * @returns {object|null} 命中返回 reply，未命中返回 null（交给调用方继续）
+ */
+function tryServePublic(reply, rel) {
+  const target = safeResolve(PUBLIC_ROOT, rel);
+  if (!target) return null;
+  try {
+    if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return null;
+    const mime = MIME[path.extname(target).toLowerCase()] || 'application/octet-stream';
+    return reply.type(mime).header('Cache-Control', 'public, max-age=3600').send(fs.createReadStream(target));
+  } catch {
+    /* 权限 / 读取异常 → 当作没命中，交给调用方走 SPA 回退，不把堆栈抛给用户 */
+    return null;
+  }
+}
+
+/**
  * 把 <base href="/prefix/"> 注入 HTML 的 <head> 之后
  *
  * 只在 HTML 上做；注入失败（无 <head>）时原样返回 —— 相对路径仍能工作，
@@ -359,10 +387,12 @@ function sendDenied(reply, html) {
  * 必须在 initLoader（app 配置已加载）之后调用。
  *
  * @param {import('fastify').FastifyInstance} app - Fastify 实例
+ * @param {Array} [mountsOverride] 仅测试用：显式传入挂载表，避免 mock 全局模块
+ *        （jest.unstable_mockModule 按路径全局生效，替身缺导出会污染其它套件）
  * @returns {void}
  */
-function registerWebApps(app) {
-  const mounts = listWebMounts();
+function registerWebApps(app, mountsOverride) {
+  const mounts = mountsOverride || listWebMounts();
   if (mounts.length === 0) return;
 
   /* 无尾斜杠 → 302 到带斜杠，保证 <base href> 与相对路径解析一致 */
@@ -382,15 +412,9 @@ function registerWebApps(app) {
        * 挂载点没匹配上 ≠ 请求一定无效：@fastify/static 的 `/*` 通配优先级低于
        * `/:prefix/*`，像 `/user/avatars/xxx.jpg` 这种 public/ 下的公开静态文件
        * 会被本路由截住。这里按 public/ 下的真实文件兜底，避免裂图。
-       * 不注入 <base>、不过 gateHtml，纯静态直出。
        */
       const rel = `${request.params.prefix}/${String(request.params['*'] || '')}`;
-      const target = safeResolve(PUBLIC_ROOT, rel);
-      if (target && fs.existsSync(target) && fs.statSync(target).isFile()) {
-        const mime = MIME[path.extname(target).toLowerCase()] || 'application/octet-stream';
-        return reply.type(mime).header('Cache-Control', 'public, max-age=3600').send(fs.createReadStream(target));
-      }
-      return reply.callNotFound();
+      return tryServePublic(reply, rel) || reply.callNotFound();
     }
 
     /* request.params['*'] 是产物内的相对路径（Fastify 通配参数） */
@@ -429,6 +453,21 @@ function registerWebApps(app) {
       }
     } catch {
       /* 读文件异常（权限等）→ 落到 404/SPA 回退，不把堆栈抛给用户 */
+    }
+
+    /*
+     * 1.5 产物里没有这个文件，但 public/ 下有 → 直出
+     *
+     * 🔴 必须在 SPA 回退**之前**。头像上传落在 `public/admin/u/<id>/…`，而 `/admin/*`
+     *    正是 admin 前端挂载点 —— 产物里没有 `u/1/avatar-x.jpg`，直接回退 index.html
+     *    就会被浏览器当图片解码失败。与「挂载点没匹配上」分支共用同一兜底函数，
+     *    两条路判据不会漂移。只对带扩展名的路径兜底，避免误伤无扩展名的前端深链。
+     */
+    if (path.extname(rel)) {
+      /* rel 是**产物内**相对路径（如 `u/1/a.jpg`），带前缀才是 public 下的真实路径
+         （`public/admin/u/1/a.jpg`）—— 漏拼 prefix 会去 public/u/ 下找，永远落空。 */
+      const served = tryServePublic(reply, `${request.params.prefix}/${rel}`);
+      if (served) return served;
     }
 
     /* 2. 文件不存在：SPA 回退到 index.html（前端路由深链） */

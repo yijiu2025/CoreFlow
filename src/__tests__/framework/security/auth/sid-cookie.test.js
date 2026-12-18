@@ -53,3 +53,31 @@ describe('sidCookieName：开启分名后按应用区分', () => {
     expect(sidCookieCandidates('console')).toEqual(['sid_console', 'sid']);
   });
 });
+
+describe('sidCookieCandidates：共享系统（appId 为空）', () => {
+  it('分名开启：裸 sid 优先，再按字典序枚举请求里实际存在的所有 sid_*', () => {
+    scoped = true;
+    // 浏览器同时握有 sid_admin / sid_vault（同 host 多应用）→ 全部列为候选
+    const names = sidCookieCandidates(null, { sid_admin: 'x', sid_vault: 'y', other: 'z', sid_r: 'r' });
+    expect(names).toEqual(['sid', 'sid_admin', 'sid_vault']);
+    // 字典序靠前的 sid_admin 先命中 —— 这正是"vault 验证却下发 sid_admin"的根因，
+    // 调用方必须用 app 提示精确取会话（verify-challenge / logout 的 appHint）
+    expect(names[1]).toBe('sid_admin');
+  });
+
+  it('分名开启但浏览器没有任何 sid_* → 只返回裸 sid', () => {
+    scoped = true;
+    expect(sidCookieCandidates(null, {})).toEqual(['sid']);
+    expect(sidCookieCandidates(null, undefined)).toEqual(['sid']);
+  });
+
+  it('带 appId 的候选不包含其它应用的 sid_*（隔离边界不变）', () => {
+    scoped = true;
+    expect(sidCookieCandidates('vault', { sid_admin: 'x', sid_vault: 'y' })).toEqual(['sid_vault', 'sid']);
+  });
+
+  it('分名关闭：恒为裸 sid（不枚举 sid_*）', () => {
+    scoped = false;
+    expect(sidCookieCandidates(null, { sid_admin: 'x', sid_vault: 'y' })).toEqual(['sid']);
+  });
+});

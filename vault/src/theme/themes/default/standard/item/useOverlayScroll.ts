@@ -14,6 +14,7 @@ let before = '';
 
 /** 加一把锁，首次加锁时记住原 overflow */
 export function lockBodyScroll(): void {
+  if (typeof document === 'undefined') return;
   if (locks === 0) {
     before = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -23,12 +24,17 @@ export function lockBodyScroll(): void {
 
 /** 解一把锁，最后一把解开时还原原 overflow */
 export function unlockBodyScroll(): void {
-  locks = Math.max(0, locks - 1);
-  if (locks === 0) document.body.style.overflow = before;
+  if (typeof document === 'undefined' || locks === 0) return;
+  locks -= 1;
+  if (locks === 0) {
+    document.body.style.overflow = before;
+    before = '';
+  }
 }
 
-/** 强制清空（组件卸载兜底，避免页面切换后留下锁） */
+/** 强制清空（全局兜底；常规组件卸载请优先只释放自身持有的锁） */
 export function resetBodyScroll(): void {
+  if (typeof document === 'undefined') return;
   if (locks > 0) {
     locks = 0;
     document.body.style.overflow = before;

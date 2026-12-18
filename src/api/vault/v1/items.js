@@ -1,7 +1,7 @@
 /**
  * 藏宝阁条目（新 DB 契约：template_id + block_values）
  *
- *   POST   /api/vault/v1/items                     建条目（templateCode + blocks），返回 publicId
+ *   POST   /api/vault/v1/items                     建条目（templateCode + blocks），返回 { item }
  *   GET    /api/vault/v1/items/:publicId           详情（含 files + blocks 列表）
  *   PATCH  /api/vault/v1/items/:publicId           改元数据 + 积木位局部更新
  *   POST   /api/vault/v1/items/:publicId/publish   置 public（跨用户可读，不落文件副本）
@@ -86,8 +86,8 @@ async function registerItemRoutes(fastify) {
         const ownerId = itemService.requireUserId(request.state?.user);
         const roles = request.state?.user?.roles || [];
         const permissions = request.state?.user?.permissions || {};
-        const item = await itemService.createItem({ ownerId, roles, permissions, input: request.body || {} });
-        return reply.result.success('已创建', { publicId: item.publicId, item });
+        const created = await itemService.createItem({ ownerId, roles, permissions, input: request.body || {} });
+        return reply.result.success('已创建', created);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '新建资源失败');
       }
@@ -134,14 +134,14 @@ async function registerItemRoutes(fastify) {
         const ownerId = itemService.requireUserId(request.state?.user);
         const roles = request.state?.user?.roles || [];
         const permissions = request.state?.user?.permissions || {};
-        const item = await itemService.updateItem({
+        const result = await itemService.updateItem({
           ownerId,
           roles,
           permissions,
           publicId: request.params.publicId,
           input: request.body || {}
         });
-        return reply.result.success('已更新', { item });
+        return reply.result.success('已更新', result);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '修改资源失败');
       }

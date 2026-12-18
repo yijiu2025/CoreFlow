@@ -2,8 +2,9 @@
  * 藏宝阁文件服务：上传 / 追加 / 删除 / 读流
  *
  * 三条判据：
- *   1. **role 先校验后落盘**：拼错 role（`preivew`）在写盘前就 400，
- *      不留下一堆「文件名里带着错误 role」的孤儿文件（kind 已删除，类别由模板承载）；
+ *   1. **role 由积木定义、先校验后落盘**：role 必须出现在该条目模板绑定的积木
+ *      `file_slots.role` 中（DB 唯一真相源），其 MIME 白名单也取自同一槽位；
+ *      拼错或未声明的 role 在写盘前就 400，不留「文件名带错误 role」的孤儿文件；
  *   2. **同 role 追加**：一个 role 可以有多个文件，顺序就是行主键 `id` 升序
  *      （上传先后即展示顺序，第一张是主图），索引 `(item_id, role, id)` 只服务排序、
  *      不再有唯一约束 —— 所以「同 role 再传一次」是追加，不是覆盖；
@@ -21,10 +22,9 @@
  */
 import fs from 'node:fs';
 import { createLogger } from '../../../framework/support/log/index.js';
-import { isAcceptableRole } from '../utils/mime.js';
 import fileDao from '../dao/file.dao.js';
 import storageService from './storage.service.js';
-import { loadOwned, listFileViews, recalculateStats, toFileView } from './item.service.js';
+import { loadDeletable, listFileViews, recalculateStats, toFileView, resolveRoleRule } from './item.service.js';
 
 const log = createLogger('app.vault.file');
 
@@ -108,8 +108,9 @@ function probeImageSize(buffer, mime) {
  */
 async function upload({ item, role, buffer, filename, clientMime }) {
   const roleName = String(role || '').trim();
-  // 先校验 role（kind 已删除）：拼错连嗅探都不必做
-  if (!isAcceptableRole(roleName)) throw new Error(`INVALID_ROLE:未知文件角色 ${roleName}`);
+  // role 由积木定义：从条目模板绑定的积木槽位解析该 role 的 MIME 白名单；
+  // role 未被任何积木声明时当场 INVALID_ROLE，连嗅探都不必做。
+  const rule = await resolveRoleRule(item, roleName);
 
   // 同 role 已有行：既用于去重判断，也用于算新行的位置（追加在末尾）
   const siblings = await fileDao.listByItemRole(item.id, roleName);
@@ -125,6 +126,7 @@ async function upload({ item, role, buffer, filename, clientMime }) {
     publicId: item.publicId,
     role: roleName,
     buffer,
+    mimes: rule.mimes,
     mime: clientMime
   });
 
@@ -154,7 +156,7 @@ async function upload({ item, role, buffer, filename, clientMime }) {
  *
  * 判据：`index` 是**该 role 当前列表里的位置**（从 0 起），不是行 id；
  * 越界一律 `NOT_FOUND:`。只删这一行，不按 role 全删。
- * 写权限判据落在本文件（`itemService.loadOwned`，§11）：创作者本人或管理员。
+ * 删除权限判据在 `itemService.loadDeletable`（§11 方案 C）：持 `vault:item:delete` 的创作者本人或管理员。
  *
  * @param {{viewerId: number, roles?: string[], permissions?: object, publicId: string, role: string, index?: number}} params 参数
  * @returns {Promise<{role: string, index: number, removed: boolean}>} 结果
@@ -162,7 +164,7 @@ async function upload({ item, role, buffer, filename, clientMime }) {
  */
 async function removeFile({ viewerId, roles = [], permissions, publicId, role, index = 0 }) {
   const roleName = String(role || '').trim();
-  const item = await loadOwned({ viewerId, roles, permissions, publicId });
+  const item = await loadDeletable({ viewerId, roles, permissions, publicId });
 
   const rows = await fileDao.listByItemRole(item.id, roleName);
   const at = Math.max(Number(index) || 0, 0);

@@ -1,0 +1,60 @@
+/* 条目详情 · 编辑弹窗的标签编辑器（chips + 输入 + 计数） */
+
+/* ── 标签编辑器：已选 chips + 搜索候选 ───────────────────────────────
+   只用一个输入框，边打边搜全库标签；chip 可单个摘除，候选点一下就加。 */
+.tagedit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tagedit__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tagedit__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--mauth-primary) 32%, var(--mauth-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-primary) 10%, var(--mauth-surface));
+  color: var(--mauth-text);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.tagedit__chip-x {
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tagedit__chip-x:hover {
+  color: var(--mauth-primary);
+}
+
+.tagedit__input-wrap {
+  position: relative;
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+
+.tagedit__input {
+  width: 100%;
+}
+
+.tagedit__count {
+  flex: 0 0 auto;
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-xs, 11px);
+}

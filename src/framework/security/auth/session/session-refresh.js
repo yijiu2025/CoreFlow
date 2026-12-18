@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import { getModel } from '../../../persistence/db/index.js';
 import {
   signCookie,
+  sidCookieName,
   COOKIE_OPTIONS,
-  COOKIE_SID,
   COOKIE_SID_R,
   LONG_SESSION_TTL,
   REFRESH_TOKEN_TTL,
@@ -284,7 +284,7 @@ async function refreshSessionCore(refreshToken, request, reply) {
     throw err;
   }
 
-  reply.setCookie(COOKIE_SID, signCookie(newSessionId, 0), {
+  reply.setCookie(sidCookieName(sessionData.appId), signCookie(newSessionId, 0), {
     ...COOKIE_OPTIONS.SID,
     maxAge: sessionTtl
   });

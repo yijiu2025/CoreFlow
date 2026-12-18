@@ -1,8 +1,8 @@
 /**
  * 藏宝阁集合树
  *
- *   GET    /api/vault/v1/collections          整棵树（含每节点的条目计数）
- *   POST   /api/vault/v1/collections          建节点（最多三层，同级不重名）
+ *   GET    /api/vault/v1/collections          整棵树（含每节点当前会话可见的条目计数）
+ *   POST   /api/vault/v1/collections          建节点（层级不限，同级不重名）
  *   PATCH  /api/vault/v1/collections/:id      改名 / 改说明 / 排序 / 挪动
  *   DELETE /api/vault/v1/collections/:id      删（有子节点或有条目时拒删，409）
  *
@@ -32,7 +32,7 @@ async function registerCollectionRoutes(fastify) {
   registerGroupMetadata({
     name: 'vaultCollections',
     alias: '藏宝阁集合',
-    description: '三层集合树的建立、改名、挪动与删除',
+    description: '集合树的建立、改名、挪动与删除',
     prefix: '/v1',
     enabled: true,
     requireLogin: true
@@ -47,7 +47,8 @@ async function registerCollectionRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const ownerId = itemService.requireUserId(request.state?.user);
-        const tree = await collectionService.tree({ ownerId });
+        const roles = request.state?.user?.roles || [];
+        const tree = await collectionService.tree({ ownerId, roles });
         return reply.result.success('获取成功', { tree });
       } catch (err) {
         return itemService.mapServiceError(reply, err, '获取集合失败');
@@ -71,8 +72,7 @@ async function registerCollectionRoutes(fastify) {
           name: { type: 'string', maxLength: 100 },
           parentId: { type: ['integer', 'null'], minimum: 1 },
           description: { type: 'string', maxLength: 500 },
-          cover: { type: 'string', maxLength: 500 },
-          coverHtml: { type: 'string', maxLength: 400000 },
+          cover: { type: 'string', maxLength: 400000 },
           docMd: { type: 'string', maxLength: 400000 },
           sortOrder: { type: 'integer' }
         }
@@ -109,8 +109,7 @@ async function registerCollectionRoutes(fastify) {
           name: { type: 'string', maxLength: 100 },
           parentId: { type: ['integer', 'null'], minimum: 1 },
           description: { type: 'string', maxLength: 500 },
-          cover: { type: 'string', maxLength: 500 },
-          coverHtml: { type: 'string', maxLength: 400000 },
+          cover: { type: 'string', maxLength: 400000 },
           docMd: { type: 'string', maxLength: 400000 },
           sortOrder: { type: 'integer' }
         }

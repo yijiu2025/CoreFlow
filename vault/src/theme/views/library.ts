@@ -14,21 +14,6 @@
 import type { ComputedRef, Ref } from 'vue';
 import { defineThemePage } from 'skinsuite/vue';
 
-/** kind 筛选项（带当前计数与选中态） */
-export interface LibraryKindFacet {
-  kind: string;
-  name: string;
-  count: number;
-  active: boolean;
-}
-
-/** 标签云的一项 */
-export interface LibraryTagFacet {
-  tag: string;
-  count: number;
-  active: boolean;
-}
-
 /** 左侧集合树的一行（`id: null` = 「全部」这行） */
 export interface LibraryTreeRow {
   id: number | null;
@@ -38,10 +23,8 @@ export interface LibraryTreeRow {
   parentId: number | null;
   count: number;
   active: boolean;
-  /** 集合封面图 URL（外链）；空 = 走 coverHtml 或默认流光 */
+  /** 封面内容：http(s) URL 或自包含 HTML 片段；空 = 默认流光 */
   cover?: string;
-  /** 集合封面 HTML 片段（sandbox iframe 渲染）；优先级高于 cover */
-  coverHtml?: string;
   /** 集合说明（纯文字，存 docMd 字段）；右键编辑时用现值回填 */
   docMd?: string;
 }
@@ -75,7 +58,7 @@ export interface LibraryCard {
    */
   cardRatio: string;
   /**
-   * 入口卡片封面是不是自包含 HTML（来自条目 meta.coverIsHtml）。
+   * 入口卡片封面是不是自包含 HTML（来自 `/search` 摘要的 `cover.isHtml`）。
    *
    * [!] 这是 **`cover` role**（入口卡片封面），不是详情页展示图 `source`。
    *    true → 版式把 animatedSrc 塞进 iframe 跑动效封面；false → 走 coverUrl 的 <img>。
@@ -142,20 +125,18 @@ export interface LibraryCrumb {
 export interface LibraryViewContext {
   /** 搜索词（与输入框双向绑定） */
   q: Ref<string>;
-  kinds: ComputedRef<LibraryKindFacet[]>;
   tree: ComputedRef<LibraryTreeRow[]>;
   /** 二级分类 tab 条（按选中路径逐级展开；没有子集合时为空数组） */
   tabRows: ComputedRef<LibraryTabRow[]>;
   /** 当前选中集合的祖先链（含自己）；未选中集合时为空数组 */
   crumb: ComputedRef<LibraryCrumb[]>;
-  tags: ComputedRef<LibraryTagFacet[]>;
   cards: ComputedRef<LibraryCard[]>;
   /**
-   * 是否处于搜索/筛选态（关键词 / 品类 / 标签任一命中）。
+   * 是否处于搜索/筛选态（关键词 / 模板任一命中；选中集合另看 `collection`）。
    *
    * [!] 普通浏览时画廊只画**集合入口**，条目不直接铺（用户口径：内容靠搜索）；
    *    只有搜索态、或当前层是没有子集合的叶子集合，才画条目格子。版式据此切换，
-   *    不在版式里自己读 q / kinds / tags。
+   *    不在版式里自己读 q / template。
    */
   searching: ComputedRef<boolean>;
   /** 是否停在「精选」（按访问量排序的全库视图）；与集合 / 未归类互斥 */
@@ -165,11 +146,8 @@ export interface LibraryViewContext {
   pageCount: ComputedRef<number>;
   loading: Ref<boolean>;
   error: Ref<string>;
-  /** 已生效的筛选条数（版式据此显示「清空」入口） */
-  activeFilters: ComputedRef<number>;
   /** 提交搜索（回车 / 点按钮） */
   submitSearch: () => void;
-  toggleKind: (kind: string) => void;
   /** 切到「精选」：清空筛选并按访问量降序拉全库 */
   selectFeatured: () => void;
   selectCollection: (id: number | null) => void;
@@ -188,14 +166,13 @@ export interface LibraryViewContext {
    *
    * [!] 以前侧栏这一行写的是 `unfiled ? total : '—'`：没选中时画一个横杠，选中时
    *    又变成**筛选后**的总数 —— 同一个位置在两种状态下是两个含义，而且一列数字里
-   *    夹一个 `—` 看起来像"这一行坏了"。条数来自 `catalog.totals.unfiled`，
+   *    夹一个 `—` 看起来像"这一行坏了"。条数来自 `/catalog` 的 `totals.unfiled`，
    *    与集合行的 `itemCount` 同源（都是全库口径，不受当前筛选影响）。
    *
    * [!] 是 `number | null` 而不是 `number`：后端没发这个字段时（旧版本 / 接口降级）
    *    必须画 `—`。兜底成 0 就是在说「一条都没漏」，而真实情况可能是二十条没归位。
    */
   unfiledCount: ComputedRef<number | null>;
-  toggleTag: (tag: string) => void;
   setPage: (page: number) => void;
   resetFilters: () => void;
   openItem: (publicId: string) => void;
@@ -213,25 +190,34 @@ export interface LibraryViewContext {
   /** 刚复制成功的那条 id（1.6s 后自动清空；版式据此把按钮切成「已复制」） */
   copiedId: Ref<string>;
   /**
-   * 替换条目封面（卡片右键菜单用）
+   * 替换条目封面（卡片右键菜单「更换封面」弹窗用）
    *
    * 后端同 role 是追加，所以「换封面」= 删掉所有旧 cover + 传一张新 cover。
-   * 这套语义收在容器里（`utils/cover.ts`），版式只把用户选的 File 交过来。
+   * 这套语义收在容器里（`utils/cover.ts`），版式只把弹窗产出的 File 交过来。
    */
   replaceCover: (publicId: string, file: File) => Promise<void>;
   /** 正在换封面的条目 id（空串 = 没有）；版式只禁用那一张卡片，不锁整页 */
   replacingCover: Ref<string>;
   /**
+   * 读取某条目当前封面（给「更换封面」弹窗回填）
+   *
+   * 返回 `{ html, url }`：自包含 HTML 落 `html`、图片落 `url`；无封面两者皆空。
+   */
+  loadItemCover: (publicId: string) => Promise<{ html: string; url: string }>;
+  /**
+   * 清除某条目封面（删光该条目 cover role 的全部文件，卡片回落到默认占位）
+   *
+   * @returns 无异常即成功
+   */
+  clearItemCover: (publicId: string) => Promise<void>;
+  /**
    * 改集合的名字 / 说明 / 封面（库页集合卡片右键编辑用）
    *
    * 成功返回 true；版式负责关弹窗，容器负责重拉目录（树上的名字、说明、封面会立刻更新）。
-   * cover / coverHtml 供「设置封面」弹窗提交：传空 cover + 空 coverHtml = 清掉封面回到默认流光。
+   * cover 供「设置封面」弹窗提交：传空 cover = 清掉封面回到默认流光。
    * [!] 只提交本次要改的字段，别把别处已存的值顺手覆盖（见容器的 updateCollection 注释）。
    */
-  updateCollection: (
-    id: number,
-    patch: { name?: string; docMd?: string; cover?: string; coverHtml?: string }
-  ) => Promise<boolean>;
+  updateCollection: (id: number, patch: { name?: string; docMd?: string; cover?: string }) => Promise<boolean>;
 }
 
 /** 页面域声明（`<ThemeView page="library">` / `<ThemeScope page="library">` 依赖它） */

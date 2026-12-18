@@ -1,0 +1,19 @@
+/* 库浏览 · 手机端版式布局（底部抽屉 + 单列结果区）
+ *
+ * 只放「桌面端没有」的布局规则：断点由设备解析（useRenderDevice）决定，
+ * 不在这里再写媒体查询，避免两套断点漂移。
+ * 抽屉侧栏与遮罩的样式在 `drawer.css`（随 MobileFilterDrawer.vue 引入）。
+ */
+
+.lib {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lib__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-height: calc(100vh - 106px);
+}

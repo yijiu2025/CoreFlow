@@ -21,7 +21,7 @@ export const COVER_BRIEF_PLACEHOLDER = '（在这里写你想要的封面内容�
  * 提示词模板。{{CONTENT}} 是唯一空位；buildCoverPrompt 会把使用者填的内容替换进去。
  * 固定段不要在这里改成具体题材，否则就不再是公用模板。
  */
-export const COVER_PROMPT_TEMPLATE = `你是 vault 集合封面的 HTML 片段生成器。只输出一段代码，不要任何解释、标题或 markdown 代码围栏。
+export const COVER_PROMPT_TEMPLATE = `你是网页封面的 HTML 片段生成器。只输出一段代码，不要任何解释、标题或 markdown 代码围栏。
 
 【要生成的内容】
 {{CONTENT}}
@@ -31,15 +31,17 @@ export const COVER_PROMPT_TEMPLATE = `你是 vault 集合封面的 HTML 片段�
 2. CSS 全部内联在 style 元素里；第一段必须是 html,body{margin:0;height:100%;overflow:hidden;background:<底色>}，保证铺满且无滚动条。
 3. 片段建议 ≤ 8KB（后端硬上限 400KB，越短越好）；不得引用任何外部资源（图片 / 字体 / CDN 脚本一律禁止），视觉全部用 CSS 渐变、SVG 或代码生成。
 
-【视觉规范】
-- 主色靛紫 #6366f1，辅助青 #22d3ee，深色底 #0b1020 / #111827，文字色 #a5b4fc。
-- 所有尺寸用百分比、aspect-ratio、inset、vw/vh 相对单位：封面会被塞进约 1:1 的密集格子、16:5 的预览条和宽屏大图三种容器，禁止写死 px 宽高。
-- 内容居中留白；这是氛围封面，不是信息卡片，别写小字。
+【视觉规范：苹果液态玻璃风格】
+- 底色以深空冷色为主（如 #070b14 / #0b1020 / #111827），叠 2~3 团低饱和柔光极光（靛紫 #6366f1、青蓝 #22d3ee、冷银白 rgba(255,255,255,.12)），避免刺眼高饱和霓虹。
+- 玻璃层级：使用 backdrop-filter + -webkit-backdrop-filter 制造磨砂折射；边框用 1px 级别半透明亮边（顶部/左上更亮，底部渐隐），配合内发光高光（inset）与柔和深影，做出“厚玻璃边缘”而非廉价描边。
+- 主体比例：默认以 1:1 圆角方块/徽章为主视觉（大圆角如 22%~28%），卡片内部用极简光斑、镜面斜切或 SVG 线条构成层次，禁止堆砌文字或信息卡片。
+- 容器自适应：所有尺寸用 %、aspect-ratio、inset、vw/vh、vmin、clamp()/min() 按短边收敛，兼顾 1:1 密集格子、16:5 预览条和宽屏大图，焦点主体不被裁切。
 
-【动效规范】
-- 只用 @keyframes 驱动 transform / opacity（合成器属性）；禁止动画 width/height/top/left/margin 等会触发重排的属性。
-- 周期 6~14s，infinite alternate，缓动 ease-in-out。
-- 可加 prefers-reduced-motion: reduce 关闭动画（加分项）。
+【动效与运动规范】
+- 静态/氛围类：可用 6~14s 的 transform / opacity 缓动做呼吸、漂移或光影起伏。
+- 运动/序列类（如封面流、走马灯、队列、穿梭、环绕、游弋、波浪推进）：必须体现连续单向循环或相位推进（进场 → 到达焦点/主位 → 退场/回绕），禁止仅在原槽位做 alternate 往返摆动；焦点位应有明显的主次区分（放大、回正、高光增强、层级置顶）。
+- 实现路线：纯 CSS 难以平滑处理跨位遮挡、循环回绕或动态主次切换时，允许用 <script> + requestAnimationFrame 驱动连续相位，统一映射 translate3d/rotate/scale/opacity 与 z-index；必须在 visibilitychange 和 pagehide 时清理动画循环，且尊重 prefers-reduced-motion: reduce（定格在代表性主视觉态）。
+- 交付自检：至少存在一条可感知的主运动轨迹或主次交接，且首帧/静态态构图完整。
 
 【脚本（可选）】
 - 只有 CSS 无法实现时才写 script 元素；它运行在 sandbox="allow-scripts" 的 iframe 里，能跑但拿不到父页面 cookie / DOM。

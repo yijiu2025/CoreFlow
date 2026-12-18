@@ -130,9 +130,11 @@ function sidCookieCandidates(appId, cookies) {
   if (scoped !== COOKIE_SID) return [scoped, COOKIE_SID];
   // 分名关着 ⇒ 历史行为，只有裸 `sid` 一种可能
   if (!cookieScopedByApp()) return [COOKIE_SID];
-  // 共享系统：裸 `sid` 优先（迁移期旧 cookie），再按名字枚举实际存在的分名 cookie
+  // 共享系统：裸 `sid` 优先（迁移期旧 cookie），再按名字枚举实际存在的分名 cookie。
+  // 🔴 排除 `sid_r`（刷新令牌，path 收窄在 refresh-session）：它同样以 `sid_` 开头，
+  //    混进候选会被当会话 id 验签成功、查 session 失败，白白拦截有效 sid（且清错 cookie）
   const scopedPresent = Object.keys(cookies || {})
-    .filter(name => name.startsWith(`${COOKIE_SID}_`))
+    .filter(name => name.startsWith(`${COOKIE_SID}_`) && name !== COOKIE_SID_R)
     .sort();
   return [COOKIE_SID, ...scopedPresent];
 }

@@ -34,7 +34,7 @@ const defineVaultFile = (sequelize, DataTypes) => {
       role: {
         type: DataTypes.STRING(32),
         allowNull: false,
-        comment: '文件角色：预设 22 类或自定义标签（如三视图），见 app/vault/utils/mime.js'
+        comment: '文件角色'
       },
       name: {
         type: DataTypes.STRING(255),

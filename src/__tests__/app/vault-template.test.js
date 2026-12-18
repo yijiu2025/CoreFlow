@@ -1,287 +1,370 @@
 /**
- * 藏宝阁内容模板（单文件加载 + 闭集校验 + DB 合并 + Fastify 路由）单元测试
+ * 藏宝阁内容模板服务与接口契约测试（2026-12-13 新 DB 契约）
+ *
+ * 新契约：
+ *   · 模板 = 类别（code / category / name / description / tags / version / visibility / aiPrompt / enabled / sortOrder）
+ *   · 绑定积木通过 vault_template_blocks 声明：blocks: [{blockCode, sortOrder, enabled, config}]
+ *   · 模板表只存配置：字段契约/文件槽归积木（vault_blocks），UI 归前端组件目录
+ *   · 模板视图回填绑定积木的 fieldSchema / fileSlots / specPrompt（来自 vault_blocks + 种子）
  *
  * 覆盖：
- *   1. 内置 `.template.json` 清单已清空（用户要求移除三个内置模板）+ 新增一个文件即自动识别；
- *   2. 模板域无 kind 字段 + slot.role / metaFields 闭集契约校验（非法 role / 重复 slot key / 缺 values 的 enum）；
- *   3. `vault_admin` 权限门禁（非管理员拦截 FORBIDDEN）；
- *   4. DB 覆写合并、单文件导入（新建与 allowOverwrite）、自定义删除与内置还原；
- *   5. Fastify 真实路由注入（GET /templates, GET /templates/:code, 权限拒绝 POST/DELETE）。
+ *   1. 纯 DB 驱动：无内置模板，DB 无数据时 listTemplates 为空；
+ *   2. validateTemplateSpec：category/name 必填、code 格式、blocks 归一（排序 / 去重 / 白名单）、忽略旧字段；
+ *   3. 模板视图回填积木契约 + 写模板绑定时传 templateId / blockId；
+ *   4. listTemplates 过滤停用 / 关键词 + includeDisabled + 版本指纹增量；
+ *   5. vault_admin 权限门禁、导入冲突与覆写、部分更新、删除软删模板积木位；
+ *   6. Fastify 路由：401 / 列表 canManage / 403 / GET /:code 返回完整模板。
  *
  * @author yijiu2025
- * @since 2026-12-11
+ * @since 2026-12-11（重构 2026-12-13）
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeAll, afterAll, describe, expect, it, jest } from '@jest/globals';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 
 import globalsLoader from '../../framework/lifecycle/loader/registry/00-globals.js';
 import templateDao from '../../app/vault/dao/template.dao.js';
+import templateBlockDao from '../../app/vault/dao/template-block.dao.js';
+import blockDao from '../../app/vault/dao/block.dao.js';
+import catalogSnapshot from '../../app/vault/services/catalog-snapshot.service.js';
 import templateService from '../../app/vault/services/template.service.js';
-import taxonomyService from '../../app/vault/services/taxonomy.service.js';
 import registerTemplateRoutes from '../../api/vault/v1/templates.js';
 
-describe('Vault 内容模板引擎与管理接口', () => {
-  const tempDirs = [];
+/**
+ * 装一套内存版 DAO mock（模板行 + 绑定积木位 + 积木定义）
+ * @param {{blocks?: object[]}} [options={}] 额外积木定义
+ */
+function installMocks(options = {}) {
+  const state = {
+    templates: new Map(),
+    templateBlocks: new Map(), // templateId -> rows[]
+    nextTemplateId: 1,
+    nextTemplateBlockId: 1
+  };
 
-  function makeTempTemplatesDir() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-tpl-'));
-    tempDirs.push(dir);
-    return dir;
-  }
+  jest.spyOn(blockDao, 'listAll').mockResolvedValue(options.blocks ?? []);
+  jest.spyOn(catalogSnapshot, 'invalidate').mockResolvedValue(undefined);
 
+  jest.spyOn(templateDao, 'listAll').mockImplementation(async () => [...state.templates.values()]);
+  jest.spyOn(templateDao, 'findByCode').mockImplementation(async code => state.templates.get(code) ?? null);
+  jest.spyOn(templateDao, 'create').mockImplementation(async payload => {
+    const row = { id: state.nextTemplateId++, ...payload };
+    state.templates.set(row.code, row);
+    return row;
+  });
+  jest.spyOn(templateDao, 'updateByCode').mockImplementation(async (code, patch) => {
+    const next = { ...(state.templates.get(code) || {}), ...patch, code };
+    state.templates.set(code, next);
+    return next;
+  });
+  jest.spyOn(templateDao, 'deleteByCode').mockImplementation(async code => {
+    const existed = state.templates.has(code);
+    state.templates.delete(code);
+    return existed;
+  });
+
+  jest.spyOn(templateBlockDao, 'listByTemplate').mockImplementation(async (templateId, opts = {}) => {
+    const rows = [...(state.templateBlocks.get(Number(templateId)) || [])]
+      .filter(row => !row.deletedAt)
+      .filter(row => opts.includeDisabled || row.enabled !== false)
+      .sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder));
+    return rows;
+  });
+  jest.spyOn(templateBlockDao, 'create').mockImplementation(async payload => {
+    const row = { id: state.nextTemplateBlockId++, ...payload };
+    const list = state.templateBlocks.get(Number(payload.templateId)) || [];
+    state.templateBlocks.set(Number(payload.templateId), [...list, row]);
+    return row;
+  });
+  jest.spyOn(templateBlockDao, 'updateById').mockImplementation(async (id, patch) => {
+    let hit = false;
+    for (const [templateId, list] of state.templateBlocks) {
+      const next = list.map(row => {
+        if (Number(row.id) !== Number(id)) return row;
+        hit = true;
+        return { ...row, ...patch };
+      });
+      state.templateBlocks.set(templateId, next);
+    }
+    return hit;
+  });
+  jest.spyOn(templateBlockDao, 'softDeleteById').mockImplementation(async id => {
+    let hit = false;
+    for (const [templateId, list] of state.templateBlocks) {
+      const next = list.map(row => {
+        if (Number(row.id) !== Number(id)) return row;
+        hit = true;
+        return { ...row, deletedAt: new Date(), enabled: false };
+      });
+      state.templateBlocks.set(templateId, next);
+    }
+    return hit;
+  });
+  jest.spyOn(templateBlockDao, 'countValuesByTemplateBlock').mockResolvedValue(0);
+
+  return state;
+}
+
+/** 自定义积木定义样例行（模拟 DB 里已安装的积木） */
+const CUSTOM_BLOCK_ROW = {
+  id: 9,
+  code: 'custom-meta',
+  name: '自定义元数据积木',
+  description: '测试用积木',
+  groupId: 'custom',
+  fieldSchema: [
+    { key: 'tone', label: '语气', type: 'string', required: false },
+    { key: 'readme', label: '说明', type: 'markdown', required: false }
+  ],
+  fileSlots: [{ slot: 'attachments', accept: '.pdf', multiple: false, required: false }],
+  specPrompt: '按 tone 生成内容',
+  sampleValues: { tone: '正式' },
+  version: 1,
+  protocol: 1,
+  enabled: true,
+  sortOrder: 10
+};
+
+describe('Vault 内容模板（新 DB 契约）', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  afterAll(() => {
-    for (const dir of tempDirs) {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+  it('纯 DB 驱动：无内置模板文件，DB 无数据时 listTemplates 为空', async () => {
+    installMocks();
+    await expect(templateService.listTemplates()).resolves.toEqual([]);
   });
 
-  it('仓内已移除全部内置模板文件：内置清单为空，扩展靠新增 .template.json', () => {
-    // 产品决策：三个内置模板（layout / component / card-slide）已按用户要求移除，
-    // 模板库由数据库自定义模板 + 后续新增的单文件模板构成。这里守住「不再凭空冒出内置模板」。
-    const builtins = templateService.loadBuiltinTemplates();
-    expect(builtins.map(item => item.code)).toEqual([]);
-
-    const taxonomy = taxonomyService.buildTaxonomy();
-    expect(taxonomy.templatesEndpoint).toBe('/api/vault/v1/templates');
-    expect(taxonomy.builtinTemplates.map(t => t.code)).toEqual([]);
-  });
-
-  it('仅写入一个新的 .template.json 文件即可被自动扫描识别', async () => {
-    jest.spyOn(templateDao, 'listAll').mockResolvedValue([]);
-    const dir = makeTempTemplatesDir();
-
-    fs.writeFileSync(
-      path.join(dir, 'prompt-card.template.json'),
-      JSON.stringify({
-        code: 'prompt-card',
-        kind: 'prompt',
-        name: '结构化提示词',
-        description: '测试单文件扩展',
-        sortOrder: 5,
-        slots: [{ key: 'doc', label: '提示词文档', role: 'doc', accept: '.md,.txt', required: false, hint: '可选' }],
-        metaFields: [{ key: 'model', label: '目标模型', type: 'enum', values: ['H3', 'GPT-5'], default: 'H3' }]
-      }),
-      'utf8'
-    );
-
-    const list = await templateService.listTemplates({ templatesDir: dir });
-    expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({
-      code: 'prompt-card',
-      name: '结构化提示词',
-      source: 'builtin',
-      overridden: false
-    });
-  });
-
-  it('模板域没有 kind 字段（输入会被忽略），slot.role / metaFields 仍严格走闭集契约', () => {
+  it('validateTemplateSpec：合法输入归一 blocks（别名、排序、默认值），忽略旧字段', () => {
+    installMocks();
     const spec = templateService.validateTemplateSpec({
-      code: 'no-kind',
-      kind: '随便填什么',
-      name: '无品类模板',
-      slots: [{ key: 'p', label: '图', role: 'preview', required: true }]
+      code: 'demo-tpl',
+      category: '演示类别',
+      name: '演示模板',
+      description: '描述',
+      kind: 'layout',
+      slots: [{ key: 'cover', label: '封面', role: 'cover' }],
+      metaFields: [{ key: 'x', type: 'string' }],
+      blocks: [{ code: 'file-block', order: 3, config: { foo: 1 } }]
+    });
+    expect(spec).toEqual({
+      code: 'demo-tpl',
+      category: '演示类别',
+      name: '演示模板',
+      description: '描述',
+      tags: [],
+      version: '1.0',
+      visibility: 'public',
+      aiPrompt: '',
+      enabled: true,
+      sortOrder: 100,
+      blocks: [{ blockCode: 'file-block', sortOrder: 3, enabled: true, config: { foo: 1 } }]
     });
     expect(spec).not.toHaveProperty('kind');
-    expect(spec.name).toBe('无品类模板');
+    expect(spec).not.toHaveProperty('slots');
+    expect(spec).not.toHaveProperty('metaFields');
 
-    expect(() =>
-      templateService.validateTemplateSpec({
-        code: 'bad-role',
-        name: '非法角色',
-        slots: [{ key: 'x', label: 'X', role: 'bad role!', required: true }]
-      })
-    ).toThrow('INVALID_ROLE:');
+    // 模板可见性与条目同口径三档：合法值保留，历史值/未知值保守收敛到 admin_only
+    expect(
+      templateService.validateTemplateSpec({ code: 'v-vip', category: 'c', name: 'n', visibility: 'vip_only' })
+        .visibility
+    ).toBe('vip_only');
+    expect(
+      templateService.validateTemplateSpec({ code: 'v-admin', category: 'c', name: 'n', visibility: 'admin_only' })
+        .visibility
+    ).toBe('admin_only');
+    expect(
+      templateService.validateTemplateSpec({ code: 'v-private', category: 'c', name: 'n', visibility: 'private' })
+        .visibility
+    ).toBe('admin_only');
+    expect(
+      templateService.validateTemplateSpec({ code: 'v-unlisted', category: 'c', name: 'n', visibility: 'unlisted' })
+        .visibility
+    ).toBe('admin_only');
 
-    // 自定义角色（如「三视图」）可作为槽位 role，供上传时按自定义归属归类
-    const custom = templateService.validateTemplateSpec({
-      code: 'custom-role',
-      name: '自定义角色模板',
-      slots: [{ key: 'three', label: '三视图', role: '三视图', accept: 'image/*', required: false }]
-    });
-    expect(custom.slots[0].role).toBe('三视图');
+    // blocks 缺省 → null（不改绑定）；空数组 → []
+    expect(templateService.validateTemplateSpec({ code: 'no-blocks', category: 'c', name: 'n' }).blocks).toBeNull();
+    expect(
+      templateService.validateTemplateSpec({ code: 'empty-blocks', category: 'c', name: 'n', blocks: [] }).blocks
+    ).toEqual([]);
 
-    expect(() =>
-      templateService.validateTemplateSpec({
-        code: 'bad-enum',
-        kind: 'prompt',
-        name: '缺枚举选项',
-        slots: [{ key: 'm', label: '字段', role: 'meta', required: false }],
-        metaFields: [{ key: 'tone', label: '风格', type: 'enum' }]
-      })
-    ).toThrow('INVALID_PARAM:');
-  });
+    // code 格式 / category 必填 / name 必填
+    expect(() => templateService.validateTemplateSpec({ code: 'Bad Code', category: 'c', name: 'n' })).toThrow(
+      'INVALID_PARAM:code'
+    );
+    expect(() => templateService.validateTemplateSpec({ code: 'no-cat', name: 'n' })).toThrow('INVALID_PARAM:category');
+    expect(() => templateService.validateTemplateSpec({ code: 'no-name', category: 'c' })).toThrow(
+      'INVALID_PARAM:模板名称'
+    );
 
-  it('detailSections 接受 doc 板块、过滤非法板块，且内置模板默认不含 doc', () => {
-    const ok = templateService.validateTemplateSpec({
-      code: 'doc-tpl',
-      kind: 'layout',
-      name: '带文档板块',
-      slots: [{ key: 'p', label: '图', role: 'preview', required: true }],
-      detailSections: ['doc', 'files', 'not_a_section']
-    });
-    expect(ok.detailSections).toEqual(['doc', 'files']);
-
-    // 内置模板不默认渲染 md：用户要显式勾选才启用
-    for (const tpl of templateService.loadBuiltinTemplates()) {
-      expect(tpl.detailSections || []).not.toContain('doc');
-    }
-  });
-
-  it('blocks 编排：6 积木按 order 排序；适用积木等非法编码被拦；老模板回落 null', () => {
-    expect(templateService.TEMPLATE_BLOCK_CODES).toEqual([
-      'layout-overview',
-      'layout-specbar',
-      'layout-structure',
-      'layout-prompt',
-      'layout-files',
-      'layout-meta'
-    ]);
-
-    const ok = templateService.validateTemplateSpec({
-      code: 'block-tpl',
-      name: '积木模板',
-      slots: [{ key: 'cover', label: '封面', role: 'cover', required: true }],
-      blocks: [
-        { code: 'layout-meta', order: 6 },
-        { code: 'layout-overview', order: 1, enabled: true, config: { foo: 1 } }
-      ]
-    });
-    expect(ok.blocks).toEqual([
-      { code: 'layout-overview', enabled: true, order: 1, config: { foo: 1 } },
-      { code: 'layout-meta', enabled: true, order: 6 }
-    ]);
-
-    // 适用积木（usage）已按需求删除，不在白名单
+    // 未知积木（内置种子只有 file-block）
     expect(() =>
       templateService.validateTemplateSpec({
         code: 'bad-block',
-        name: '非法积木',
-        slots: [{ key: 'cover', label: '封面', role: 'cover' }],
-        blocks: [{ code: 'usage' }]
+        category: 'c',
+        name: 'n',
+        blocks: [{ blockCode: 'layout-structure' }]
       })
-    ).toThrow(/blocks\[0\]\.code/);
+    ).toThrow(/INVALID_PARAM:blocks\[0\]\.blockCode "layout-structure"/);
 
-    // 动态积木：内置内容积木（如卡片流）也可加入模板编排，不再写死六块
-    const dynamic = templateService.validateTemplateSpec({
-      code: 'dynamic-tpl',
-      name: '动态积木模板',
-      slots: [{ key: 'cover', label: '封面', role: 'cover', required: true }],
-      blocks: [
-        { code: 'card-flow', order: 1 },
-        { code: 'layout-overview', order: 2 }
-      ]
-    });
-    expect(dynamic.blocks.map(b => b.code)).toEqual(['card-flow', 'layout-overview']);
-
-    // 老模板没有 blocks：回落 null，三端走旧 slots/detailSections 渲染，零回归
-    const legacy = templateService.validateTemplateSpec({
-      code: 'legacy',
-      name: '老模板',
-      slots: [{ key: 'cover', label: '封面', role: 'cover' }]
-    });
-    expect(legacy.blocks).toBeNull();
+    // 非数组 / 重复 / 超量
+    expect(() =>
+      templateService.validateTemplateSpec({ code: 'bad-type', category: 'c', name: 'n', blocks: { a: 1 } })
+    ).toThrow('INVALID_PARAM:blocks 必须是数组');
+    expect(() =>
+      templateService.validateTemplateSpec({
+        code: 'dup-block',
+        category: 'c',
+        name: 'n',
+        blocks: [{ blockCode: 'file-block' }, { blockCode: 'file-block' }]
+      })
+    ).toThrow('INVALID_PARAM:blocks 存在重复积木 file-block');
   });
 
-  it('支持 DB 覆写合并、单文件导入与自定义删除/内置还原，且写操作要求 vault_admin', async () => {
-    const dir = makeTempTemplatesDir();
-    fs.writeFileSync(
-      path.join(dir, 'layout.template.json'),
-      JSON.stringify({
-        code: 'layout',
-        kind: 'layout',
-        name: '版式',
-        sortOrder: 10,
-        slots: [{ key: 'preview', label: '效果图', role: 'preview', accept: 'image/*', required: true, hint: '' }]
-      }),
-      'utf8'
-    );
-
-    const dbRows = new Map();
-    jest.spyOn(templateDao, 'listAll').mockImplementation(async () => [...dbRows.values()]);
-    jest.spyOn(templateDao, 'findByCode').mockImplementation(async code => dbRows.get(code) ?? null);
-    jest.spyOn(templateDao, 'create').mockImplementation(async payload => {
-      dbRows.set(payload.code, { ...payload, id: dbRows.size + 1 });
-      return dbRows.get(payload.code);
-    });
-    jest.spyOn(templateDao, 'updateByCode').mockImplementation(async (code, patch) => {
-      const next = { ...(dbRows.get(code) || {}), ...patch };
-      dbRows.set(code, next);
-      return next;
-    });
-    jest.spyOn(templateDao, 'deleteByCode').mockImplementation(async code => dbRows.delete(code));
-
-    // 1. 普通会员禁止写入
-    await expect(
-      templateService.createTemplate({
-        actorId: 10,
-        roles: ['vault_member'],
-        input: {
-          code: 'custom-one',
-          kind: 'theme',
-          name: '主题预设',
-          slots: [{ key: 'preview', label: '色板图', role: 'preview', accept: 'image/*', required: true, hint: '' }]
-        },
-        templatesDir: dir
-      })
-    ).rejects.toThrow('FORBIDDEN:');
-
-    // 2. 管理员可导入新模板 & 覆写同名
-    const imported = await templateService.importTemplateSpec({
+  it('创建模板：写入模板行 + 绑定积木位，视图回填积木 fieldSchema/fileSlots/specPrompt', async () => {
+    const state = installMocks({ blocks: [CUSTOM_BLOCK_ROW] });
+    const created = await templateService.createTemplate({
       actorId: 1,
       roles: ['vault_admin'],
       input: {
-        code: 'landing-hero',
-        kind: 'layout',
-        name: '落地页首屏',
-        sortOrder: 30,
-        slots: [{ key: 'preview', label: '效果图', role: 'preview', accept: 'image/*', required: true, hint: '' }]
-      },
-      templatesDir: dir
+        code: 'custom-tpl',
+        category: '自定义类别',
+        name: '自定义模板',
+        blocks: [{ blockCode: 'custom-meta', sortOrder: 2, config: { tone: '安静' } }]
+      }
     });
-    expect(imported.action).toBe('created');
-    expect(imported.template.source).toBe('custom');
 
-    // 未开启 allowOverwrite 重复导入报 409 CONFLICT
+    expect(created).toMatchObject({
+      code: 'custom-tpl',
+      category: '自定义类别',
+      name: '自定义模板',
+      enabled: true
+    });
+    expect(created.blocks).toHaveLength(1);
+    expect(created.blocks[0]).toMatchObject({
+      blockCode: 'custom-meta',
+      name: '自定义元数据积木',
+      sortOrder: 2,
+      enabled: true,
+      config: { tone: '安静' },
+      fieldSchema: CUSTOM_BLOCK_ROW.fieldSchema,
+      fileSlots: CUSTOM_BLOCK_ROW.fileSlots,
+      specPrompt: '按 tone 生成内容'
+    });
+    expect(state.templates.size).toBe(1);
+    expect(state.templateBlocks.get(1)).toHaveLength(1);
+    expect(state.templateBlocks.get(1)[0]).toMatchObject({
+      templateId: 1,
+      blockId: 9,
+      sortOrder: 2,
+      enabled: true,
+      config: { tone: '安静' }
+    });
+  });
+
+  it('listTemplates：过滤停用 / 关键词 + includeDisabled + 版本指纹增量', async () => {
+    const state = installMocks();
+    state.templates.set('alpha', {
+      id: 1,
+      code: 'alpha',
+      category: 'c1',
+      name: 'Alpha 模板',
+      enabled: true,
+      sortOrder: 20,
+      visibility: 'public'
+    });
+    state.templates.set('beta', {
+      id: 2,
+      code: 'beta',
+      category: 'c2',
+      name: 'Beta 模板',
+      enabled: false,
+      sortOrder: 10,
+      visibility: 'vip_only'
+    });
+    state.templates.set('gamma', {
+      id: 3,
+      code: 'gamma',
+      category: 'c1',
+      name: 'Gamma 模板',
+      enabled: true,
+      sortOrder: 10,
+      visibility: 'admin_only'
+    });
+
+    const enabled = await templateService.listTemplates();
+    expect(enabled.map(t => t.code)).toEqual(['gamma', 'alpha']);
+
+    const all = await templateService.listTemplates({ includeDisabled: true });
+    expect(all.map(t => t.code)).toEqual(['beta', 'gamma', 'alpha']);
+
+    const keyword = await templateService.listTemplates({ keyword: 'alpha' });
+    expect(keyword.map(t => t.code)).toEqual(['alpha']);
+
+    const first = await templateService.listTemplatesWithRevision();
+    expect(first.unchanged).toBe(false);
+    const second = await templateService.listTemplatesWithRevision({ rev: first.rev });
+    expect(second.unchanged).toBe(true);
+    expect(second.rev).toBe(first.rev);
+
+    // 改模板后指纹变化
+    state.templates.set('alpha', { ...state.templates.get('alpha'), name: 'Alpha 模板改名' });
+    const third = await templateService.listTemplatesWithRevision({ rev: first.rev });
+    expect(third.unchanged).toBe(false);
+    expect(third.rev).not.toBe(first.rev);
+  });
+
+  it('写操作要求 vault_admin；导入冲突 / 覆写；部分更新；删除软删绑定积木位', async () => {
+    const state = installMocks({ blocks: [CUSTOM_BLOCK_ROW] });
+    const input = { code: 'landing', category: '落地页', name: '落地页模板' };
+
+    await expect(templateService.createTemplate({ actorId: 10, roles: ['vault_member'], input })).rejects.toThrow(
+      'FORBIDDEN:'
+    );
+
+    const created = await templateService.importTemplateSpec({
+      actorId: 1,
+      roles: ['vault_admin'],
+      input
+    });
+    expect(created.action).toBe('created');
+
     await expect(
       templateService.importTemplateSpec({
         actorId: 1,
         roles: ['vault_admin'],
-        input: imported.template,
-        allowOverwrite: false,
-        templatesDir: dir
+        input,
+        allowOverwrite: false
       })
     ).rejects.toThrow('CONFLICT:');
 
-    // 3. 管理员停用内置模板（写 DB 覆写）→ listTemplates(false) 过滤 → 删除覆写后还原为内置启用状态
-    await templateService.updateTemplate({
+    const overwritten = await templateService.importTemplateSpec({
       actorId: 1,
       roles: ['vault_admin'],
-      code: 'layout',
-      input: { enabled: false },
-      templatesDir: dir
+      input: { ...input, name: '落地页模板 v2' },
+      allowOverwrite: true
     });
-    const enabledOnly = await templateService.listTemplates({ includeDisabled: false, templatesDir: dir });
-    expect(enabledOnly.map(t => t.code)).toEqual(['landing-hero']);
+    expect(overwritten.action).toBe('updated');
+    expect(overwritten.template.name).toBe('落地页模板 v2');
 
-    const reverted = await templateService.deleteTemplate({
+    // 部分更新：只改 enabled，其余字段保持不变
+    state.templateBlocks.set(1, [{ id: 1, templateId: 1, blockId: 9, sortOrder: 1, enabled: true, config: {} }]);
+    const disabled = await templateService.updateTemplate({
       actorId: 1,
       roles: ['vault_admin'],
-      code: 'layout',
-      templatesDir: dir
+      code: 'landing',
+      input: { enabled: false }
     });
-    expect(reverted.action).toBe('reverted');
+    expect(disabled.enabled).toBe(false);
+    expect(disabled.name).toBe('落地页模板 v2');
+    expect(disabled.category).toBe('落地页');
 
-    const restored = await templateService.getTemplate('layout', { templatesDir: dir });
-    expect(restored.enabled).toBe(true);
-    expect(restored.overridden).toBe(false);
+    const deleted = await templateService.deleteTemplate({ actorId: 1, roles: ['vault_admin'], code: 'landing' });
+    expect(deleted).toEqual({ action: 'deleted', code: 'landing' });
+    expect(state.templates.has('landing')).toBe(false);
+    expect(state.templateBlocks.get(1)[0].deletedAt).toBeTruthy();
+
+    await expect(templateService.getTemplate('landing')).rejects.toThrow('NOT_FOUND:');
   });
 
   describe('Fastify 路由契约 /api/vault/v1/templates', () => {
@@ -303,78 +386,61 @@ describe('Vault 内容模板引擎与管理接口', () => {
       await app?.close();
     });
 
-    it('未登录返回 401；普通会员 GET /templates 返回内置清单与 canManage=false；写接口返回 403', async () => {
-      jest.spyOn(templateDao, 'listAll').mockResolvedValue([]);
+    it('未登录 401；普通会员可读列表且 canManage=false；写接口 403', async () => {
+      installMocks();
       currentUser = null;
-      const unauthRes = await app.inject({ method: 'GET', url: '/api/vault/v1/templates' });
-      expect(unauthRes.statusCode).toBe(401);
+      const unauth = await app.inject({ method: 'GET', url: '/api/vault/v1/templates' });
+      expect(unauth.statusCode).toBe(401);
 
       currentUser = { userId: 2, sub: 'u-2', roles: ['vault_member'] };
-
       const listRes = await app.inject({ method: 'GET', url: '/api/vault/v1/templates' });
       expect(listRes.statusCode).toBe(200);
       const body = listRes.json();
       expect(body.data.canManage).toBe(false);
-      expect(body.data.templates.map(t => t.code)).toEqual([]);
+      expect(body.data.templates).toEqual([]);
+      expect(typeof body.data.rev).toBe('string');
 
-      const denyRes = await app.inject({
+      const deny = await app.inject({
+        method: 'POST',
+        url: '/api/vault/v1/templates',
+        payload: { code: 'deny-test', category: '测试', name: '测试' }
+      });
+      expect(deny.statusCode).toBe(403);
+    });
+
+    it('vault_admin：列表 canManage=true，GET /:code 返回完整模板（含绑定积木契约）', async () => {
+      installMocks({ blocks: [CUSTOM_BLOCK_ROW] });
+      currentUser = {
+        userId: 1,
+        sub: 'u-1',
+        roles: ['vault_admin'],
+        permissions: { allows: ['vault:template:write'], denies: [] }
+      };
+
+      const createRes = await app.inject({
         method: 'POST',
         url: '/api/vault/v1/templates',
         payload: {
-          code: 'deny-test',
-          kind: 'theme',
-          name: '测试',
-          slots: [{ key: 'preview', label: '效果图', role: 'preview', required: true }]
+          code: 'route-tpl',
+          category: '路由类别',
+          name: '路由模板',
+          blocks: [{ blockCode: 'custom-meta', sortOrder: 1 }]
         }
       });
-      expect(denyRes.statusCode).toBe(403);
-    });
-
-    it('vault_admin 读取时 canManage 为 true 且 GET /:code 返回单模板全文', async () => {
-      // 内置模板已移除：用一条数据库自定义模板验证「模板全文可下发给其他 AI」
-      const rows = [
-        {
-          id: 1,
-          code: 'component',
-          name: '组件片段',
-          description: '测试自定义模板',
-          source: 'db',
-          enabled: true,
-          sortOrder: 10,
-          slots: [
-            {
-              key: 'source',
-              label: '源码',
-              type: 'file',
-              role: 'source',
-              accept: '.html',
-              ui: 'code',
-              required: false,
-              hint: ''
-            }
-          ],
-          metaFields: [],
-          detailSections: ['prompt'],
-          displayUi: {},
-          defaults: {},
-          aiPrompt: '按 /api/vault/v1/templates/component 的槽位生成内容'
-        }
-      ];
-      jest.spyOn(templateDao, 'listAll').mockResolvedValue(rows);
-      jest.spyOn(templateDao, 'findByCode').mockImplementation(async code => rows.find(r => r.code === code) ?? null);
-      currentUser = { userId: 1, sub: 'u-1', roles: ['vault_admin'] };
+      expect(createRes.statusCode).toBe(200);
+      expect(createRes.json().data.template.code).toBe('route-tpl');
 
       const listRes = await app.inject({ method: 'GET', url: '/api/vault/v1/templates' });
-      expect(listRes.statusCode).toBe(200);
       expect(listRes.json().data.canManage).toBe(true);
+      expect(listRes.json().data.templates.map(t => t.code)).toEqual(['route-tpl']);
 
-      const oneRes = await app.inject({ method: 'GET', url: '/api/vault/v1/templates/component' });
+      const oneRes = await app.inject({ method: 'GET', url: '/api/vault/v1/templates/route-tpl' });
       expect(oneRes.statusCode).toBe(200);
       const tpl = oneRes.json().data.template;
-      expect(tpl.name).toBe('组件片段');
-      expect(tpl.code).toBe('component');
-      expect(tpl.slots.map(s => s.role)).toEqual(['source']);
-      expect(tpl.aiPrompt).toContain('/api/vault/v1/templates/component');
+      expect(tpl.name).toBe('路由模板');
+      expect(tpl.blocks.map(b => b.blockCode)).toEqual(['custom-meta']);
+      expect(tpl.blocks[0].fieldSchema.map(f => f.key)).toEqual(['tone', 'readme']);
+      expect(tpl.blocks[0].fileSlots[0].slot).toBe('attachments');
     });
   });
 });

@@ -1,0 +1,211 @@
+.shell__bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  height: 62px;
+  padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--mauth-surface) 86%, transparent);
+  border-bottom: 1px solid var(--mauth-border);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.brand__mark {
+  display: block;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  overflow: hidden;
+  box-shadow: 0 8px 18px -9px color-mix(in srgb, var(--mauth-primary) 76%, transparent);
+}
+
+.brand__mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.brand__text strong {
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.brand__text small {
+  color: var(--mauth-text-faint);
+  font-size: 11px;
+}
+
+/* 导航：纯文字，选中项只换字色 + 底部短横（实心块只留主操作） */
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nav::-webkit-scrollbar {
+  display: none;
+}
+
+.nav__link {
+  position: relative;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    background-color 0.15s;
+}
+
+.nav__link:hover {
+  color: var(--mauth-text);
+  background: color-mix(in srgb, var(--mauth-text) 5%, transparent);
+}
+
+.nav__link--on {
+  color: var(--mauth-primary);
+  font-weight: 600;
+}
+
+/* 选中项脚下一道短横：字色之外再加非颜色信号（色盲用户也能定位） */
+
+.nav__link--on::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--mauth-primary);
+}
+
+.shell__side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* 主操作：全条顶栏唯一的实心块 */
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--mauth-primary) 90%, transparent);
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s,
+    filter 0.15s;
+}
+
+.cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 12px 22px -10px color-mix(in srgb, var(--mauth-primary) 90%, transparent);
+}
+
+.cta:active {
+  transform: translateY(0);
+}
+
+.cta__plus {
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 400;
+  opacity: 0.9;
+}
+
+@media (max-width: 820px) {
+  .shell__bar {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  /* 顶栏折两行后约 90px：通知吸顶子页跟着抬到它下沿 */
+
+  .shell {
+    --shell-bar-h: 90px;
+  }
+
+  .nav {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav__link {
+    padding: 6px 9px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .nav__link--on::after {
+    left: 9px;
+    right: 9px;
+  }
+
+  /* 窄屏只留「+」，文案让给导航 */
+
+  .cta {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 0;
+    gap: 0;
+  }
+
+  .cta__plus {
+    font-size: 17px;
+  }
+}

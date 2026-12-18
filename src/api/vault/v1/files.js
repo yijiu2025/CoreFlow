@@ -17,13 +17,12 @@
  */
 import path from 'node:path';
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
-import { isAcceptableRole } from '../../../app/vault/utils/mime.js';
 import itemService from '../../../app/vault/services/item.service.js';
 import fileService from '../../../app/vault/services/file.service.js';
 
 /** publicId 路径参数 */
 const PUBLIC_ID_SCHEMA = { type: 'string', minLength: 6, maxLength: 32, pattern: '^[A-Za-z0-9_-]+$' };
-/** role 路径/查询参数：预设 22 类或自定义标签（三视图等），闭集/自定义在 service 里判 */
+/** role 路径/查询参数：格式只保证 URL 安全；合法性（是否由积木声明）在 service 里判 */
 const ROLE_SCHEMA = { type: 'string', minLength: 1, maxLength: 32, pattern: '^[\\u4e00-\\u9fa5A-Za-z0-9_-]+$' };
 /** 同 role 内第几张（按当前列表位置，从 0 起；0 = 主图，缺省取主图） */
 const FILE_INDEX_SCHEMA = { type: 'integer', minimum: 0, default: 0 };
@@ -85,11 +84,8 @@ async function registerFileRoutes(fastify) {
         if (!file) return reply.result.fail('没有收到文件（multipart 字段名应为 file）');
 
         const role = resolveRole(request, file);
-        if (!isAcceptableRole(role)) {
-          return reply.result.badRequest(
-            `INVALID_ROLE:role 必填，且须为预设角色或自定义标签（中英文/数字/短横线，≤32 字）`
-          );
-        }
+        // role 合法性（是否由该条目模板的积木声明）与 MIME 白名单均在 file.service.upload 内解析，
+        // 这里不做闭集校验 —— role 定义权在 DB 的积木 file_slots。
 
         const buffer = await file.toBuffer();
         const view = await fileService.upload({
@@ -204,7 +200,7 @@ async function registerFileRoutes(fastify) {
     },
     handler: async (request, reply) => {
       try {
-        // 写权限判据在 service（`loadOwned`）：创作者本人或管理员
+        // 删权限判据在 service（`loadDeletable` → `canDelete`）：`vault:item:delete` + 归属（创建者本人/管理员）
         const result = await fileService.removeFile({
           viewerId: itemService.requireUserId(request.state?.user),
           roles: request.state?.user?.roles || [],

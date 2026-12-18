@@ -1,27 +1,28 @@
 /**
- * 藏宝阁库概览
+ * 藏宝阁库概览状态
  *
- * `GET /api/vault/v1/catalog` —— 回答「库里有什么」：按 template 的计数（模板即类别）、
- * 总量（条目 / 文件 / 字节）、最近更新、集合树。
+ * `GET /api/vault/v1/catalog` —— 只返回「库里有多少」的状态统计条 `totals`。
+ * 集合树走独立 `GET /collections`；模板清单走 `GET /templates`（前端模板 store）。
  *
- * 首页宫格与集合页共用这一个端点：两处各查一次会得到两个不同的"总数"，
- * 而用户只信他看到的那一个。
+ * 🔴 上亿条目下的性能契约：本端点**不扫 vault_items 全表**。统计数字来自后台预聚合的
+ *    `vault_catalog_snapshot`（单行），请求期只读这一行，O(1)。快照由 scheduler 每小时重算。
  *
- * 范围（§11）：按 visibility + IAM 会员角色分层，统计的是当前用户可见的那些条目。
+ * 🔴 可见性分层不退化：快照按 public/vip/admin 三档各存一份，这里按当前会话角色
+ *    选一档返回（复用 access.service#viewerTier 的同一套角色语义）。
  *
  * @author yijiu2025
- * @since 2026-12-13（模板即类别）
+ * @since 2026-12-14（快照驱动）
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import itemService from '../../../app/vault/services/item.service.js';
-import collectionService from '../../../app/vault/services/collection.service.js';
-import templateDao from '../../../app/vault/dao/template.dao.js';
+import catalogSnapshot from '../../../app/vault/services/catalog-snapshot.service.js';
+import { viewerTier } from '../../../app/vault/services/access.service.js';
 
 async function registerCatalogRoutes(fastify) {
   registerGroupMetadata({
     name: 'vaultCatalog',
     alias: '藏宝阁库概览',
-    description: '模板计数、总量、最近更新与集合树',
+    description: '库状态统计条（读预聚合快照）',
     prefix: '/v1',
     enabled: true,
     requireLogin: true
@@ -29,52 +30,20 @@ async function registerCatalogRoutes(fastify) {
 
   registerSecureRoute(fastify, {
     name: 'vaultGetCatalog',
-    alias: '获取库概览',
+    alias: '获取库状态',
     method: 'GET',
     url: '/catalog',
     requireLogin: true,
-    schema: {
-      querystring: {
-        type: 'object',
-        properties: {
-          recentLimit: { type: 'integer', minimum: 1, maximum: 30, default: 8 }
-        }
-      }
-    },
     handler: async (request, reply) => {
       try {
-        const viewerId = itemService.requireUserId(request.state?.user);
         const roles = request.state?.user?.roles || [];
-        const recentLimit = Number(request.query?.recentLimit) || 8;
-        const catalog = await itemService.catalog({ viewerId, roles, recentLimit });
-        const collections = await collectionService.tree({ ownerId: viewerId });
-
-        // 模板即类别：对每个启用的模板给出计数（含 0），供首页宫格 / 分类筛选展示。
-        // templateCounts 的 key 是模板数字 id，需 join 模板表拿 code/name/category。
-        let templateRows = [];
-        try {
-          templateRows = (await templateDao.listAll()).filter(t => t.enabled !== false && !t.deletedAt);
-        } catch {
-          // 模板表未迁移时降级为空：计数块消失但不拖垮库页
-        }
-        const templates = templateRows.map(t => ({
-          id: Number(t.id),
-          code: t.code,
-          category: t.category,
-          name: t.name,
-          count: Number(catalog.templateCounts?.[Number(t.id)] || 0)
-        }));
-
+        const tier = viewerTier(roles);
+        const snapshot = (await catalogSnapshot.read()) || {};
         return reply.result.success('获取成功', {
-          templates,
-          totals: catalog.totals,
-          recent: catalog.recent,
-          // 标签云：按使用次数倒序。库页的标签筛选全靠它，不发就是整块消失
-          tags: catalog.tags || [],
-          collections
+          totals: snapshot.totals?.[tier] || { items: 0, unfiled: 0 }
         });
       } catch (err) {
-        return itemService.mapServiceError(reply, err, '获取库概览失败');
+        return itemService.mapServiceError(reply, err, '获取库状态失败');
       }
     }
   });

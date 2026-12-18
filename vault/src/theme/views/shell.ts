@@ -29,11 +29,17 @@
 import { defineThemePage } from 'skinsuite/vue';
 import type { Component } from 'vue';
 
-/** 导航项（顶栏 / TabBar 通用的平级入口） */
+/**
+ * 导航项（顶栏 / TabBar 通用的平级入口）
+ *
+ * `permission` 可选：标了就按该权限码显隐（/permissions 下发的码表，宿主用
+ * `hasPermission` 判定）。未标注的入口对所有登录用户可见。
+ */
 export interface ShellNavItem {
   name: string;
   label: string;
   to: string;
+  permission?: string;
 }
 
 /** 明暗意图的一档（跟随系统 / 明 / 暗） */
@@ -48,6 +54,68 @@ export interface ShellModeOption {
  * 所有字段都是"宿主算好的结论"或"宿主交给版式的回调"，版式不做二次判断。
  * `reactive` 包装后 getter 保持响应性（同 login.ts 的 getter 形态约定）。
  */
+/**
+ * 设置弹窗「账号详情」里的一台设备
+ *
+ * 只有打码值 maskedId（完整设备码不下发）；id 是行主键，用于下线指令。
+ */
+export interface ShellAccountDevice {
+  id: number;
+  maskedId: string;
+  ip: string;
+  lastActive: string;
+  isCurrent: boolean;
+}
+
+/**
+ * 设置弹窗「个人中心 / 登录设备」二级面板的数据与动作
+ *
+ * 版式只读它、只调回调；真实的资料读写 / 设备下线都由宿主（AppShell）经 API 完成，
+ * 版式不 import 业务 API —— 与整份契约「宿主算数据、版式只渲染」的分层一致。
+ */
+export interface ShellAccountPanel {
+  /** 资料加载中 */
+  profileLoading: boolean;
+  /** 设备列表加载中 */
+  devicesLoading: boolean;
+  /** 保存/上传/下线等写操作进行中 */
+  busy: boolean;
+  /** 错误提示（空串不显示） */
+  error: string;
+  /** 一次性成功提示（空串不显示） */
+  notice: string;
+  /** 账号唯一标识（显示用，如豆包号） */
+  uid: string;
+  /** 昵称草稿（版式 v-model 到输入框） */
+  name: string;
+  /** 草稿与服务端是否不一致（决定保存按钮是否可用） */
+  dirty: boolean;
+  /** 头像地址（空 ⇒ 版式画首字） */
+  avatarUrl: string;
+  /** 无头像时的首字 */
+  avatarInitial: string;
+  /** 邮箱（只读展示；空则不渲染） */
+  email: string;
+  /** 本应用登录设备 */
+  devices: readonly ShellAccountDevice[];
+  /** 进入面板时按需加载资料（幂等，宿主内部去重） */
+  loadProfile: () => Promise<void>;
+  /** 进入面板时按需加载设备（幂等） */
+  loadDevices: () => Promise<void>;
+  /** 改昵称草稿（版式输入框 onChange 调它） */
+  setName: (value: string) => void;
+  /** 保存昵称 */
+  saveProfile: () => Promise<void>;
+  /** 换头像 */
+  pickAvatar: (file: File) => Promise<void>;
+  /** 下线一台（行 id） */
+  kickDevice: (id: number) => Promise<void>;
+  /** 下线除本机外全部 */
+  kickOthers: () => Promise<void>;
+  /** 清掉一次性提示 */
+  clearNotice: () => void;
+}
+
 export interface ShellViewContext {
   /** 当前路由 name（页面身份；版式据此自行决定导航形态，宿主不预设任何 tab 结构） */
   routeName: string;
@@ -57,6 +125,11 @@ export interface ShellViewContext {
   nav: readonly ShellNavItem[];
   /** 当前路由归属的导航项 name（详情页归到 library；上传页不点亮） */
   activeName: string;
+  /**
+   * 权限判定：按 /permissions 下发的码表匹配（支持 `*` / `xxx:*` 通配）。
+   * 版式用它决定入口/按钮显隐；真判定在后端 service 层，显隐不是安全边界。
+   */
+  hasPermission(code: string): boolean;
   /** 明暗三档 */
   modes: readonly ShellModeOption[];
   /** 当前明暗意图 */
@@ -71,10 +144,16 @@ export interface ShellViewContext {
   initial: string;
   /** 邮箱（浮层展示，可空） */
   email: string;
-  /** 会员等级名（可空，空则不渲染徽章） */
+  /** 会员等级名（后端 /permissions 下发，空则不渲染徽章） */
   memberLevelName: string;
-  /** 其余本应用角色名（等级之外） */
-  otherRoleNames: string[];
+  /** vault 自有会员等级序号（1 普通 / 2 高级 / 3 管理员），不是 IAM rank_level(0-99) */
+  memberLevelLv: number;
+  /** 徽章色调（后端 memberLevel.tone：warn / secondary / neutral；创作者另用 creator），版式据此上色 */
+  memberBadgeTone: string;
+  /** 创作者附加身份（持条目写码），与等级正交，可叠加展示 */
+  isCreator: boolean;
+  /** 会员剩余天数（IAM expire_at 推导）；null=永久/未知，UI 显示「永久」 */
+  memberDaysLeft: number | null;
   /** 库归属文案（正常为「藏宝阁」） */
   ownerLabel: string;
   /** 正在退出（退出按钮防连点） */
@@ -91,6 +170,8 @@ export interface ShellViewContext {
   goLogout: () => void;
   /** 切换明暗意图 */
   setMode: (mode: string) => void;
+  /** 设置弹窗「个人中心 / 登录设备」二级面板的数据与动作 */
+  account: ShellAccountPanel;
   /** 路由内容组件（版式在 <main> 里渲染它） */
   content: Component;
 }

@@ -1,0 +1,96 @@
+/* 存放路径（框架区：路径条 + 当前层子目录） */
+
+.make__path {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.make__path-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.make__path-head strong {
+  font-size: 14px;
+}
+
+.make__trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.make__trail-node {
+  border: 0;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.make__trail-node:hover {
+  color: var(--mauth-primary);
+}
+
+.make__trail-node--on {
+  color: var(--mauth-primary);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--mauth-primary) 10%, transparent);
+}
+
+.make__trail-arrow {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--mauth-text-faint);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.make__trail-tail {
+  font-size: 12px;
+}
+
+.make__path-children {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.make__crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm, 9px);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.make__crumb:hover {
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary);
+}
+
+.make__crumb-arrow {
+  color: var(--mauth-text-faint);
+}
+
+.make__path-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}

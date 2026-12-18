@@ -1,0 +1,268 @@
+/* 个人信息浮层：头像 / 昵称 / 徽章 / 快捷入口 / 明暗分段 / 退出登录 */
+
+.profile-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  padding: 14px;
+  border-radius: var(--mauth-radius);
+  border: 1px solid var(--mauth-border);
+  background: var(--mauth-surface);
+  box-shadow: 0 18px 40px -12px var(--mauth-shadow-color);
+}
+
+.profile-pop__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.profile-pop__avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: linear-gradient(150deg, var(--mauth-primary), var(--mauth-primary-2, var(--mauth-primary)));
+  color: var(--mauth-primary-fg);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.who__avatar img,
+.profile-pop__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.profile-pop__id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-pop__name {
+  color: var(--mauth-text);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-pop__account {
+  color: var(--mauth-text-faint);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-pop__badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+}
+
+/* 会员等级徽章：淡底 + 档位色字 + 星形 */
+
+.profile-pop__level {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-text-faint) 14%, transparent);
+  color: var(--mauth-text-mid);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.profile-pop__level svg {
+  flex: 0 0 auto;
+}
+
+.profile-pop__level[data-tone='warn'] {
+  background: color-mix(in srgb, var(--mauth-warn) 14%, transparent);
+  color: var(--mauth-warn);
+}
+
+.profile-pop__level[data-tone='creator'] {
+  background: color-mix(in srgb, var(--mauth-primary) 12%, transparent);
+  color: var(--mauth-primary);
+}
+
+.profile-pop__level[data-tone='secondary'] {
+  background: color-mix(in srgb, var(--mauth-primary-2, var(--mauth-primary)) 12%, transparent);
+  color: var(--mauth-primary-2, var(--mauth-primary));
+}
+
+.profile-pop__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--mauth-border);
+  font-size: 12px;
+}
+
+.profile-pop__meta > div {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.profile-pop__meta dt {
+  flex: 0 0 auto;
+  color: var(--mauth-text-faint);
+}
+
+.profile-pop__meta dd {
+  margin: 0;
+  color: var(--mauth-text-mid);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 浮层里的入口列表 ─────────────────────────────────────────────────── */
+
+.profile-pop__links {
+  display: flex;
+  flex-direction: column;
+  padding-top: 6px;
+  border-top: 1px solid var(--mauth-border);
+}
+
+/* 整行可点（浮层窄，行高才够手指点） */
+
+.profile-pop__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.profile-pop__link:hover {
+  background: color-mix(in srgb, var(--mauth-primary) 8%, transparent);
+  color: var(--mauth-text);
+}
+
+.profile-pop__link:focus-visible {
+  outline: 2px solid var(--mauth-primary);
+  outline-offset: -2px;
+}
+
+.profile-pop__chev {
+  color: var(--mauth-text-faint);
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* ── 浮层里的外观分段控件 ─────────────────────────────────────────────── */
+
+.profile-pop__mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.profile-pop__mode-label {
+  color: var(--mauth-text-faint);
+  font-size: 12px;
+}
+
+/* 退出登录：独立分隔线，hover 才上 danger 底色 */
+
+.profile-pop__out {
+  margin-top: 2px;
+  padding: 9px 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm, 10px);
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.profile-pop__out:hover:not(:disabled) {
+  color: var(--mauth-danger);
+  border-color: color-mix(in srgb, var(--mauth-danger) 40%, var(--mauth-border));
+  background: color-mix(in srgb, var(--mauth-danger) 8%, transparent);
+}
+
+.profile-pop__out:disabled {
+  cursor: progress;
+  color: var(--mauth-text-faint);
+}
+
+.seg {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--mauth-surface-3);
+  border: 1px solid var(--mauth-border);
+}
+
+.seg__item {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.seg__item:hover {
+  color: var(--mauth-text);
+}
+
+.seg__item--on {
+  background: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+  font-weight: 600;
+}

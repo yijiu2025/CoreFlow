@@ -31,7 +31,6 @@ function normalizeJsonObject(value, fallback) {
 
 const DEFAULT_PREFERENCES = Object.freeze({
   defaultTemplateCode: '',
-  defaultVisibility: 'private',
   pageSize: 20,
   theme: '',
   layout: ''

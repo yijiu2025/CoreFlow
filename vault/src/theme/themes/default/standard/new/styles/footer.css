@@ -1,0 +1,61 @@
+/* 统一提交条（sticky 吸底：阶段 + 总进度 + 提交/重试/打开条目） */
+
+.make__bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px;
+  backdrop-filter: blur(10px);
+}
+
+.make__bar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 12px;
+}
+
+.make__phase {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.make__bar-track {
+  width: min(260px, 40vw);
+  flex: 0 1 auto;
+}
+
+.make__bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 820px) {
+  .make__bar {
+    position: sticky;
+    bottom: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    border-radius: var(--mauth-radius, 14px) var(--mauth-radius, 14px) 0 0;
+    margin: 0 -16px -24px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .make__bar-right .btn {
+    flex: 1 1 auto;
+  }
+
+  .make__bar-track {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}

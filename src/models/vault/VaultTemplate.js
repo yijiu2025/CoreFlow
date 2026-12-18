@@ -75,10 +75,10 @@ const defineVaultTemplate = (sequelize, DataTypes) => {
         comment: '模板版本号'
       },
       visibility: {
-        type: DataTypes.ENUM('private', 'unlisted', 'public'),
+        type: DataTypes.ENUM('public', 'vip_only', 'admin_only'),
         allowNull: false,
-        defaultValue: 'private',
-        comment: '公开与否（新建条目时可继承）'
+        defaultValue: 'public',
+        comment: '可见性三档（新建条目时作为默认值）：public / vip_only / admin_only'
       },
       aiPrompt: {
         type: DataTypes.TEXT,
@@ -98,17 +98,6 @@ const defineVaultTemplate = (sequelize, DataTypes) => {
         defaultValue: 100,
         field: 'sort_order',
         comment: '排序'
-      },
-      source: {
-        type: DataTypes.STRING(16),
-        allowNull: true,
-        comment: 'builtin / custom'
-      },
-      seedHash: {
-        type: DataTypes.STRING(64),
-        allowNull: true,
-        field: 'seed_hash',
-        comment: '种子内容哈希'
       },
       createdBy: {
         type: DataTypes.BIGINT.UNSIGNED,

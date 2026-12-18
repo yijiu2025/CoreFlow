@@ -11,18 +11,19 @@
  * @since 2026-12-12
  */
 import { computed, onBeforeUnmount, watch, type Ref } from 'vue';
+import { onMaskClick, onMaskPointerDown } from './mask-click';
+
+export { onMaskClick, onMaskPointerDown };
 
 export interface DialogChromeOptions {
   blockEditorOpen: Ref<boolean>;
   editorOpen: Ref<boolean>;
   blockPreviewOpen: Ref<boolean>;
   tplPreviewOpen: Ref<boolean>;
-  blockSettingsOpen: Ref<boolean>;
   closeBlockEditor: () => void;
   closeEditor: () => void;
   closeBlockPreview: () => void;
   closeTemplatePreview: () => void;
-  closeBlockSettings: () => void;
 }
 
 export function useDialogChrome(opts: DialogChromeOptions): void {
@@ -44,9 +45,8 @@ export function useDialogChrome(opts: DialogChromeOptions): void {
 
   function onKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Escape') return;
-    // 从最里层往外关：设置 → 模板预览 → 积木预览 → 积木编辑 → 模板编辑
-    if (opts.blockSettingsOpen.value) opts.closeBlockSettings();
-    else if (opts.tplPreviewOpen.value) opts.closeTemplatePreview();
+    // 从最里层往外关：模板预览 → 积木预览 → 积木编辑 → 模板编辑
+    if (opts.tplPreviewOpen.value) opts.closeTemplatePreview();
     else if (opts.blockPreviewOpen.value) opts.closeBlockPreview();
     else if (opts.blockEditorOpen.value) opts.closeBlockEditor();
     else if (opts.editorOpen.value) opts.closeEditor();
@@ -54,11 +54,7 @@ export function useDialogChrome(opts: DialogChromeOptions): void {
 
   const anyDialogOpen = computed(
     () =>
-      opts.blockEditorOpen.value ||
-      opts.editorOpen.value ||
-      opts.blockPreviewOpen.value ||
-      opts.tplPreviewOpen.value ||
-      opts.blockSettingsOpen.value
+      opts.blockEditorOpen.value || opts.editorOpen.value || opts.blockPreviewOpen.value || opts.tplPreviewOpen.value
   );
 
   watch(
@@ -79,9 +75,4 @@ export function useDialogChrome(opts: DialogChromeOptions): void {
     if (scrollLocks > 0) unlockScroll();
     document.removeEventListener('keydown', onKeydown);
   });
-}
-
-/** 遮罩点击：必须是函数（v-mask-close 同款约束），不能直接写表达式 */
-export function onMaskClick(event: MouseEvent, close: () => void): void {
-  if (event.target === event.currentTarget) close();
 }

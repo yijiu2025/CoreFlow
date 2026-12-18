@@ -1,0 +1,77 @@
+/* 条目详情 · 窄屏（≤820px）页面骨架覆写
+ *
+ * 弹窗相关窄屏规则已随组件走：dialog.css（窄屏边距 / 单列表单）、
+ * shared/cover-dialog.css（封面弹窗）、shared/block-editors.css（积木编辑区），
+ * 不再在页面兜底。
+ */
+
+/* ── 窄屏 ─────────────────────────────────────────────────────────────── */
+
+@media (max-width: 820px) {
+  .detail {
+    --card-pad: 14px;
+    --card-px: 14px;
+    --rail-h: 34px; /* 触摸控件 34px 高 */
+    gap: 12px;
+  }
+
+  /* 固定工具条窄屏两行：导航行（返回 34 + 面包屑）／动作行（单行横滑，不再折成三行）；
+     动作行给 padding-right 作露边：最后一个键被切掉一截，才看得出还能往右滑。
+     top 不在这里改：它取 --shell-bar-h，跟着实际挂的壳走（壳与断点可能解耦）。 */
+  .detail__bar {
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .detail__bar-nav {
+    gap: 4px;
+  }
+
+  .detail__bar-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    padding-right: 10px;
+    scrollbar-width: none;
+    scroll-padding-inline: 12px;
+  }
+
+  .detail__bar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .detail__bar .btn {
+    padding: 0 12px;
+  }
+
+  .detail__bar .btn.detail__danger {
+    width: var(--rail-h);
+    padding: 0;
+  }
+
+  /* 横滑行裁切溢出，全局 outline-offset 2 的焦点环会被切掉半边 → 环内缩 2px 贴住键边 */
+  .detail__bar :is(.btn, .backbtn, .detail__link):focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* 面包屑在 390 上放不下两级长名字：末级给一个最小的可辨识宽度 */
+  .detail__coll {
+    max-width: 110px;
+  }
+}
+
+/* ≤560：面包屑整条隐藏（返回键已经表达「离开这一页」）。 */
+@media (max-width: 560px) {
+  .detail__crumb {
+    display: none;
+  }
+}
+
+/* 触屏无 hover：删除图标键常显 danger 字色（不铺红底），
+   否则「灰图标、指过去才红」在触屏上等于一个看不出是危险动作的灰点。 */
+@media (hover: none) {
+  .detail__bar .btn.detail__danger {
+    color: var(--mauth-danger);
+  }
+}

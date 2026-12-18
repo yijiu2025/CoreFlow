@@ -31,10 +31,8 @@ export interface CollectionRow {
   itemCount: number;
   /** 是否还能加子集（恒 true：集合树可无限下钻） */
   canAddChild: boolean;
-  /** 封面图 URL（外链）；空 = 走 coverHtml 或默认流光 */
+  /** 封面内容：http(s) URL 或自包含 HTML 片段（sandbox iframe 渲染）；空 = 默认流光 */
   cover: string;
-  /** 封面 HTML 片段（sandbox iframe 渲染）；优先级高于 cover */
-  coverHtml: string;
   /** Markdown 文档（查看弹窗内嵌渲染）；空 = 不显示文档区 */
   docMd: string;
 }
@@ -43,10 +41,8 @@ export interface CollectionRow {
 export interface CollectionDraft {
   name: string;
   parentId: number | null;
-  /** 封面图 URL（http(s)），与 coverHtml 二选一 */
+  /** 封面内容：http(s) URL 或自包含 HTML 片段 */
   cover: string;
-  /** 封面 HTML 片段（自包含，内联 CSS/JS），优先级高于 cover */
-  coverHtml: string;
   /** 集合说明（纯文字；沿用 docMd 字段存储，不做 Markdown 渲染） */
   docMd: string;
 }
@@ -82,10 +78,7 @@ export interface CollectionsViewContext {
   /** 建集合（draft.parentId = null 即顶层；同级重名由容器拦下并把原因写进 error） */
   createCollection: (draft: CollectionDraft) => Promise<boolean>;
   /** 改集合（改名 / 改封面 / 改文档） */
-  updateCollection: (
-    id: number,
-    patch: { name?: string; cover?: string; coverHtml?: string; docMd?: string }
-  ) => Promise<boolean>;
+  updateCollection: (id: number, patch: { name?: string; cover?: string; docMd?: string }) => Promise<boolean>;
   startRename: (row: CollectionRow) => void;
   commitRename: () => Promise<void>;
   cancelRename: () => void;

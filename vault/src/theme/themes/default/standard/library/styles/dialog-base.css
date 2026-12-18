@@ -1,0 +1,93 @@
+.lib__editmask {
+  --fs-sm: 12.5px;
+  --fs-base: 14px;
+  --fs-lg: 17px;
+  position: fixed;
+  inset: 0;
+  /* 低于 confirm-mask(2000)，高于普通业务面板；右键菜单打开时会先关掉 */
+  z-index: 1500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: auto;
+  background: color-mix(in srgb, var(--mauth-text) 38%, transparent);
+  backdrop-filter: blur(2px);
+  /* Teleport 到 body 后不继承原容器字号，这里显式给一套 */
+  font-family: var(--mauth-font, inherit);
+  font-size: var(--fs-base);
+  color: var(--mauth-text);
+}
+
+.lib__editmodal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: min(520px, 94vw);
+  max-height: min(680px, calc(100dvh - 40px));
+  overflow: hidden;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius);
+  background: var(--mauth-surface);
+  box-shadow: 0 24px 60px var(--mauth-shadow-color);
+}
+
+.lib__editmodal-head,
+.lib__editmodal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  flex: none;
+}
+
+.lib__editmodal-head {
+  border-bottom: 1px solid var(--mauth-border);
+  font-size: var(--fs-lg);
+}
+
+.lib__editmodal-close {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  font-size: var(--fs-base);
+}
+
+.lib__editmodal-close:hover {
+  background: var(--mauth-surface-2);
+}
+
+.lib__editmodal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  overflow: auto;
+}
+
+.lib__editlabel {
+  color: var(--mauth-text-mid);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.lib__editarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.lib__edithint {
+  margin: 0;
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-sm);
+}
+
+.lib__editerror {
+  margin: 0;
+  color: var(--mauth-warn, #f59e0b);
+  font-size: var(--fs-sm);
+}

@@ -9,7 +9,8 @@
  *
  * [!] `session.boot()` 必须在 `app.use(pinia)` 之后、`app.mount` 之前：它需要
  *    activePinia，且要赶在路由守卫第一次运行前确定会话状态。boot 失败不阻塞
- *    挂载 —— 只是把 status 置为 anonymous，由路由守卫决定去不去登录页。
+ *    挂载 —— 401 置为 anonymous（守卫送登录页），网络/后端不可达置为 unreachable
+ *    （**不跳登录页**，留在当前页由页面报错可重试）。
  *    探活本身就是一次 `/me`，成功则本页首访不再吃 401（401 退化为运行中过期兜底）。
  *
  * @author yijiu2025
@@ -56,12 +57,13 @@ app.use(theme as unknown as Plugin, { router });
 
 // 4. 会话探活 + 路由就绪 → 挂载
 //    boot 是 async，用 promise 链串在 `app.use(pinia)` 之后：既保证 activePinia
-//    已就位、又赶在首次路由守卫之前定好状态；boot 失败不阻塞挂载（降级为 anonymous）。
+//    已就位、又赶在首次路由守卫之前定好状态；boot 失败不阻塞挂载（401 → anonymous，
+//    网络/后端不可达 → unreachable，都不在这里跳登录页）。
 const session = useSessionStore();
 void session
   .boot()
   .catch(err => {
-    log.error('会话探活失败，按未登录处理', err);
+    log.error('会话探活异常，按不可达处理（不跳登录页）', err);
   })
   .then(() => router.isReady())
   .then(() => app.mount('#app'))

@@ -52,7 +52,7 @@ function isPlainObject(value) {
 
 /**
  * 判空值（required 字段用）：undefined / null / 空串视为空
- * 与 item-validation.js#validateMetaField 口径一致，避免两套必填语义漂移。
+ * 与 item-validation.js#mapServiceError 的 400 口径一致，避免两套必填语义漂移。
  * @param {unknown} value 待判定值
  * @returns {boolean}
  */

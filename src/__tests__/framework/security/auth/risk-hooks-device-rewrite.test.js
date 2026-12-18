@@ -79,7 +79,8 @@ const sessionData = {
   deviceId: DEVICE,
   userAgent: UA,
   ip: '127.0.0.1',
-  sessionId: 'sid-test'
+  sessionId: 'sid-test',
+  appId: 'vault'
 };
 
 beforeEach(() => {
@@ -130,5 +131,37 @@ describe('detectAndHandleRisk：设备 ID 双通道回写', () => {
     expect(reply.rewritten.cookies.device_id).toBe(DEVICE);
     // 头一致，故不回写头
     expect(reply.rewritten.headers['X-Device-Id']).toBeUndefined();
+  });
+});
+
+describe('detectAndHandleRisk：验证 token / 免验键绑定会话与应用', () => {
+  test('风险检测入参带上本次命中会话的 sessionId 与 appId（防跨会话消费/跨应用免验）', async () => {
+    const reply = mockReply();
+    await detectAndHandleRisk(mockRequest({ header: DEVICE, cookie: DEVICE }), reply, sessionData);
+
+    expect(detectSessionRisk).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'sid-test', appId: 'vault' }));
+  });
+
+  test('warn + 写操作 403 的 __risk__ 携带会话所属 appId（供调用方回传 verify-challenge）', async () => {
+    isHighRiskRequest.mockReturnValueOnce(true);
+    detectSessionRisk.mockResolvedValueOnce({
+      level: 'warn',
+      reasons: ['fingerprint_changed'],
+      verify: { url: '/api/auth/v1/verify-challenge', header: 'x-verify-token', token: 'tok-1' }
+    });
+    const reply = mockReply();
+    let sent = null;
+    reply.send = body => {
+      sent = body;
+      return reply;
+    };
+    const request = mockRequest({ header: DEVICE, cookie: DEVICE });
+    await detectAndHandleRisk(request, reply, sessionData);
+
+    expect(sent?.__risk__).toMatchObject({
+      appId: 'vault',
+      verifyUrl: '/api/auth/v1/verify-challenge',
+      verifyToken: 'tok-1'
+    });
   });
 });

@@ -20,8 +20,9 @@
  *
  * [!] 401 现在是**兜底**而非首访必经：bootstrap 先 `session.boot()` 探活，
  *    只有 ready（确认登录过）状态下发生的 401 才跳登录页 —— 那是运行中会话过期。
- *    boot 阶段的 401（status 还是 anonymous/unknown）静默抛出，由 boot 收口，
- *    否则首访会先跳一次登录页再被探活拉回来（闪一下 + 多一次整页加载）。
+ *    boot 阶段的 401（status 还是 unknown/authenticating）静默抛出，由 boot 收口成
+ *    anonymous；后端/网络不可达（非 401）一律不跳登录页（status 置 unreachable），
+ *    否则后端一掉线整个应用就被误踢回登录页。
  *    http 不 import store（会循环依赖），由 store 启动时注入 `isReady` provider。
  *
  * [!] `redirect` 只放**站内相对路径**：绝对 URL 既能被 Open Redirect 利用，
@@ -32,7 +33,7 @@
  * @since 2026-12-07
  */
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
-import { setupDeviceSync } from 'stable-deviceid';
+import { handleDeviceSyncInResponse, setupDeviceSync } from 'stable-deviceid';
 import { createLogger } from 'wb-logkit';
 import { appUrl, historyBase } from '@/utils/base';
 
@@ -48,6 +49,8 @@ export interface RiskPayload {
   level: string;
   /** 机器码：fingerprint_changed / device_id_changed / device_id_missing / ip_changed / no_baseline */
   reasons: string[];
+  /** 本次命中风险所属会话的应用 id（共享系统候选表可能选中别的应用会话，回传它才能验到同一会话） */
+  appId?: string | null;
   /** 验证端点（后端下发，不要硬编码） */
   verifyUrl?: string;
   /** 携带验证令牌的请求头名（默认 `x-verify-token`） */
@@ -83,13 +86,31 @@ export class ApiError extends Error {
   status: number;
   /** 是否由「登录失效」引起（页面正在跳登录，不该再弹业务提示） */
   authExpired: boolean;
+  /** 会话风险载荷（403 + `__risk__` / 200 响应体里的 `__risk__`） */
+  risk?: RiskPayload;
+  /** 是否因边界防护（428）正在整页跳挑战页（调用方应静默，不再弹业务提示） */
+  challenge: boolean;
+  /** 是否验证反复不生效而被停止跳转（停在原地提示刷新） */
+  challengeCapped: boolean;
+  /** 是否被会话风险拦下且未通过验证（取消或验证后仍 403） */
+  riskBlocked: boolean;
 
-  constructor(message: string, code: number, status: number, authExpired = false) {
+  constructor(
+    message: string,
+    code: number,
+    status: number,
+    authExpired = false,
+    extra: { risk?: RiskPayload; challenge?: boolean; challengeCapped?: boolean; riskBlocked?: boolean } = {}
+  ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.authExpired = authExpired;
+    this.risk = extra.risk;
+    this.challenge = extra.challenge ?? false;
+    this.challengeCapped = extra.challengeCapped ?? false;
+    this.riskBlocked = extra.riskBlocked ?? false;
   }
 }
 
@@ -171,6 +192,81 @@ function redirectToLogin(): void {
   window.location.replace(`${appUrl('login')}${query}`);
 }
 
+/** 独立挑战页（人机验证页，构建入口见 vite.config.ts 的 rollupOptions.input） */
+const CHALLENGE_PAGE = 'challenge.html';
+
+/**
+ * 连续跳转计数（防「挑战页 ⇄ 业务页」乒乓）
+ *
+ * 若 `fw_verified` 没写成功（cookie 路径/端口不对、服务端未下发、时钟漂移…），
+ * 两边就会无限互踢，页面每秒刷新一次。计数必须放 **sessionStorage**：每次跳转都是
+ * 一次完整文档加载，模块级变量会随之清零，等于没有上限。
+ */
+const HOP_KEY = 'fw_challenge_hops';
+const MAX_CHALLENGE_HOPS = 3;
+const HOP_WINDOW_MS = 8000;
+
+function readHops(): { count: number; at: number } {
+  try {
+    const raw = sessionStorage.getItem(HOP_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { count?: number; at?: number }) : null;
+    return { count: Number(parsed?.count) || 0, at: Number(parsed?.at) || 0 };
+  } catch {
+    return { count: 0, at: 0 };
+  }
+}
+
+function writeHops(count: number, at: number): void {
+  try {
+    sessionStorage.setItem(HOP_KEY, JSON.stringify({ count, at }));
+  } catch {
+    /* sessionStorage 不可用：最多退化成没有上限 */
+  }
+}
+
+/**
+ * 整页跳到独立挑战页（带连跳上限）
+ *
+ * 为什么是整页跳转而不是路由跳转：挑战页是独立构建入口，不挂 router / pinia ——
+ * 主应用一启动就请求 `session/me`，而它此刻正被 428 挡着，做成路由等于自我打死。
+ *
+ * 基准必须用 `document.baseURI`：产物 base 是 `'./'`，生产由后端注入
+ * `<base href="/vault/">`，深链下才能拼出 `/vault/challenge.html`。
+ *
+ * @returns `redirected` 已跳转 / `capped` 跳太多次已停止跳转
+ */
+export function gotoChallengePage(): 'redirected' | 'capped' {
+  // 已在挑战页还继续跳 = 自己打自己，直接按已跳转返回（防循环）
+  if (window.location.pathname.endsWith(`/${CHALLENGE_PAGE}`)) return 'redirected';
+
+  const now = Date.now();
+  const prev = readHops();
+  const hops = now - prev.at < HOP_WINDOW_MS ? prev.count + 1 : 1;
+  writeHops(hops, now);
+  if (hops > MAX_CHALLENGE_HOPS) return 'capped';
+
+  const target = new URL(`${import.meta.env.BASE_URL}${CHALLENGE_PAGE}`, document.baseURI);
+  // 只带路径 + 查询 + hash：挑战页回来时用 `window.location.replace`，不能是外站地址
+  target.searchParams.set('return', window.location.pathname + window.location.search + window.location.hash);
+  window.location.replace(target.toString());
+  return 'redirected';
+}
+
+/**
+ * 被人机验证拦下时整页跳挑战页
+ *
+ * 判定：428，或响应头带 `X-Firewall-Challenge`（后端在 428 上同时给两者）。
+ *
+ * @param status HTTP 状态
+ * @param headers 响应头
+ * @returns `none` 不是挑战 / `redirected` 已跳转 / `capped` 跳太多次已停止跳转
+ */
+function handleChallengeRedirect(status: number, headers?: Record<string, unknown>): 'none' | 'redirected' | 'capped' {
+  const hint = headers?.['x-firewall-challenge'];
+  if (status !== 428 && !hint) return 'none';
+  return gotoChallengePage();
+}
+
 /** 失败响应可能是 Blob（下载接口），单独解一次信封 */
 async function readErrorBody(error: AxiosError<unknown>): Promise<Envelope<unknown> | undefined> {
   const data = error.response?.data;
@@ -211,14 +307,23 @@ const AUTO_SUPPRESS_MS = 60_000;
 let autoSuppressedUntil = 0;
 
 /**
+ * 藏宝阁在平台上的 app_id（与后端 `src/app/vault/config.js` 的 `app_id` 一致）
+ * 导出供 `session.ts` 的 logout 复用，避免两处各写一份字面量。
+ */
+export const VAULT_APP_ID = 'vault';
+
+/**
  * 调验证接口
  *
  * 端点与头名都取后端下发的 `verifyUrl` / `verifyHeader`，不硬编码：系统前缀一变，
  * 硬编码地址就会 404 —— 而那正是用户卡在验证里出不来的时刻。
  *
- * [!] `/api/auth/*` 是**共享系统**（`src/api/auth/system.json` 没有 `app_id`），
- *    所以本应用没有 `sid_auth` 也能通过：共享系统会把请求里实际存在的 `sid_*`
- *    全部列为候选（`context/cookie.js` 的 `sidCookieCandidates`）。
+ * 🔴 `/api/auth/*` 是共享系统（`src/api/auth/system.json` 没有 `app_id`），后端
+ *    `verify-challenge` 若不带 `app`，会按候选表「裸 sid + 所有 sid_*（按名字排序）」
+ *    取第一个有效会话 —— 浏览器同时有 `sid_admin` / `sid_vault` 时命中 `sid_admin`，
+ *    验证被记到管理后台会话上、续期还写回 `sid_admin`。请求体必须带 `app`：
+ *    优先用风险载荷所属会话的 `appId`（共享系统请求可能落在别的应用会话上，
+ *    带错会被 token 的会话绑定校验拒绝），缺失时用本应用 id。
  *
  * @param payload 风险载荷
  */
@@ -226,8 +331,9 @@ export async function verifyRisk(payload: RiskPayload): Promise<void> {
   if (!payload.verifyToken) throw new Error('验证令牌缺失，请刷新页面重试');
   const headers: Record<string, string> = {};
   headers[payload.verifyHeader || 'x-verify-token'] = payload.verifyToken;
+  const app = payload.appId || VAULT_APP_ID;
   // 复用同一实例：设备头注入、Cookie、401 收口都不再手搓一份
-  await http.post(payload.verifyUrl || '/api/auth/v1/verify-challenge', {}, { headers });
+  await http.post(payload.verifyUrl || '/api/auth/v1/verify-challenge', { app }, { headers });
 }
 
 /**
@@ -294,6 +400,13 @@ export function requireRiskVerify(payload: RiskPayload, auto = false): Promise<b
 
 http.interceptors.response.use(
   response => {
+    // 回到正常业务流即视为跳转链结束（下次再被拦重新计数）
+    try {
+      sessionStorage.removeItem(HOP_KEY);
+    } catch {
+      /* 忽略 */
+    }
+
     /*
      * 读操作被标记风险：后端不阻断 GET，但会在 200 响应体里塞 `__risk__`。
      *
@@ -309,6 +422,16 @@ http.interceptors.response.use(
   async (error: AxiosError<Envelope<unknown>>) => {
     const status = error.response?.status ?? 0;
     const config = error.config as RetryAwareConfig | undefined;
+
+    /*
+     * 🔴 设备身份回写必须在错误分支补一次。
+     *
+     * `setupDeviceSync` 只给**成功**响应挂了同步钩子；而服务端判定「设备 ID 丢失/
+     * 变更」时，是把 `X-Device-Id` + `Set-Cookie` 和 403 放在**同一次响应**里回写的。
+     * 只在成功分支同步 ⇒ 新身份到不了 localStorage ⇒ 下一个请求继续被判设备变更
+     * ⇒ 验证通过也没用，会无限弹窗。
+     */
+    if (error.response) handleDeviceSyncInResponse(error.response);
 
     if (status === 401) {
       /*
@@ -330,6 +453,24 @@ http.interceptors.response.use(
     }
 
     const body = await readErrorBody(error);
+
+    /*
+     * 边界防护（428 + `X-Firewall-Challenge`）：整页跳独立挑战页。
+     *
+     * 与下面 403 风险拦截的区别：428 时连会话都没建立，只能整页跳；
+     * 403 时会话完好，仅仅「环境变了」，原地弹滑块后重发即可。
+     */
+    const challenge = handleChallengeRedirect(status, error.response?.headers as Record<string, unknown> | undefined);
+    if (challenge !== 'none') {
+      const capped = challenge === 'capped';
+      throw new ApiError(
+        capped ? '人机验证未生效，请刷新页面重试' : '需要完成人机验证，正在跳转验证页…',
+        428,
+        428,
+        false,
+        { challenge: true, challengeCapped: capped }
+      );
+    }
 
     /*
      * 会话风险（403 + `__risk__`）：**直接弹验证**，通过后自动重发原请求。
@@ -354,9 +495,12 @@ http.interceptors.response.use(
           return http.request(riskConfig);
         }
         // 用户主动取消：这条要留在页面上（否则「点了保存什么都没发生」），但话术要准
-        throw new ApiError('已取消人机验证，操作未执行', 403, 403);
+        throw new ApiError('已取消人机验证，操作未执行', 403, 403, false, { risk, riskBlocked: true });
       }
-      throw new ApiError(stripCodePrefix(body?.message || '人机验证未生效，请刷新页面后重试'), 403, 403);
+      throw new ApiError(stripCodePrefix(body?.message || '人机验证未生效，请刷新页面后重试'), 403, 403, false, {
+        risk,
+        riskBlocked: true
+      });
     }
 
     const message = body?.message || (status === 0 ? '网络异常，请检查连接后重试' : `请求失败（HTTP ${status}）`);

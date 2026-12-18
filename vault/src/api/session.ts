@@ -16,7 +16,7 @@
  * @author yijiu2025
  * @since 2026-12-07
  */
-import { get, post } from './http';
+import { get, post, VAULT_APP_ID } from './http';
 
 /**
  * 本应用在平台上的 `app_id`
@@ -26,50 +26,68 @@ import { get, post } from './http';
  *    不带这个参数服务端无法知道要销毁哪个应用的会话；带上 `app=vault` 才会
  *    精确销毁 `sid_vault`，不会误伤其它应用的会话。
  */
-const APP_ID = 'vault';
+const APP_ID = VAULT_APP_ID;
 
 /**
- * 一条**本应用**的角色 = 会员等级档位（展示用，**不得**据此做权限判断）
+ * 当前登录账号（只取展示需要的字段）
  *
- * [!] 这是 `app_id='vault'` 的角色，不是平台全局角色。会员等级属于藏宝阁自己
- * （见后端 `src/app/vault/permission/roles.js`），别拿 GLOBAL 的 `*_vip` 当等级。
+ * [!] 不含数据库主键 `id`：那是内部寻址键，前端对外一律用 `uid`（UUID）。
  */
-export interface AppRole {
-  code: string;
-  name: string;
-  /** 数值越大越高，后端按它倒序返回 */
-  rankLevel: number;
-}
-
-/** 当前登录账号（只取展示需要的字段） */
 export interface CurrentUser {
-  id: number | null;
   uid?: string | null;
   username: string;
   email?: string;
   avatar?: string;
   /** 会话归属的应用（正常为 `vault`；用于排查"拿错了 cookie"） */
   appId?: string | null;
-  /**
-   * 本应用的会员等级档位（`Role.app_id='vault'`）
-   *
-   * [!] 这是**展示**字段，不是权限快照。藏宝阁没有权限码体系，
-   *    任何 `appRoles.includes(...)` 形式的鉴权都是错的。
-   */
-  appRoles?: AppRole[];
-  /** 会员等级 = `appRoles` 里 `rankLevel` 最高的那个；没有则 null */
-  memberLevel?: AppRole | null;
-  /** 是否允许管理模板（服务端计算，前端只作操作显隐） */
-  canManageTemplates?: boolean;
-  /** 兼容旧字段：后台 `/session/me` 的形状（本应用不再请求它，保留类型以复用组件） */
-  roles?: string[];
-  permissions?: string[];
+  /** 藏宝阁应用内昵称（vault_user_profiles.display_name）；空串 = 没设过 */
+  displayName?: string;
+  /** 兼容旧字段；新实现优先用顶层 displayName / avatar */
   profile?: { nickname?: string; avatar?: string };
 }
 
 /** 读当前账号；失败由调用方 catch */
 export function fetchMe(): Promise<CurrentUser> {
   return get<CurrentUser>('/api/vault/v1/me');
+}
+
+/**
+ * `/api/vault/v1/permissions` 的返回：当前会话的权限快照
+ *
+ * 扁平码表（不是 PBAC 对象），前端用 `matchPermission` 自行匹配，用于按钮显隐 /
+ * 路由引导。真判定在后端 service 层复核。与 admin `/session/me` 的权限部分同构。
+ */
+/**
+ * vault 自有会员等级（后端 /permissions 下发）
+ *
+ * 🔴 `lv` 是藏宝阁自己的会员等级序号（1/2/3），不是管理后台 IAM 的 rank_level（0-99 职级）。
+ *    前端只渲染，绝不本地按 roles 再判一遍；创作者是附加身份，不占等级档位。
+ */
+export interface VaultMemberLevel {
+  lv: number;
+  name: string;
+  tone: string;
+}
+
+/** 会员权益快照（后端 /permissions 下发，档位/配额/会员等级/到期） */
+export interface VaultEntitlement {
+  tier: 'public' | 'vip' | 'admin';
+  maxItems: number;
+  maxVisibility: string;
+  memberLevel: VaultMemberLevel;
+  /** 会员到期时间（ISO）；null = 永久/未知。真相源 IAM user_role.expire_at */
+  memberExpiresAt: string | null;
+}
+
+export interface VaultPermissions {
+  roles: string[];
+  permissions: string[];
+  entitlement?: VaultEntitlement;
+}
+
+/** 读当前会话权限快照；与 fetchMe 独立，互不阻塞 */
+export function fetchPermissions(): Promise<VaultPermissions> {
+  return get<VaultPermissions>('/api/vault/v1/permissions');
 }
 
 /**

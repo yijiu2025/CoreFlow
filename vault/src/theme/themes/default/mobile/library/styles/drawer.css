@@ -1,0 +1,40 @@
+/* 库浏览 · 手机端筛选抽屉（抽屉化侧栏 + 遮罩）
+ *
+ * 只放「桌面端没有」的手机端抽屉布局规则：断点由设备解析（useRenderDevice）
+ * 决定，不在这里再写媒体查询，避免两套断点漂移。
+ */
+
+/* 手机端侧栏：固定底部抽屉，默认滑出屏外，展开时滑入。
+   `.lib__side--drawer` 与侧栏自身的类同名，叠成两级选择器保证覆盖
+   `standard/library/styles/sidebar.css` 里的基础内边距与布局。 */
+.lib__side.lib__side--drawer {
+  position: fixed;
+  z-index: 40;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  /* 覆盖桌面端的撑满高度：抽屉按内容走，最多 84vh */
+  height: auto;
+  max-height: 84vh;
+  border-radius: var(--mauth-radius, 16px) var(--mauth-radius, 16px) 0 0;
+  border-bottom: 0;
+  padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+  transform: translateY(108%);
+  transition: transform 0.22s ease;
+  overflow-y: auto;
+}
+
+.lib__side.lib__side--drawer.lib__side--drawer-open {
+  transform: translateY(0);
+}
+
+.lib__mask {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  border: 0;
+  background: color-mix(in srgb, var(--mauth-canvas) 62%, transparent);
+  backdrop-filter: blur(2px);
+}

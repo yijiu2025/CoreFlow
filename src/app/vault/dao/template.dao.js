@@ -1,9 +1,9 @@
 /**
  * 藏宝阁内容模板 DAO（vault_templates）
  *
- * 只负责行读写；模板文件扫描、合并优先级与闭集校验全部在
+ * 只负责行读写；闭集校验与模板聚合全部在
  * `services/template.service.js`。未跑迁移或单元测试无 DB 时，读操作平滑
- * 降级为空数组，保证内置模板文件始终可用。
+ * 降级为空数组（调用方得到空模板名录）。
  *
  * @author yijiu2025
  * @since 2026-12-11
@@ -92,7 +92,7 @@ class TemplateDao {
   }
 
   /**
-   * 创建或按编码覆写模板（内置模板线上调整/停用时写一条同名覆写记录）
+   * 创建模板行
    * @param {object} payload 列值
    * @returns {Promise<object>} 落库后的行
    */

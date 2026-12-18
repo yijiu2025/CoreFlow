@@ -1,0 +1,38 @@
+/* 条目详情 · 编辑弹窗里的文字链接动作（下载 / 删除） */
+
+.lnk {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--mauth-primary);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.lnk:hover {
+  text-decoration: underline;
+}
+
+.lnk--danger {
+  color: var(--mauth-danger);
+}
+
+.lnk:disabled {
+  opacity: 0.5;
+  cursor: default;
+  text-decoration: none;
+}
+
+.lnk__sep {
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-xs);
+}
+
+@media (max-width: 820px) {
+  .lnk__sep {
+    display: none;
+  }
+}

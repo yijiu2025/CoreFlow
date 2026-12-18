@@ -26,6 +26,8 @@ const {
   avatarInitial,
   email,
   memberLevelName,
+  memberLevelLv,
+  isCreator,
   name,
   dirty,
   devices,
@@ -90,7 +92,8 @@ function onAvatarChange(event: Event): void {
             <strong class="me__name">{{ name || '我的库' }}</strong>
             <span v-if="email" class="me__email">{{ email }}</span>
             <span class="me__badges">
-              <span v-if="memberLevelName" class="chip chip--on">{{ memberLevelName }}</span>
+              <span v-if="memberLevelName" class="chip chip--on">Lv.{{ memberLevelLv }} · {{ memberLevelName }}</span>
+              <span v-if="isCreator" class="chip">创作者</span>
             </span>
           </div>
         </div>

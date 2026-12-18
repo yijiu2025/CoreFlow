@@ -1,0 +1,168 @@
+/* 账号卡 + 个人信息浮层（定位在 `.who-wrap` 内，不需要 Teleport） */
+
+.who-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 12px;
+  border: 1px solid var(--mauth-border);
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.who:hover,
+.who--on {
+  border-color: color-mix(in srgb, var(--mauth-primary) 34%, var(--mauth-border));
+  box-shadow: 0 6px 16px -12px color-mix(in srgb, var(--mauth-primary) 80%, transparent);
+}
+
+.who:focus-visible {
+  outline: 2px solid var(--mauth-primary);
+  outline-offset: 2px;
+}
+
+/* 圆角方块而不是圆形：设计稿里它是「等级卡」的一部分 */
+
+.who__avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  overflow: visible; /* 角标挂在右下角，不能被头像的 overflow 裁掉 */
+  background: linear-gradient(150deg, var(--mauth-primary), var(--mauth-primary-2, var(--mauth-primary)));
+  color: var(--mauth-primary-fg);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 头像本体单独裁圆角，角标才能溢出到外面 */
+
+.who__avatar > img,
+.who__avatar > svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+/* 等级角标：头像右下角的小星章，白描边保证压在任意头像上都看得清 */
+
+.who__rank {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 2px solid var(--mauth-surface);
+  background: var(--mauth-text-faint);
+  color: #fff;
+  box-shadow: 0 2px 5px -1px var(--mauth-shadow-color);
+}
+
+.who__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.who__name {
+  color: var(--mauth-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who__row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* 等级胶囊：淡底 + 档位色字，星形与文字同色 */
+
+.who__level {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-text-faint) 14%, transparent);
+  color: var(--mauth-text-mid);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.who__level svg {
+  flex: 0 0 auto;
+}
+
+/* 档位配色由后端 memberLevel.tone 驱动（vault 自有语义，非 IAM 职级数值）：
+   warn 管理员琥珀 / creator 创作者主色 / secondary 高级会员次色 / neutral 普通会员中性 */
+
+.who__rank[data-tone='warn'],
+.who__level[data-tone='warn'] {
+  color: var(--mauth-warn);
+}
+
+.who__rank[data-tone='warn'] {
+  background: var(--mauth-warn);
+  color: #fff;
+}
+
+.who__level[data-tone='warn'] {
+  background: color-mix(in srgb, var(--mauth-warn) 14%, transparent);
+}
+
+.who__rank[data-tone='creator'] {
+  background: var(--mauth-primary);
+}
+
+.who__level[data-tone='creator'] {
+  color: var(--mauth-primary);
+  background: color-mix(in srgb, var(--mauth-primary) 12%, transparent);
+}
+
+.who__rank[data-tone='secondary'] {
+  background: var(--mauth-primary-2, var(--mauth-primary));
+}
+
+.who__level[data-tone='secondary'] {
+  color: var(--mauth-primary-2, var(--mauth-primary));
+  background: color-mix(in srgb, var(--mauth-primary-2, var(--mauth-primary)) 12%, transparent);
+}
+
+@media (max-width: 820px) {
+  .who__text {
+    display: none;
+  }
+
+  .who {
+    padding: 4px;
+    border-radius: 10px;
+  }
+}

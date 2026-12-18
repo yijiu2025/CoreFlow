@@ -1,0 +1,292 @@
+/* 条目详情 · 页面骨架 / 固定工具条 / 面包屑（.detail*） */
+
+/* 字号刻度集中在这里：这张页面只允许五级，改字号就是改这五个变量。 */
+.detail {
+  --fs-xs: 11px;
+  --fs-sm: 12.5px;
+  --fs-base: 14px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+  --card-pad: 18px; /* 纵向内边距（旧名保留，弹窗等复用） */
+  --card-px: 20px; /* 横向内边距：对齐 file-block `.fb` 的 20px，标题左缘两卡同线 */
+  --rail-h: 30px; /* 工具条控件统一高度 */
+  --r-ctl: 8px; /* 控件圆角（圆角阶梯 16 卡 / 12 内框 / 8 控件 / 6 小签） */
+
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  /* 满宽：外层（shell 壳版式的 .shell__main）不设 max-width，这里也不收口。
+     横向还有富余时由内部网格自己分栏，不靠缩窄整页制造留白。 */
+  width: 100%;
+  font-size: var(--fs-base);
+  color: var(--mauth-text);
+}
+
+.mono-num {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+/* 小标题右侧的一句旁注（`aspect-ratio: 352 / 156`、`流外几何约束`） */
+.mutedcell {
+  font-size: var(--fs-xs);
+  color: var(--mauth-text-mid);
+  white-space: nowrap;
+}
+
+/* ── 面包屑 ──────────────────────────────────────────────────────────── */
+
+/* 固定工具条：一张圆角玻璃卡 —— 与内容卡同宽、四边 1px 发丝线、12px 圆角、极弱投影，
+   随滚动贴在壳顶栏下沿（z-index 15 低于壳栏 20，内容从卡片下方经过）。
+   不再只有一条 border-bottom：那样它和壳顶栏的底线挨成两条平行发丝线，像一截贴上去的胶带。
+   玻璃配方与壳顶栏同源（surface 88% + blur + saturate），衔接靠「卡片自己的边」。 */
+.detail__bar {
+  position: sticky;
+  /* 贴壳顶栏下沿：两套壳各自用 --shell-bar-h 上报自己实测的条高
+     （桌面 62px、手机壳 45 + 2×安全区、桌面壳拖窄折行 ~90px），
+     查不到变量时回落桌面值 —— 不在本页硬编码任一壳的高度。 */
+  top: var(--shell-bar-h, 62px);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: color-mix(in srgb, var(--mauth-surface) 88%, transparent);
+  backdrop-filter: blur(12px) saturate(140%);
+  box-shadow: 0 12px 28px -22px var(--mauth-shadow-color);
+  /* 条内空隙不截获点击：滚动时下方内容会从玻璃卡下穿过，空隙 blank 不该挡链接 */
+  pointer-events: none;
+  font-size: var(--fs-xs);
+}
+
+.detail__bar > * {
+  pointer-events: auto;
+}
+
+/* nav 自身那条空白（面包屑右缘 → 动作组之间）同样不截获点击：
+   只在它的子件上恢复 pointer-events，别让 flex:1 把中间一段变成透明挡板。 */
+.detail__bar-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 220px;
+  pointer-events: none;
+}
+
+.detail__bar-nav > * {
+  pointer-events: auto;
+}
+
+.detail__bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+/* 删除：透明无框的纯图标键（危险动作不常喊），指过去才铺红底红字；
+   左侧 1px 竖线把它与「编辑与可见性」组隔开（纯 CSS 伪元素，不改 DOM）。 */
+.detail__bar .btn.detail__danger {
+  position: relative;
+  width: var(--rail-h);
+  padding: 0;
+  flex: 0 0 auto;
+  margin-left: 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--mauth-text-mid);
+}
+
+.detail__danger::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  width: 1px;
+  height: 18px;
+  background: var(--mauth-border);
+  transform: translateY(-50%);
+}
+
+.detail__bar .btn.detail__danger:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--mauth-danger) 8%, transparent);
+  color: var(--mauth-danger);
+}
+
+/* 返回：同排控件里唯一带底色的实体键（其余按钮是 surface 白底）。
+   surface-2 底 + border 描边，比旧版 surface-3 / border-strong 降一档 ——
+   它坐在玻璃条上，再深一块会像贴上去的补丁。 */
+.backbtn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  height: var(--rail-h);
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--r-ctl);
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.backbtn:hover {
+  border-color: color-mix(in srgb, var(--mauth-primary) 34%, var(--mauth-border));
+  background: color-mix(in srgb, var(--mauth-primary) 7%, var(--mauth-surface));
+  color: var(--mauth-primary);
+}
+
+.backbtn__arrow {
+  font-size: var(--fs-sm);
+  line-height: 1;
+}
+
+/* 面包屑：各级是 24px 高的隐形热区，hover 只做灰阶、不换主色 ——
+   颜色压力留给工具条唯一的主键，面包屑是「你在哪」不是行动。 */
+.detail__crumb {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  color: var(--mauth-text-mid);
+}
+
+.detail__link {
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.detail__link:hover {
+  background: color-mix(in srgb, var(--mauth-text) 6%, transparent);
+  color: var(--mauth-text);
+}
+
+.detail__sep {
+  padding: 0 1px;
+  color: var(--mauth-text-faint);
+}
+
+/* 末级集合：仍是可点的按钮（点了就按这一级筛库浏览），
+   颜色压到正文色 + 字重 500 —— 深浅与字重就是「这里 / 往上」。 */
+.detail__coll {
+  max-width: 220px;
+}
+
+.detail__coll.is-current {
+  color: var(--mauth-text);
+  font-weight: 500;
+}
+
+/* 工具条内的按钮统一一套几何：30 高 / 8 圆角 / 12.5 字 / 500 重。
+   覆盖全局 `.btn--sm`（28 高 / 12 圆角 / 12px 字，12px 不在页内五级刻度里）。
+   三档权重：主操作 = 主色实心（一屏唯一）；次操作 = 白底描边；模式开关 = ghost 透明。 */
+.detail__bar .btn {
+  height: var(--rail-h);
+  padding: 0 11px;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--mauth-border);
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.detail__bar .btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--mauth-primary) 38%, var(--mauth-border));
+  background: color-mix(in srgb, var(--mauth-primary) 6%, var(--mauth-surface));
+  color: var(--mauth-primary);
+}
+
+.detail__bar .btn--primary {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+  font-weight: 600;
+}
+
+.detail__bar .btn--primary:hover:not(:disabled) {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+  filter: brightness(1.06);
+}
+
+.detail__bar .btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--mauth-text-mid);
+}
+
+.detail__bar .btn--ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--mauth-text) 6%, transparent);
+  color: var(--mauth-text);
+}
+
+/* 模式开关右侧的 1px 竖线：把「我在哪种视角」与「我能改什么」两组分开。
+   文案是动态的（预览 / 退出预览），所以不用 aria-pressed，靠 `.is-on` 表达按下态 ——
+   底色取 surface-3 + border-strong（不是主色）：蓝底会和实心主键打架，状态由封面
+   上的「预览模式」签承担。 */
+.detail__preview {
+  position: relative;
+  margin-right: 6px;
+}
+
+.detail__preview::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  width: 1px;
+  height: 18px;
+  background: var(--mauth-border);
+  transform: translateY(-50%);
+}
+
+.detail__bar .btn--ghost.detail__preview.is-on {
+  border-color: var(--mauth-border-strong);
+  background: var(--mauth-surface-3);
+  color: var(--mauth-text);
+  font-weight: 600;
+}
+
+/* 发布键：文案变（发布为公开 ↔ 发布中…）时给个定宽，整行不跟着抖 */
+.detail__publish {
+  min-width: 84px;
+}
+
+/* 焦点环：条内不裁 overflow，默认 2px offset 2 就够；这里收 1px 让环贴住控件边，
+   不与相邻键（gap 6）的环粘在一起。 */
+.detail__bar :is(.btn, .backbtn, .detail__link):focus-visible {
+  outline-offset: 1px;
+}

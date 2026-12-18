@@ -1,136 +1,30 @@
 /**
- * 藏宝阁（vault）文件类型：role → MIME 白名单 + 服务端魔数嗅探
+ * 藏宝阁（vault）文件类型：服务端魔数嗅探 + MIME 白名单判定
  *
  * 三条硬判据（architecture.md §4 / requirements.md §4.6）：
  *   1. **不信客户端 `Content-Type`**：落库的 mime 必须是本文件 `sniffMime()` 的结果；
  *   2. 白名单**按 role 分组**：`model` 只收 3D，`video` 只收 mp4/webm ——
  *      否则把 100MB 的 mp4 传成 role=`preview` 也能过；
  *   3. 嗅探失败不许「猜一个差不多的」：识别不出的二进制一律 `application/octet-stream`，
- *      由 `assertMimeForRole` 决定放不放行（只有 `attachment` / `original` 收它）。
+ *      由 `assertMimeForRole` 决定放不放行。
  *
- * 🔴 role 闭集在本文件定义（唯一来源）：上传链路、模板槽位、文件 API、taxonomy 都从这里 import。
+ * 🔴 role 的**定义权在积木**（`vault_blocks.file_slots`：role + mimes 白名单，DB 唯一真相源）。
+ *    本文件不再持有 role 闭集，只提供：嗅探（sniffMime）、白名单判定（assertMimeForRole）、
+ *    落盘扩展名（extForMime）。调用方须把积木槽位的 mimes 传进来。
  *    kind 闭集（品类）已随"模板即类别"删除 —— 类别由 vault_templates 承载。
  *
  * @author yijiu2025
- * @since 2026-12-13（吸收 role 闭集，kind.js 删除）
+ * @since 2026-12-13（role 定义权迁移到积木 file_slots）
  */
 import { createLogger } from '../../../framework/support/log/index.js';
 
 const log = createLogger('app.utils-mime-js');
 
 /**
- * file role 闭集（22 个）
- *
- * 一个 item 的同一 role 至多一个文件（vault_files 的 `unique(item_id, role)` 是硬约束）。
- * 不搞 `preview-1` / `preview-2` —— AI 取文件时永远不该问「取哪一张」。
- * @type {string[]}
+ * 通配 MIME：槽位 mimes 白名单含此项时接受任意嗅探结果
+ * @type {string}
  */
-const ROLES = [
-  'cover',
-  'preview',
-  'thumb',
-  'source',
-  'bundle',
-  'model',
-  'texture',
-  'turnaround-front',
-  'turnaround-back',
-  'turnaround-left',
-  'turnaround-right',
-  'turnaround-top',
-  'turnaround-bottom',
-  'script',
-  'storyboard',
-  'video',
-  'audio',
-  'subtitle',
-  'doc',
-  'data',
-  'original',
-  'attachment'
-];
-
-/** 是否预设 role */
-function isRole(value) {
-  return typeof value === 'string' && ROLES.includes(value);
-}
-
-/**
- * 自定义角色：预设 22 类之外，允许上传时填「三视图」这类自定义归属标签。
- * role 会进 URL 路径与磁盘文件名，故只收中英文/数字/下划线/短横线，长度 ≤32。
- * @param {unknown} value 待判定值
- * @returns {boolean}
- */
-function isCustomRole(value) {
-  return typeof value === 'string' && /^[\u4e00-\u9fa5A-Za-z0-9_-]{1,32}$/.test(value);
-}
-
-/** 上传/槽位可接受的 role：预设闭集 + 自定义标签 */
-function isAcceptableRole(value) {
-  return isRole(value) || isCustomRole(value);
-}
-
-/** 通配：role 接受任意嗅探结果（仅 attachment 使用） */
 const ANY_MIME = '*';
-
-/**
- * MIME 前缀分组
- *
- * 匹配规则是「相等 或 startsWith」，故带斜杠的前缀项（`image/`）即为整族。
- * @type {Record<string, string[]>}
- */
-const MIME_GROUPS = {
-  image: ['image/'],
-  video: ['video/'],
-  audio: ['audio/'],
-  text: ['text/'],
-  pdf: ['application/pdf'],
-  zip: ['application/zip', 'application/x-zip-compressed'],
-  json: ['application/json'],
-  /** 3D：二进制 glTF、glTF-JSON、obj（纯文本）、fbx（嗅探不出细类时是 octet-stream）、zip 打包资产 */
-  model: ['model/', 'application/json', 'text/', 'application/octet-stream', 'application/zip'],
-  binary: ['application/octet-stream']
-};
-
-/**
- * role → 允许的 MIME 前缀
- *
- * 依据 requirements.md §2.2 的分组 + §4.6 的「3D 优先 glb / 视频只收 mp4+webm」。
- * @type {Record<string, string[]>}
- */
-const ROLE_MIME = {
-  // 视觉：列表卡 / 详情大图 / 缩略图
-  // cover 是「入口卡片封面」：图片 GIF 都收，也收自包含 HTML（卡片里 iframe 跑动效封面）。
-  // 🔴 与 source 严格分工：source = 详情页展示图（换封面绝不碰它）。
-  cover: [...MIME_GROUPS.image, 'text/html'],
-  preview: MIME_GROUPS.image,
-  thumb: MIME_GROUPS.image,
-  // 代码
-  source: [...MIME_GROUPS.text, ...MIME_GROUPS.json, ...MIME_GROUPS.zip, ...MIME_GROUPS.binary],
-  bundle: [...MIME_GROUPS.zip, ...MIME_GROUPS.text, ...MIME_GROUPS.json],
-  // 3D + 六视图（三视图是其子集）
-  model: MIME_GROUPS.model,
-  texture: MIME_GROUPS.image,
-  'turnaround-front': MIME_GROUPS.image,
-  'turnaround-back': MIME_GROUPS.image,
-  'turnaround-left': MIME_GROUPS.image,
-  'turnaround-right': MIME_GROUPS.image,
-  'turnaround-top': MIME_GROUPS.image,
-  'turnaround-bottom': MIME_GROUPS.image,
-  // 短剧
-  script: [...MIME_GROUPS.text, ...MIME_GROUPS.pdf],
-  storyboard: [...MIME_GROUPS.image, ...MIME_GROUPS.video],
-  video: MIME_GROUPS.video,
-  audio: MIME_GROUPS.audio,
-  subtitle: [...MIME_GROUPS.text, 'application/x-subrip'],
-  // 文档与数据
-  doc: [...MIME_GROUPS.text, ...MIME_GROUPS.pdf],
-  data: [...MIME_GROUPS.text, ...MIME_GROUPS.json, ...MIME_GROUPS.zip],
-  // 原始文件：PSD/TIFF/RAW 这类嗅探不出细类的，只能落到 application/*，故整族放行
-  original: [...MIME_GROUPS.image, ...MIME_GROUPS.video, ...MIME_GROUPS.audio, 'application/'],
-  // 附件：不设限（它存在的意义就是「放不进上述任何一格的」
-  attachment: [ANY_MIME]
-};
 
 /**
  * 嗅探结果 → 落盘扩展名
@@ -163,6 +57,56 @@ const TEXT_SNIFF_LIMIT = 512;
 const JSON_PARSE_LIMIT = 1024 * 1024;
 /** 判定「看起来是文本」时采样的字节数 */
 const TEXT_SAMPLE_SIZE = 512;
+/**
+ * 可判定为 text/html 的片段根标签
+ *
+ * 自包含 HTML 封面（`COVER_PRESETS` / `coverImageHtml`）常以 `<style>` / `<div>` / `<img>`
+ * 开头，没有 `<!doctype html>`。不含 `<svg>`（已单独判 `image/svg+xml`）与一般 XML 标签，
+ * 避免把 `<?xml` 之外的 RSS 之类误认成 HTML。
+ */
+const HTML_FRAGMENT_TAGS = new Set([
+  'html',
+  'head',
+  'body',
+  'style',
+  'script',
+  'div',
+  'span',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'main',
+  'nav',
+  'aside',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'a',
+  'img',
+  'canvas',
+  'figure',
+  'picture',
+  'video',
+  'audio',
+  'table',
+  'ul',
+  'ol',
+  'li',
+  'pre',
+  'code',
+  'blockquote',
+  'form',
+  'button',
+  'iframe',
+  'meta',
+  'link',
+  'title'
+]);
 
 /**
  * 指定偏移处的一串字节是否等于期望值
@@ -230,6 +174,14 @@ function sniffTextMime(buffer) {
   if (head.startsWith('<svg')) return 'image/svg+xml';
   if (head.startsWith('<?xml') && head.includes('<svg')) return 'image/svg+xml';
   if (head.startsWith('<!doctype html') || head.startsWith('<html')) return 'text/html';
+  /*
+   * 自包含 HTML 片段：封面预设 / `coverImageHtml()` 产出以 `<style>`、`<div>`、`<img>` 开头，
+   * 没有 `<!doctype html` / `<html>`。只认 `<html>` 会让它们被判 text/plain 落盘 `.txt`，
+   * 下载时按纯文本 inline 展示（用户看到的「封面乱码」= 整段 HTML 源码）。
+   * 只对常见 HTML 片段根标签放行（避免把 `<rss>` 之类 XML 也认成 HTML）。
+   */
+  const htmlRootTag = head.match(/^<([a-z][a-z0-9-]*)(?=[\s/>])/)?.[1] || '';
+  if (HTML_FRAGMENT_TAGS.has(htmlRootTag) && head.includes('>')) return 'text/html';
   if (head.startsWith('{') || head.startsWith('[')) {
     try {
       JSON.parse(text);
@@ -305,21 +257,28 @@ function normalizeMime(mime) {
 }
 
 /**
- * 校验嗅探结果是否被该 role 接受
+ * 校验嗅探结果是否被某积木槽位的 mimes 白名单接受
  *
- * @param {string} role 文件角色（闭集见本文件 ROLES）
+ * role 定义权在积木（file_slots.role + mimes），本函数只做 MIME 前缀匹配，
+ * 不再持有任何 role 闭集。调用方负责先把 role → mimes 从积木解析出来。
+ *
+ * @param {string} role 文件角色（来自积木 file_slots.role，仅用于报错文案）
  * @param {string} mime `sniffMime()` 的结果（**不是**客户端 Content-Type）
+ * @param {string[]} mimes 该 role 槽位声明的 MIME 前缀白名单；含 '*' 表示放行任意类型
  * @returns {{ok: boolean, error: string}} `error` 为人类可读原因，ok 时为空串
  */
-function assertMimeForRole(role, mime) {
-  if (!isAcceptableRole(role)) return { ok: false, error: `INVALID_ROLE:未知文件角色 ${String(role)}` };
+function assertMimeForRole(role, mime, mimes = []) {
   const normalized = normalizeMime(mime);
   if (!normalized) return { ok: false, error: 'INVALID_MIME:文件内容为空或无法识别类型' };
 
-  // 自定义角色（如「三视图」）按图片类放行：这是「图片归到哪一类」的标签，不是任意文件后门
-  const allowed = isRole(role) ? ROLE_MIME[role] || [] : MIME_GROUPS.image;
-  const ok = allowed.some(prefix => prefix === ANY_MIME || normalized === prefix || normalized.startsWith(prefix));
-  if (!ok) return { ok: false, error: `MIME_NOT_ALLOWED:role ${role} 不接受 ${normalized}` };
+  const allowed = Array.isArray(mimes) ? mimes : [];
+  const ok = allowed.some(prefix => {
+    const p = String(prefix || '')
+      .trim()
+      .toLowerCase();
+    return p === ANY_MIME || normalized === p || normalized.startsWith(p);
+  });
+  if (!ok) return { ok: false, error: `MIME_NOT_ALLOWED:role ${String(role)} 不接受 ${normalized}` };
   return { ok: true, error: '' };
 }
 
@@ -332,15 +291,4 @@ function extForMime(mime) {
   return EXT_BY_MIME[normalizeMime(mime)] || '.bin';
 }
 
-export {
-  ROLES,
-  isRole,
-  isCustomRole,
-  isAcceptableRole,
-  MIME_GROUPS,
-  ROLE_MIME,
-  EXT_BY_MIME,
-  sniffMime,
-  assertMimeForRole,
-  extForMime
-};
+export { ANY_MIME, EXT_BY_MIME, sniffMime, assertMimeForRole, extForMime };

@@ -56,7 +56,8 @@ const avatarUrl = computed(() => profile.value?.avatar || session.avatar || '');
 const avatarInitial = computed(() => (name.value || session.displayName || '藏').trim().slice(0, 1).toUpperCase());
 const email = computed(() => profile.value?.email || session.email || '');
 const memberLevelName = computed(() => session.memberLevelName);
-const memberLevelRank = computed(() => session.memberLevelRank);
+const memberLevelLv = computed(() => session.memberLevelLv);
+const isCreator = computed(() => session.isCreator);
 
 /** 草稿是否偏离服务端（决定保存按钮可用性） */
 const dirty = computed(() => name.value !== (profile.value?.username ?? ''));
@@ -267,7 +268,8 @@ const ctx: MeViewContext = {
   avatarInitial,
   email,
   memberLevelName,
-  memberLevelRank,
+  memberLevelLv,
+  isCreator,
   name,
   dirty,
   devices,

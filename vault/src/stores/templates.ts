@@ -1,9 +1,9 @@
 /**
  * 内容模板 store（服务端下发的唯一入口）
  *
- * 🔴 模板定义的唯一来源是服务端：内置模板文件 `src/app/vault/templates/*.template.json`
- *    + 数据库 `vault_templates`，经 `/api/vault/v1/templates` 合并下发。前端不再内置
- *    `DEFAULT_TEMPLATES` / `FRAMEWORK_TEMPLATES`，这里做缓存 + 响应式访问。
+ * 🔴 模板定义的唯一来源是服务端：数据库 `vault_templates` 经 `/api/vault/v1/templates`
+ *    下发（纯 DB 驱动，不再有内置模板文件）。前端不内置 `DEFAULT_TEMPLATES`，
+ *    这里只做缓存 + 响应式访问。
  *
  * [!] 模板是全局静态数据（不随用户变，管理页编辑后刷新即可），一次加载终身缓存。
  *    管理页保存模板后若要立即生效，调用 `reload()` 强制重取。
@@ -30,12 +30,16 @@ const log = createLogger('vault:templates');
 export function emptyTemplate(): VaultTemplate {
   return {
     code: '',
+    category: '',
     name: '',
     description: '',
+    tags: [],
+    version: '1.0',
+    visibility: 'public',
+    blocks: [],
     slots: [],
     metaFields: [],
-    defaults: { tags: [], visibility: 'private', meta: {} },
-    detailSections: [],
+    defaults: { tags: [], visibility: 'public', meta: {} },
     aiPrompt: '',
     enabled: true,
     sortOrder: 0
@@ -45,6 +49,8 @@ export function emptyTemplate(): VaultTemplate {
 export const useTemplateStore = defineStore('vaultTemplates', () => {
   const templates = ref<VaultTemplate[]>([]);
   const loading = ref(false);
+  /** 服务端版本指纹：请求带上它，未变更时服务端不下发模板数组 */
+  let rev = '';
   let pending: Promise<VaultTemplate[]> | null = null;
 
   /** 启用的模板（新建页/详情页用；管理页看全部请用 allTemplates） */
@@ -55,8 +61,18 @@ export const useTemplateStore = defineStore('vaultTemplates', () => {
     return templates.value.find(t => t.code === code) ?? null;
   }
 
+  /** 按模板主键取模板（条目只带 templateId，类别解析用） */
+  function byId(id: number | null | undefined): VaultTemplate | null {
+    if (id == null) return null;
+    return templates.value.find(t => Number(t.id) === Number(id)) ?? null;
+  }
+
   /**
    * 加载模板清单（幂等，并发去重）
+   *
+   * 🔴 服务端默认分页 20 条/页：这里以最大页宽（200）取第 1 页，若 totalPages > 1
+   *    继续拉后续页拼成全量 —— 否则模板超过 20 个时，库页角标与条目详情按
+   *    templateId 反查会丢模板（看起来像「模板没了」）。
    *
    * @param force 强制重取（管理页保存后调用）
    */
@@ -64,11 +80,25 @@ export const useTemplateStore = defineStore('vaultTemplates', () => {
     if (!force && templates.value.length) return templates.value;
     if (pending) return pending;
     loading.value = true;
-    pending = fetchTemplates(false)
-      .then(res => {
-        templates.value = res.templates ?? [];
-        return templates.value;
-      })
+    /*
+     * 带 rev 走增量：没变就别覆写缓存（保持原数组引用，避免所有依赖它的
+     * computed 无谓重算），变了才写入最新数据与新 rev。
+     * force 时清空 rev，逼服务端回全量（管理页保存后用）。
+     */
+    const since = force ? '' : rev;
+    pending = (async () => {
+      const first = await fetchTemplates(false, since, 1, 200);
+      rev = first.rev || rev;
+      if (first.unchanged && templates.value.length) return templates.value;
+      const collected = [...(first.templates ?? [])];
+      const totalPages = Number(first.pagination?.totalPages) || 1;
+      for (let page = 2; page <= totalPages; page += 1) {
+        const next = await fetchTemplates(false, '', page, 200);
+        collected.push(...(next.templates ?? []));
+      }
+      templates.value = collected;
+      return templates.value;
+    })()
       .catch(error => {
         log.debug('加载模板清单失败，页面按「暂无模板」处理', error);
         templates.value = [];
@@ -81,5 +111,5 @@ export const useTemplateStore = defineStore('vaultTemplates', () => {
     return pending;
   }
 
-  return { templates, enabledTemplates, loading, byCode, load };
+  return { templates, enabledTemplates, loading, byCode, byId, load };
 });

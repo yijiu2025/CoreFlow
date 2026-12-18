@@ -4,10 +4,12 @@
  * `GET /api/vault/v1/ingest-guide` —— 把「怎么整理素材、怎么调 API 上传」的说明书
  * 原样吐出来，方便用户整段粘给任意 AI。
  *
- * 正文由 `app/vault/docs/ingest-guide.js` 的 `buildIngestGuide({ baseUrl })` 生成
+ * 正文由 `vault/docs/ingest-guide.js` 的 `buildIngestGuide({ baseUrl })` 生成
  * （**唯一来源**，本文件不复制正文：文档一旦两处维护，必然一处过期）。
+ * 该文件在前端目录（2026-12-13 重构时 `app/vault/docs` 原样迁到 `vault/docs`），
+ * 因此从 `src/api/vault/v1/` 出发要回到仓库根再进 `vault/docs/`。
  *
- * 🔴 用**动态** import 而不是静态 import：该文档模块与路由并行开发，
+ * 🔴 用**动态** import 而不是静态 import：文档模块与路由并行开发，
  *    若尚未落地，静态 import 会让整个 API 系统加载失败（08-api 直接抛错）。
  *    动态 import + 503 只影响这一个端点。
  *
@@ -20,7 +22,7 @@ import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
  * 接口根地址（协议 + Host + `/api/vault/v1`）
  *
  * 🔴 `baseUrl` 的语义是**接口根**，不是站点根：规范正文里全是 `{baseUrl}/items`
- * 这种拼法（见 `docs/ingest-guide.js` 的 `buildIngestGuide`）。传站点根会得到
+ * 这种拼法（见 `vault/docs/ingest-guide.js` 的 `buildIngestGuide`）。传站点根会得到
  * `http://host/items` —— 一份 URL 全错的说明书比没有更糟。
  *
  * @param {import('fastify').FastifyRequest} request 请求
@@ -38,7 +40,7 @@ function resolveBaseUrl(request) {
  */
 async function loadGuideBuilder() {
   try {
-    const mod = await import('../../../app/vault/docs/ingest-guide.js');
+    const mod = await import('../../../../vault/docs/ingest-guide.js');
     const build = mod?.buildIngestGuide || mod?.default?.buildIngestGuide;
     return typeof build === 'function' ? build : null;
   } catch {
@@ -74,7 +76,7 @@ async function registerGuideRoutes(fastify) {
     handler: async (request, reply) => {
       const build = await loadGuideBuilder();
       if (!build) {
-        return reply.result.fail('入库规范尚未就绪（app/vault/docs/ingest-guide.js 未落地）', null, 503);
+        return reply.result.fail('入库规范尚未就绪（vault/docs/ingest-guide.js 未落地）', null, 503);
       }
       const baseUrl = resolveBaseUrl(request);
       const content = String(build({ baseUrl }) || '');

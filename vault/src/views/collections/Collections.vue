@@ -20,16 +20,10 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
-import {
-  createCollection,
-  deleteCollection,
-  fetchCollections,
-  searchItems,
-  updateCollection,
-  fileUrl
-} from '@/api/vault';
+import { createCollection, deleteCollection, searchItems, updateCollection, fileUrl } from '@/api/vault';
 import type { VaultCollection, VaultItemSummary } from '@/api/types';
 import { findNode, flattenTree, toTree } from '@/utils/tree';
+import { useCollectionsStore } from '@/stores/collections';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { createLogger } from 'wb-logkit';
 import type { CollectionDraft, CollectionRow, CollectionsViewContext, PreviewItem } from '@/theme/views/collections';
@@ -38,11 +32,16 @@ const log = createLogger('vault:collections');
 
 const router = useRouter();
 const device = useRenderDevice();
+const collectionsStore = useCollectionsStore();
 
-const tree = ref<VaultCollection[]>([]);
 const loading = ref(true);
 const error = ref('');
 const busy = ref(false);
+
+/**
+ * 集合树（取 store 的共享缓存；每次进入本页不必重新请求，写操作后再强制刷新）
+ */
+const tree = computed<VaultCollection[]>(() => toTree(collectionsStore.collections));
 
 const editingId = ref<number | null>(null);
 const editingName = ref('');
@@ -50,21 +49,27 @@ const draggingId = ref<number | null>(null);
 const dropTargetId = ref<number | null>(null);
 
 /**
- * 拉树
+ * 拉树（`force = true` 时绕过缓存强制重取 —— 写操作后 / 用户点「刷新」时用）
  *
+ * @param force 是否强制重取
  * @returns 无
  */
-async function refresh(): Promise<void> {
+async function refresh(force = false): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    tree.value = toTree(await fetchCollections());
+    await collectionsStore.load(force);
   } catch (err) {
     error.value = err instanceof Error ? err.message : '集合加载失败';
     log.warn('集合树加载失败', err);
   } finally {
     loading.value = false;
   }
+}
+
+/** 写操作完成后的强制重取（无视缓存） */
+function forceRefresh(): Promise<void> {
+  return refresh(true);
 }
 
 /** 摊平后的行（版式只吃这个） */
@@ -77,7 +82,6 @@ const rows = computed<CollectionRow[]>(() =>
     // 集合树可无限下钻，任何层级都能继续加子级（MAX_DEPTH 只是后端防成环的安全上限）
     canAddChild: true,
     cover: node.cover || '',
-    coverHtml: node.coverHtml || '',
     docMd: node.docMd || ''
   }))
 );
@@ -111,10 +115,9 @@ async function doCreate(draft: CollectionDraft): Promise<boolean> {
       name,
       parentId: draft.parentId,
       cover: draft.cover.trim(),
-      coverHtml: draft.coverHtml.trim(),
       docMd: draft.docMd
     });
-    await refresh();
+    await forceRefresh();
     return true;
   } catch (err) {
     error.value = err instanceof Error ? err.message : '创建失败';
@@ -131,10 +134,7 @@ async function doCreate(draft: CollectionDraft): Promise<boolean> {
  * @param patch 要改的字段
  * @returns 成功与否
  */
-async function doUpdate(
-  id: number,
-  patch: { name?: string; cover?: string; coverHtml?: string; docMd?: string }
-): Promise<boolean> {
+async function doUpdate(id: number, patch: { name?: string; cover?: string; docMd?: string }): Promise<boolean> {
   if (patch.name !== undefined) {
     const name = patch.name.trim();
     if (!name) {
@@ -152,7 +152,7 @@ async function doUpdate(
   error.value = '';
   try {
     await updateCollection(id, patch);
-    await refresh();
+    await forceRefresh();
     return true;
   } catch (err) {
     error.value = err instanceof Error ? err.message : '修改失败';
@@ -200,7 +200,7 @@ async function doRemove(row: CollectionRow): Promise<void> {
   error.value = '';
   try {
     await deleteCollection(row.id);
-    await refresh();
+    await forceRefresh();
   } catch (err) {
     error.value = err instanceof Error ? err.message : '删除失败';
   } finally {
@@ -252,7 +252,7 @@ async function dropOn(parentId: number | null): Promise<void> {
   error.value = '';
   try {
     await updateCollection(dragId, { parentId });
-    await refresh();
+    await forceRefresh();
   } catch (err) {
     error.value = err instanceof Error ? err.message : '移动失败';
   } finally {
@@ -288,7 +288,7 @@ async function reorder(row: CollectionRow, delta: number): Promise<void> {
       // 只在顺序真的变了时发请求：整排都 PATCH 会放大无意义的写
       if (ordered[i].sortOrder !== i) await updateCollection(ordered[i].id, { sortOrder: i });
     }
-    await refresh();
+    await forceRefresh();
   } catch (err) {
     error.value = err instanceof Error ? err.message : '排序失败';
   } finally {
@@ -325,14 +325,14 @@ async function loadPreview(row: CollectionRow): Promise<PreviewItem[]> {
 
 /** 搜索结果 → 预览卡（封面 URL 在容器算好，版式只渲染） */
 function toPreviewItem(item: VaultItemSummary, collectionName: string): PreviewItem {
-  const roles = item.roles ?? [];
-  const coverRole = roles.includes('cover') ? 'cover' : roles.includes('preview') ? 'preview' : null;
+  const cover = item.cover ?? null;
   return {
     publicId: item.publicId,
     title: item.title,
     summary: item.summary,
     collectionName,
-    coverUrl: coverRole ? fileUrl(item.publicId, coverRole, 0) : null
+    // 预览卡版式只有 <img>，HTML 封面没有图片可渲染 → 交给占位块，别把 HTML 当图片 src
+    coverUrl: cover && !cover.isHtml ? fileUrl(item.publicId, cover.role, 0) : null
   };
 }
 
@@ -362,7 +362,7 @@ const ctx: CollectionsViewContext = {
   reorder,
   loadPreview,
   openCollection,
-  refresh
+  refresh: () => refresh(true)
 };
 
 onMounted(() => {

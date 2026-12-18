@@ -10,9 +10,11 @@
  * 🔴 权限码的挂载口径（§11 服务商运营库）—— 与实际路由实现一致：
  *    · **管理面写操作**（模板/积木/集合/配置）在路由挂 `requirePermission` 拦截，
  *      service 再复核；
- *    · **数据面写操作**（条目/文件新建、修改、删除）路由**不挂码**，由
- *      `access.service.js#canWrite` 在 service 层按权限码 + creator_id 复核本人，
- *      这样 AI / 个人 API Token 通道也能走创作者写入（挂码会 403）；
+ *    · **数据面写操作**（条目/文件新建、修改、上传）路由**不挂码**，由
+ *      `access.service.js#canWrite` 在 service 层按 `vault:item:write` + creator_id 复核本人；
+ *    · **数据面删操作**（条目/文件删除）路由**不挂码**，由
+ *      `access.service.js#canDelete` 在 service 层按 `vault:item:delete` + creator_id 复核本人
+ *      （管理员放行；写与删分码）。这样 AI / 个人 API Token 通道也能走创作者写入（挂码会 403）；
  *    · **读操作**不挂码：按 `visibility` + IAM 会员角色分层（canRead），
  *      所有登录用户都能进，AI 与个人 API Token 的读取通道不受影响。
  *

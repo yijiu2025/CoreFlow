@@ -1,0 +1,257 @@
+/* 侧栏内容：视图导航 + 一级集合树 + 新建入库 CTA（桌面侧栏 / 手机抽屉共用） */
+
+.lib__side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+/* 抽屉头 / 收口按钮：桌面端不出现，仅手机抽屉版式（lib__side--drawer）显示 */
+.lib__drawer-head,
+.lib__drawer-apply {
+  display: none;
+}
+
+.lib__side--drawer .lib__drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+}
+
+.lib__side--drawer .lib__drawer-apply {
+  display: inline-flex;
+  margin-top: 4px;
+}
+
+/* 抽屉里已经有一个「导航视图」标题，桌面端那行重复 */
+.lib__side--drawer .lib__side-head {
+  display: none;
+}
+
+.lib__side-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.lib__side-title {
+  color: var(--mauth-text-mid);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.lib__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lib__nav-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.lib__nav-row:hover {
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text);
+}
+
+/* 视图导航的选中态是**实心主色胶囊**（设计稿第 2 张）：
+   它是"我在哪个视图"，全局唯一，值得最重的一档视觉 */
+.lib__nav-row--on {
+  background: var(--mauth-primary);
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary-fg);
+  font-weight: 600;
+  box-shadow: 0 10px 20px -14px color-mix(in srgb, var(--mauth-primary) 90%, transparent);
+}
+
+.lib__nav-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  opacity: 0.9;
+}
+
+.lib__nav-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib__nav-n {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.lib__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 11px;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.lib__group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  color: var(--mauth-text-mid);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+
+.lib__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 一级集合与它的子集合是一组：组内沿用同样的 2px 行距，
+   否则 `.lib__rows` 的 gap 只会落在组与组之间，子行会贴在一起。 */
+.lib__row-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 集合行：白底 + 主色描边 = 选中（视图导航那一行是实心主色，两者靠这个分开） */
+.lib__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.14s,
+    color 0.14s,
+    border-color 0.14s;
+}
+
+.lib__row:hover {
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text);
+}
+
+.lib__row--on {
+  border-color: color-mix(in srgb, var(--mauth-primary) 42%, transparent);
+  background: var(--mauth-surface);
+  color: var(--mauth-primary);
+  font-weight: 600;
+}
+
+/* 子集合：缩进一层、字号降一档。侧栏只有 268px，三层缩进会把名字挤成两行，
+   所以只展开当前选中路径的直接下一层。 */
+.lib__row--sub {
+  padding-left: 30px;
+  font-size: 12.5px;
+}
+
+.lib__row--sub .lib__row-name {
+  color: var(--mauth-text-mid);
+}
+
+.lib__row--sub.lib__row--on .lib__row-name {
+  color: var(--mauth-text);
+}
+
+.lib__row-icon {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  opacity: 0.7;
+}
+
+.lib__row--on .lib__row-icon {
+  opacity: 1;
+}
+
+.lib__row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib__row-n {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.66;
+}
+
+/* 底部主 CTA：渐变（主色 → 主色第二端）。与顶栏那个纯色按钮是同一个动作，
+   这里多一句「两阶段」，因为侧栏是看流程的地方 */
+.lib__cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 40px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(120deg, var(--mauth-primary), var(--mauth-primary-2, var(--mauth-primary)));
+  color: var(--mauth-primary-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 12px 24px -16px color-mix(in srgb, var(--mauth-primary) 95%, transparent);
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s,
+    filter 0.15s;
+}
+
+.lib__cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 16px 28px -16px color-mix(in srgb, var(--mauth-primary) 95%, transparent);
+}
+
+.lib__cta-plus {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1;
+  opacity: 0.9;
+}

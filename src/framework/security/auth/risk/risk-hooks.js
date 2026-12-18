@@ -73,7 +73,11 @@ async function detectAndHandleRisk(request, reply, sessionData) {
       // 丢失 = 客户端 header+cookie 均无 ID（含已被登录链恢复的情形，环境仍属异常）；
       // 变更 = 客户端上报 ID 与登录链身份不一致（无效被替换 / 恢复覆盖了新上报 ID）
       deviceIdMismatch: deviceId !== clientDeviceId,
-      deviceIdMissing: !clientDeviceId
+      deviceIdMissing: !clientDeviceId,
+      // 会话归属绑定：验证 token 与免验标记都必须带上本次命中的会话/应用，
+      // 防同一账号在共享系统候选表（多个 sid_*）里错认会话或跨应用复用免验。
+      sessionId: sessionData.sessionId,
+      appId: sessionData.appId
     });
     if (risk.level !== 'safe') {
       request.state.risk = risk;
@@ -93,6 +97,8 @@ async function detectAndHandleRisk(request, reply, sessionData) {
           __risk__: {
             level: risk.level,
             reasons: risk.reasons,
+            // 本次命中会话所属应用：客户端回传 verify-challenge 时用 `app` 精确取回同一会话
+            appId: sessionData.appId || null,
             verifyUrl: risk.verify.url,
             verifyHeader: risk.verify.header,
             verifyToken: risk.verify.token
@@ -127,6 +133,7 @@ async function injectRiskOnSend(request, _reply, payload) {
       body.__risk__ = {
         level: risk.level,
         reasons: risk.reasons,
+        appId: request.state?.user?.appId || null,
         verifyUrl: risk.verify.url,
         verifyHeader: risk.verify.header,
         verifyToken: risk.verify.token

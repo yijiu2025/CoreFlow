@@ -221,6 +221,73 @@ describe('confirmVerifyToken 一次性消费', () => {
   });
 });
 
+describe('detectSessionRisk：验证 token 与免验键的会话/应用绑定', () => {
+  const SESSION = 'sid-vault-1';
+  const APP = 'vault';
+
+  test('签发 token 时把 sessionId / appId 写入 vtoken（防跨会话消费）', async () => {
+    const risk = await detectSessionRisk({
+      ...BASE,
+      fingerprint: 'fp-b',
+      sessionId: SESSION,
+      appId: APP
+    });
+    const stored = storeMap.get(`vtoken:${risk.verify.token}`);
+    expect(stored).toMatchObject({ userId: BASE.userId, deviceId: BASE.deviceId, sessionId: SESSION, appId: APP });
+  });
+
+  test('confirmVerifyToken：会话或应用对不上 → 拒绝且不消费 token', async () => {
+    const risk = await detectSessionRisk({
+      ...BASE,
+      fingerprint: 'fp-b',
+      sessionId: SESSION,
+      appId: APP
+    });
+    const token = risk.verify.token;
+
+    // 共享系统候选表错认到另一个应用的会话（sid_admin）：userId 相同也不行
+    expect(await confirmVerifyToken(token, { userId: BASE.userId, sessionId: 'sid-admin-1', appId: 'admin' })).toBe(
+      false
+    );
+    // 缺 sessionId / appId 同样 fail-closed
+    expect(await confirmVerifyToken(token, { userId: BASE.userId })).toBe(false);
+    // token 未被消费，正确会话仍可通过
+    expect(await confirmVerifyToken(token, { userId: BASE.userId, sessionId: SESSION, appId: APP })).toBe(true);
+  });
+
+  test('验证通过后写按应用隔离的免验键，跨应用不互认', async () => {
+    const risk = await detectSessionRisk({
+      ...BASE,
+      fingerprint: 'fp-b',
+      sessionId: SESSION,
+      appId: APP
+    });
+    expect(await confirmVerifyToken(risk.verify.token, { userId: BASE.userId, sessionId: SESSION, appId: APP })).toBe(
+      true
+    );
+    expect(storeMap.has(`verified:${BASE.userId}:${APP}:${BASE.deviceId}`)).toBe(true);
+
+    // 同设备换到 admin 应用 → 不命中 vault 的免验键，仍需验证
+    const adminRisk = await detectSessionRisk({
+      ...BASE,
+      fingerprint: 'fp-b',
+      sessionId: 'sid-admin-1',
+      appId: 'admin'
+    });
+    expect(adminRisk.level).toBe('warn');
+
+    // 同应用同设备 → 命中免验
+    const vaultAgain = await detectSessionRisk({
+      ...BASE,
+      fingerprint: 'fp-b',
+      sessionId: SESSION,
+      appId: APP
+    });
+    expect(vaultAgain.level).toBe('safe');
+    expect(vaultAgain.reasons).toEqual(['already_verified']);
+  });
+});
+
 describe('isHighRiskRequest 高风险判定', () => {
   test('GET / HEAD / OPTIONS 非写操作 → false', () => {
     expect(isHighRiskRequest({ method: 'GET', url: '/api/user/v1/profile' })).toBe(false);

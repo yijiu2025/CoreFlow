@@ -39,6 +39,8 @@ import { handleDeviceSyncInResponse, setupDeviceSync } from 'stable-deviceid';
 export interface RiskPayload {
   level: string;
   reasons?: string[];
+  /** 本次命中风险所属会话的应用 id（共享系统候选表可能选中别的应用会话，回传它才能验到同一会话） */
+  appId?: string | null;
   /** 验证端点（后端按实际前缀下发，不要在前端硬编码） */
   verifyUrl?: string;
   /** 携带验证令牌的请求头名（默认 `x-verify-token`） */
@@ -264,14 +266,20 @@ let autoSuppressedUntil = 0;
  * 端点与头名都取后端下发的 `verifyUrl` / `verifyHeader`，不硬编码：系统前缀一变，
  * 硬编码地址就会 404 —— 而那正是用户卡在验证里出不来的时刻。
  *
+ * 🔴 `/api/auth/*` 是共享系统（不声明 `app_id`），不带 `app` 时后端按候选表
+ *    （裸 sid + 所有 `sid_*` 按名字排序）取第一个有效会话：同域还有 `sid_vault`
+ *    等 cookie 时可能选错会话，验证写到别人头上。请求体必须带 `app`：
+ *    优先用风险载荷所属会话的 `appId`，缺失时用本后台的 `admin`。
+ *
  * @param payload 风险载荷
  */
 export async function verifyRisk(payload: RiskPayload): Promise<void> {
   if (!payload.verifyToken) throw new Error('验证令牌缺失，请刷新页面重试');
   const headers: Record<string, string> = {};
   headers[payload.verifyHeader || 'x-verify-token'] = payload.verifyToken;
+  const app = payload.appId || 'admin';
   // 复用同一实例：设备头注入、Cookie、错误归一都不再手搓一份
-  await http.post(payload.verifyUrl || '/api/auth/v1/verify-challenge', {}, { headers });
+  await http.post(payload.verifyUrl || '/api/auth/v1/verify-challenge', { app }, { headers });
 }
 
 /**

@@ -80,7 +80,7 @@ async function requestInPage(page, url, init = {}) {
  * 后端下发值，不硬编码；只带一次性 token，不模拟滑块拖动。
  *
  * @param {object} page playwright Page
- * @param {{verifyToken?:string, verifyUrl?:string, verifyHeader?:string}} risk 风险载荷
+ * @param {{verifyToken?:string, verifyUrl?:string, verifyHeader?:string, appId?:string}} risk 风险载荷
  * @returns {Promise<boolean>} 是否验证通过
  */
 export async function settleSessionRisk(page, risk) {
@@ -92,7 +92,9 @@ export async function settleSessionRisk(page, risk) {
   const res = await requestInPage(page, risk.verifyUrl || DEFAULT_RISK_VERIFY_PATH, {
     method: 'POST',
     headers,
-    body: '{}'
+    // 回传风险载荷所属会话的 appId：`/api/auth` 是共享系统，不带时后端按候选表
+    // 可能命中别的应用会话（token 会话绑定校验不通过，解套失败）
+    body: JSON.stringify(risk.appId ? { app: risk.appId } : {})
   });
   return res.status >= 200 && res.status < 300;
 }

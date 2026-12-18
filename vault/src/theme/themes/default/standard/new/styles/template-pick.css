@@ -1,0 +1,20 @@
+/* 内容模板下拉（选择模板 + 描述 + 数量 + 管理模板入口） */
+
+.make__tpl-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.make__tpl-pick .input {
+  width: 100%;
+  max-width: 420px;
+}
+
+.make__tpl-count {
+  margin: 0;
+}
+
+.make__tpl-manage {
+  margin-left: auto;
+}

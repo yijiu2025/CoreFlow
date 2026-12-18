@@ -331,6 +331,8 @@ async function detectLoginEnvironmentAnomaly({ userId, uid, deviceId, userAgent,
  * @param {boolean} [params.deviceIdMismatch] - 解析出的 deviceId 与客户端上报不一致
  *   （客户端没报/报了无效被替换/报了新 ID 触发恢复），由调用方（auth 钩子）比对
  * @param {boolean} [params.deviceIdMissing] - 客户端完全没上报设备 ID（header + cookie 均无）
+ * @param {string} [params.sessionId] - 当前会话 ID（绑定进 verify token，防跨会话消费）
+ * @param {string} [params.appId] - 当前会话所属应用（免验标记按应用隔离 + 绑定令牌）
  * @param {string} [params.verifyUrl] - 前端验证端点（返回给前端弹框用）
  * @returns {Promise<{level: string, reasons: string[], verify?: object}>} level: safe|info|warn
  */
@@ -343,6 +345,8 @@ async function detectSessionRisk({
   baselineIp,
   deviceIdMismatch,
   deviceIdMissing,
+  sessionId,
+  appId,
   verifyUrl
 }) {
   const reasons = [];
@@ -351,9 +355,13 @@ async function detectSessionRisk({
   }
 
   // 1. 先查已验证标记：通过过人机验证则直接放行，不重复弹
+  //    按应用隔离（`verified:<userId>:<appId>:<deviceId>`）：同一账号在同一浏览器
+  //    同时登录 admin 与 vault 时，在 A 应用完成验证不能被 B 应用共享，否则验证落在
+  //    错误会话上也会被免验掩盖。未带 appId 时回退旧的 userId+deviceId 键（兼容旧调用）。
   try {
     const store = getVerifyStore();
-    const verified = await store.get(`verified:${userId}:${deviceId}`);
+    const verifiedKey = appId ? `verified:${userId}:${appId}:${deviceId}` : `verified:${userId}:${deviceId}`;
+    const verified = await store.get(verifiedKey);
     if (verified) return { level: 'safe', reasons: ['already_verified'] };
   } catch (err) {
     // 标记查询失败不阻塞，继续走检测（Redis 故障期间仍需做风险判定）
@@ -385,8 +393,8 @@ async function detectSessionRisk({
       verify: {
         url: verifyUrl || riskVerifyEndpointUrl,
         header: 'x-verify-token',
-        // 验证 token：userId+deviceId+nonce 存 Redis，验证端点校验一致性
-        token: await issueVerifyToken(userId, deviceId)
+        // 验证 token：userId+deviceId+sessionId+appId+nonce 存 Redis，验证端点校验一致性
+        token: await issueVerifyToken(userId, deviceId, { sessionId, appId })
       }
     };
   }
@@ -408,13 +416,17 @@ async function detectSessionRisk({
  *
  * @param {number} userId 用户内部 ID
  * @param {string} deviceId 本次设备 ID
+ * @param {{sessionId?: string, appId?: string}} [binding] 绑定到令牌的会话与应用（防跨会话/跨应用消费）
  * @returns {Promise<string>} 验证 token
  */
-async function issueVerifyToken(userId, deviceId) {
+async function issueVerifyToken(userId, deviceId, binding = {}) {
   const token = crypto.randomUUID();
   try {
     const store = getVerifyStore();
-    await store.set(`vtoken:${token}`, { userId, deviceId }, VERIFIED_TTL);
+    const value = { userId, deviceId };
+    if (binding.sessionId) value.sessionId = String(binding.sessionId);
+    if (binding.appId) value.appId = String(binding.appId);
+    await store.set(`vtoken:${token}`, value, VERIFIED_TTL);
   } catch (err) {
     // 写失败则验证端点无法校验该 token，但不影响本次返回（前端会拿到 token，调验证端点时校验失败再重试）
     log.warn(`⚠️ [Anomaly] verify token 写入失败，验证端点将无法校验`, err);
@@ -425,7 +437,8 @@ async function issueVerifyToken(userId, deviceId) {
 /**
  * 验证端点调用：校验 verify token 归属当前用户后，写"已验证"标记（30 分钟免验）
  * @param {string} token - 前端传来的 x-verify-token
- * @param {{userId?: number}} identity - 当前请求身份（必须匹配 token 签发时的 userId）
+ * @param {{userId?: number, sessionId?: string, appId?: string}} identity - 当前请求身份
+ *   （userId 必填与 token 签发时一致；token 绑定了 sessionId/appId 时还须匹配，防跨会话消费）
  * @returns {Promise<boolean>} 是否验证成功
  */
 async function confirmVerifyToken(token, identity = {}) {
@@ -448,8 +461,21 @@ async function confirmVerifyToken(token, identity = {}) {
     if (Number(data.userId) !== Number(identityUserId)) {
       return false;
     }
-    // 写已验证标记
-    await store.set(`verified:${data.userId}:${data.deviceId}`, { at: Date.now() }, VERIFIED_TTL);
+    // 会话绑定校验（fail-closed）：token 有声明的 sessionId/appId 时，调用方必须
+    // 以同一次会话完成验证 —— 防止同一账号在共享系统的 sid_* 候选表里拿了另一个
+    // 应用的会话（老大难：浏览器同时有 sid_admin / sid_vault，字母序先命中 admin）
+    // 却拿自己应用的 token 通过验证，把验证操作写错会话。
+    if (data.sessionId && String(data.sessionId) !== String(identity?.sessionId || '')) {
+      return false;
+    }
+    if (data.appId && String(data.appId) !== String(identity?.appId || '')) {
+      return false;
+    }
+    // 写已验证标记（按应用维度隔离，见 detectSessionRisk 查询键）
+    const verifiedKey = data.appId
+      ? `verified:${data.userId}:${data.appId}:${data.deviceId}`
+      : `verified:${data.userId}:${data.deviceId}`;
+    await store.set(verifiedKey, { at: Date.now() }, VERIFIED_TTL);
     // 验证 token 一次性，消费掉
     await store.delete(`vtoken:${token}`);
     return true;

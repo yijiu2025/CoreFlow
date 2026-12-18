@@ -1,0 +1,153 @@
+/* 表单字段与分区卡（模板 / 积木编辑弹窗共用） */
+
+.tpl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tpl-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mauth-text-mid);
+}
+
+.tpl-req {
+  color: var(--mauth-danger);
+  font-weight: 700;
+}
+
+.tpl-code-tip,
+.tpl-field-tip {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-style: normal;
+  line-height: 1.5;
+  color: var(--mauth-text-mid);
+}
+
+.tpl-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+}
+
+.tpl-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--mauth-primary);
+  cursor: pointer;
+}
+
+.tpl-json,
+.tpl-mono,
+.tpl-prompt {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.tpl-json {
+  min-height: 440px;
+  width: 100%;
+}
+
+.tpl-prompt {
+  min-height: 130px;
+}
+
+.tpl-json-wrap {
+  display: flex;
+}
+
+.tpl-fixed,
+.tpl-subsec,
+.tpl-contract-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 14px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2);
+}
+
+.tpl-fixed--cover {
+  border-color: color-mix(in srgb, var(--mauth-primary) 26%, var(--mauth-border));
+  background: color-mix(in srgb, var(--mauth-primary) 4%, var(--mauth-surface-2));
+}
+
+.tpl-subsec--readonly {
+  border-style: dashed;
+}
+
+.tpl-fixed__label,
+.tpl-subsec__head,
+.tpl-contract-sec__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.tpl-subsec__head {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.tpl-contract-sec__head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tpl-fixed__label strong,
+.tpl-subsec__head strong,
+.tpl-contract-sec__head strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--mauth-text);
+}
+
+.tpl-fixed__label em,
+.tpl-subsec__head em,
+.tpl-contract-sec__head em {
+  font-size: 11.5px;
+  font-style: normal;
+  line-height: 1.5;
+  color: var(--mauth-text-mid);
+}
+
+.tpl-subsec__tip {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--mauth-text-mid);
+}
+
+.tpl-subsec__tip code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--mauth-surface-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+@media (max-width: 820px) {
+  .tpl-form__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

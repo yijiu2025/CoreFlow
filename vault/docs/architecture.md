@@ -88,29 +88,34 @@ POST /api/admin/v1/apps/vault/web/session     requireLogin，只要登录即可�
 **第二条 Bearer 通道在框架层就不存在**，所以「只读库令牌」改由
 `visibility: 'public'` 表达 —— 语义是**跨用户可读（仍需登录）**，不是匿名可读（见 §5）。
 
-## 1. 权限判据：owner 归属 + 管理面权限码（两层）
+## 1. 权限判据：可见性分层 + 权限码（两层）
 
 `loadUserPermissions(userId, appId)` 严格按 `iam_role.app_id IN (appId,'GLOBAL')` 过滤
 （`permission-loader.js:131`）。个人 Token 的命名空间是 `admin`（`api-token-auth.js#TOKEN_PERMISSION_APP`），
-取不到 `vault:*` —— 但这是**数据面不挂权限码**的理由，不是"不建权限码"的理由。
+取不到 `vault:*` —— 但这是**数据面不挂读码**的理由，不是"不建权限码"的理由。
 
-### 两层判据
+### 两层判据（§11 服务商运营库）
 
 | 面 | 判据 | 原因 |
 |---|---|---|
-| 数据面（条目/文件/搜索 = AI 与 Token 主通道） | **owner 归属**：`item.owner_id === request.state.user.userId`（或 owner_id=0 且 `visibility='public'`） | PBAC 判不了"这条是不是你的"；且 Token 取不到 `vault:*`，挂码会让 AI 通道整体 403 |
-| 管理面（模板/积木写操作、应用配置） | **权限码**：路由挂 `requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE` 等 | 管理员操作本就不该走 Token 通道，Token 403 是期望行为 |
+| 数据面读（条目/文件/搜索/索引） | **可见性 + 会员角色**：`canRead(visibility, roles)`（public/vip_only/admin_only 三档） | 读不能挂码，否则 AI / Token 通道整体 403 |
+| 数据面写（条目 / 文件，含上传） | **权限码 + 创作者复核**：`canWrite` → `vault:item:write` 且 `creator_id === viewerId`（管理员放行） | 路由不挂码保 Token 通道，判据在 service 层复核 |
+| 数据面删（条目 / 文件） | **权限码 + 创作者复核**：`canDelete` → `vault:item:delete` 且 `creator_id === viewerId`（管理员放行；无 `creator_id` 的资产仅管理员可删） | 写删分码；判据在 service 层 `loadDeletable` |
+| 管理面（模板/积木/集合写、配置） | **权限码**：`vault:template:write` / `vault:collection:write` / `vault:admin:config` | 管理员操作本就不该走 Token 通道，Token 403 是期望行为 |
 
 权限码按 notice 范式建在 `permission/index.js`（`createPermissionRegistry('vault', ...)`），
 loader 自动加载、import 期自动注册，`GET /admin/iam/v1/actions/dictionary` 可取全量字典。
-`permission/roles.js` 三档会员按档挂码：`vault_member`/`vault_vip` 挂 item 读写删 + template 读，
-`vault_admin` 再加 template 写 / collection 写 / admin config。
+`permission/roles.js` 三档会员：`vault_member` / `vault_vip` 默认**只读**（`vault:item:read` +
+`vault:template:read`）；`vault_admin` 持有全部权限码。写码（`vault:item:write` /
+`vault:item:delete`）由管理员对「创作者」单独授权，不随档位发放。
 
-不声明 `access` 闸门：每个登录用户都有自己的库，互不可见。
+不声明 `access` 闸门：分类树全局唯一一棵、所有登录用户共享只读，条目的读按可见性分层。
 
-## 2. 数据模型（3 张表）
+## 2. 数据模型（内容层 + 模板/积木层）
 
-模型目录 `src/models/vault/`，模型名全局唯一：`VaultItem` / `VaultFile` / `VaultCollection`。
+模型目录 `src/models/vault/`，模型名全局唯一：
+`VaultItem` / `VaultFile` / `VaultCollection` / `VaultBlock` / `VaultBlockValue` /
+`VaultTemplate` / `VaultTemplateBlock` / `VaultUserProfile` / `VaultCatalogSnapshot` / `VaultAccessDaily`。
 全部 `underscored: true`、`timestamps: true`。
 
 ### 2.1 `vault_items`
@@ -119,70 +124,80 @@ loader 自动加载、import 期自动注册，`GET /admin/iam/v1/actions/dictio
 | --- | --- | --- |
 | id | BIGINT UNSIGNED PK | 自增 |
 | public_id | STRING(16) unique | 对外标识，**12 位 base64url**（`randomBytes(9).toString('base64url')`，撞了重试）。不暴露数量；不要写成 ULID —— 长度对不上，文档示例照抄会 404 |
-| owner_id | BIGINT UNSIGNED | 归属用户 `user.id` |
-| kind | STRING(24) | **闭集**，见 §3.1 |
+| template_id | BIGINT UNSIGNED | 绑定的模板（**类别唯一来源**） |
+| creator_id | BIGINT UNSIGNED null | 创作者 user.id（写入判据按它复核；null = 平台直建） |
+| owner_id | BIGINT UNSIGNED | 资产归属：平台超管 id（全库统一） |
 | title | STRING(200) | |
 | summary | TEXT | 一句话介绍，**AI 主要靠它判断要不要用** |
 | collection_id | BIGINT UNSIGNED null | 所属集合 |
 | tags | JSON | `string[]` |
-| meta | JSON | kind 专属字段（vars/tokens/turnaround/episodes…） |
-| visibility | STRING(16) | `private` / `public`，默认 private |
-| status | STRING(16) | `draft` / `ready` / `archived`，默认 draft |
-| fileCount | INTEGER | 冗余计数 |
-| totalBytes | BIGINT | 冗余，用于配额 |
-| searchText | TEXT | `title+summary+tags+meta` 扁平化，供 LIKE |
+| visibility | ENUM | `public` / `vip_only` / `admin_only`，默认 public |
+| file_count / total_bytes / access_count | INTEGER / BIGINT | 冗余计数 |
+| search_text | TEXT | `title+summary+tags` + 积木文本字段白名单扁平化，供 LIKE |
+| deleted_at | DATETIME null | 软删时间（原 `status` 已删除，归档语义并入这里） |
 
-索引：`unique(public_id)`、`(owner_id, kind)`、`(owner_id, collection_id)`、`(owner_id, updatedAt)`。
+**已删除列**：`kind` / `meta` / `slot_contents` / `status` —— 类别走 `template_id`，
+积木数据在 `vault_block_values`，归档走 `deleted_at`。
 
 ### 2.2 `vault_files`
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
 | id | BIGINT UNSIGNED PK | |
-| itemId | BIGINT UNSIGNED | |
-| role | STRING(32) | **闭集**，见 §3.2 |
+| item_id | BIGINT UNSIGNED | |
+| role | STRING(32) | **由积木 `file_slots.role` 声明**（无固定闭集，见 §3） |
 | name | STRING(255) | 原文件名 |
 | mime | STRING(128) | **服务端嗅探结果**，不信客户端 Content-Type |
 | size | BIGINT | |
 | sha256 | STRING(64) | 内容寻址 |
-| storagePath | STRING(512) | 相对仓库根 |
+| storage_path | STRING(512) | 相对仓库根 |
 | width / height | INTEGER null | 图片/视频才有 |
 
-**唯一索引 `(item_id, role)`** —— 一个 role 至多一个文件。这条是 AI 取文件的稳定性前提：
-它永远不用问「该取哪一张」。
+**索引 `(item_id, role, id)` 非唯一** —— **一个 role 可以有多张文件**，按 `id` 升序即展示顺序，
+第一张是主图；取第 N 张用 `?i=N-1`（0 基）。
 
 ### 2.3 `vault_collections`
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
 | id | BIGINT UNSIGNED PK | |
-| ownerId | BIGINT UNSIGNED | |
-| parentId | BIGINT UNSIGNED null | 树 |
+| parent_id | BIGINT UNSIGNED null | 树 |
 | name | STRING(100) | 同级唯一（service 层校验） |
 | description | STRING(500) | |
-| depth | TINYINT | 0/1/2，**最多三层** |
-| sortOrder | INTEGER | |
-| itemCount | INTEGER | 冗余 |
+| cover | MEDIUMTEXT | 封面（http(s) URL 或自包含 HTML 片段） |
+| doc_md | MEDIUMTEXT | 集合 Markdown 文档 |
+| depth | TINYINT | 由 service 从父节点推导，不接受前端直传；安全上限 32 层防成环 |
+| sort_order | INTEGER | |
+| item_count | INTEGER | 冗余：本集合直接包含的条目数 |
 
-## 3. 两套闭集
+### 2.4 模板与积木层
 
-### 3.1 kind（9 个，代码常量，不可运行期扩展）
+- `vault_templates`：一行 = 一个类别。`code` / `category` / `name` / `description` / `tags` /
+  `version` / `visibility`（三档，仅作新建条目默认值）/ `ai_prompt` / `enabled` / `sort_order`。
+  **无 `source` / `seed_hash` 列**（模板纯 DB 驱动，无内置模板、无种子同步）。
+- `vault_template_blocks`：模板 ↔ 积木绑定（`template_id` / `block_id` / `sort_order` / `enabled` / `config`）。
+- `vault_blocks`：积木数据契约。`code` / `name` / `description` / `group_id` /
+  `field_schema`（字段契约）/ `file_slots`（文件槽位与 role 声明）/ `spec_prompt` /
+  `sample_values` / `version` / `protocol` / `enabled` / `sort_order` / `source` / `seed_hash`。
+  **UI 字段不落库**（`ui/renderer/editor/display/code_html/display_html` 全不存）。
+- `vault_block_values`：`item_id` / `template_block_id` / `other`（按 `field_schema` 校验）/ `files`（只存引用）。
 
-`layout` `component` `theme` `image` `model3d` `drama` `prompt` `spec` `dataset`
+## 3. 两套「枚举」：都不再是代码里的固定闭集
 
-必需 role 表见 `requirements.md` §2.1。**新增 kind 必须发版** —— 它决定校验规则与前端渲染分支。
+### 3.1 类别（模板）
 
-> **`kind` 是校验规则选择器，不是分类法。** 「主题 / 页面 / 版式 / 组件」这四条轴、
-> 以及它们之间的包含与引用关系，不靠新增 kind 表达 —— 见 `design-assets.md`
-> （关系表 `vault_item_links` + 结构化规格 `items.spec_key / spec`）。
+**没有 `kind` 闭集**：类别 = 模板。`GET /api/vault/v1/templates` 列出当前可用模板，
+每项 `code` 是唯一技术代码、`category` 是类别文字说明；模板绑定的积木决定要填哪些字段与槽位。
+新增品类 = 通过 `POST /templates` 建一条模板（或导入 JSON），不需要发版。
 
-### 3.2 role（22 个）
+### 3.2 role（由积木声明）
 
-`cover` `preview` `thumb` `source` `bundle` `model` `texture`
-`turnaround-front` `turnaround-back` `turnaround-left` `turnaround-right` `turnaround-top` `turnaround-bottom`
-`script` `storyboard` `video` `audio` `subtitle` `doc` `data` `original` `attachment`
+role 的定义权在积木的 `file_slots`（`role` + `label` + `mimes` 白名单）。
+`GET /api/vault/v1/taxonomy` 从启用积木聚合出 `roles[]`（`key` / `label` / `group` / `allowedMime`），
+与上传校验（`file.service → resolveRoleRule`）同源，杜绝枚举漂移。
+`src/app/vault/utils/mime.js` 与 `taxonomy.service.js` 都不再持有固定 role 表。
 
-常量与校验放 `src/app/vault/utils/kind.js`（唯一来源）。
+> 注：`design-assets.md` 中关于 `kind` 分轴的分析属历史设计稿，当前实现以本文为准。
 
 ## 4. 存储
 
@@ -190,7 +205,7 @@ loader 自动加载、import 期自动注册，`GET /admin/iam/v1/actions/dictio
 storage/vault/u/<ownerId>/<publicId>/<role>-<sha256 前 8 位>.<ext>
 ```
 
-- 单文件 ≤ 100MB；MIME 白名单按 role 分组（`utils/mime.js`）
+- 单文件 ≤ 100MB；MIME 白名单取该 role 槽位的 `mimes`
 - **服务端嗅探魔数**，不信客户端 `Content-Type`
 - 删除条目时整目录清理（先删行后删盘，删盘失败只记 warn）
 
@@ -203,38 +218,48 @@ storage/vault/u/<ownerId>/<publicId>/<role>-<sha256 前 8 位>.<ext>
 
 > **刻意不做匿名读取。** `system.json` 的 `requireLogin: true` 会先于路由级闸门执行
 > （`guard.js` 三级校验：系统 → 模块 → API），所以「系统级放行 + 路由级拦」做不到 ——
-> 想开匿名只能把系统级改成 `false`，再给 14 个端点逐个补 `requireLogin: true`，
-> 漏一个就是裸奔。收益（让不持令牌的调用方读 public 条目）远小于风险。
-> 外部 AI 持个人 Token 即可读，public 的语义是**跨用户可读**，不是**无需认证**。
+> 想开匿名只能把系统级改成 `false`，再给所有端点逐个补 `requireLogin: true`，
+> 漏一个就是裸奔。外部 AI 持个人 Token 即可读，public 的语义是**跨用户可读**，不是**无需认证**。
 
 ### 读平面
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/taxonomy` | **AI 的第一步**：kind/role 闭集 + 必需 role + vars 契约 |
-| GET | `/catalog` | 分类树 + 各 kind 计数 —— 回答「库里有什么」 |
-| GET | `/manifest` | 整库索引（每条的 publicId/kind/title/summary/tags/roles），AI 一次拉全量 |
-| GET | `/search` | `q` `kind` `collection` `tags` `visibility` `page` `pageSize` |
-| GET | `/items/:publicId` | 详情（含 files 列表） |
-| GET | `/items/:publicId/files/:role` | 流式下发（需登录，public 条目跨用户可读） |
-| GET | `/ingest-guide` | 入库规范原文（`docs/ingest-guide.js` 导出的字符串） |
+| GET | `/templates` | 模板列表（分页 / `?rev=` 增量 / `?includeDisabled=1`） |
+| GET | `/templates/:code` | 模板详情（含绑定积木契约） |
+| GET | `/blocks` | 积木列表（数据契约） |
+| GET | `/taxonomy` | role 契约（积木 `file_slots` 聚合）+ vars 契约 + 写入流程 + limits |
+| GET | `/catalog` | 库概览：统计 + 模板计数 + 集合树（读预聚合快照） |
+| GET | `/manifest` | 整库索引（每条 `publicId/templateId/title/summary/tags/roles`），AI 一次拉全量 |
+| GET | `/search` | `q` `templateId` `collection` `tags` `visibility` `sort` `mine` `page` `pageSize` |
+| GET | `/items/:publicId` | 详情（含 files 列表与 blocks 列表） |
+| GET | `/items/:publicId/files/:role` | 流式下发（`?i=` 取第 N 张；需登录） |
+| GET | `/ingest-guide` | 入库规范原文（`app/vault/docs/ingest-guide.js` 生成） |
+| GET | `/me` | 当前账号（`uid/username/email/avatar/displayName/appId`） |
+| GET | `/permissions` | 角色与权限码快照 + `entitlement` |
+| GET | `/avatar` | 当前头像（vault 覆盖值优先） |
 
 ### 写平面
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/items` | 建元数据，返回 `publicId` |
-| PATCH | `/items/:publicId` | 改元数据（kind 不可改） |
-| POST | `/items/:publicId/files` | multipart，`role` 必填；同 role 覆盖 |
-| DELETE | `/items/:publicId/files/:role` | |
-| POST | `/items/:publicId/publish` | `visibility: public`（**只改列，不落副本**）+ 状态置 ready |
+| POST | `/items` | **一次提交**：`templateCode` + `title` + `blocks:[{blockCode, other, files}]`（单事务） |
+| PATCH | `/items/:publicId` | 改元数据 + 积木位局部更新 |
+| POST | `/items/:publicId/files` | multipart，`role` 必填；**同 role 追加**（`?role=` 优先） |
+| DELETE | `/items/:publicId/files/:role` | 删单个文件（`?i=` 指定第 N 张） |
+| POST | `/items/:publicId/publish` | `visibility: public`（**只改列，不落副本**） |
 | DELETE | `/items/:publicId` | 软删 + 清盘 |
 | GET/POST/PATCH/DELETE | `/collections[/:id]` | 建树、改名、挪动、删（有子或有序条目时拒删） |
+| GET/POST/PATCH/DELETE | `/templates[/:code]`、`/blocks[/:code]` | 管理面，需 `vault:template:write` / `vault_admin` |
+| POST | `/access` | 轻量访问上报（只写内存缓冲，不影响业务） |
+| GET/POST | `/devices`、`/devices/kick`、`/devices/kick-others` | 登录设备管理 |
+| PUT | `/profile` | 应用内档案（昵称等） |
 
-### 写入为什么是两阶段
+### 写入为什么是一次提交
 
-先 `POST /items` 落元数据拿 `publicId`，再逐个传文件。文件可能大、可能断；
-元数据先落库就能立刻校验 kind 与 role 是否匹配，传失败可续传。
+`POST /items` 把 `vault_items` + 若干 `vault_block_values` 放在**同一个 DB 事务**里：
+任一积木的 `other` 校验失败 → 整单回滚。文件走独立接口上传后再把引用放进 `blocks[].files`。
+（旧版「先建元数据拿 publicId，再逐个传文件」的两阶段写入已废弃。）
 
 ## 6. 前端
 
@@ -263,7 +288,7 @@ storage/vault/u/<ownerId>/<publicId>/<role>-<sha256 前 8 位>.<ext>
 ## 8. 落地顺序
 
 1. 模型 + 迁移
-2. `utils/kind.js` `utils/mime.js` 常量与校验
+2. `utils/field-schema.js` `utils/mime.js` 校验
 3. service + dao
 4. 路由
 5. 前端

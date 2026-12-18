@@ -2,65 +2,63 @@
  * 藏宝阁「权威枚举」组装（`GET /api/vault/v1/taxonomy`）
  *
  * §6 契约：kind / axes.kind / kinds 已删除（模板即类别，见 /templates）；
- * 本接口只下发 role 闭集 + vars 参数契约 + 写入流程 + limits。
+ * 本接口只下发 role 契约 + vars 参数契约 + 写入流程 + limits。
  *
- * 🔴 role 闭集唯一来源是 `utils/mime.js`（与上传校验同一来源，不会漂移）；
- *    本文件只做中文标签分组文案，不复制枚举值。
+ * 🔴 role 的**定义权在积木**（`vault_blocks.file_slots`）：本文件不再持有 role 闭集，
+ *    而是从启用积木的 fileSlots 聚合出角色清单（role/label/mimes），
+ *    与上传校验（file.service → resolveRoleRule）同源，杜绝枚举漂移。
+ *    role 为空时（积木尚未开发）返回空数组，符合"role 由积木定义"的语义。
  *
  * @author yijiu2025
- * @since 2026-12-13（去 kind）
+ * @since 2026-12-13（role 定义权迁移到积木 file_slots）
  */
-import { ROLES, ROLE_MIME } from '../utils/mime.js';
+import blockDao from '../dao/block.dao.js';
 import { MAX_FILE_SIZE } from './storage.service.js';
 
 /** vars 允许的字段类型（requirements.md §2.3） */
 const VAR_TYPES = ['string', 'number', 'boolean', 'color', 'enum', 'array', 'object'];
 
 /**
- * role → 展示分组与中文名（只是文案，不含校验语义）
- * @type {Record<string, {label: string, group: string}>}
+ * 从启用积木的 fileSlots 聚合 role 清单（DB 唯一真相源）
+ *
+ * 同一 role 可能出现在多个积木里：以第一次出现的 label / mimes 为准，
+ * group 取积木的 groupId。按 role 字典序输出，保证结果稳定。
+ *
+ * @returns {Promise<Array<{key:string,label:string,group:string,allowedMime:string[]}>>} role 清单
  */
-const ROLE_META = {
-  cover: { label: '封面', group: 'visual' },
-  preview: { label: '效果图', group: 'visual' },
-  thumb: { label: '缩略图', group: 'visual' },
-  source: { label: '源码', group: 'code' },
-  bundle: { label: '构建产物', group: 'code' },
-  model: { label: '主模型', group: 'model3d' },
-  texture: { label: '贴图', group: 'model3d' },
-  'turnaround-front': { label: '正视图', group: 'model3d' },
-  'turnaround-back': { label: '后视图', group: 'model3d' },
-  'turnaround-left': { label: '左视图', group: 'model3d' },
-  'turnaround-right': { label: '右视图', group: 'model3d' },
-  'turnaround-top': { label: '俯视图', group: 'model3d' },
-  'turnaround-bottom': { label: '仰视图', group: 'model3d' },
-  script: { label: '剧本', group: 'drama' },
-  storyboard: { label: '分镜', group: 'drama' },
-  video: { label: '成片', group: 'drama' },
-  audio: { label: '音轨', group: 'drama' },
-  subtitle: { label: '字幕', group: 'drama' },
-  doc: { label: '文档正文', group: 'doc' },
-  data: { label: '数据文件', group: 'doc' },
-  original: { label: '原始文件', group: 'raw' },
-  attachment: { label: '附件', group: 'raw' }
-};
-
-/**
- * 组装 role 条目（role 闭集 + 允许的 MIME 前缀 + 中文名）
- * @param {string} role role key
- * @returns {{key: string, label: string, group: string, allowedMime: string[]}} role 说明
- */
-function buildRole(role) {
-  const meta = ROLE_META[role] || { label: role, group: 'other' };
-  return { key: role, label: meta.label, group: meta.group, allowedMime: ROLE_MIME[role] || [] };
+async function collectRoles() {
+  const byRole = new Map();
+  try {
+    const rows = await blockDao.listAll();
+    for (const row of rows) {
+      if (row.enabled === false || row.deletedAt) continue;
+      const slots = Array.isArray(row.fileSlots) ? row.fileSlots : [];
+      for (const slot of slots) {
+        const key = String(slot?.role || '').trim();
+        if (!key || byRole.has(key)) continue;
+        byRole.set(key, {
+          key,
+          label: String(slot.label || key)
+            .trim()
+            .slice(0, 40),
+          group: String(row.groupId || 'other'),
+          allowedMime: Array.isArray(slot.mimes) ? slot.mimes : []
+        });
+      }
+    }
+  } catch {
+    // DB 未就绪时返回空角色清单，不阻塞 taxonomy 端点
+  }
+  return [...byRole.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
 /**
  * 构建 `/taxonomy` 的完整返回体
  *
- * @returns {object} taxonomy 负载
+ * @returns {Promise<object>} taxonomy 负载
  */
-function buildTaxonomy() {
+async function buildTaxonomy() {
+  const roles = await collectRoles();
   return {
     version: 'v2',
     /** 分类：collection 树 / tags 开放；类别走 /templates（模板即类别） */
@@ -69,7 +67,15 @@ function buildTaxonomy() {
       tags: '开放 string[]，模糊检索用；同义词请收敛成同一条',
       category: '模板即类别：内容类别由绑定的 template 决定，见 GET /api/vault/v1/templates'
     },
-    roles: ROLES.map(buildRole),
+    /**
+     * role 契约：由积木 file_slots 定义（不是固定闭集）。
+     * allowedMime 为该 role 槽位声明的白名单，上传按此判定。
+     */
+    roleContract: {
+      where: 'vault_blocks.file_slots（role + label + mimes），由积木定义并入库',
+      note: 'role 不再有固定闭集：可用的 role 全部来自模板绑定积木的 file_slots；未声明的 role 会被上传接口拒绝'
+    },
+    roles,
 
     /** 参数契约：模板类资源把变量声明写在模板 aiPrompt / 积木 field_schema */
     varsContract: {
@@ -85,7 +91,8 @@ function buildTaxonomy() {
     /** 写入流程：模板 + blocks 一次提交（§6） */
     writeFlow: {
       steps: [
-        'GET /api/vault/v1/templates 选一个模板，记下 code 与其绑定的积木（含 field_schema）',
+        'GET /api/vault/v1/templates 选一个模板，记下 code 与其绑定的积木（含 field_schema / file_slots）',
+        'GET /api/vault/v1/taxonomy 查看当前可用 role（由积木 file_slots 聚合）',
         'POST /api/vault/v1/items 提交 templateCode + title + blocks:[{blockCode, other, files}]，服务端同事务校验落库',
         '（可选）POST /api/vault/v1/items/{publicId}/publish 置为 public（跨用户可读）',
         '文件可用独立的文件接口上传后，把引用放进对应积木的 files（url 由服务端生成）'
@@ -94,7 +101,8 @@ function buildTaxonomy() {
         '模板即类别：不再有 kind 闭集，改类别就是换模板',
         '积木 other 严格按 field_schema 校验：未知键 / 类型错 / 必填缺失当场 400',
         '积木校验失败整单回滚（items + block_values 同事务），不会出现"模板存了积木没存"',
-        `单文件上限 ${MAX_FILE_SIZE} 字节（100MB），MIME 由服务端嗅探`,
+        'role 由积木定义：上传时 role 必须是该条目模板某积木 file_slots.role 中声明过的值',
+        `单文件上限 ${MAX_FILE_SIZE} 字节（100MB），MIME 由服务端嗅探并按该 role 槽位 mimes 判定`,
         'visibility=public 表示跨用户可读（任何登录用户），但不开放匿名',
         '上一版的两阶段写入（先元数据拿 publicId 再逐个传文件）已废弃'
       ]
@@ -105,7 +113,8 @@ function buildTaxonomy() {
 
     limits: {
       maxFileSize: MAX_FILE_SIZE,
-      collectionDepth: 4,
+      // 集合层级不设业务上限（与 collection.service MAX_DEPTH 对齐：仅防成环安全上限）
+      collectionDepth: 32,
       publicIdLength: 12,
       maxBlockKeys: 200,
       maxStringLength: 8000,
@@ -115,7 +124,7 @@ function buildTaxonomy() {
   };
 }
 
-const taxonomyService = { buildTaxonomy, VAR_TYPES, ROLE_META, MAX_FILE_SIZE };
+const taxonomyService = { buildTaxonomy, collectRoles, VAR_TYPES, MAX_FILE_SIZE };
 
-export { buildTaxonomy, VAR_TYPES, ROLE_META, MAX_FILE_SIZE };
+export { buildTaxonomy, collectRoles, VAR_TYPES, MAX_FILE_SIZE };
 export default taxonomyService;

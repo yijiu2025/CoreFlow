@@ -23,16 +23,17 @@
  *    `sid_admin`，退藏宝阁时后台跟着掉线。
  *
  * === 人机验证（`CHALLENGE_REQUIRED`）===
- * 后台版由宿主跳到自己的 `challenge.html` 完成验证。藏宝阁**没有**挑战页（产物里
- * 没有那个入口），所以这里不伪造一个跳转，而是给一句能照做的话：去后台完成验证
- * 再回来。拦在登录口的场景通常来自同 IP 高频失败，用户按提示操作即可恢复。
+ * iframe（oauth21）被防火墙 428 拦下时自己没有验证页，只能 postMessage 给宿主；
+ * 宿主收到后走与自身 428 相同的 `gotoChallengePage()` 跳到独立挑战页
+ * （`challenge.html`，编译入口见 vite.config.ts），验证通过后回到本页重载 iframe。
+ * 连跳上限与宿主自身共用同一份计数（sessionStorage），不生效时停在原地提示刷新。
  *
  * @author yijiu2025
  * @since 2026-12-08
  */
 import { computed, onMounted, onUnmounted, ref, type Ref } from 'vue';
 import { adoptDeviceId } from 'stable-deviceid';
-import { ApiError } from '@/api/http';
+import { ApiError, gotoChallengePage } from '@/api/http';
 import { createLogger } from 'wb-logkit';
 
 const log = createLogger('vault:composables-useSsoLogin-ts');
@@ -184,8 +185,21 @@ export function useSsoLogin(onSessionToken: (token: string) => Promise<void> | v
     }
 
     if (data.type === 'CHALLENGE_REQUIRED') {
-      loading.value = false;
-      errorMessage.value = '登录触发了安全验证，请稍后重试本页；若持续出现，请先在平台完成一次人机验证后再回来。';
+      /*
+       * iframe 被防火墙拦下（428）→ 由宿主去做人机验证。
+       *
+       * 为什么不是 iframe 自己搞定：它没有验证页（challenge.html 是宿主的独立构建
+       * 入口），后端给的 challengeUrl 只是被拦那条请求的路径，跳过去只会再撞 428。
+       *
+       * 走的是与宿主自身 428 完全相同的跳转函数，连跳上限也是同一份：验证不生效时
+       * 停在原地提示刷新，不会「宿主 ⇄ 挑战页」无限乒乓。
+       */
+      loading.value = true;
+      const result = gotoChallengePage();
+      if (result === 'capped') {
+        loading.value = false;
+        errorMessage.value = '人机验证未生效，请刷新页面重试。';
+      }
       return;
     }
 

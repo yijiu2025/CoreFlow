@@ -1,77 +1,113 @@
 /**
- * 藏宝阁「规格图」积木契约测试（DB 驱动 · 种子来源）
+ * 藏宝阁积木（DB 驱动 + 种子来源）契约测试
  *
- * 覆盖：
- *   1. 内置积木种子里有 layout-structure，声明式字段 schema 正确；
- *   2. spec 已进入前端注册表控件 / 渲染器闭集常量；
- *   3. 模板校验接受 spec 积木，并拒绝未知 ui（防止「配了不生效」的静默失效）。
- *
- * 🔴 2026-12-13：积木定义改为 DB 驱动，UI/renderer/codeHtml 不再落库/进种子，
- *    本测试从「扫描 manifest 的 UI 字段」改为「验证数据契约字段」。
+ * 当前内置积木只剩 file-block（旧 15 块已备份待重开发），这里守住：
+ *   1. 种子里的 file-block 契约字段正确（含新建页上传用的文件槽位；旧布局积木不在了）；
+ *   2. 模板校验接受 file-block、拒绝未安装/未知积木编码（防止静默失效）；
+ *   3. 内置积木卸载（软删）后可通过 installBuiltin 重新安装恢复。
  *
  * @author yijiu2025
- * @since 2026-12-11（重构 2026-12-13）
+ * @since 2026-12-11（重构 2026-12-15）
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import blockDao from '../../app/vault/dao/block.dao.js';
-import blockService, { BLOCK_RENDERERS, BLOCK_UIS } from '../../app/vault/services/block.service.js';
+import blockService from '../../app/vault/services/block.service.js';
 import templateService from '../../app/vault/services/template.service.js';
 
-describe('Vault 规格图积木（layout-structure）', () => {
+describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  it('内置种子里有 layout-structure，带结构化字段契约（fieldSchema）', () => {
+  it('内置种子里有 file-block（空字段契约 + attachment 文件槽位），不再含旧布局积木', () => {
     jest.spyOn(blockDao, 'listAll').mockResolvedValue([]);
     const blocks = blockService.getBuiltinBlocks();
-    const spec = blocks.find(item => item.code === 'layout-structure');
+    const fileBlock = blocks.find(item => item.code === 'file-block');
 
-    expect(spec).toBeTruthy();
-    expect(spec).toMatchObject({
-      code: 'layout-structure',
-      source: 'builtin'
+    expect(fileBlock).toMatchObject({
+      code: 'file-block',
+      name: '文件积木',
+      source: 'builtin',
+      fieldSchema: [],
+      specPrompt: ''
     });
-    // 数据契约是唯一真相源：fieldSchema 覆盖结构图的关键字段
-    const keys = (spec?.fieldSchema ?? []).map(f => f.key);
-    expect(keys).toEqual(
-      expect.arrayContaining(['canvas', 'grid', 'ratios', 'place', 'rel', 'collapse', 'assert', 'useCase'])
-    );
-    // UI/renderer/codeHtml 不再进种子/DB，归前端注册表
-    expect(spec).not.toHaveProperty('codeHtml');
+    expect(fileBlock.fileSlots).toEqual([
+      {
+        slot: 'files',
+        role: 'attachment',
+        label: '文件',
+        mimes: ['*'],
+        accept: '*/*',
+        multiple: true,
+        required: false,
+        allowCustomRoles: true
+      }
+    ]);
+    expect(fileBlock).not.toHaveProperty('codeHtml');
+    expect(blocks.some(item => String(item.code).startsWith('layout-'))).toBe(false);
   });
 
-  it('spec 已进入前端注册表控件 / 渲染器闭集常量', () => {
-    expect(BLOCK_UIS).toContain('spec');
-    expect(BLOCK_RENDERERS).toContain('spec');
-  });
-
-  it('模板槽位可用 spec 积木，非法 ui 会被拦截', () => {
+  it('模板校验接受 file-block、拒绝未安装的积木编码', () => {
     const spec = templateService.validateTemplateSpec({
-      code: 'spec-case',
-      name: '规格图用例',
-      slots: [
-        {
-          key: 'spec',
-          label: '规格图',
-          role: 'meta',
-          ui: 'spec',
-          block: 'layout-structure',
-          required: false,
-          display: { renderer: 'spec', source: 'meta' }
-        }
-      ]
+      code: 'file-case',
+      category: '文件',
+      name: '文件积木用例',
+      blocks: [{ blockCode: 'file-block', sortOrder: 1, enabled: true, config: {} }]
     });
-    expect(spec.slots[0]).toMatchObject({ ui: 'spec', block: 'layout-structure' });
-    expect(spec.slots[0].display).toMatchObject({ renderer: 'spec' });
+    expect(spec.blocks).toEqual([{ blockCode: 'file-block', sortOrder: 1, enabled: true, config: {} }]);
 
     expect(() =>
       templateService.validateTemplateSpec({
-        code: 'bad-ui',
-        name: '非法控件',
-        slots: [{ key: 'x', label: 'X', role: 'preview', ui: 'no-such-ui' }]
+        code: 'bad-block',
+        category: '非法',
+        name: '非法积木',
+        blocks: [{ blockCode: 'layout-structure', sortOrder: 1 }]
       })
-    ).toThrow('INVALID_PARAM:槽位 x 的 ui');
+    ).toThrow('INVALID_PARAM:blocks[0].blockCode "layout-structure" 非法');
+  });
+
+  it('卸载后的内置积木可通过 installBuiltin 恢复（清 deleted_at + 重新启用）', async () => {
+    const deletedRow = {
+      id: 1,
+      code: 'file-block',
+      name: '文件积木',
+      source: 'builtin',
+      enabled: false,
+      deletedAt: new Date('2026-12-15T00:00:00Z')
+    };
+    jest.spyOn(blockDao, 'findByCode').mockResolvedValue(deletedRow);
+    const updateSpy = jest.spyOn(blockDao, 'updateByCode').mockImplementation(async (code, patch) => ({
+      ...deletedRow,
+      ...patch,
+      code
+    }));
+
+    const view = await blockService.installBuiltin({
+      actorId: 7,
+      roles: ['vault_admin'],
+      code: 'file-block'
+    });
+
+    expect(updateSpy).toHaveBeenCalledWith('file-block', {
+      deletedAt: null,
+      deletedBy: null,
+      enabled: true,
+      updatedBy: 7
+    });
+    expect(view).toMatchObject({ code: 'file-block', installed: true, enabled: true });
+  });
+
+  it('listBlocks：默认隐藏已卸载内置积木，includeDisabled 时带回并标记 installed=false', async () => {
+    const rows = [
+      { id: 1, code: 'file-block', source: 'builtin', enabled: false, deletedAt: new Date(), sortOrder: 50 },
+      { id: 2, code: 'gone-custom', source: 'custom', enabled: false, deletedAt: new Date(), sortOrder: 60 }
+    ];
+    jest.spyOn(blockDao, 'listAll').mockResolvedValue(rows);
+
+    expect(await blockService.listBlocks()).toEqual([]);
+    const all = await blockService.listBlocks({ includeDisabled: true });
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ code: 'file-block', installed: false, enabled: false });
   });
 });

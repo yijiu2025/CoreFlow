@@ -1,0 +1,19 @@
+/* 新建入库页通用区块（各面板 section 共用：标题栏 + 纵向栅格） */
+
+.make__section {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.make__section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.make__section-head strong {
+  font-size: 14px;
+}

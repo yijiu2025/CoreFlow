@@ -1,0 +1,273 @@
+/* 画廊格子：集合入口（可下钻）与条目卡片（开详情 / 右键换封面） */
+
+.lib__tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--mauth-border);
+  border-radius: 12px;
+  background: var(--mauth-surface);
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    transform 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.lib__tile:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--mauth-primary) 34%, var(--mauth-border));
+  box-shadow: 0 14px 28px -20px color-mix(in srgb, var(--mauth-text) 34%, transparent);
+}
+
+.lib__tile-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--mauth-primary) 7%, var(--mauth-surface-2));
+  color: var(--mauth-text);
+  cursor: pointer;
+}
+
+/* 代码生成的动态背景：两团主色光斑缓慢游走，hover 加速，无需外部 GIF 资源 */
+.lib__tile-flow {
+  position: absolute;
+  inset: -35%;
+  background:
+    radial-gradient(38% 38% at 32% 30%, color-mix(in srgb, var(--mauth-primary) 30%, transparent), transparent 72%),
+    radial-gradient(
+      34% 34% at 70% 66%,
+      color-mix(in srgb, var(--mauth-primary-2, var(--mauth-primary)) 22%, transparent),
+      transparent 72%
+    );
+  animation: libTileFlow 11s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.lib__tile:hover .lib__tile-flow {
+  animation-duration: 5s;
+}
+
+@keyframes libTileFlow {
+  from {
+    transform: translate3d(-5%, -4%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(5%, 5%, 0) scale(1.18);
+  }
+}
+
+/* 集合封面：z-index:1 盖住流光，与条目封面同层；pointer-events:none 让点击穿透到下钻 */
+.lib__tile-collection-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.lib__tile--leaf .lib__tile-art img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lib__tile--leaf:hover .lib__tile-art img {
+  transform: scale(1.05);
+}
+
+.lib__tile-ph {
+  position: relative;
+  z-index: 1;
+  font-size: 34px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--mauth-primary) 50%, transparent);
+  user-select: none;
+}
+
+/* 迷你封面流：代码生成的循环动效预览，替代静态截图（无 GIF 依赖） */
+/* 动态封面：跑条目自己的 HTML；pointer-events:none 让点击穿透到外层卡片进详情 */
+.lib__tile-html {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.lib__miniflow {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  perspective: 300px;
+  transform-style: preserve-3d;
+}
+
+.lib__miniflow-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 38%;
+  height: 62%;
+  margin: -31% 0 0 -19%;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--mauth-text) 60%, transparent);
+  animation: libMiniFlow 5s ease-in-out infinite;
+}
+
+.lib__miniflow-card:nth-child(1) {
+  animation-delay: 0s;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--mauth-primary) 55%, white), var(--mauth-primary));
+}
+.lib__miniflow-card:nth-child(2) {
+  animation-delay: -1s;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--mauth-primary) 80%, white),
+    color-mix(in srgb, var(--mauth-primary) 75%, black)
+  );
+}
+.lib__miniflow-card:nth-child(3) {
+  animation-delay: -2s;
+  background: var(--mauth-primary);
+}
+.lib__miniflow-card:nth-child(4) {
+  animation-delay: -3s;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--mauth-primary) 85%, black),
+    color-mix(in srgb, var(--mauth-primary) 45%, white)
+  );
+}
+.lib__miniflow-card:nth-child(5) {
+  animation-delay: -4s;
+  background: color-mix(in srgb, var(--mauth-primary) 70%, black);
+}
+
+@keyframes libMiniFlow {
+  0% {
+    transform: translateX(-60px) translateZ(-26px) rotateY(50deg) scale(0.84);
+    opacity: 0.35;
+    z-index: 1;
+  }
+  14% {
+    transform: translateX(0) translateZ(16px) rotateY(0) scale(1);
+    opacity: 1;
+    z-index: 5;
+  }
+  28% {
+    transform: translateX(60px) translateZ(-26px) rotateY(-50deg) scale(0.84);
+    opacity: 0.35;
+    z-index: 1;
+  }
+  100% {
+    transform: translateX(60px) translateZ(-26px) rotateY(-50deg) scale(0.84);
+    opacity: 0.35;
+    z-index: 1;
+  }
+}
+
+.lib__tile-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mauth-surface) 78%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--mauth-primary);
+}
+
+.lib__tile-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.lib__tile-n,
+.lib__tile-kind {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-surface) 82%, transparent);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+.lib__tile-n {
+  right: 6px;
+  color: var(--mauth-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib__tile-kind {
+  left: 6px;
+  color: var(--mauth-text-mid);
+  font-size: 10px;
+}
+
+.lib__tile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 9px 9px;
+}
+
+.lib__tile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.lib__tile-sub,
+.lib__tile-copy {
+  color: var(--mauth-text-faint);
+  font-size: 10.5px;
+}
+
+.lib__tile-copy {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lib__tile-copy:hover {
+  color: var(--mauth-primary);
+}
+
+/* 换封面的那张卡片：压暗 + 拒绝指针事件，别让用户连点开第二个菜单 */
+.lib__tile--busy {
+  opacity: 0.62;
+  pointer-events: none;
+}

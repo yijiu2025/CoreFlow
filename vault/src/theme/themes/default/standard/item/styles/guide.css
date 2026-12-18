@@ -1,0 +1,73 @@
+/* 条目详情 · 编辑弹窗的折叠说明区（API 数据 / 入库说明）与等宽预格式文本 */
+
+/* 入库说明：折叠在编辑弹窗最下面。它是作者的工具，不该占页面正文的位置 ——
+   页面上那份「复刻提示词」才是给读者的。 */
+.edit__guide {
+  margin-top: 18px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2);
+}
+
+.edit__guide__sum {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.edit__guide__sum::-webkit-details-marker {
+  display: none;
+}
+
+.edit__guide__title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--mauth-text);
+}
+
+.edit__guide__sub {
+  font-size: var(--fs-xs);
+  color: var(--mauth-text-faint);
+}
+
+.edit__guide__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
+/* API 预览 details 里的「打开接口 / 复制 JSON」一行 */
+.edit__api-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+/* 编辑弹窗里的原文预览：等宽、自动折行，不设限高（限高滚动会在中间硬断） */
+.prompt__pre {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.75;
+  color: var(--mauth-text-mid);
+  /* 自动折行：轨道树那一节缩进较深，不折会在窄屏出横向滚动条 */
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.edit__guide__body .prompt__pre {
+  max-height: 320px;
+  width: 100%;
+  margin: 0;
+  overflow: auto;
+}

@@ -11,10 +11,15 @@
  * @since 2026-08-23
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
-import { confirmVerifyToken } from '../../../framework/security/auth/index.js';
-import { updateSessionBaseline, getSessionTokenDevice } from '../../../framework/security/auth/index.js';
-import { getDeviceId, computeDeviceFingerprint } from '../../../framework/security/auth/index.js';
-import { registerRiskVerifyUrl } from '../../../framework/security/auth/index.js';
+import {
+  getSession,
+  confirmVerifyToken,
+  updateSessionBaseline,
+  getSessionTokenDevice,
+  getDeviceId,
+  computeDeviceFingerprint,
+  registerRiskVerifyUrl
+} from '../../../framework/security/auth/index.js';
 import { createLogger } from '../../../framework/support/log/index.js';
 
 const log = createLogger('api.auth.v1.verify-challenge');
@@ -50,20 +55,53 @@ async function registerVerifyChallengeRoutes(fastify) {
         return reply.result.fail('缺少 x-verify-token 头', null, 400);
       }
 
-      const user = request.state?.user;
+      /*
+       * 会话归属（与 logout 同口径）：
+       *
+       * `/api/auth` 是共享系统（system.json 不声明 `app_id`），插件按候选表
+       * 「裸 sid + 请求里实际存在的所有 sid_*（按名字排序）」取第一个签名有效的。
+       * 浏览器同时握着 `sid_admin` 与 `sid_vault` 时，字典序靠前的 `sid_admin` 先命中 ——
+       * 于是 vault 弹出验证后，确认的是 admin 会话、更新的是 admin 基准，
+       * 续期还写回 `Set-Cookie: sid_admin=...`。
+       *
+       * 调用方带 `app`（body 或 query）时，按该应用精确取会话（只认 `sid_<app>` + 裸 sid）；
+       * 不带时回落插件已解出的 `request.state.user`（兼容旧调用）。
+       */
+      const appHint = String(request.body?.app ?? request.query?.app ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '');
+
+      let user = request.state?.user || null;
+      if (appHint) {
+        const scoped = await getSession({ cookies: request.cookies, reply, appId: appHint });
+        user = scoped
+          ? {
+              userId: scoped.userId,
+              uid: scoped.uid,
+              sessionId: scoped.sessionId,
+              appId: scoped.appId || appHint
+            }
+          : null;
+      }
+
       if (!user?.userId) {
         return reply.result.fail('登录态缺失，请重新登录', null, 401);
       }
 
-      // 归属校验：token 必须签发自当前用户，防止跨用户消费他人验证 token
-      const ok = await confirmVerifyToken(String(verifyToken), { userId: user.userId });
+      // 归属校验：token 必须签发自当前用户 + 当前会话/应用，防跨用户、跨会话消费
+      const ok = await confirmVerifyToken(String(verifyToken), {
+        userId: user.userId,
+        sessionId: user.sessionId,
+        appId: user.appId || appHint || null
+      });
       if (!ok) {
         return reply.result.fail('验证令牌无效或已过期，请重新触发验证', null, 400);
       }
 
       // 验证通过后：把当前请求的新环境（device_id/IP/UA/指纹）更新成基准
       // 这样后续请求不再报"指纹变了"，Redis session + DB session_tokens 同步更新
-      const sessionId = user?.sessionId;
+      const sessionId = user.sessionId;
       if (sessionId) {
         try {
           // 必须与认证钩子同参恢复登录链身份：客户端 ID 丢失时（触发本次验证的典型场景）

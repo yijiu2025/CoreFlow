@@ -105,6 +105,7 @@ export interface ChallengeClientOptions {
 interface RiskPayload {
   level?: string;
   reasons?: string[];
+  appId?: string | null;
   verifyUrl?: string;
   verifyHeader?: string;
   verifyToken?: string;
@@ -150,7 +151,9 @@ async function settleSessionRisk(risk: RiskPayload, base: string, doFetch: typeo
         'Content-Type': 'application/json',
         [risk.verifyHeader || 'x-verify-token']: risk.verifyToken
       },
-      body: '{}'
+      // 回传风险载荷所属会话的 appId：`/api/auth` 是共享系统，不带时后端按候选表
+      // 可能命中别的应用会话（token 会话绑定校验不通过，解套失败）
+      body: JSON.stringify(risk.appId ? { app: risk.appId } : {})
     });
     return res.ok;
   } catch {

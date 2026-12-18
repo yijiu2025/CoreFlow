@@ -1,0 +1,7 @@
+/* 条目详情 · 编辑弹窗用到的等宽数字（标签计数 / 文件大小 / 上传百分比） */
+.mono-num {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}

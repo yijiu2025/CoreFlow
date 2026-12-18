@@ -16,8 +16,16 @@
 /** 封面上限（后端 COVER_HTML_MAX；MEDIUMTEXT 列，超限会被拒收） */
 export const COVER_HTML_MAX = 400_000;
 
-/** 封面编辑器的三个 tab（预设 / 上传 / 代码） */
-export type CoverEditorTab = 'preset' | 'upload' | 'code';
+/** 封面编辑器的四个 tab（预设 / 上传 / 图片 URL / 代码） */
+export type CoverEditorTab = 'preset' | 'upload' | 'url' | 'code';
+
+/** tab → 按钮文案（两处封面弹窗共用，顺序即展示顺序） */
+export const COVER_TAB_LABELS: Record<CoverEditorTab, string> = {
+  preset: '预设',
+  upload: '上传',
+  url: '图片 URL',
+  code: '代码'
+};
 
 /** 一个预设封面 */
 export interface CoverPreset {
@@ -26,12 +34,12 @@ export interface CoverPreset {
   html: string;
 }
 
-/** 三个 tab 各自的封面 HTML（切换互不串台，提交只取当前 tab） */
+/** 四个 tab 各自的封面 HTML（图片 URL 不是 HTML，恒为空串；切换互不串台，提交只取当前 tab） */
 export type CoverHtmlByTab = Record<CoverEditorTab, string>;
 
-/** 空的三 tab 状态 */
+/** 空的四 tab 状态 */
 export function emptyCoverTabs(): CoverHtmlByTab {
-  return { preset: '', upload: '', code: '' };
+  return { preset: '', upload: '', url: '', code: '' };
 }
 
 /**
@@ -104,6 +112,25 @@ function compressImage(file: File): Promise<string> {
         img.src = src;
       })
   );
+}
+
+/** 图片 URL / HTML → 自包含 HTML（URL 页包一层 img，与自包含 HTML 同一通道） */
+export function coverImageHtml(url: string): string {
+  return `<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b1020}img{width:100%;height:100%;object-fit:cover;display:block}</style><img src="${url.replace(/"/g, '&quot;')}" alt="">`;
+}
+
+/**
+ * 封面弹窗保存值 → File（HTML 原样；图片 URL 包成 `<img>` HTML）
+ *
+ * @param value 弹窗回传的封面值（HTML 片段或 http(s) URL）
+ * @param name  文件名（cover.html / source.html）
+ * @returns 空串返回 null；否则自包含 HTML 的 File
+ */
+export function coverValueToFile(value: string, name = 'cover.html'): File | null {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const html = /^https?:\/\//i.test(raw) ? coverImageHtml(raw) : raw;
+  return new File([html], name, { type: 'text/html' });
 }
 
 /** 把图片 data URL 包成自包含 HTML（iframe srcdoc 用） */

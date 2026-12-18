@@ -1,0 +1,59 @@
+/* 壳外框（桌面版式）：环境光 + 顶栏槽 + 内容区 */
+
+.shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  /* 顶栏实测高度：随滚动吸顶的子页（如条目详情的工具条）靠它算自己的 top，
+     别各自硬编码 62px —— 窄屏下顶栏会折成两行（height:auto） */
+  --shell-bar-h: 62px;
+  background: var(--mauth-bg);
+  color: var(--mauth-text);
+}
+
+/*
+ * 环境光：两团极淡的主色/次色，给满宽页面一点纵深。
+ * fixed + pointer-events:none：不参与布局、不挡点击；强度压得很低（12% / 8%）。
+ */
+
+.shell::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 44% at 8% -6%, color-mix(in srgb, var(--mauth-primary) 12%, transparent), transparent 70%),
+    radial-gradient(
+      52% 40% at 96% 4%,
+      color-mix(in srgb, var(--mauth-primary-2, var(--mauth-primary)) 8%, transparent),
+      transparent 72%
+    );
+}
+
+.shell__main {
+  /* 只给内容区压到环境光之上（z-index: 0）。
+     [!] 不能写 `.shell > *`：Tailwind 式的通配子选择器同样会命中 TopBar 根节点
+     （`.shell__bar`，Vue 会把父级 scopeId 透传给子组件根元素），把 `position: sticky`
+     覆盖成 relative、把 z-index 从 20 降到 1 —— 顶栏不再吸顶，且个人信息浮层
+     （`.profile-pop` z-index 3000）被困在这个 z-index: 1 的层叠上下文里，
+     被后面的内容区盖住。SettingsDialog 根节点的 `position: fixed` 也会被一起破坏。 */
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  width: 100%;
+  padding: 18px clamp(16px, 2.2vw, 40px) calc(26px + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 1080px) {
+  .brand__text small {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .shell__main {
+    padding-top: 12px;
+  }
+}

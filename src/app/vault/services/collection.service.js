@@ -21,6 +21,7 @@ import { createLogger } from '../../../framework/support/log/index.js';
 import collectionDao from '../dao/collection.dao.js';
 import itemDao from '../dao/item.dao.js';
 import { getPlatformOwnerId } from './access.service.js';
+import { canRead } from './access.service.js';
 
 /** §11：集合树写权限码（与 permission/index.js#VAULT_PERMISSIONS.COLLECTION.WRITE 一致） */
 const COLLECTION_WRITE_CODE = 'vault:collection:write';
@@ -46,8 +47,8 @@ const log = createLogger('app.vault.collection');
 const NAME_MAX = 100;
 /** 说明长度（模型列 STRING(500)） */
 const DESCRIPTION_MAX = 500;
-/** 封面 HTML 片段上限（列是 MEDIUMTEXT；400KB 够塞压缩后的图片/GIF data URL，又不至于让单节点撑爆树响应） */
-const COVER_HTML_MAX = 400_000;
+/** 封面内容上限（列是 MEDIUMTEXT；HTML 片段可塞压缩后的图片 data URL，又不至于让单节点撑爆树响应） */
+const COVER_MAX = 400_000;
 /** Markdown 文档上限（列是 MEDIUMTEXT；和封面同规格，文档通常远小于此，仅防单节点撑爆树响应） */
 const DOC_MD_MAX = 400_000;
 /** 安全上限（32 层）：只防成环脏数据递归爆栈，不是业务层级限制（与前端 tree.ts 对齐） */
@@ -69,37 +70,26 @@ function normalizeName(value) {
 }
 
 /**
- * 归一集合封面 URL
+ * 归一集合封面内容（URL 或 HTML 片段，二合一）
  *
- * 集合封面是引用型字段（不上传文件），只接受 http(s) 地址或空串；其余协议（javascript:
- * / data: 等）一律丢弃，避免把不可信字符串写进前端 style 当背景。
+ * cover 现在同时承担两种封面：
+ *   · http(s) URL —— 外链 / 条目文件引用，前端用 <img> 渲染；
+ *   · HTML 片段 —— 自包含 CSS/JS，前端在 sandbox iframe（allow-scripts，无
+ *     allow-same-origin）里跑，脚本能动但拿不到父页 cookie/DOM，故这里不做标签
+ *     白名单过滤（会破坏合法动效），只限长度。
+ * 其余协议（javascript: / data: 等）一律丢弃。
  *
  * @param {unknown} value 原始值
- * @returns {string} 合法 URL 或空串
+ * @returns {string} URL / HTML / 空串
  */
 function normalizeCover(value) {
-  const url = String(value ?? '')
-    .trim()
-    .slice(0, 500);
-  if (!url) return '';
-  return /^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : '';
-}
-
-/**
- * 归一集合封面 HTML 片段
- *
- * 与 `cover` 的区别：这里存**自包含 HTML**（内联 CSS/JS），前端在
- * `sandbox="allow-scripts"` 的 iframe 里跑，不给 allow-same-origin —— 脚本能动，
- * 但拿不到父页的 cookie/DOM。所以这里不做标签白名单过滤（那会破坏合法动效），
- * 只限长度：安全边界由 iframe sandbox 划，不由字符串过滤划。
- *
- * @param {unknown} value 原始值
- * @returns {string} 归一后的 HTML（超长截断）
- */
-function normalizeCoverHtml(value) {
-  return String(value ?? '')
-    .trim()
-    .slice(0, COVER_HTML_MAX);
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  // URL：保留原校验（500 上限）
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(raw)) return raw.slice(0, 500);
+  // HTML 片段：必须以 < 开头才算（避免把普通文本当 HTML 写进去）
+  if (raw.startsWith('<')) return raw.slice(0, COVER_MAX);
+  return '';
 }
 
 /**
@@ -209,10 +199,14 @@ async function resolveParent(ownerId, parentId) {
 /**
  * 组装整棵树
  *
- * @param {{ownerId: number}} params 参数
+ * 每节点 `itemCount` = **当前会话可见的子树合计**（直属 + 全部后代），
+ * 按 `visibility` 经 `canRead(visibility, roles)` 过滤 —— 与 `/catalog` 快照 totals
+ * 同一口径：公开/未登录用户不会把仅 VIP/管理员可见的条目算进去。
+ *
+ * @param {{ownerId: number, roles?: string[]}} params 参数
  * @returns {Promise<object[]>} 根节点数组（children 递归）
  */
-async function tree({ ownerId }) {
+async function tree({ ownerId, roles = [] }) {
   const owner = Number(ownerId);
   const rows = await collectionDao.listByOwner(owner);
 
@@ -225,7 +219,11 @@ async function tree({ ownerId }) {
   const grouped = await itemDao.countGroupByCollection(owner);
   const ownCount = new Map();
   for (const row of grouped) {
-    if (row.collectionId !== null) ownCount.set(Number(row.collectionId), Number(row.count || 0));
+    // 旧 mock / 历史行缺 visibility 时按 public 兜底（与 canRead 默认档一致）
+    if (!canRead(row.visibility ?? 'public', roles)) continue;
+    if (row.collectionId === null || row.collectionId === undefined) continue;
+    const id = Number(row.collectionId);
+    ownCount.set(id, (ownCount.get(id) ?? 0) + Number(row.count || 0));
   }
 
   const byId = new Map();
@@ -235,9 +233,8 @@ async function tree({ ownerId }) {
       parentId: row.parentId === null || row.parentId === undefined ? null : Number(row.parentId),
       name: row.name,
       description: row.description || '',
-      // 封面两个字段都要带：库页集合格子靠它们渲染，原来是这里漏了 ⇒ 设了封面也不显示
-      cover: row.cover || '',
-      coverHtml: row.coverHtml || '',
+      // 封面唯一真相源：cover（URL 或 HTML 片段）
+      cover: String(row.cover || ''),
       docMd: row.docMd || '',
       depth: Number(row.depth || 0),
       sortOrder: Number(row.sortOrder || 0),
@@ -286,6 +283,10 @@ async function create({ ownerId, roles = [], permissions, input }) {
   const { parentId, depth } = await resolveParent(owner, input?.parentId);
   await assertNameFree({ ownerId: owner, parentId, name });
 
+  /*
+   * 封面唯一真相源：cover（URL 或 HTML 片段），不再接受任何兼容入参。
+   */
+  const cover = normalizeCover(input?.cover);
   const row = await collectionDao.create({
     ownerId: platformOwner,
     parentId,
@@ -293,8 +294,7 @@ async function create({ ownerId, roles = [], permissions, input }) {
     description: String(input?.description || '')
       .trim()
       .slice(0, DESCRIPTION_MAX),
-    cover: normalizeCover(input?.cover),
-    coverHtml: normalizeCoverHtml(input?.coverHtml),
+    cover,
     docMd: normalizeDocMd(input?.docMd),
     depth,
     sortOrder: Number.isInteger(Number(input?.sortOrder)) ? Number(input.sortOrder) : 0,
@@ -325,8 +325,8 @@ async function update({ ownerId, roles = [], permissions, id, input }) {
     patch.description = String(input.description || '')
       .trim()
       .slice(0, DESCRIPTION_MAX);
+  // 封面唯一入口：cover
   if (input?.cover !== undefined) patch.cover = normalizeCover(input.cover);
-  if (input?.coverHtml !== undefined) patch.coverHtml = normalizeCoverHtml(input.coverHtml);
   if (input?.docMd !== undefined) patch.docMd = normalizeDocMd(input.docMd);
   if (input?.sortOrder !== undefined) {
     const sortOrder = Number(input.sortOrder);
@@ -428,8 +428,7 @@ function toView(row) {
     parentId: row.parentId === null || row.parentId === undefined ? null : Number(row.parentId),
     name: row.name,
     description: row.description || '',
-    cover: row.cover || '',
-    coverHtml: row.coverHtml || '',
+    cover: String(row.cover || ''),
     docMd: row.docMd || '',
     depth: Number(row.depth || 0),
     sortOrder: Number(row.sortOrder || 0),
@@ -442,7 +441,7 @@ function toView(row) {
 const collectionService = {
   NAME_MAX,
   DESCRIPTION_MAX,
-  COVER_HTML_MAX,
+  COVER_MAX,
   DOC_MD_MAX,
   MAX_DEPTH,
   tree,
@@ -453,17 +452,5 @@ const collectionService = {
   loadOwned
 };
 
-export {
-  NAME_MAX,
-  DESCRIPTION_MAX,
-  COVER_HTML_MAX,
-  DOC_MD_MAX,
-  MAX_DEPTH,
-  tree,
-  create,
-  update,
-  remove,
-  toView,
-  loadOwned
-};
+export { NAME_MAX, DESCRIPTION_MAX, COVER_MAX, DOC_MD_MAX, MAX_DEPTH, tree, create, update, remove, toView, loadOwned };
 export default collectionService;

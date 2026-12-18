@@ -1,0 +1,32 @@
+/* 条目详情 · 编辑弹窗的可见性单选（胶囊按钮） */
+
+.visrow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vispill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.vispill.is-on {
+  border-color: color-mix(in srgb, var(--mauth-primary) 52%, var(--mauth-border));
+  background: color-mix(in srgb, var(--mauth-primary) 6%, var(--mauth-surface));
+}
+
+.vispill input {
+  margin: 0;
+  accent-color: var(--mauth-primary);
+}

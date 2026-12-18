@@ -18,6 +18,7 @@
  * @author yijiu2025
  * @since 2026-12-13（新契约重写）
  */
+import { createHash } from 'node:crypto';
 import { createLogger } from '../../../framework/support/log/index.js';
 import templateDao from '../dao/template.dao.js';
 import blockDao from '../dao/block.dao.js';
@@ -28,7 +29,22 @@ const log = createLogger('app.vault.template');
 
 const CODE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/;
 const MAX_TEMPLATE_BLOCKS = 24;
-const VISIBILITIES = ['private', 'unlisted', 'public'];
+const VISIBILITIES = ['public', 'vip_only', 'admin_only'];
+
+/**
+ * 归一模板可见性（与条目同口径三档）
+ *
+ * 空值默认 `public`；历史旧值 `private` / `unlisted` 或未知值保守收敛到最窄档 `admin_only`。
+ *
+ * @param {unknown} value 原始值
+ * @returns {string} public | vip_only | admin_only
+ */
+function normalizeTemplateVisibility(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 'public';
+  if (VISIBILITIES.includes(raw)) return raw;
+  return 'admin_only';
+}
 
 /** 断言模板管理写权限（vault_admin） */
 function assertTemplateAdmin(roles = []) {
@@ -131,7 +147,7 @@ function validateTemplateSpec(raw, options = {}) {
     String(raw.version || '1.0')
       .trim()
       .slice(0, 32) || '1.0';
-  const visibility = VISIBILITIES.includes(String(raw.visibility)) ? String(raw.visibility) : 'private';
+  const visibility = normalizeTemplateVisibility(raw.visibility);
   const aiPrompt = String(raw.aiPrompt || '').slice(0, 16000);
   const enabled = raw.enabled === undefined ? true : Boolean(raw.enabled);
   const sortOrder = Number.isFinite(Number(raw.sortOrder)) ? Math.trunc(Number(raw.sortOrder)) : 100;
@@ -146,10 +162,9 @@ function validateTemplateSpec(raw, options = {}) {
  * @param {object} row vault_templates 行
  * @param {Map<string, object>} blocksByCode code → block
  * @param {object[]} tbRows 该模板的 template_blocks 行
- * @param {object} [extra={}] 附加字段（source/overridden 等）
  * @returns {object} 模板视图
  */
-function toTemplateView(row, blocksByCode, tbRows, extra = {}) {
+function toTemplateView(row, blocksByCode, tbRows) {
   const blocks = (Array.isArray(tbRows) ? tbRows : [])
     .slice()
     .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0))
@@ -164,7 +179,6 @@ function toTemplateView(row, blocksByCode, tbRows, extra = {}) {
       }
       const block = blocksByCode.get(code);
       return {
-        id: Number(tb.id),
         blockCode: code,
         name: block?.name || code,
         sortOrder: Number(tb.sortOrder) || 0,
@@ -183,15 +197,11 @@ function toTemplateView(row, blocksByCode, tbRows, extra = {}) {
     description: row.description || '',
     tags: Array.isArray(row.tags) ? row.tags : [],
     version: row.version || '1.0',
-    visibility: row.visibility || 'private',
+    visibility: normalizeTemplateVisibility(row.visibility),
     aiPrompt: row.aiPrompt || '',
     enabled: row.enabled !== false,
     sortOrder: Number(row.sortOrder || 0),
-    blocks,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    source: row.source || 'custom',
-    ...extra
+    blocks
   };
 }
 
@@ -201,7 +211,7 @@ function toTemplateView(row, blocksByCode, tbRows, extra = {}) {
  * @returns {Promise<object[]>} 模板清单
  */
 async function listTemplates(options = {}) {
-  const { includeDisabled = false } = options;
+  const { includeDisabled = false, keyword = '' } = options;
   let rows;
   try {
     rows = await templateDao.listAll();
@@ -209,10 +219,17 @@ async function listTemplates(options = {}) {
     return [];
   }
   const blocksByCode = await loadBlocksByCode();
+  const q = String(keyword || '')
+    .trim()
+    .toLowerCase();
   const out = [];
   for (const row of rows) {
     if (row.deletedAt) continue;
     if (!includeDisabled && row.enabled === false) continue;
+    if (q) {
+      const hay = `${row.code || ''} ${row.name || ''} ${row.description || ''}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
     let tbRows = [];
     if (row.id) {
       try {
@@ -225,6 +242,61 @@ async function listTemplates(options = {}) {
   }
   out.sort((a, b) => a.sortOrder - b.sortOrder || String(a.code).localeCompare(String(b.code)));
   return out;
+}
+
+/**
+ * 稳定序列化：对象键递归排序，确保同一份数据在不同请求间产出完全一致的 JSON。
+ *
+ * 模板视图里的 config 来自 JSON 列，键顺序不保证稳定；不归一化会让 hash 抖动，
+ * 表现为「明明没改却被判成有更新」，增量机制就失去意义。
+ *
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    const out = {};
+    for (const key of Object.keys(value).sort()) out[key] = stableValue(value[key]);
+    return out;
+  }
+  if (value instanceof Date) return value.toISOString();
+  return value;
+}
+
+/**
+ * 计算模板清单的版本指纹（rev）
+ *
+ * 覆盖「构造后的完整视图」：模板行字段 + 绑定积木 + 回填的 fieldSchema/fileSlots/specPrompt。
+ * 任一变化都会让 rev 改变；用 sha256 前 16 位，短且碰撞概率可忽略。
+ *
+ * @param {object[]} templates listTemplates() 的产出
+ * @returns {string} 版本 id
+ */
+function templatesRev(templates) {
+  return createHash('sha256')
+    .update(JSON.stringify(stableValue(templates)))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+/**
+ * 增量列出模板：计算整包 rev 并给出 unchanged 判定。
+ *
+ * [!] 始终返回完整 templates —— 分页切片由接口层负责（翻页时不能用 unchanged
+ *     跳过构造，否则第 2 页永远拿不到数据）。unchanged 只是给接口层一个信号。
+ *
+ * [!] 版本指纹按「当前 includeDisabled 视图」计算：管理页（含停用）与创建页（仅启用）
+ *     各自维护自己的 rev，互不干扰；两侧请求都带同一 includeDisabled 即可命中缓存。
+ *
+ * @param {{includeDisabled?: boolean, rev?: string}} [options={}]
+ * @returns {Promise<{rev: string, unchanged: boolean, templates: object[]}>}
+ */
+async function listTemplatesWithRevision(options = {}) {
+  const templates = await listTemplates(options);
+  const rev = templatesRev(templates);
+  const unchanged = Boolean(options.rev) && String(options.rev) === rev;
+  return { rev, unchanged, templates };
 }
 
 /**
@@ -341,7 +413,7 @@ async function updateTemplate({ actorId, roles = [], code, input }) {
 }
 
 /**
- * 导入模板 JSON（新建或按 allowOverwrite 覆写）
+ * 导入模板 JSON（新建或按 allowOverwrite 覆盖同名模板）
  * @param {{actorId: number, roles?: string[], input: unknown, allowOverwrite?: boolean}} params
  * @returns {Promise<{template: object, action: 'created'|'updated'}>} 结果
  */
@@ -359,7 +431,7 @@ async function importTemplateSpec({ actorId, roles = [], input, allowOverwrite =
 }
 
 /**
- * 删除模板（DB 行软删 + 积木位软删；不再有"还原内置文件"概念）
+ * 删除模板（DB 行软删 + 积木位软删）
  * @param {{actorId: number, roles?: string[], code: string}} params
  * @returns {Promise<{action: 'deleted', code: string}>} 结果
  */
@@ -388,17 +460,13 @@ async function deleteTemplate({ actorId, roles = [], code }) {
   return { action: 'deleted', code: targetCode };
 }
 
-/** 内置模板清单：种子为空（§3.1），恒返回空数组（保留导出兼容） */
-function loadBuiltinTemplates() {
-  return [];
-}
-
 const templateService = {
   MAX_TEMPLATE_BLOCKS,
   canManageTemplates: roles => Array.isArray(roles) && roles.includes('vault_admin'),
   validateTemplateSpec,
-  loadBuiltinTemplates,
   listTemplates,
+  listTemplatesWithRevision,
+  templatesRev,
   getTemplate,
   createTemplate,
   updateTemplate,
@@ -409,8 +477,9 @@ const templateService = {
 export {
   MAX_TEMPLATE_BLOCKS,
   validateTemplateSpec,
-  loadBuiltinTemplates,
   listTemplates,
+  listTemplatesWithRevision,
+  templatesRev,
   getTemplate,
   createTemplate,
   updateTemplate,

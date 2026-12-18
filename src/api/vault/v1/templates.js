@@ -5,8 +5,8 @@
  *   GET    /api/vault/v1/templates/:code    单模板详情
  *   POST   /api/vault/v1/templates          新建模板（需 vault_admin）
  *   POST   /api/vault/v1/templates/import   导入单个 .template.json 模板文件（需 vault_admin）
- *   PATCH  /api/vault/v1/templates/:code    更新 / 启停 / 覆写模板（需 vault_admin）
- *   DELETE /api/vault/v1/templates/:code    删除自定义模板或还原内置覆写（需 vault_admin）
+ *   PATCH  /api/vault/v1/templates/:code    更新 / 启停模板（需 vault_admin）
+ *   DELETE /api/vault/v1/templates/:code    删除自定义模板（需 vault_admin）
  *
  * 权限判据完全在 `templateService` 内部（`vault_admin`），路由只做参数校验、提取会话与错误翻译。
  *
@@ -33,7 +33,7 @@ const TEMPLATE_BODY_PROPS = {
   description: { type: 'string', maxLength: 500 },
   tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 20 },
   version: { type: 'string', maxLength: 32 },
-  visibility: { type: 'string', enum: ['private', 'unlisted', 'public'] },
+  visibility: { type: 'string', enum: ['public', 'vip_only', 'admin_only'] },
   aiPrompt: { type: 'string', maxLength: 16000 },
   // 绑定的积木位：[{blockCode, sortOrder, enabled, config}]（写库映射到 vault_template_blocks）
   blocks: { type: 'array' },
@@ -61,7 +61,14 @@ async function registerTemplateRoutes(fastify) {
       querystring: {
         type: 'object',
         properties: {
-          includeDisabled: { type: 'string' }
+          includeDisabled: { type: 'string' },
+          // 客户端上次拿到的版本指纹：一致则只回 unchanged，不回模板数组（增量更新）
+          rev: { type: 'string', maxLength: 64 },
+          // 分页：数量多时按需取，避免一次下发整包
+          page: { type: 'integer', minimum: 1, default: 1 },
+          pageSize: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+          // 搜索词下推：与分页配合，保证「搜索结果」的分页总数准确
+          keyword: { type: 'string', maxLength: 200 }
         }
       }
     },
@@ -69,10 +76,31 @@ async function registerTemplateRoutes(fastify) {
       try {
         const roles = request.state?.user?.roles || [];
         const includeDisabled = request.query?.includeDisabled === '1' || request.query?.includeDisabled === 'true';
-        const templates = await templateService.listTemplates({ includeDisabled });
+        const rev = typeof request.query?.rev === 'string' ? request.query.rev : undefined;
+        const page = Number.isInteger(request.query?.page) && request.query.page >= 1 ? request.query.page : 1;
+        const pageSize =
+          Number.isInteger(request.query?.pageSize) && request.query.pageSize >= 1
+            ? Math.min(request.query.pageSize, 200)
+            : 20;
+        const keyword = typeof request.query?.keyword === 'string' ? request.query.keyword : '';
+        const result = await templateService.listTemplatesWithRevision({ includeDisabled, rev, keyword });
+        /*
+         * [!] 分页与增量的兼容：rev 代表「整包模板的指纹」，只有请求第 1 页时才有意义——
+         *     客户端用第 1 页的响应建立缓存；翻到第 2/3 页时若仍带 rev，服务端不能回
+         *     unchanged（否则那一页永远拿不到数据）。所以只有 page === 1 才判 unchanged，
+         *     其余页强制走全量构造 + 切片。
+         */
+        const canUseRev = page === 1;
+        const unchanged = canUseRev && result.unchanged;
+        const total = result.templates.length;
+        const start = (page - 1) * pageSize;
+        const paged = unchanged ? [] : result.templates.slice(start, start + pageSize);
         return reply.result.success('获取成功', {
-          templates,
-          canManage: templateService.canManageTemplates(roles)
+          rev: result.rev,
+          unchanged,
+          templates: paged,
+          canManage: templateService.canManageTemplates(roles),
+          pagination: { total, page, pageSize, totalPages: Math.ceil(total / pageSize) }
         });
       } catch (err) {
         return itemService.mapServiceError(reply, err, '获取模板列表失败');
@@ -152,7 +180,7 @@ async function registerTemplateRoutes(fastify) {
           input: body.template,
           allowOverwrite: Boolean(body.allowOverwrite)
         });
-        return reply.result.success(result.action === 'updated' ? '模板已覆写更新' : '模板已导入', result);
+        return reply.result.success(result.action === 'updated' ? '模板已覆盖更新' : '模板已导入', result);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '导入模板失败');
       }
@@ -193,7 +221,7 @@ async function registerTemplateRoutes(fastify) {
 
   registerSecureRoute(fastify, {
     name: 'vaultDeleteTemplate',
-    alias: '删除或还原模板',
+    alias: '删除模板',
     method: 'DELETE',
     url: '/templates/:code',
     requireLogin: true,
@@ -204,7 +232,7 @@ async function registerTemplateRoutes(fastify) {
         const actorId = itemService.requireUserId(request.state?.user);
         const roles = request.state?.user?.roles || [];
         const result = await templateService.deleteTemplate({ actorId, roles, code: request.params.code });
-        return reply.result.success(result.action === 'reverted' ? '已还原为内置模板' : '模板已删除', result);
+        return reply.result.success('模板已删除', result);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '删除模板失败');
       }

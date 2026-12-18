@@ -102,7 +102,8 @@ const defineVaultBlock = (sequelize, DataTypes) => {
         type: DataTypes.JSON,
         allowNull: false,
         field: 'file_slots',
-        comment: '文件槽位声明 [{slot,accept,multiple,required}]，不含真实文件',
+        comment:
+          '文件槽位声明 [{slot,role,label,mimes,accept,multiple,required}]；role 是文件角色/寻址键、mimes 是 MIME 白名单（DB 唯一真相源），不含真实文件',
         get() {
           return normalizeJsonArray(this.getDataValue('fileSlots'));
         },

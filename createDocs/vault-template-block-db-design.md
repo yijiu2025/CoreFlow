@@ -33,13 +33,13 @@
 | `group_id` | VARCHAR(32) | | 分组 id |
 | `field_schema` | JSON | NOT NULL | **`other` 的字段契约**（类型/必填/长度/枚举/数组上限）。由旧 `editor.fields` 演化；**下发给前端自动生成表单** |
 | `sample_values` | JSON | | **格式参考**：一份符合 `field_schema` 的示例值（可选）。既作用户填空的预填样例，也作给 AI 的"参考格式"。写入时按同一 §2.3 校验，见 §2.4 / §2.5 |
-| `file_slots` | JSON | NOT NULL | **允许的文件槽位声明**：`[{slot, accept, multiple, required}]`。不含真实文件 |
+| `file_slots` | JSON | NOT NULL | **允许的文件槽位声明**：`[{slot, role, label, mimes, accept, multiple, required}]`。`role` 是文件角色/URL 寻址键，`mimes` 是该角色的 MIME 白名单——**role 的定义权在此（DB 唯一真相源）**，不设 `mime.js` 预设闭集。不含真实文件 |
 | `spec_prompt` | TEXT | | **生成规范·语义段**（原 `prompt.md`）：只写"要什么数据、怎么获取、怎么用"，**禁止内嵌字段清单或 JSON 示例**（那是 schema/sample 的职责）。供 `buildGenerationSpec()` 运行时拼装，见 §2.5 |
 | `version` | INT | DEFAULT 1 | **schema 版本**；字段变更时递增 |
 | `protocol` | INT | DEFAULT 1 | 沙箱通信协议版本 |
 | `enabled` | BOOLEAN | DEFAULT true | 是否启用 |
 | `sort_order` | INT | DEFAULT 100 | 排序 |
-| `source` | VARCHAR(16) | | `builtin` / `custom` |
+| `source` | VARCHAR(16) | | `builtin` / `custom`（积木保留：种子同步与 `installed` 推导口径） |
 | `seed_hash` | VARCHAR(64) | | **种子内容哈希**：启动时用它判断该积木是否被管理员改过（见 §3） |
 | `created_by` / `updated_by` / `deleted_by` | BIGINT UNSIGNED | | 审计人 |
 | `created_at` / `updated_at` / `deleted_at` | DATETIME | | 创建/修改/软删时间 |
@@ -62,12 +62,10 @@
 | `description` | VARCHAR(500) | | |
 | `tags` | JSON | | 标签数组 `string[]`（≤20），模板自身的标签；新建条目时可继承 |
 | `version` | VARCHAR(32) | DEFAULT '1.0' | 模板版本号 |
-| `visibility` | ENUM('private','unlisted','public') | DEFAULT 'private' | 公开与否；新建条目时可继承此默认值 |
+| `visibility` | ENUM('public','vip_only','admin_only') | DEFAULT 'public' | 三档可见性（同条目口径）；新建条目时可继承此默认值 |
 | `ai_prompt` | TEXT | | **模板级语义提示词**：只写"这个模板整体要生成什么、各积木的顺序与协作关系"。**不再内嵌各积木的生成规范**——那些由各积木的 `buildGenerationSpec()` 运行时按 `vault_template_blocks.sort_order` 顺序拼接，见 §2.5 |
 | `enabled` | BOOLEAN | DEFAULT true | |
 | `sort_order` | INT | DEFAULT 100 | |
-| `source` | VARCHAR(16) | | `builtin` / `custom` |
-| `seed_hash` | VARCHAR(64) | | 同积木，用于启动同步 |
 | `created_by` / `updated_by` / `deleted_by` | BIGINT UNSIGNED | | 创建/修改/删除人 user.id（🔴 作者身份由 `created_by` 表达，**不再单独存 `author` 文本**，避免双写漂移；显示名走关联 User 取） |
 | `created_at` / `updated_at` / `deleted_at` | DATETIME | | 创建/修改/软删时间（模型 `timestamps:true` + `underscored:true` 自动生成并显式声明） |
 
@@ -225,7 +223,7 @@ function flattenSearchText(blockValues, blocksById) {
   "name": "网页复刻模板",
   "category": "layout",
   "description": "按提示词 + 结构规格复刻一个网页",
-  "visibility": "private",
+  "visibility": "public",
   "tags": ["网页复刻"],
   "created_by": 7,
   "version": "1.0",
@@ -248,7 +246,7 @@ function flattenSearchText(blockValues, blocksById) {
 
 ```json
 {
-  "item": { "public_id": "IT-8f3a...", "template_id": 1, "title": "某官网首页复刻", "visibility": "private", "tags": ["网页复刻"] },
+  "item": { "public_id": "IT-8f3a...", "template_id": 1, "title": "某官网首页复刻", "visibility": "public", "tags": ["网页复刻"] },
   "block_values": [
     {
       "item_id": 100,
@@ -441,8 +439,8 @@ function buildTemplateGenerationSpec(template, blocksById, templateBlocks) {
 ### 3.1 默认配置
 
 - 文件：`src/app/vault/seed/blocks.seed.json`
-- 内容：现有 15 个内置积木（`any-file` / `audio` / `card-flow` / `code-snippet` / `document` / `image-preview` / `layout-files` / `layout-meta` / `layout-overview` / `layout-prompt` / `layout-specbar` / `layout-structure` / `markdown` / `model3d` / `video`）。**种子只取数据契约部分**：从现有 `manifest.json` 提取 `code/name/description/group_id/field_schema(由 editor.fields 转化)/file_slots(由 accept 转化)/sample_values/version/sort_order`，从 `prompt.md` 取 `spec_prompt`。**`display.html` / `codeHtml` / `ui` / `display` / `renderer` 不进种子**（它们已作为前端注册表代码存在）。
-- 模板默认配置为空（现有内置模板已被用户清空）。
+- 内容：当前仅保留 `file-block` 一个积木；旧 15 个积木（`any-file` / `audio` / `card-flow` / `code-snippet` / `document` / `image-preview` / `layout-files` / `layout-meta` / `layout-overview` / `layout-prompt` / `layout-specbar` / `layout-structure` / `markdown` / `model3d` / `video`）备份于 `createDocs/vault-blocks-backup/`，待逐个重新开发后写回种子。**种子只取数据契约部分**（`code/name/description/group_id/field_schema/file_slots/sample_values/version/sort_order/spec_prompt`），**`display.html` / `codeHtml` / `ui` / `display` / `renderer` 不进种子**（它们是前端组件目录 `vault/src/blocks/<code>/` 的职责）。
+- **模板没有种子**：`vault_templates` 完全由 DB / 管理接口维护（一行模板 = 一个类别）；模板表已删 `source` / `seed_hash` 列。
 
 ### 3.2 同步服务
 
@@ -452,12 +450,14 @@ function buildTemplateGenerationSpec(template, blocksById, templateBlocks) {
 
 ### 3.3 同步策略（幂等 + 不覆盖管理员改动）
 
+> 同步只针对**积木**（`vault_blocks`，`source='builtin'` + `seed_hash`）；模板表已删 `source`/`seed_hash`，没有任何种子同步或内置模板。
+
 | 情形 | 动作 |
 |---|---|
 | DB 无此 code | 插入种子行，`seed_hash` = 本次哈希 |
 | DB 有此 code 且 `seed_hash` 与种子一致（未被改过） | 用种子覆盖更新（跟随版本升级） |
 | DB 有此 code 且 `seed_hash` 不一致（管理员改过） | **保留 DB 值**，只更新 `seed_hash` 为新种子哈希？→ 不更新，留待管理员手动合并 |
-| 种子里已删除、DB 中仍存在且 source=builtin | 软删（`deleted_at`）；若被 `template_blocks` 引用则只标记不删 |
+| 种子里已删除、DB 中仍存在且 `source='builtin'`（仅积木） | 软删（`deleted_at`）；若被 `template_blocks` 引用则只标记不删 |
 
 ### 3.4 启动时序（关键）
 
@@ -505,7 +505,7 @@ function buildTemplateGenerationSpec(template, blocksById, templateBlocks) {
 | 接口 | 变更 |
 |---|---|
 | `GET /taxonomy` | 删 `kinds` 与 `axes.kind`；保留 `roles` / `varsContract` / `writeFlow` / `limits`；`builtinTemplates` 改为从 DB 模板列表取 |
-| `GET /templates` | 只读 DB；返回 `blocks`（来自 `template_blocks`）；移除 `source`/`overridden`/`fileName` |
+| `GET /templates` | 只读 DB；返回 `blocks`（来自 `vault_template_blocks`）；无 `source`/`overridden`/`fileName` |
 | `GET /blocks` | 只读 DB；移除 `installed`/`dbId`/内置叠加概念 |
 | `POST /items` | `templateCode`/`template_id` **必填**；去掉 `kind`；新增 `blocks:[{blockCode, other, files}]` |
 | `GET /items/:id` | 返回 `blocks:[{code, name, other, files}]`；去掉 `meta.blocks` 双读、`missingRequiredRoles`（role 必需项改由模板 `file_slots.required` 表达） |
@@ -584,7 +584,7 @@ function buildTemplateGenerationSpec(template, blocksById, templateBlocks) {
 | `display_name` | VARCHAR(80) | | vault 内展示昵称（与共享 User.username 隔离，不改共享表） |
 | `bio` | VARCHAR(500) | | vault 内个人简介（不碰共享 User.bio） |
 | `avatar_override` | VARCHAR(500) | | vault 内头像覆盖；空 = 用共享 User.avatar |
-| `preferences` | JSON | NOT NULL | **偏好设置**：`{defaultTemplateCode, defaultVisibility, pageSize, theme, layout, ...}` |
+| `preferences` | JSON | NOT NULL | **偏好设置**：`{defaultTemplateCode, pageSize, theme, layout, ...}` |
 | `stats` | JSON | NOT NULL | **统计数据**：`{itemCount, fileCount, totalBytes, collectionCount, accessCount}`（冗余，异步重算） |
 | `member_tier` | VARCHAR(32) | DEFAULT 'vault_member' | **会员信息**：当前档位 code（镜像 `iam_role`，便于单表展示；真相仍在 IAM） |
 | `member_expires_at` | DATETIME | | 会员到期时间；null = 永久 |
@@ -796,14 +796,14 @@ loadAccess({ viewerRoles, creatorId, itemVisibility }) → {
 | Model | `VaultItem.js` | 加 `creatorId`、`visibility` 三档、索引调整 | ✅ |
 | Migration | `20261213000004-service-owner-model.js` | 加 creator_id、改 visibility 枚举、改索引、清旧数据 | ✅ |
 | Service | `access.service.js` | 新判据：可见性 + 权限码 + 动态超管 id | ✅ |
-| Service | `item.service.js` | `loadOwned` 改权限码+creator 复核、`resolveCollectionId` 去归属、可见性过滤、去 status 列 | ✅（kind/meta/slotContents 遗留另案） |
+| Service | `item.service.js` | `loadOwned` 改权限码+creator 复核、`resolveCollectionId` 去归属、可见性过滤、去 status 列 | ✅（kind/meta/slotContents 已全部删除） |
 | Service | `collection.service.js` | 写操作加 `vault:collection:write` 复核、owner 写平台超管、去 status 引用 | ✅ |
 | Service | `file.service.js` | `removeFile` 判据改 viewerId+permissions | ✅（去 `item.kind` / 路径改 items 目录另案） |
 | Permission | `permission/index.js` / `roles.js` | 权限码自动注册；member/vip 只读、admin 全量、创作者靠授权 | ✅ |
 | DAO | `item.dao.js` / `collection.dao.js` | 去 ownerId 过滤，聚合按 deleted_at 排除软删 | ✅ |
 | API | `items.js`/`collections.js`/`files.js`/`search.js`/`catalog.js`/`manifest.js` | 读路径传 roles/visibility；写路径传 permissions；管理面挂 requirePermission | ✅ |
 | 测试 | `vault-collection-cover.test.js` | 写用例补管理员上下文 | ✅ |
-| 文档 | `architecture.md` / `app-intro.md` / `requirements.md` | 全量改写归属与可见性章节 | ⏳ 见 §11.9 |
+| 文档 | `architecture.md` / `app-intro.md` / `requirements.md` | 全量改写归属与可见性章节 | ✅ |
 
 ### 11.8 待确认的遗留点
 
@@ -820,6 +820,65 @@ loadAccess({ viewerRoles, creatorId, itemVisibility }) → {
 5. **验证结果**：语法检查 19 文件全过；Jest 9 套 87 测试全绿；权限字典自动注册确认（domain=vault，7 枚码）；三档角色 policy 确认（member/vip 只读、admin 全量）；13 项可见性/写入判据断言通过；§11 迁移 mock up/down 调用序列通过。
 
 ⏳ **未纳入本轮（独立任务）**：
-- 删除 `kind` 概念（`items.js`/`catalog.js`/`taxonomy.js` 及 service 里仍有 kind/meta/slotContents 遗留）。
+- 删除 `kind` 概念（`items.js`/`catalog.js`/`taxonomy.js` 及 service 中的 kind/meta/slotContents 已全部删除）。
 - 存储路径 `storage/vault/u/<ownerId>/...` → `storage/vault/items/<publicId>/...`（改路径会令已有 `storage_path` 失效，需配合数据迁移）。
-- `architecture.md` / `app-intro.md` 全量改写（当前仅有头注修正，正文残留旧个人库字段描述）。
+- ~~`architecture.md` / `app-intro.md` 全量改写~~ ✅ 已完成（按新契约重写，旧个人库/kind/meta 描述已清除）。
+
+---
+
+## 12. role 定义权迁移到积木（去 `mime.js` 预设闭集）
+
+### 12.1 问题与决策
+
+旧架构里文件 role 的定义散在两处：`utils/mime.js` 的 `ROLES`（22 个预设）+ `ROLE_MIME`（role→MIME 白名单），
+`taxonomy.service.js` 另有 `ROLE_META`（中文名/分组）。这违背"DB 是唯一真相源"，且新增 role 要发版改代码。
+
+**决策（2026-12-13）**：role 完全由积木定义，落在其 `file_slots` JSON 里；删除 `mime.js` 的全部 role 闭集常量。
+`vault_files.role` 保留——它是文件寻址键（URL `/items/:id/files/:role` 与磁盘 `<role>-<sha>.ext` 都依赖它），
+只是取值来源从"预设闭集/自定义标签"改为"积木声明"。
+
+### 12.2 新契约
+
+积木 `file_slots[]` 元素：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `slot` | 是 | 积木内部槽位名（≤40） |
+| `role` | 是 | 文件角色 / URL 寻址键，`^[中英文0-9_-]{1,32}$`，同积木内不可重复 |
+| `label` | 否 | 中文展示名，缺省 = role；`taxonomy.roles[].label` 取此值 |
+| `mimes` | 是 | 服务端嗅探后接受的 MIME 前缀数组（`image/` / `application/pdf` / `*`）；缺省时回退取 `accept` 拆分 |
+| `accept` | 否 | 仅前端 `<input accept>` 展示，**不参与安全判定** |
+| `multiple` / `required` | 否 | 槽位交互约束 |
+
+### 12.3 校验链路（改后）
+
+1. **上传**（`POST /items/:id/files?role=X`）：`file.service.upload` → `item.service.resolveRoleRule(item, X)`
+   按 `item.templateId → template_blocks → blocks.file_slots` 找到匹配 role 的槽位，取其 `mimes`；
+   role 未被任何绑定积木声明 → `INVALID_ROLE`（不再有"自定义标签放行"后门）。
+2. **MIME 判定**：`storage.service.save({ role, mimes, buffer })` → `assertMimeForRole(role, sniffed, mimes)`
+   纯前缀匹配（相等 / startsWith / `*`），`mime.js` 不再知道任何 role 闭集。
+3. **blocks[].files[] 写入**：`normalizeBlockFiles(raw, publicId, fileSlots)` 按当前积木的 `file_slots.role` 白名单校验引用，
+   防跨积木乱引用；URL 仍服务端按 `(publicId, role, index)` 生成。
+4. **taxonomy**：`buildTaxonomy()` 改为 async，`collectRoles()` 从启用积木 `file_slots` 聚合出
+   `roles[] = {key, label, group, allowedMime}`，与上传校验同源；新增 `roleContract` 说明段。
+
+### 12.4 改动清单
+
+| 层 | 文件 | 改动 |
+|---|---|---|
+| Model/Migration | `VaultBlock.js` / 迁移注释 | `file_slots` 是 JSON 列，无需改表结构，仅更新注释契约 |
+| Util | `utils/mime.js` | 删 `ROLES`/`ROLE_MIME`/`isRole`/`isCustomRole`/`isAcceptableRole`/`MIME_GROUPS`；`assertMimeForRole(role, mime, mimes)` 改收白名单参数；保留 sniff/ext |
+| Service | `block.service.js` | `normalizeFileSlots` 加 `role`（必填+去重）/`label`/`mimes`（前缀白名单校验） |
+| Service | `storage.service.js` | `save()` 收 `mimes` 并传给 `assertMimeForRole` |
+| Service | `item.service.js` | 新增 `resolveRoleRule(item, role)`；`normalizeBlockFiles` 加 fileSlots 白名单校验 |
+| Service | `file.service.js` | 去 `isAcceptableRole`，上传改走 `resolveRoleRule` |
+| Service | `taxonomy.service.js` | 去 ROLE_META 硬编码，roles 从积木聚合，`buildTaxonomy` 改 async |
+| API | `files.js` / `taxonomy.js` | 去 role 闭集校验；taxonomy handler await |
+| 文档 | `api-contract.md` / `ingest-guide.js` | role 契约改写为"由积木定义" |
+
+### 12.5 前端未纳入本轮（边界）
+
+前端 `vault/src/constants/vault.ts` 仍有一套硬编码 `ROLES`/`ROLE_META`（展示用），
+`useItemFileActions.ts` / `useItemPrompts.ts` 引用它。按"前端先不动"边界本轮未改，
+但它与"role 由积木定义"冲突（新增 role 前端看不到）。**待前端解禁时**：改为从 `/taxonomy.roles[]` 动态读取，
+删除本地 ROLES/ROLE_META 硬编码。

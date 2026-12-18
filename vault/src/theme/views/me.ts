@@ -2,8 +2,8 @@
  * 个人中心页面域声明（page: me）+ 「版式契约」
  *
  * 这一页只有三件事：我是谁（资料）、我在哪些设备上登录着、怎么离开。
- * 权限判定一概不在这里 —— 会员等级是**展示**字段（见 `api/session.ts` 的 `AppRole`），
- * 版式不得据此显示/隐藏任何功能。
+ * 权限判定一概不在这里。账号身份只取 `/me` 的纯账号字段；角色/权限族信息由
+ * `/permissions` 单独下发（`session.hasPermission`），与本页资料展示无关。
  *
  * [!] 设备行的键是 `id`（行主键），不是 `deviceId`（打码值，拿去踢永远踢不动）。
  *    容器负责把两者分开：版式只拿 `id` 去调 `kick(row)`。
@@ -42,9 +42,12 @@ export interface MeViewContext {
   avatarInitial: ComputedRef<string>;
   /** 邮箱（只读展示；空则不渲染那一行） */
   email: ComputedRef<string>;
-  /** 会员等级（**本应用**角色，展示用） */
+  /** 会员等级（后端 /permissions 下发，展示用） */
   memberLevelName: ComputedRef<string>;
-  memberLevelRank: ComputedRef<number>;
+  /** vault 自有会员等级序号（1/2/3），不是 IAM rank_level */
+  memberLevelLv: ComputedRef<number>;
+  /** 创作者附加身份（持条目写码），与等级正交 */
+  isCreator: ComputedRef<boolean>;
 
   /** 昵称草稿 */
   name: Ref<string>;

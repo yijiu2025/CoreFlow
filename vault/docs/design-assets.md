@@ -2,6 +2,10 @@
 
 > 这份文档回答一个问题：**怎么把一套 UI 拆成「可被另一个 AI 复现」的记录。**
 > 它不改变 vault 已有的三张表语义，只在上面加两样东西：**关系**和**可校验的规格**。
+>
+> ⚠️ 历史设计稿：文中 `kind` 闭集（9 个）与 `utils/kind.js` 已在「模板即类别」重构中删除，
+> 实际类别由 `vault_templates` 承载；`vault_item_links` / `spec_key` 尚未落地。
+> 当前实现契约以 `architecture.md` / `api-contract.md` 为准。
 
 ---
 
@@ -574,7 +578,6 @@ GET /api/vault/v1/recipes?page=library&theme=glass&layout=a&device=standard
 | 条目详情页 | 「关系」区：包含哪些 / 被谁使用 | 关系是这套模型的主要信息，藏在 API 里等于没做 |
 | 条目详情页 | 「源码」区：`source` 直接进 `<iframe sandbox>` 渲染 | 用户要「可以直接展示看到」。spec 写得再准，看不见实物就不敢用 |
 | 条目详情页 | 「规格」区：把 spec 按可读表格铺开（轨道、比例、槽位） | 用户已经在看 `meta.ratios` 表，这里是同一件事的规范化版本 |
-| `/spec` 页 | 从「kind 说明」扩成「配方手册」：一条完整 recipe 长什么样 | 这是给 AI 看的样例，比字段说明有效 |
 | 新建/编辑 | `spec_key` 选择 + JSON 编辑器（可后置） | 先保证能读，写入可以走 API |
 
 ---
@@ -587,7 +590,7 @@ GET /api/vault/v1/recipes?page=library&theme=glass&layout=a&device=standard
 | **P1** | 回填：现有 4 条 `layout` 的 `meta.grid / meta.ratios` → `spec`（映射按 §3.7.5 那张表：`place.tracks[]` ← `meta.grid.columns/rows`，`rel` ← `ratios.note`，`assert.box` ← `ratios.ref`） | 是（只填新列，不改旧字段） |
 | **P2** | `/links` 增删查；`/recipes` 组装；`/items/:id` 响应带 `relations` | 否 |
 | **P3** | 首批内容：4 套皮肤（`theme@1`）+ 6 个页面（`page@1`）+ 4 条版式挂好 `uses` / `styled_by` + 先录 4 个组件 | 是（新增条目） |
-| **P4** | 详情页关系区与规格区；`/spec` 升级；可选：仿写校验脚本（截图量 bbox 比对 `assert`） | 否 |
+| **P4** | 详情页关系区与规格区；可选：仿写校验脚本（截图量 bbox 比对 `assert`） | 否 |
 
 P0 不动 `kind` 闭集、不动 `REQUIRED_ROLE_GROUPS`，所以**不需要发版**，也不影响已在库的 4 条。
 P3 之前，模型是「能存但空」的状态 —— 这是故意的，先把管道铺好再灌内容。

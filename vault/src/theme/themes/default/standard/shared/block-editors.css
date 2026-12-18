@@ -1,0 +1,50 @@
+/* 积木编辑卡片列表（新建页 / 条目编辑弹窗共用） */
+
+.be {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.be__group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--mauth-surface-1) 60%, transparent);
+}
+
+.be__group--off {
+  opacity: 0.6;
+}
+
+.be__group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.be__group-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--mauth-text);
+}
+
+.be__group-desc {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--mauth-text-faint);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.be__group-head em {
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--mauth-warn, #d97706);
+}

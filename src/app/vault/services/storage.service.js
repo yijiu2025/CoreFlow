@@ -14,7 +14,8 @@
  *
  * 三条安全判据：
  *   1. **不信客户端 Content-Type**：`mime` 由 `sniffMime(buffer)` 得出，
- *      再用 `assertMimeForRole` 判该 role 收不收（`role=video` 收 100MB 的 mp4 也得先过白名单）；
+ *      再用 `assertMimeForRole(role, sniffed, mimes)` 按积木槽位白名单判定
+ *      （mimes 由上层 file.service 从积木 file_slots 解析后传入，不在这里查 DB）；
  *   2. 扩展名只能由嗅探结果推导（`extForMime`），用户原名一律不进盘上路径 ——
  *      否则 `x.php` / `../../x` 就能穿透；
  *   3. 路径一律经 storage 门面（`resolveFile` / `appDir`）解析，不自己数 `../`。
@@ -92,20 +93,21 @@ function privateKey({ ownerId, publicId, role, sha256, ext }) {
  * @param {object} params 参数
  * @param {number|string} params.ownerId 归属用户 id
  * @param {string} params.publicId 条目对外标识
- * @param {string} params.role 文件角色（闭集见 `utils/mime.js`）
+ * @param {string} params.role 文件角色（来自积木 file_slots.role，仅用于报错文案与磁盘命名）
  * @param {Buffer} params.buffer 文件内容
+ * @param {string[]} [params.mimes] 该 role 槽位声明的 MIME 前缀白名单（来自积木 file_slots.mimes）
  * @param {string} [params.mime] 客户端声明的 MIME（**仅日志，不参与判定**）
  * @returns {Promise<{mime: string, size: number, sha256: string, storagePath: string, ext: string}>} 落盘结果
  * @throws {Error} `INVALID_PARAM:` / `MIME_NOT_ALLOWED:` / `FILE_TOO_LARGE:`
  */
-async function save({ ownerId, publicId, role, buffer, mime }) {
+async function save({ ownerId, publicId, role, buffer, mimes = [], mime }) {
   if (!buffer || !buffer.length) throw new Error('INVALID_PARAM:文件是空的');
   if (buffer.length > MAX_FILE_SIZE)
     throw new Error('FILE_TOO_LARGE:单文件不能超过 100MB，请压缩后再传（3D 模型优先 glb）');
 
   // 服务端嗅探：落库的 mime 与扩展名都只认这一条路径
   const sniffed = sniffMime(buffer);
-  const verdict = assertMimeForRole(role, sniffed);
+  const verdict = assertMimeForRole(role, sniffed, mimes);
   if (!verdict.ok) throw new Error(verdict.error);
 
   const sha256 = sha256Of(buffer);

@@ -65,8 +65,63 @@ function computeSeedHash(entry) {
   return crypto.createHash('sha256').update(stableStringify(picked)).digest('hex');
 }
 
+function parseJsonValue(value, fallback) {
+  let cur = value;
+  for (let i = 0; i < 3 && typeof cur === 'string'; i += 1) {
+    try {
+      cur = JSON.parse(cur);
+    } catch {
+      return fallback;
+    }
+  }
+  if (Array.isArray(fallback)) return Array.isArray(cur) ? cur : fallback;
+  if (cur && typeof cur === 'object' && !Array.isArray(cur)) return cur;
+  return fallback;
+}
+
+/**
+ * DB 行 → 参与 hash 的契约片段（与种子条目同形）
+ *
+ * raw 查询下 JSON 列可能是字符串、列名可能是 camelCase / snake_case，这里统一归一。
+ * @param {object} row vault_blocks 行
+ * @returns {object} 契约字段
+ */
+function rowContract(row) {
+  return {
+    code: String(row?.code || ''),
+    name: String(row?.name || ''),
+    description: String(row?.description ?? ''),
+    groupId: String(row?.groupId ?? row?.group_id ?? 'other'),
+    fieldSchema: parseJsonValue(row?.fieldSchema ?? row?.field_schema, []),
+    fileSlots: parseJsonValue(row?.fileSlots ?? row?.file_slots, []),
+    specPrompt: String(row?.specPrompt ?? row?.spec_prompt ?? ''),
+    sampleValues:
+      (row?.sampleValues ?? row?.sample_values) == null
+        ? null
+        : parseJsonValue(row?.sampleValues ?? row?.sample_values, {}),
+    version: Number(row?.version) || 1,
+    protocol: Number(row?.protocol) || 1
+  };
+}
+
+/**
+ * 计算 DB 行当前内容的契约哈希（用来判断管理员是否改过）
+ * @param {object} row vault_blocks 行
+ * @returns {string} sha256 十六进制
+ */
+function computeRowHash(row) {
+  return computeSeedHash(rowContract(row));
+}
+
 /**
  * 生成同步计划（纯函数，便于单测）
+ *
+ * 判据（修正 2026-12-15）：`seed_hash` 记录的是**上次同步落库的种子哈希**，
+ * 因此「管理员改过」的判据是 **DB 当前内容哈希 ≠ seed_hash**，而不是
+ * 「新种子哈希 ≠ seed_hash」（后者在种子升级时会把正常更新误判成管理员改过而永久跳过）。
+ *   · DB 无此 code → insert
+ *   · DB 内容哈希 === seed_hash（未被改过）→ 用新种子覆盖更新（种子升级可生效）
+ *   · DB 内容哈希 ≠ seed_hash（管理员改过）→ 保留 DB 值
  *
  * @param {{seed: object[], existing: object[], referencedCodes?: Set<string>}} params
  *        seed=种子条目；existing=DB 现有 builtin 行；referencedCodes=被 template_blocks 引用的 code
@@ -90,9 +145,10 @@ function planSync({ seed = [], existing = [], referencedCodes = new Set() }) {
       inserts.push({ ...entry, seedHash: hash });
       continue;
     }
-    if (String(row.seedHash || '') !== hash) {
+    const rowHash = computeRowHash(row);
+    if (row.seedHash && rowHash !== String(row.seedHash)) {
       // 管理员改过：保留 DB 值，不覆盖、不改 hash（§3.3）
-      skips.push({ code, reason: 'modified_by_admin', dbHash: String(row.seedHash || ''), seedHash: hash });
+      skips.push({ code, reason: 'modified_by_admin', dbHash: rowHash, seedHash: hash });
       continue;
     }
     // 未被改过：用种子覆盖更新（跟随版本升级）
@@ -197,5 +253,5 @@ async function syncSeeds({ file = SEED_FILE } = {}) {
   return stats;
 }
 
-export { SEED_FILE, HASH_FIELDS, stableStringify, computeSeedHash, planSync, loadSeed, syncSeeds };
+export { SEED_FILE, HASH_FIELDS, stableStringify, computeSeedHash, computeRowHash, planSync, loadSeed, syncSeeds };
 export default syncSeeds;

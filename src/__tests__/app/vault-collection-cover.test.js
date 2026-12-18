@@ -1,10 +1,10 @@
 /**
- * 集合封面 coverHtml 全链路单元测试
+ * 集合封面 cover 全链路单元测试（cover-only 契约，无 coverHtml 兼容）
  *
  * 真实加载 `collection.service.js`，只 mock 两个 DAO（路径钉到具体文件）：
- *   · create / update 把 coverHtml 写进 DAO patch —— 证明不被 normalizeCover 的 URL 校验吞掉；
- *   · tree() 节点带 cover / coverHtml —— 库页集合格子能否显示封面全看这里；
- *   · 超长截断到 COVER_HTML_MAX —— MEDIUMTEXT 列虽大，树响应不能让单节点撑爆。
+ *   · create / update 把 URL 或 HTML 片段原样写进 cover —— 证明不被 URL 校验吞掉；
+ *   · tree() 节点只带 cover —— 库页集合格子能否显示封面全看这里；
+ *   · 超长截断到 COVER_MAX —— MEDIUMTEXT 列虽大，树响应不能让单节点撑爆。
  *
  * @author yijiu2025
  * @since 2026-12-11
@@ -31,43 +31,37 @@ jest.unstable_mockModule('../../app/vault/dao/item.dao.js', () => ({ default: it
 
 const service = await import('../../app/vault/services/collection.service.js');
 
-describe('集合封面 coverHtml', () => {
-  it('create 把 HTML 片段原样写入 DAO（不被 URL 校验丢弃）', async () => {
+describe('集合封面 cover', () => {
+  it('create 把 HTML 片段原样写入 cover（不被 URL 校验丢弃）', async () => {
     const html = '<style>body{margin:0;background:#6366f1}</style><h1>封面</h1>';
     collectionDaoMock.create.mockImplementation(async payload => ({ id: 7, ...payload }));
     collectionDaoMock.listChildren.mockResolvedValue([]);
 
-    const row = await service.create({
-      ownerId: 1,
-      roles: ['vault_admin'],
-      input: { name: '动效', coverHtml: html, cover: 'https://x.test/a.png' }
-    });
+    const row = await service.create({ ownerId: 1, roles: ['vault_admin'], input: { name: '动效', cover: html } });
 
-    expect(collectionDaoMock.create).toHaveBeenCalledWith(
-      expect.objectContaining({ coverHtml: html, cover: 'https://x.test/a.png' })
-    );
-    expect(row.coverHtml).toBe(html);
+    expect(collectionDaoMock.create).toHaveBeenCalledWith(expect.objectContaining({ cover: html }));
+    expect(row.cover).toBe(html);
+    expect(row).not.toHaveProperty('coverHtml');
   });
 
-  it('update 只改封面 HTML 时写进 patch，且不碰 cover', async () => {
+  it('update 改 cover 时写进 patch，且只提交 cover 一个字段', async () => {
     collectionDaoMock.findById.mockResolvedValue({
       id: 9,
       ownerId: 1,
       parentId: null,
       name: '集合',
       cover: 'https://x.test/keep.png',
-      coverHtml: '',
       depth: 0,
       sortOrder: 0
     });
     collectionDaoMock.updateById.mockResolvedValue(true);
 
-    await service.update({ ownerId: 1, roles: ['vault_admin'], id: 9, input: { coverHtml: '<b>new</b>' } });
+    await service.update({ ownerId: 1, roles: ['vault_admin'], id: 9, input: { cover: '<b>new</b>' } });
 
-    expect(collectionDaoMock.updateById).toHaveBeenCalledWith(9, { coverHtml: '<b>new</b>' });
+    expect(collectionDaoMock.updateById).toHaveBeenCalledWith(9, { cover: '<b>new</b>' });
   });
 
-  it('tree() 节点携带 cover / coverHtml（库页集合格子的唯一数据来源）', async () => {
+  it('tree() 节点只携带 cover（库页集合格子的唯一数据来源）', async () => {
     collectionDaoMock.listByOwner.mockResolvedValue([
       {
         id: 1,
@@ -75,8 +69,7 @@ describe('集合封面 coverHtml', () => {
         parentId: null,
         name: '顶层',
         description: '',
-        cover: 'https://x.test/a.png',
-        coverHtml: '<canvas></canvas>',
+        cover: '<canvas></canvas>',
         depth: 0,
         sortOrder: 0
       }
@@ -86,20 +79,21 @@ describe('集合封面 coverHtml', () => {
     const tree = await service.tree({ ownerId: 1 });
 
     expect(tree).toHaveLength(1);
-    expect(tree[0].cover).toBe('https://x.test/a.png');
-    expect(tree[0].coverHtml).toBe('<canvas></canvas>');
+    expect(tree[0].cover).toBe('<canvas></canvas>');
+    expect(tree[0]).not.toHaveProperty('coverHtml');
   });
 
-  it('coverHtml 超长截断到 COVER_HTML_MAX', async () => {
+  it('cover 超长截断到 COVER_MAX', async () => {
     collectionDaoMock.create.mockImplementation(async payload => ({ id: 8, ...payload }));
     collectionDaoMock.listChildren.mockResolvedValue([]);
 
     // 长度跟着常量走：曾写死 120000，常量从 100000 提到 400000 后测试就失去意义（假绿）。
-    const tooLong = 'x'.repeat(service.COVER_HTML_MAX + 20_000);
-    await service.create({ ownerId: 1, roles: ['vault_admin'], input: { name: '长封面', coverHtml: tooLong } });
+    // 用 HTML 片段（以 < 开头）才走长度截断分支；普通文本会被 normalizeCover 判为非法直接丢弃。
+    const tooLong = '<' + 'x'.repeat(service.COVER_MAX + 20_000);
+    await service.create({ ownerId: 1, roles: ['vault_admin'], input: { name: '长封面', cover: tooLong } });
 
     const payload = collectionDaoMock.create.mock.calls.at(-1)[0];
-    expect(payload.coverHtml).toHaveLength(service.COVER_HTML_MAX);
+    expect(payload.cover).toHaveLength(service.COVER_MAX);
   });
 
   it('非法 cover URL 仍被丢弃（老行为不回归）', async () => {
@@ -131,7 +125,6 @@ describe('集合文档 docMd', () => {
       parentId: null,
       name: '集合',
       cover: 'https://x.test/keep.png',
-      coverHtml: '<b>keep</b>',
       docMd: '',
       depth: 0,
       sortOrder: 0
@@ -152,7 +145,6 @@ describe('集合文档 docMd', () => {
         name: '顶层',
         description: '',
         cover: '',
-        coverHtml: '',
         docMd: '## 说明正文',
         depth: 0,
         sortOrder: 0

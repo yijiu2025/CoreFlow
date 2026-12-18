@@ -42,7 +42,7 @@ export async function up({ queryInterface, Sequelize }) {
       display_name: { type: Sequelize.STRING(80), allowNull: true, comment: 'vault 内展示昵称（与共享 User.username 隔离）' },
       bio: { type: Sequelize.STRING(500), allowNull: true, comment: 'vault 内个人简介（不碰共享 User.bio）' },
       avatar_override: { type: Sequelize.STRING(500), allowNull: true, comment: 'vault 内头像覆盖；空 = 用共享 User.avatar' },
-      preferences: { type: Sequelize.JSON, allowNull: false, comment: '偏好设置 {defaultTemplateCode,defaultVisibility,pageSize,theme,layout,...}' },
+      preferences: { type: Sequelize.JSON, allowNull: false, comment: '偏好设置 {defaultTemplateCode,pageSize,theme,layout,...}' },
       stats: { type: Sequelize.JSON, allowNull: false, comment: '统计数据 {itemCount,fileCount,totalBytes,collectionCount,accessCount}（异步重算）' },
       member_tier: { type: Sequelize.STRING(32), allowNull: false, defaultValue: 'vault_member', comment: '会员档位 code（IAM 角色展示镜像，非鉴权源）' },
       member_expires_at: { type: Sequelize.DATE, allowNull: true, comment: '会员到期时间；null = 永久' },

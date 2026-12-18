@@ -1,0 +1,334 @@
+/* 条目详情 · 编辑弹窗外壳、排版基线与编辑表单骨架（含窄屏覆写）
+ *
+ * 本文件由 `ItemEditDialog.vue` 独占引用：弹窗 Teleport 到 body 后不继承
+ * 页面级 scoped 样式，弹窗相关规则必须跟弹窗组件自身打包。
+ * 各区块样式归各自组件：标签编辑器 `tags.css`、说明折叠区 `guide.css`、可见性 `vis.css`；
+ * 封面弹窗 / 积木编辑 / 动态字段样式分别在 `shared/` 下（`cover-dialog.css`、
+ * `block-editors.css`、`meta-fields-form.css`）。
+ */
+
+/* ── 弹窗（编辑资料，含附件） ─────────────────────────────────────────────
+ *
+ * [!] 三条一起看：
+ *   ① 必须 `<Teleport to="body">` —— `.detail` 里的卡片都带 overflow 与圆角，
+ *      弹窗留在里面会被裁掉边；
+ *   ② 挂到 body 之后**不再继承 `.detail` 的字号刻度**，所以 `.msk` 上重定义一遍。
+ *      漏了这五个变量，弹窗里的字会退回浏览器默认字号，与整页对不上；
+ *   ③ 居中靠 `align-items: center`，而**能装下**靠 `.mdl` 的 `max-height` + 内部滚动。
+ *      早先用 `align-items: flex-start` + `padding-top: 6vh` 让整层滚 —— 表单短的时候
+ *      弹窗挂在偏上三分之一处像个通知条，长的时候滚到一半头就出去了。
+ */
+.msk {
+  --fs-xs: 11px;
+  --fs-sm: 12.5px;
+  --fs-base: 14px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+
+  position: fixed;
+  inset: 0;
+  /* 高于侧栏与个人信息浮层（3000），低于风险验证框（4000）——验证框出现时
+     其它交互都该被挡住，它不能被这一层盖掉 */
+  z-index: 3100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+  background: color-mix(in srgb, var(--mauth-text) 38%, transparent);
+  backdrop-filter: blur(2px);
+  font-size: var(--fs-base);
+  color: var(--mauth-text);
+}
+
+.mdl {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  /* 920 = 两列表单 + 附件清单 + JSON 编辑区都摊开还不显窄的下限；92vw 兜住小屏 */
+  max-width: min(920px, 92vw);
+  /* 高度锁在视口内：超了滚 `.mdl__body`，头部与保存键不动 */
+  max-height: min(860px, calc(100dvh - 48px));
+  /* 圆角要它兜：内部滚动的子元素会从圆角处顶出去 */
+  overflow: hidden;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius);
+  background: var(--mauth-surface);
+  box-shadow: 0 24px 60px var(--mauth-shadow-color);
+}
+
+.mdl__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--mauth-border);
+}
+
+.mdl__head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mdl__sub {
+  margin: 0;
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mdl__title {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.mdl__x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.mdl__x:hover:not(:disabled) {
+  background: var(--mauth-surface-3);
+  color: var(--mauth-text);
+}
+
+.mdl__x:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mdl__body {
+  /* `min-height: 0` 不能省：flex 子项默认按内容撑高，overflow 就永远不触发 */
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 20px 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* 保存键不跟着长表单滚走：改完最后一格不用再翻回去找按钮 */
+.mdl__foot {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--mauth-border);
+  background: var(--mauth-surface);
+}
+
+.mdl__foot-hint {
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-xs);
+}
+
+.mdl__foot-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ── 分区卡片骨架 ─────────────────────────────────────────────────────── */
+
+.eds {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eds__sec {
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-2);
+  overflow: hidden;
+}
+
+.eds__sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--mauth-border);
+  background: var(--mauth-surface-2);
+}
+
+.eds__sec-index {
+  flex-shrink: 0;
+  color: var(--mauth-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.eds__sec-title {
+  flex-shrink: 0;
+  color: var(--mauth-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.eds__sec-sub {
+  flex: 1;
+  min-width: 0;
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eds__sec-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.eds__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px 16px;
+  align-items: start;
+}
+
+.eds__span {
+  grid-column: 1 / -1;
+}
+
+.eds__sec-body :deep(.field) {
+  margin: 0;
+}
+
+.eds__sec-body :deep(.edit__guide),
+.eds :deep(.edit__guide) {
+  margin-top: 0;
+}
+
+.eds__empty {
+  margin: 0;
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-sm);
+}
+
+/* 子组件根元素上的 `.edit__wide` 在非 grid 容器里只保留语义，不影响排布 */
+.eds :deep(.edit__wide) {
+  grid-column: auto;
+}
+
+.eds__sec-body :deep(.edit__replace-row) {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* ── 编辑表单骨架 ─────────────────────────────────────────────────────── */
+
+.edit__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 18px;
+  align-items: start;
+}
+
+/* 通栏：标题 / 简介 / 可见性 / 附件 / 结构化字段。
+   子组件单根元素上写 `.edit__wide`，会继承宿主 scopeId 命中本条规则 */
+.edit__wide {
+  grid-column: 1 / -1;
+}
+
+.edit__form :deep(.field) {
+  margin: 0;
+}
+
+/* 简介与 meta 编辑区必须显式 100% —— grid 里 `minmax(0, 1fr)` 会把
+   文本域压到「刚好放得下最长那个词」的宽度，看着像被切掉一截。 */
+.textarea--block {
+  width: 100%;
+  min-height: 98px;
+  resize: vertical;
+}
+
+/* 只读项（品类）：看得出是个值，不是能打字的地方 */
+.readonly {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px dashed var(--mauth-border-strong);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface-3);
+  color: var(--mauth-text-mid);
+  font-size: var(--fs-sm);
+}
+
+/* ── 窄屏（≤820px）覆写 ───────────────────────────────────────────────── */
+
+@media (max-width: 820px) {
+  /* 弹窗在窄屏贴边：12px 的边距把 390 宽让出 366，表单改成单列 */
+  .msk {
+    align-items: center;
+    padding: 12px;
+  }
+
+  .mdl {
+    max-width: 100%;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .mdl__head,
+  .mdl__body {
+    padding: 12px;
+  }
+
+  .mdl__title {
+    font-size: var(--fs-lg);
+  }
+
+  .mdl__foot {
+    padding: 10px 12px;
+  }
+
+  .mdl__foot-hint {
+    display: none;
+  }
+
+  .mdl__foot-actions {
+    flex: 1;
+    gap: 8px;
+  }
+
+  /* 触摸屏上按钮要够大，收在一行的两个按钮平分宽度 */
+  .mdl__foot .btn {
+    flex: 1;
+  }
+
+  .eds__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .eds__sec-head {
+    padding: 10px 12px;
+  }
+
+  .eds__sec-body {
+    padding: 12px;
+  }
+}

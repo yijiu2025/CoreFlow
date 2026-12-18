@@ -26,9 +26,7 @@ import {
   currentTokenHash,
   findOwnedDeviceRow,
   listDeviceRows,
-  listLiveTokenHashes,
   kickDeviceEverywhere,
-  isStaleSession,
   clearAuthCookies
 } from '../../../framework/security/auth/index.js';
 import { maskDeviceId } from '../../../app/user/services/session-view.service.js';
@@ -42,15 +40,13 @@ const APP_ID = 'vault';
  * 把框架 session_tokens 行投影成前端设备视图
  * 前端约定字段：id / maskedId / ip / lastActive / isCurrent
  */
-function toDeviceView(row, currentHash, liveTokens) {
-  const live = liveTokens ? liveTokens.has(row.token) : !isStaleSession(row);
+function toDeviceView(row, currentHash) {
   return {
     id: row.id,
     maskedId: maskDeviceId(row.device_id || row.device_id_original || ''),
     ip: row.ip || '',
     lastActive: row.last_active || null,
-    isCurrent: Boolean(currentHash) && row.token === currentHash,
-    live
+    isCurrent: Boolean(currentHash) && row.token === currentHash
   };
 }
 
@@ -77,9 +73,8 @@ async function registerDeviceRoutes(fastify) {
 
       const rows = await listDeviceRows({ userId: user.userId, appId: APP_ID });
       const currentHash = currentTokenHash(user.sessionId);
-      const liveTokens = await listLiveTokenHashes(Number(user.userId));
-      const devices = rows.map(row => toDeviceView(row, currentHash, liveTokens));
-      return reply.result.success('获取成功', { devices, total: devices.length });
+      const devices = rows.map(row => toDeviceView(row, currentHash));
+      return reply.result.success('获取成功', { devices });
     }
   });
 
@@ -106,16 +101,10 @@ async function registerDeviceRoutes(fastify) {
         return reply.result.fail('该设备不是本应用的可下线设备');
       }
 
-      const result = await kickDeviceEverywhere(Number(user.userId), APP_ID, row.device_id);
+      await kickDeviceEverywhere(Number(user.userId), APP_ID, row.device_id);
       const current = Boolean(user.deviceId) && user.deviceId === row.device_id;
       if (current) clearAuthCookies(reply, request.cookies);
-      return reply.result.success(current ? '当前设备已下线' : '设备已下线', {
-        id,
-        current,
-        kicked: result.kicked,
-        revoked: result.revoked,
-        clearedRefresh: result.clearedRefresh
-      });
+      return reply.result.success(current ? '当前设备已下线' : '设备已下线', { current });
     }
   });
 
@@ -132,16 +121,16 @@ async function registerDeviceRoutes(fastify) {
 
       const rows = await listDeviceRows({ userId: user.userId, appId: APP_ID });
       const targets = rows.filter(r => r.device_id && (!user.deviceId || r.device_id !== user.deviceId));
-      const results = [];
+      let kicked = 0;
       for (const row of targets) {
         try {
-          const res = await kickDeviceEverywhere(Number(user.userId), APP_ID, row.device_id);
-          results.push({ id: row.id, kicked: res.kicked, revoked: res.revoked });
+          await kickDeviceEverywhere(Number(user.userId), APP_ID, row.device_id);
+          kicked += 1;
         } catch (err) {
           log.warn('下线某台设备失败，继续处理其余', { id: row.id, error: err?.message });
         }
       }
-      return reply.result.success(`已下线 ${results.length} 台设备`, { kicked: results.length, results });
+      return reply.result.success(`已下线 ${kicked} 台设备`, { kicked });
     }
   });
 }

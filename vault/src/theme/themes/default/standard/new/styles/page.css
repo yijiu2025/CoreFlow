@@ -1,0 +1,7 @@
+/* 新建入库页外框（.make） */
+
+.make {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}

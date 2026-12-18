@@ -1,37 +1,38 @@
 /**
- * 积木预览工具：填充假数据，生成「编辑控件预览」与「内容显示预览」的 sandbox srcdoc
+ * 积木预览数据：按积木自身的数据契约（fieldSchema / fileSlots / sampleValues）
+ * 生成一份「假条目」数据，供预览时构造真实 ItemViewContext 用真实组件渲染。
  *
- * 预览不依赖真实条目/文件：按积木的 ui/accept/renderer 造一组假数据，
- * 图片用内联 SVG data URL（iframe 里不发起网络请求），再走与真实渲染同一套
- * buildSandboxBootstrap 协议，保证预览效果 = 实际效果。
+ * 数据来源优先级：
+ *   1. `sampleValues` 里声明的 JSON 样例（`sampleValues.files` 为示例文件清单；
+ *      其余键为 `other` 字段样例，或对象形式的场景样例取第一组）；
+ *   2. 未声明样例时按 fileSlots / fieldSchema 契约派生兜底假数据。
+ *
+ * 不依赖真实条目/文件，也不存在针对固定 code 的内置布局特判 —— 图片用内联
+ * SVG data URL。组件本身不感知「预览」：拿到的是与详情页同构的 ctx。
  *
  * @author yijiu2025
  * @since 2026-12-11
  */
-import type { VaultBlock } from '@/api/types';
-import { buildSandboxBootstrap } from './block-protocol';
-import { BLOCK_DISPLAY_CSS, isBuiltinBlockCode, renderBuiltinBlock } from './block-display';
-import { readBlockMeta, writeBlockMeta } from './meta-blocks';
+import type { VaultBlock, VaultFieldSchema } from '@/api/types';
 
 export interface PreviewFile {
   role: string;
+  index: number;
   name: string;
   mime: string;
+  size: number;
+  updatedAt: string;
   url: string;
 }
 
-/** 预览假数据（与 sandbox bootstrap 注入的 __VAULT_DATA__ 同形状） */
+/** 预览假数据 */
 export interface PreviewData {
   files: PreviewFile[];
   text: string;
-  meta: Record<string, unknown>;
-  /** 允许作为 Record<string, unknown> 传给 sandbox bootstrap */
+  fields: Record<string, unknown>;
+  /** 允许作为 Record<string, unknown> 传给预览组件 */
   [key: string]: unknown;
 }
-
-const MOCK_MARKDOWN =
-  '# 示例说明\n\n这是一段用于预览的 **Markdown** 文本。\n\n' +
-  '- 支持列表\n- 支持 `行内代码`\n\n> 预览使用假数据，不写入数据库。';
 
 function escapeXml(raw: string): string {
   return raw.replace(/[<>&"']/g, ch => {
@@ -46,7 +47,7 @@ function escapeXml(raw: string): string {
   });
 }
 
-/** 内联 SVG 假图（data URL，iframe sandbox 里可直接渲染，无网络请求） */
+/** 内联 SVG 假图（data URL，可直接渲染，无网络请求） */
 function svgDataUrl(label: string, hue: number, width = 480, height = 300): string {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
@@ -61,121 +62,18 @@ function svgDataUrl(label: string, hue: number, width = 480, height = 300): stri
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-/**
- * 版式积木共用的结构化假 meta（新契约：积木字段收进 blocks 命名空间）
- *
- * 🔴 身份字段（title/summary/tags/publicId）不在 meta 里 —— 它们是 __VAULT_DATA__ 顶层字段
- *    （见 buildPreviewData / BlockDisplayData）。这里只用 writeBlockMeta 装积木字段，
- *    模拟真实条目的 meta.blocks 结构，让预览走与线上一致的双读路径。
- */
-export function mockLayoutMeta(): Record<string, unknown> {
-  let meta: Record<string, unknown> = {};
-  meta = writeBlockMeta(meta, 'layout-prompt', {
-    prompt: '复刻这份版式：通栏主视觉吃满宽度，右侧窄栏放信息卡；820px 以下转单列。'
-  });
-  meta = writeBlockMeta(meta, 'layout-specbar', {
-    specbar: [
-      { label: '画布比例', value: '14:9' },
-      { label: '栅格轨道', value: 'repeat(12, 1fr)' },
-      { label: '断点', value: '820px' },
-      { label: '主题', value: 'light / dark' }
-    ]
-  });
-  meta = writeBlockMeta(meta, 'layout-structure', {
-    tech: ['HTML', 'CSS', 'container-query'],
-    canvas: { ratio: '14:9', scaleMethod: 'cqw 派生 em', breakpoint: '820px', themes: ['light', 'dark'] },
-    grid: { columns: 'repeat(12, 1fr)', rows: 'auto', note: '主区 8 栏 + 侧栏 4 栏' },
-    ratios: [
-      { element: '主卡', w: 72, h: 100, ref: 'canvas', note: '通栏主视觉' },
-      { element: '右栏', w: 28, h: 100, ref: 'canvas', note: '信息列表' }
-    ],
-    place: {
-      id: 'root',
-      dir: 'column',
-      gap: '16px',
-      tracks: [
-        { id: 'main', label: '主卡', size: '72%' },
-        { id: 'side', label: '右栏', size: '28%' }
-      ]
-    },
-    rel: [{ type: 'align', a: 'main', b: 'side', value: 'stretch', note: '顶部对齐' }],
-    collapse: [{ at: 820, track: 'main / side', dir: 'row', to: 'column', gap: '12px', note: '转单列' }],
-    assert: [
-      { id: 'root.main', box: [0.04, 0.08, 0.7, 0.6], label: '主卡' },
-      { id: 'root.side', box: [0.76, 0.08, 0.2, 0.6], label: '右栏' }
-    ],
-    useCase: '产品落地页首屏 / 作品集整页展示'
-  });
-  meta = writeBlockMeta(meta, 'layout-overview', {
-    interactions: ['点击卡片居中', '左右箭头', '键盘方向键', '鼠标滚轮', '触摸横滑', '进度滑块']
-  });
-  return meta;
-}
-
-/** 按积木 ui/accept/renderer 造一组假数据 */
-export function buildPreviewData(block: VaultBlock): PreviewData {
-  const meta = mockLayoutMeta();
-
-  // 概况积木：与详情页同构的身份 + 多张预览图（内联 SVG，不发起网络请求）
-  if (block.code === 'layout-overview') {
-    const images = Array.from({ length: 4 }, (_, i) => ({
-      role: i === 0 ? 'cover' : 'preview',
-      name: `预览图 ${i + 1}.svg`,
-      mime: 'image/svg+xml',
-      url: svgDataUrl(`${block.name || '预览'} ${i + 1}`, (i * 67) % 360, 560, 340)
-    }));
-    return {
-      files: images,
-      text: '',
-      meta,
-      title: '示例条目 · 预览',
-      summary: '这是一段用于预览的假数据：标题、简介、标签与预览图都来自示例，不会写入数据库。',
-      tags: ['示例标签', 'Cover Flow', '版式'],
-      publicId: 'PREVIEW000'
-    };
-  }
-
-  const role = block.code || 'preview';
-  const multiple = Boolean(block.editor?.multiple);
-  const count = multiple ? 4 : 1;
-  const files: PreviewFile[] = [];
-
-  for (let i = 0; i < count; i++) {
-    const label = `${block.name || '示例'} ${i + 1}`;
-    let mime = 'application/octet-stream';
-    let url = '';
-    if (block.ui === 'image' || String(block.accept || '').startsWith('image/')) {
-      mime = 'image/svg+xml';
-      url = svgDataUrl(label, (i * 67) % 360);
-    } else if (block.ui === 'video') {
-      mime = 'video/mp4';
-    } else if (block.ui === 'audio') {
-      mime = 'audio/mpeg';
-    } else if (block.ui === 'model3d') {
-      mime = 'model/gltf-binary';
-    } else if (block.ui === 'document') {
-      mime = 'application/pdf';
-    } else if (block.ui === 'code') {
-      mime = 'text/html';
-    }
-    files.push({
-      role,
-      name: block.ui === 'markdown' ? '示例.md' : `${label}.${extOf(mime)}`,
-      mime,
-      url
-    });
-  }
-
-  // spec 积木不收文件：数据来自 meta 专属字段，预览里造一份同形状的结构化假数据
-  if (block.ui === 'spec') {
-    return { files: [], text: '', meta };
-  }
-
-  return {
-    files,
-    text: block.ui === 'markdown' ? MOCK_MARKDOWN : '',
-    meta
-  };
+/** 按文件选择器类型（ui / accept）推断假文件 MIME */
+function mimeFor(ui: string, accept: string): string {
+  const acc = String(accept || '').toLowerCase();
+  if (ui === 'image' || acc.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg)/.test(acc)) return 'image/svg+xml';
+  if (ui === 'video' || acc.startsWith('video/')) return 'video/mp4';
+  if (ui === 'audio' || acc.startsWith('audio/')) return 'audio/mpeg';
+  if (ui === 'model3d' || /\.(glb|gltf|obj|fbx|stl)/.test(acc)) return 'model/gltf-binary';
+  if (ui === 'document' || acc.includes('pdf')) return 'application/pdf';
+  if (ui === 'code' || /\.(html?|vue|js|ts|css)/.test(acc)) return 'text/html';
+  if (acc.includes('json')) return 'application/json';
+  if (acc.includes('zip')) return 'application/zip';
+  return 'application/octet-stream';
 }
 
 function extOf(mime: string): string {
@@ -185,184 +83,135 @@ function extOf(mime: string): string {
   if (mime === 'model/gltf-binary') return 'glb';
   if (mime === 'application/pdf') return 'pdf';
   if (mime === 'text/html') return 'html';
+  if (mime === 'application/json') return 'json';
+  if (mime === 'application/zip') return 'zip';
   return 'bin';
 }
 
-/** spec 积木显示预览：按 meta 专属字段画紧凑规格表 */
-function specPreviewHtml(data: PreviewData): string {
-  const obj = (v: unknown): Record<string, unknown> =>
-    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  const arr = (v: unknown): Record<string, unknown>[] =>
-    Array.isArray(v)
-      ? (v.filter(x => x && typeof x === 'object' && !Array.isArray(x)) as Record<string, unknown>[])
-      : [];
-  const txt = (v: unknown): string => (typeof v === 'string' ? v : '');
-  // 结构积木字段：双读兼容老扁平 meta 与新 meta.blocks['layout-structure']
-  const m = readBlockMeta(data.meta, 'layout-structure');
-  const canvas = obj(m.canvas);
-  const grid = obj(m.grid);
-  const ratios = arr(m.ratios);
-  const tracks = arr(obj(m.place).tracks);
-  const rows: Array<[string, string]> = [
-    [
-      '技术',
-      arr(m.tech)
-        .map(x => txt(x))
-        .filter(Boolean)
-        .join(' / ')
-    ],
-    ['画布', [txt(canvas.ratio), txt(canvas.breakpoint)].filter(Boolean).join(' · ')],
-    ['栅格', [txt(grid.columns), txt(grid.rows)].filter(Boolean).join(' · ')],
-    [
-      '比例',
-      ratios
-        .map(x => `${txt(x.element)} ${txt(x.w)}×${txt(x.h)}`)
-        .filter(Boolean)
-        .join(' · ')
-    ],
-    [
-      '放置树',
-      tracks
-        .map(x => txt(x.label) || txt(x.id))
-        .filter(Boolean)
-        .join(' → ')
-    ],
-    [
-      '断点',
-      arr(m.collapse)
-        .map(x => `${txt(x.at)} ${txt(x.track)} ${txt(x.note)}`)
-        .join(' · ')
-    ],
-    ['断言框', `${arr(m.assert).length} 块`]
-  ];
-  return (
-    '<div style="font:13px/1.6 system-ui,sans-serif;color:#334155;padding:8px">' +
-    '<b style="color:#6366f1">结构缩略图 · 比例表 · 放置树 · 断点</b>' +
-    '<table style="width:100%;border-collapse:collapse;margin-top:10px">' +
-    rows
-      .filter(row => row[1])
-      .map(
-        row =>
-          `<tr><th style="width:80px;text-align:left;color:#94a3b8;font-weight:500;padding:4px 6px;border-bottom:1px solid #e2e8f0">${escapeXml(
-            row[0]
-          )}</th><td style="padding:4px 6px;border-bottom:1px solid #e2e8f0">${escapeXml(row[1])}</td></tr>`
-      )
-      .join('') +
-    '</table></div>'
-  );
+/** 字段声明 → 一个示例值（只用于预览填表） */
+function sampleFieldValue(field: VaultFieldSchema): unknown {
+  const type = String(field.type || 'string');
+  if (type === 'markdown') return '# 示例内容\n\n这是一段用于预览的 **Markdown** 文本。';
+  if (type === 'text') return '示例文本内容';
+  if (type === 'number') return 1;
+  if (type === 'boolean') return true;
+  if (type === 'color') return '#6366f1';
+  if (type === 'enum') return Array.isArray(field.values) && field.values.length ? field.values[0] : '选项一';
+  if (type === 'array') return [{ label: '示例项', value: '1' }];
+  if (type === 'object' || type === 'json') return {};
+  return field.label ? `示例${field.label}` : '示例文本';
 }
 
-/** 声明式显示预览（无 codeHtml 时按 renderer 造一段只读 HTML） */
-function declarativeDisplayHtml(block: VaultBlock, data: PreviewData): string {
-  const renderer = block.renderer || 'gallery';
-  const label = escapeXml(block.name || '积木');
-  const card =
-    '<div style="font:13px/1.6 system-ui,sans-serif;color:#475569;border:1px dashed #cbd5e1;' +
-    'border-radius:10px;padding:16px;text-align:center">' +
-    `<b>${label}</b><br><span style="font-size:11px;color:#94a3b8">声明式渲染 · ${escapeXml(renderer)}</span></div>`;
+/** 按积木契约造一组假数据（不依赖任何固定积木 code） */
+export function buildPreviewData(block: VaultBlock): PreviewData {
+  const ui = String(block.ui || 'any');
+  const accept = String(block.accept || '');
 
-  if (renderer === 'spec') {
-    return specPreviewHtml(data);
+  // 字段样例：sampleValues（对象）优先，其次若为「场景 → 对象」多组样例取第一组对象
+  const fields: Record<string, unknown> = {};
+  const samples = block.sampleValues as Record<string, unknown> | null | undefined;
+  if (samples && typeof samples === 'object' && !Array.isArray(samples)) {
+    const entries = Object.values(samples);
+    const firstObj = entries.find(v => v && typeof v === 'object' && !Array.isArray(v)) as
+      Record<string, unknown> | undefined;
+    const isFlat = entries.every(v => v == null || typeof v !== 'object' || Array.isArray(v));
+    if (isFlat) {
+      for (const [key, value] of Object.entries(samples)) {
+        if (key === 'files') continue; // 示例文件清单是预览专用保留键，不进 other
+        fields[key] = value;
+      }
+    } else if (firstObj) Object.assign(fields, firstObj);
   }
-  if (renderer === 'gallery' && data.files.some(f => f.mime === 'image/svg+xml')) {
-    const imgs = data.files
-      .filter(f => f.url)
-      .map(f => `<img src="${f.url}" alt="${escapeXml(f.name)}" style="height:180px;flex:none;border-radius:10px">`)
-      .join('');
-    return `<div style="display:flex;gap:12px;overflow-x:auto;padding:8px">${imgs}</div>`;
+  let text = '';
+  for (const field of block.fieldSchema ?? []) {
+    if (!field?.key) continue;
+    if (fields[field.key] === undefined) fields[field.key] = sampleFieldValue(field);
+    if (field.type === 'markdown' && typeof fields[field.key] === 'string') text = String(fields[field.key]);
+    if (field.type === 'text' && !text && typeof fields[field.key] === 'string') text = String(fields[field.key]);
   }
-  if (renderer === 'markdown') {
-    return `<div style="font:14px/1.7 system-ui,sans-serif;color:#334155;padding:8px"><pre style="white-space:pre-wrap">${escapeXml(data.text)}</pre></div>`;
-  }
-  if (renderer === 'files' || renderer === 'document') {
-    const items = data.files
-      .map(f => `<li style="font:13px system-ui,sans-serif;color:#475569"> ${escapeXml(f.name)}</li>`)
-      .join('');
-    return `<ul style="list-style:none;margin:0;padding:8px">${items}</ul>`;
-  }
-  return card;
+
+  const files = sampleFiles(block);
+
+  return { files, text, fields };
 }
 
-/** 内容显示预览 srcdoc：有 codeHtml 走代码片段，否则走声明式 */
-export function buildBlockDisplayPreview(block: VaultBlock): string {
-  const data = buildPreviewData(block);
-  const html = isBuiltinBlockCode(block.code)
-    ? BLOCK_DISPLAY_CSS + renderBuiltinBlock(block.code, data)
-    : block.codeHtml && block.codeHtml.trim()
-      ? block.codeHtml
-      : declarativeDisplayHtml(block, data);
-  return (
-    buildSandboxBootstrap({
-      data,
-      token: 'preview',
-      blockCode: block.code,
-      blockVersion: 1,
-      mode: 'display'
-    }) + html
-  );
-}
+/** 示例文件默认更新时间（JSON 未写 updatedAt 时用） */
+const PREVIEW_FILE_UPDATED_AT = '2026-12-17T10:00:00';
+/** 示例文件默认体积（JSON 未写 size 时用） */
+const PREVIEW_FILE_DEFAULT_SIZE = 245760;
 
-/** 编辑控件预览 srcdoc：模拟新建页里这个积木的填写控件 */
-export function buildBlockEditorPreview(block: VaultBlock): string {
-  const data = buildPreviewData(block);
-  const multiple = Boolean(block.editor?.multiple);
-  const accept = escapeXml(block.accept || '');
-  const hint = escapeXml(block.description || '按提示填写该积木内容');
-
-  let control = '';
-  if (block.ui === 'spec') {
-    const fields = Array.isArray(block.editor?.fields) ? block.editor.fields : [];
-    control =
-      '<div style="font:12px/1.7 system-ui,sans-serif;color:#475569">' +
-      '<div style="padding:8px 10px;border-radius:8px;background:#f1f5f9;margin-bottom:8px">' +
-      '不传文件 —— 在新建页「专属字段」里填写，保存后由声明式渲染器生成规格图</div>' +
-      (fields.length
-        ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px">${fields
-            .map(
-              f =>
-                `<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px"><b>${escapeXml(
-                  String((f as Record<string, unknown>).label || '')
-                )}</b><code style="display:block;font-size:11px;color:#6366f1">${escapeXml(
-                  String((f as Record<string, unknown>).key || '')
-                )} · ${escapeXml(String((f as Record<string, unknown>).type || 'json'))}</code></div>`
-            )
-            .join('')}</div>`
-        : '') +
-      '</div>';
-  } else if (block.ui === 'markdown') {
-    control =
-      `<textarea style="width:100%;min-height:120px;box-sizing:border-box;border:1px solid #cbd5e1;` +
-      `border-radius:8px;padding:10px;font:13px/1.6 system-ui,sans-serif;resize:vertical">${escapeXml(data.text)}</textarea>`;
-  } else if (block.ui === 'image' && data.files.some(f => f.url)) {
-    control = `<div style="display:flex;gap:10px;flex-wrap:wrap">${data.files
-      .map(
-        f =>
-          `<div style="text-align:center"><img src="${f.url}" alt="${escapeXml(f.name)}" ` +
-          `style="height:90px;border-radius:8px;border:1px solid #cbd5e1"><div style="font:11px system-ui;color:#64748b">${escapeXml(f.name)}</div></div>`
-      )
-      .join('')}</div>`;
-  } else {
-    control =
-      `<div style="border:1px dashed #94a3b8;border-radius:10px;padding:22px;text-align:center;` +
-      `color:#64748b;font:13px system-ui,sans-serif">点击选择 ${escapeXml(block.name || '文件')}<br>` +
-      `<span style="font-size:11px;color:#94a3b8">${accept || '任意格式'}${multiple ? ' · 可多选' : ''}</span></div>`;
+/**
+ * 取积木的示例文件清单（真实条目 files 同构，供预览上下文填充）
+ *
+ * 优先读 `sampleValues.files`（JSON 样例，角色/名称/类型/大小/时间均可写）；
+ * 未声明时按 fileSlots / fieldSchema 契约派生兜底假文件。图片类型给内联 SVG。
+ *
+ * @param block 积木定义
+ * @returns 示例文件数组
+ */
+export function sampleFiles(block: VaultBlock): PreviewFile[] {
+  const ui = String(block.ui || 'any');
+  const accept = String(block.accept || '');
+  const samples = block.sampleValues as Record<string, unknown> | null | undefined;
+  const raw =
+    samples &&
+    typeof samples === 'object' &&
+    !Array.isArray(samples) &&
+    Array.isArray((samples as Record<string, unknown>).files)
+      ? ((samples as Record<string, unknown>).files as unknown[])
+      : null;
+  if (raw) {
+    return raw
+      .filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === 'object' && !Array.isArray(f))
+      .map((f, i) => {
+        const mime = String(f.mime || 'application/octet-stream');
+        const name = String(f.name || `示例文件-${i + 1}.${extOf(mime)}`);
+        const label = name.replace(/\.[^.]+$/, '');
+        const size = Number(f.size);
+        return {
+          role: String(f.role || ''),
+          index: Number.isInteger(Number(f.index)) ? Number(f.index) : i,
+          name,
+          mime,
+          size: Number.isFinite(size) && size >= 0 ? size : PREVIEW_FILE_DEFAULT_SIZE,
+          updatedAt: String(f.updatedAt || PREVIEW_FILE_UPDATED_AT),
+          url:
+            /^image\//.test(mime) || /^data:image\//.test(String(f.url || ''))
+              ? String(f.url || svgDataUrl(label, (i * 67) % 360))
+              : String(f.url || '')
+        };
+      });
   }
 
-  const html =
-    `<div style="font:13px/1.6 system-ui,sans-serif;color:#334155;padding:6px">` +
-    `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b>${escapeXml(block.name || '积木')}</b>` +
-    `<code style="font-size:11px;color:#6366f1">${escapeXml(block.code)}</code></div>` +
-    `<p style="margin:0 0 10px;font-size:12px;color:#64748b">${hint}</p>` +
-    control +
-    `</div>`;
-
-  return (
-    buildSandboxBootstrap({
-      data,
-      token: 'preview',
-      blockCode: block.code,
-      blockVersion: 1,
-      mode: 'editor'
-    }) + html
-  );
+  const files: PreviewFile[] = [];
+  const slots = Array.isArray(block.fileSlots) ? block.fileSlots : [];
+  const push = (role: string, label: string, mime: string, seed: number): void => {
+    files.push({
+      role,
+      index: files.length,
+      name: `${label}.${extOf(mime)}`,
+      mime,
+      size: PREVIEW_FILE_DEFAULT_SIZE,
+      updatedAt: PREVIEW_FILE_UPDATED_AT,
+      url: mime === 'image/svg+xml' ? svgDataUrl(label, seed % 360) : ''
+    });
+  };
+  if (slots.length) {
+    slots.forEach((fs, idx) => {
+      const slotAccept = String(fs.accept || accept || '');
+      const mime = mimeFor(ui, slotAccept);
+      const count = fs.multiple ? 4 : 1;
+      for (let i = 0; i < count; i++) {
+        const label = `${block.name || fs.label || fs.slot || '示例'} ${idx + 1}${count > 1 ? '-' + (i + 1) : ''}`;
+        push(String(fs.role || fs.slot || 'attachment'), label, mime, i * 67 + idx * 23);
+      }
+    });
+  } else if (!(block.fieldSchema ?? []).length) {
+    const count = block.editor?.multiple ? 4 : 1;
+    const mime = mimeFor(ui, accept);
+    for (let i = 0; i < count; i++) {
+      push(String(block.code || 'preview'), `${block.name || '示例'} ${i + 1}`, mime, i * 67);
+    }
+  }
+  return files;
 }

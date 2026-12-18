@@ -215,7 +215,8 @@ async function registerSessionRoutes(fastify) {
         user.sessionId,
         user.accessCount,
         rememberMe,
-        reply
+        reply,
+        user.appId
       );
       if (!result.ok) {
         return reply.code(result.statusCode).send(result.body);

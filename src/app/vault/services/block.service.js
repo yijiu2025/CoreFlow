@@ -9,7 +9,12 @@
  *   fieldSchema = other 的唯一结构真相源（类型/必填/长度/枚举/数组上限）
  *   sampleValues = 符合 field_schema 的格式参考
  *   specPrompt = 生成规范·语义段（只写语义，禁内嵌字段/JSON 示例）
- *   fileSlots = 文件槽位声明 [{slot,accept,multiple,required}]
+ *   fileSlots = 文件槽位声明 [{slot,role,label,mimes,accept,multiple,required,allowCustomRoles}]
+ *     · role  = 文件角色/寻址键（由积木定义，DB 唯一真相源；vault_files.role 与 URL 用）
+ *     · label = 中文展示名（可选，默认等于 role；taxonomy 聚合用）
+ *     · mimes = 服务端嗅探后接受的 MIME 前缀白名单（如 image/ / application/pdf / *）
+ *     · accept = 仅前端 <input accept> 展示用，不参与安全判定
+ *     · allowCustomRoles = true 时上传可自填命名合法的 role（如「左视图」），仍按槽位 mimes 校验
  *
  * 判据边界：只有 `vault_admin` 能管理积木；读操作所有登录用户可用。
  *
@@ -39,43 +44,6 @@ const FIELD_TYPES = [
   'json',
   'markdown',
   'file'
-];
-
-/**
- * 前端编辑控件 / 渲染器允许类型（前端注册表按 code 对应类型，这里仅保留闭集常量供 API schema 校验）
- * 🔴 不再落库，不再是积木的 DB 字段。
- */
-const BLOCK_UIS = [
-  'image',
-  'code',
-  'video',
-  'audio',
-  'model3d',
-  'document',
-  'any',
-  'markdown',
-  'spec',
-  'overview',
-  'specbar',
-  'prompt',
-  'meta',
-  'files'
-];
-const BLOCK_RENDERERS = [
-  'gallery',
-  'iframe',
-  'video',
-  'audio',
-  'model3d',
-  'document',
-  'markdown',
-  'files',
-  'custom',
-  'spec',
-  'overview',
-  'specbar',
-  'prompt',
-  'meta'
 ];
 
 function assertBlockAdmin(roles = []) {
@@ -114,22 +82,58 @@ function normalizeFieldSchema(raw) {
 }
 
 /**
- * 校验并归一 fileSlots 数组
+ * role 命名规则：与旧 isCustomRole 一致（进 URL 路径与磁盘文件名）
+ * 由积木作者自由定义，不再依赖 mime.js 的预设闭集
+ */
+const ROLE_PATTERN = /^[\u4e00-\u9fa5A-Za-z0-9_-]{1,32}$/;
+/** 单个 MIME 前缀允许的字符（防注入；形如 image/ / application/pdf / text/html / *） */
+const MIME_PATTERN = /^[A-Za-z0-9.+*/-]{1,100}$/;
+
+/**
+ * 校验并归一 fileSlots 数组（role 由积木定义，DB 是唯一真相源）
  * @param {unknown} raw 原始值
- * @returns {Array<object>} 归一后的文件槽位
+ * @returns {Array<object>} 归一后的文件槽位 [{slot,role,mimes,accept,multiple,required}]
  */
 function normalizeFileSlots(raw) {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new Error('INVALID_PARAM:fileSlots 必须是数组');
+  const seenRoles = new Set();
   return raw.slice(0, 50).map((slot, idx) => {
     if (!isPlainObject(slot)) throw new Error(`INVALID_PARAM:fileSlots[${idx}] 必须是对象`);
     const name = String(slot.slot || '').trim();
     if (!name || name.length > 40) throw new Error(`INVALID_PARAM:fileSlots[${idx}].slot 必填且不超过 40 字`);
+    // role 必填：文件角色由积木定义，是 vault_files.role 与文件 URL 的取值来源
+    const role = String(slot.role || '').trim();
+    if (!ROLE_PATTERN.test(role)) {
+      throw new Error(`INVALID_PARAM:fileSlots[${idx}].role 必填，只能是中英文/数字/下划线/短横线（≤32 字）`);
+    }
+    if (seenRoles.has(role)) throw new Error(`INVALID_PARAM:fileSlots 存在重复 role "${role}"`);
+    seenRoles.add(role);
+    // mimes 白名单：服务端嗅探后的 MIME 前缀，空数组表示拒绝一切（除非显式给 *）
+    const rawMimes = slot.mimes === undefined ? slot.accept : slot.mimes;
+    const mimes = (Array.isArray(rawMimes) ? rawMimes : String(rawMimes || '').split(/[,;]/))
+      .map(v =>
+        String(v || '')
+          .trim()
+          .toLowerCase()
+      )
+      .filter(Boolean)
+      .slice(0, 50);
+    for (const m of mimes) {
+      if (!MIME_PATTERN.test(m)) throw new Error(`INVALID_PARAM:fileSlots[${idx}].mimes 含非法项 "${m}"`);
+    }
     return {
       slot: name,
+      role,
+      label: String(slot.label || role)
+        .trim()
+        .slice(0, 40),
+      mimes,
       accept: String(slot.accept || '').slice(0, 500),
       multiple: Boolean(slot.multiple),
-      required: Boolean(slot.required)
+      required: Boolean(slot.required),
+      // 允许用户上传时自填 role（如「左视图」）：声明后该槽位只收命名合法的任意 role，mimes 仍生效
+      allowCustomRoles: Boolean(slot.allowCustomRoles)
     };
   });
 }
@@ -192,12 +196,35 @@ function validateBlockInput(input, isCreate) {
   return out;
 }
 
-/** DB 行 → 视图（保持 dbId 兼容；不再有 installed 叠加概念） */
+/**
+ * DB 行 → 对外视图（显式业务字段，不透传审计列）
+ *
+ * installed 由 deleted_at 推导：内置积木被「卸载」后行仍在，带 installed=false 返回，
+ * 供积木库在「显示已停用」里展示并提供「重新安装」入口。
+ * 内部审计列（createdBy / updatedBy / deletedBy / deletedAt / createdAt / updatedAt）
+ * 是写库与排查用的，页面与模板校验均不消费，不透传；`id` 仅保留给内部模板绑定定位
+ * （前端只用 `code` 与 `installed`）。
+ */
 function toView(row) {
   if (!row) return null;
-  const view = { ...row, dbId: row.id };
-  delete view.installed;
-  return view;
+  const installed = row.deletedAt == null;
+  return {
+    id: row.id === undefined ? undefined : Number(row.id),
+    code: row.code,
+    name: row.name || row.code,
+    description: row.description || '',
+    groupId: row.groupId || 'other',
+    fieldSchema: Array.isArray(row.fieldSchema) ? row.fieldSchema : [],
+    fileSlots: Array.isArray(row.fileSlots) ? row.fileSlots : [],
+    specPrompt: row.specPrompt || '',
+    sampleValues: row.sampleValues ?? null,
+    version: Number(row.version) || 1,
+    protocol: Number(row.protocol) || BLOCK_PROTOCOL_VERSION,
+    enabled: installed ? row.enabled !== false : false,
+    sortOrder: Number(row.sortOrder) || 0,
+    source: row.source === 'builtin' ? 'builtin' : 'custom',
+    installed
+  };
 }
 
 /**
@@ -207,7 +234,14 @@ function toView(row) {
  */
 async function listBlocks({ includeDisabled = false } = {}) {
   const rows = await blockDao.listAll();
-  const out = rows.filter(row => includeDisabled || row.enabled !== false).map(toView);
+  const visible = rows.filter(row => {
+    const deleted = row.deletedAt != null;
+    // 自定义积木软删即彻底移除；内置积木软删后保留在「显示已停用」里等待重新安装
+    if (deleted && row.source !== 'builtin') return false;
+    if (!includeDisabled) return !deleted && row.enabled !== false;
+    return true;
+  });
+  const out = visible.map(toView);
   out.sort(
     (a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0) || String(a.code).localeCompare(String(b.code))
   );
@@ -275,7 +309,10 @@ async function updateBlock({ actorId, roles = [], code, input }) {
 }
 
 /**
- * 恢复被软删的内置积木（种子已入 DB，"安装"概念仅为兼容旧 API）
+ * 安装 / 重新安装内置积木
+ *
+ * 已存在但被软删（卸载）或停用的行：清 deleted_at / deleted_by 并重新启用；
+ * 已安装且启用：幂等返回；DB 无此 code：从种子清单补建一行（兜底）。
  * @param {{actorId:number, roles?:string[], code:string}} params 参数
  * @returns {Promise<object>} 积木视图
  */
@@ -283,7 +320,17 @@ async function installBuiltin({ actorId, roles = [], code }) {
   assertBlockAdmin(roles);
   const key = String(code || '').trim();
   const current = await blockDao.findByCode(key);
-  if (current) return toView(current);
+  if (current) {
+    if (current.deletedAt == null && current.enabled !== false) return toView(current);
+    const restored = await blockDao.updateByCode(key, {
+      deletedAt: null,
+      deletedBy: null,
+      enabled: true,
+      updatedBy: actorId
+    });
+    log.info(`🧩 [Vault] 安装/恢复内置积木 ${key} by user=${actorId}`);
+    return toView(restored || current);
+  }
   // DB 无此 code：从种子视图补建一行（兜底，正常情况启动时已同步）
   const builtin = blockCatalog.listBuiltinViews().find(item => item.code === key);
   if (!builtin) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
@@ -304,7 +351,7 @@ async function installBuiltin({ actorId, roles = [], code }) {
     createdBy: actorId,
     updatedBy: actorId
   });
-  log.info(`🧩 [Vault] 恢复内置积木 ${key} by user=${actorId}`);
+  log.info(`🧩 [Vault] 安装内置积木 ${key} by user=${actorId}`);
   return toView(row);
 }
 
@@ -318,15 +365,18 @@ async function deleteBlock({ actorId, roles = [], code }) {
   const key = String(code || '').trim();
   const current = await blockDao.findByCode(key);
   if (!current) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
-  await blockDao.updateByCode(key, { enabled: false, deletedAt: new Date(), updatedBy: actorId });
+  await blockDao.updateByCode(key, {
+    enabled: false,
+    deletedAt: new Date(),
+    deletedBy: actorId,
+    updatedBy: actorId
+  });
   log.info(`🧩 [Vault] 删除积木 ${key} by user=${actorId}`);
   return { action: current.source === 'builtin' ? 'uninstalled' : 'deleted', code: key };
 }
 
 const blockService = {
   getBuiltinBlocks,
-  BLOCK_UIS,
-  BLOCK_RENDERERS,
   canManageBlocks: roles => Array.isArray(roles) && roles.includes('vault_admin'),
   listBlocks,
   getBlock,
@@ -336,15 +386,5 @@ const blockService = {
   deleteBlock
 };
 
-export {
-  getBuiltinBlocks,
-  BLOCK_UIS,
-  BLOCK_RENDERERS,
-  listBlocks,
-  getBlock,
-  createBlock,
-  updateBlock,
-  installBuiltin,
-  deleteBlock
-};
+export { getBuiltinBlocks, listBlocks, getBlock, createBlock, updateBlock, installBuiltin, deleteBlock };
 export default blockService;

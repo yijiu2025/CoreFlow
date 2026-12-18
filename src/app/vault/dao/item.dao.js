@@ -44,7 +44,7 @@ class ItemDao {
    * @returns {Promise<object|null>} 行
    */
   async findByPublicId(publicId) {
-    const row = await model().findOne({ where: { publicId: String(publicId) } });
+    const row = await model().findOne({ where: { publicId: String(publicId), deletedAt: null } });
     return plain(row);
   }
 
@@ -150,24 +150,32 @@ class ItemDao {
    * §11：分类树全局唯一，不再按 owner 过滤；status 列已删除，软删行按
    * `deleted_at` 由 DAO 统一排除（模型未启用 paranoid，这里显式限定 deletedAt=null）。
    *
+   * 计数按 `(collection_id, visibility)` 分组返回，由 collection.service 按会话角色
+   * 过滤可见性后再做子树累加 —— 与 `/catalog` 快照 totals 同一可见性口径
+   * （公开用户不该看到仅 VIP/管理员的条目数）。
+   *
    * @param {number|string} [_ownerId] 兼容参数（当前用户），忽略
-   * @returns {Promise<Array<{collectionId: number|null, count: number}>>} 聚合结果
+   * @returns {Promise<Array<{collectionId: number|null, visibility: string, count: number}>>} 聚合结果
    */
   async countGroupByCollection(_ownerId) {
-    // 只取两列全表扫（与 catalog 同口径，不加 limit），在内存里聚合。
+    // 只取三列全表扫，在内存里聚合。
     // 不用 SQL group：group 出来的 null key 在 MySQL/Sequelize 间形态不定，
     // 而这里条目量级很小，内存聚合更可控。
     const rows = await model().findAll({
       where: { deletedAt: null },
-      attributes: ['id', 'collectionId'],
+      attributes: ['id', 'collectionId', 'visibility'],
       raw: true
     });
     const counts = new Map();
     for (const row of rows) {
       const key = row.collectionId === null || row.collectionId === undefined ? null : Number(row.collectionId);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const visibility = row.visibility || 'public';
+      const compositeKey = `${key ?? 'null'}|${visibility}`;
+      const entry = counts.get(compositeKey);
+      if (entry) entry.count += 1;
+      else counts.set(compositeKey, { collectionId: key, visibility, count: 1 });
     }
-    return [...counts.entries()].map(([collectionId, count]) => ({ collectionId, count }));
+    return [...counts.values()];
   }
 
   /**

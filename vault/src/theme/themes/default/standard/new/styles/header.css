@@ -1,0 +1,44 @@
+/* 页头：模式切换 + 清空按钮（.page-head 的版面覆写沿用原版式） */
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.page-head h1 {
+  margin: 0;
+}
+
+.make__head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.make__modes {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm, 9px);
+  background: var(--mauth-surface-2);
+}
+
+.make__mode {
+  border: 0;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  padding: 6px 14px;
+  border-radius: calc(var(--mauth-radius-sm, 9px) - 2px);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.make__mode--on {
+  background: color-mix(in srgb, var(--mauth-primary) 14%, var(--mauth-surface));
+  color: var(--mauth-primary);
+  font-weight: 600;
+}

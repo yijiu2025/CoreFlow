@@ -20,6 +20,7 @@ import { logAuditEvent } from '../audit/audit-logger.js';
 import { log } from '../../../support/log/index.js';
 import {
   signCookie,
+  sidCookieName,
   COOKIE_OPTIONS,
   COOKIE_SID,
   COOKIE_SID_R,
@@ -415,10 +416,11 @@ function clearAuthCookies(reply, cookies) {
  * @param {number} [accessCount=0] 访问次数（sid 签名）
  * @param {boolean} rememberMe 是否长期登录
  * @param {object} reply - Fastify reply（设/清 cookie）
+ * @param {string} [appId] 会话所属应用（开了 cookieScopedByApp 时写 `sid_<appId>`，不能写裸 `sid`）
  * @returns {Promise<{ok:boolean, rememberMe:boolean, accountKey:string|null}>}
  *   accountKey 非空（=uid）表示已写凭证 cookie，供前端记录该账号 rememberMe=true
  */
-async function updateRememberMeCookies(userId, uid, sessionId, accessCount, rememberMe, reply) {
+async function updateRememberMeCookies(userId, uid, sessionId, accessCount, rememberMe, reply, appId) {
   if (!sessionId) {
     return { ok: false, statusCode: 401, body: { code: 401, message: '未登录' } };
   }
@@ -436,8 +438,10 @@ async function updateRememberMeCookies(userId, uid, sessionId, accessCount, reme
   }
 
   // 2. 更新 sid cookie（TTL 随 rememberMe 变长/短）
+  //    必须写会话所属应用的分离名（`sid_<appId>`，与 session.js 续期同口径）：
+  //    写裸 `sid` 会让该会话被所有应用共享，破坏 `cookieScopedByApp` 的隔离。
   const ttl = rememberMe ? LONG_SESSION_TTL : SHORT_SESSION_TTL;
-  reply.setCookie('sid', signCookie(sessionId, accessCount || 0), {
+  reply.setCookie(sidCookieName(appId), signCookie(sessionId, accessCount || 0), {
     ...COOKIE_OPTIONS.SID,
     maxAge: ttl
   });

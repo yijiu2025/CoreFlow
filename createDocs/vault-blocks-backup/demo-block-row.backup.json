@@ -1,0 +1,27 @@
+{
+  "table": "vault_blocks",
+  "reason": "演示积木 demo-block 为历史测试残留（DB self-test generated），非种子内容；2026-12-16 清理前备份",
+  "row": {
+    "id": 2,
+    "code": "demo-block",
+    "name": "演示积木",
+    "description": "自定义积木：展示条目中的相关内容",
+    "group_id": "other",
+    "field_schema": "[]",
+    "sample_values": "{}",
+    "file_slots": "[]",
+    "spec_prompt": "",
+    "version": 1,
+    "protocol": 1,
+    "enabled": 0,
+    "sort_order": 100,
+    "source": "builtin",
+    "seed_hash": "f44b319d225d4676ab6decd8d9fefeff1a0f24fa76b0610c936efd2086c24030",
+    "created_by": null,
+    "updated_by": 1,
+    "deleted_by": 1,
+    "created_at": "2026-12-15T07:04:40.000Z",
+    "updated_at": "2026-12-16T03:17:02.000Z",
+    "deleted_at": "2026-12-16T03:17:02.000Z"
+  }
+}

@@ -15,8 +15,8 @@
  *    等于换封面时在改详情页展示图，用户骂「我替换封面不是替换这里」就是这个问题。
  *
  *    `cover` 既能收图片（GIF/PNG 直接当 `<img>`），也收自包含 HTML
- *    （库页卡片用 iframe inline 跑动效封面）。库页卡片靠 `meta.cover.isHtml` 区分渲染方式
- *    （老条目回落 `meta.coverIsHtml`，读写都走 meta-blocks 的封面段）。
+ *    （库页卡片用 iframe inline 跑动效封面）。渲染方式由 cover 文件自身的 MIME / 扩展名判断，
+ *    不再写 `meta` 标记（旧契约的 `meta.cover` 已从接口删除）。
  *
  * 放在 util 而不是某个容器里：库页与详情页两个上下文用的是同一套语义，
  * 各写一份迟早会因为「一个改了另一个没改」再次出现用户说的「编辑和上传不同步」。
@@ -25,8 +25,8 @@
  * @since 2026-12-11
  */
 import { reactive } from 'vue';
-import { deleteItemFile, fetchItem, updateItem, uploadItemFile } from '@/api/vault';
-import { writeCover } from './meta-blocks';
+import { deleteItemFile, fetchItem, fileUrl, uploadItemFile } from '@/api/vault';
+import type { VaultFile } from '@/api/types';
 
 /**
  * 文件版本戳（按「条目 + role」隔离）
@@ -60,19 +60,6 @@ export function touchFileVersion(publicId: string, role: string): void {
 }
 
 /**
- * 是否 HTML 源码文件（动态封面资产）
- *
- * 同时认 MIME 与后缀：浏览器在 http 内网下常把 `file.type` 给成空串，
- * 单看 type 会把 `.html` 误判成「图片封面」写到 cover role，变成一张破图。
- *
- * @param file 待判定文件
- * @returns 是否是 HTML
- */
-function isHtmlFile(file: File): boolean {
-  return file.type === 'text/html' || /\.html?$/i.test(file.name);
-}
-
-/**
  * 替换条目某个 role 下的全部文件
  *
  * @param publicId 条目对外标识
@@ -95,51 +82,66 @@ export async function replaceItemRoleFiles(publicId: string, role: string, file:
 }
 
 /**
- * 换封面后同步卡片渲染所需的 meta 字段
- *
- * [!] 必须**回读再合**：meta 里还有 tech / canvas / grid / place / assert 等
- *    结构化字段，直接覆盖会把整片洗掉（已多次踩坑）。
- *
- * 做三件事：
- *  1. `meta.cover.type` = 封面类型（html = 自包含 HTML，image = 图片；库页据此选 iframe vs img）；
- *  2. 清掉 `cardBg` —— 它是自定义卡片背景，在版式里整块盖住封面区，
- *     留着它，用户换了封面也看不到（这次「换了没反应」的元凶之一）；
- *  3. `meta.cover.animated` **绝不在这里动** —— 它管的是详情页展示图（source），
- *     跟入口卡片封面是两回事，动了就又变成「换封面改了展示图」。
- *
- * 🔴 writeCover 只覆写 type，保留 cover 段其它键（animated / url）；老顶层标记自动清掉。
- *
- * @param publicId 条目对外标识
- * @param isHtml 新封面是否 HTML
- * @returns 无异常即成功
- */
-async function syncCoverMeta(publicId: string, isHtml: boolean): Promise<void> {
-  const detail = await fetchItem(publicId);
-  const raw = detail.meta;
-  let next: Record<string, unknown> = {
-    ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {})
-  };
-  next = writeCover(next, { type: isHtml ? 'html' : 'image' });
-  if (next.cardBg) next.cardBg = '';
-  await updateItem(publicId, { meta: next });
-}
-
-/**
  * 替换条目封面 = 只换 `cover` role（库页入口卡片封面）
  *
  * [!] 图片、HTML **都替换 `cover`**，绝不碰 `source`（详情页展示图）。
  *    HTML 封面在库页卡片里用 iframe inline 跑动效；图片封面用 `<img>`。
- *    详情页展示图是独立的一块，换封面不该动它。
+ *    渲染方式由 cover 文件自身类型判断，不再写 meta；详情页展示图是独立的一块，换封面不该动它。
  *
  * @param publicId 条目对外标识
  * @param file 新封面文件（图片或自包含 HTML）
  * @returns 无异常即成功
  */
 export async function replaceItemCover(publicId: string, file: File): Promise<void> {
-  const isHtml = isHtmlFile(file);
-  // 先传文件、再写 meta（coverIsHtml），最后才 bump —— 顺序反了会让卡片拿新 URL
-  // 去套旧的渲染方式（图片 ↔ HTML 切换时尤其明显）。bump 只动 `cover`。
+  // 先传文件、最后才 bump —— 顺序反了会让卡片拿新 URL 去拉还没传完的内容。
   await replaceItemRoleFiles(publicId, 'cover', file, false);
-  await syncCoverMeta(publicId, isHtml);
   touchFileVersion(publicId, 'cover');
+}
+
+/**
+ * 条目当前封面内容（供库页「更换封面」弹窗回填）
+ *
+ * 从条目详情的 `files` 里找 `cover` role 第 0 张：
+ *   · 自包含 HTML → 取文本源码放 `html`；
+ *   · 图片 → 同源 `fileUrl`（带封面版本戳）放 `url`；
+ *   · 还没有封面 → 两者皆空串。
+ *
+ * @param publicId 条目对外标识
+ * @returns `{ html, url }`；读取失败时返回两个空串
+ */
+export async function resolveItemCoverSource(publicId: string): Promise<{ html: string; url: string }> {
+  const detail = await fetchItem(publicId);
+  const file = (detail.files ?? []).find(row => row.role === 'cover' && (row.index ?? 0) === 0);
+  if (!file) return { html: '', url: '' };
+  const url = fileUrl(publicId, 'cover', 0, getCoverVersion(publicId));
+  const isHtml = file.mime === 'text/html' || /\.html?$/i.test(String(file.name || ''));
+  if (!isHtml) return { html: '', url };
+  try {
+    const text = await fetch(url, { credentials: 'include' }).then(res => res.text());
+    return { html: text, url: '' };
+  } catch {
+    return { html: '', url: '' };
+  }
+}
+
+/**
+ * 清空条目 `cover` role 的全部文件（库页「清除封面」动作）
+ *
+ * 后端同 role 是追加语义：删第 0 张会循环重排，循环 `targets.length` 次即删光。
+ *
+ * @param publicId 条目对外标识
+ * @returns 无异常即成功
+ */
+export async function clearItemCoverFiles(publicId: string): Promise<void> {
+  const detail = await fetchItem(publicId);
+  const targets = (detail.files ?? []).filter(row => row.role === 'cover');
+  for (let i = 0; i < targets.length; i++) {
+    await deleteItemFile(publicId, 'cover', 0);
+  }
+  touchFileVersion(publicId, 'cover');
+}
+
+/** 是否为 HTML 封面文件行（MIME 或扩展名任一命中即可） */
+export function isHtmlCoverFile(file: Pick<VaultFile, 'mime' | 'name'>): boolean {
+  return file.mime === 'text/html' || /\.html?$/i.test(String(file.name || ''));
 }

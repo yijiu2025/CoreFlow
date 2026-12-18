@@ -1,56 +1,22 @@
 /**
- * 藏宝阁（vault）入库规范生成器（新契约：模板即类别 + blocks）
+ * 藏宝阁（vault）入库规范生成器（新契约：模板即类别 + blocks + role 由积木定义）
  *
- * 唯一职责：返回一份**自包含**的 Markdown 入库说明书，由
- * `GET /api/vault/v1/ingest-guide` 原样返回。读者是外部 AI，整段复制即可照做。
+ * 说明：本文件原由后端 `GET /api/vault/v1/ingest-guide` 动态 import 生成正文，
+ * 文档移至前端后该接口已降级（详见 api-contract.md）。当前作为**自包含的入库说明书
+ * 模板**保留：读者是外部 AI，整段复制即可照做。
  *
  * §6 契约变更：kind 闭集已删除，类别由 template 承载；条目写入改为
  * templateCode + blocks[]（每块按 field_schema 填 other + files）。
+ * role 也不再有固定闭集：可用 role 由积木 file_slots 定义，经 /taxonomy 动态下发。
  *
  * 约束：
  *   1. 正文不出现仓库路径与内部实现名词；
- *   2. 闭集（role）由 import 常量生成，不手抄；
+ *   2. 不硬编码 role 列表（role 由积木定义，动态查询 /taxonomy）；
  *   3. 出现接口就给可运行 curl。
  *
  * @author yijiu2025
- * @since 2026-12-13（模板即类别重写）
+ * @since 2026-12-13（模板即类别 + role 由积木定义重写）
  */
-import { ROLES, ROLE_MIME } from '../utils/mime.js';
-
-/** role 用途简述（文案，不参与校验） */
-const ROLE_NOTE = {
-  cover: '入口卡片封面（图片 / 动效 HTML）',
-  preview: '效果图 / 展示图',
-  thumb: '缩略图',
-  source: '源码 / 文本 / 打包资产',
-  bundle: '构建产物（zip）',
-  model: '主模型（glb 优先）',
-  texture: '贴图',
-  'turnaround-front': '正视图',
-  'turnaround-back': '后视图',
-  'turnaround-left': '左视图',
-  'turnaround-right': '右视图',
-  'turnaround-top': '俯视图',
-  'turnaround-bottom': '仰视图',
-  script: '剧本',
-  storyboard: '分镜',
-  video: '成片（mp4 / webm）',
-  audio: '音轨',
-  subtitle: '字幕',
-  doc: '文档正文（md / pdf）',
-  data: '数据文件（json / csv / zip）',
-  original: '原始文件',
-  attachment: '附件（任意类型）'
-};
-
-/** role 接受的 MIME 展示文本 */
-function mimeCell(role) {
-  const prefixes = ROLE_MIME[role] || [];
-  if (!prefixes.length) return '—';
-  return prefixes
-    .map(p => (p === '*' ? '任意' : p.endsWith('/') ? p + '*' : p))
-    .join('、');
-}
 
 /**
  * 生成入库规范全文
@@ -74,13 +40,13 @@ function buildIngestGuide(options) {
     '藏宝阁是**服务商运营的素材库**，元数据比文件重要。一个条目 = 选一个模板 + 标题/摘要/标签 + 各积木的结构化数据。',
     '',
     '**没有 kind（品类）概念了**：条目属于哪个类别，完全由它绑定的**模板**决定。',
-    '模板声明了有哪些积木位、每个积木要填什么字段（field_schema）、接受哪些文件槽位。',
+    '模板声明了有哪些积木位、每个积木要填什么字段（field_schema）、接受哪些文件槽位（file_slots）。',
     ''
   );
 
   push('## 2. 入库步骤', '');
   push('1. **读模板列表**：`' + base + '/templates`，选一个贴切的模板，记下它的 `code` 和绑定的积木。');
-  push('2. **读角色枚举**：`' + base + '/taxonomy`，拿到文件 role 闭集与写入契约。');
+  push('2. **读角色枚举**：`' + base + '/taxonomy`，拿到当前可用的文件 role 及写入契约。');
   push(
     '3. **一次提交**：`POST ' + base +
       '/items`，body 带 `templateCode` + `title` + `blocks:[{blockCode, other, files}]`。'
@@ -127,27 +93,28 @@ function buildIngestGuide(options) {
   push('    ]');
   push('  }\'');
   push('```', '');
-  push('返回 `{ publicId, item }`。积木校验失败会整单 400 并回滚，不会出现「模板存了积木没存」。');
+  push('返回 `{ item }`，`item.publicId` 是后续所有调用的路径键。积木校验失败会整单 400 并回滚，不会出现「模板存了积木没存」。');
   push('');
 
   push('## 5. 文件 role：放什么、收什么格式', '');
-  push('### 5.1 role 全表（' + ROLES.length + ' 个）', '');
-  push('「接受的类型」由服务端按**文件内容魔数**嗅探判定，与 Content-Type 无关。');
+  push(
+    '**role 不再是一张固定表**：它由模板绑定的积木声明（积木的 `file_slots.role`），' +
+      '不同模板可用的 role 可能不同。',
+    '入库前先读 `' + base + '/taxonomy`，其 `roles[]` 是当前可用的全部 role，',
+    '每项含 `key`（role 名）、`label`（中文名）、`allowedMime`（接受的文件类型前缀）。'
+  );
   push('');
-  push('| role | 放什么 | 接受的类型 |');
-  push('|---|---|---|');
-  for (const role of ROLES) push('| `' + role + '` | ' + (ROLE_NOTE[role] || '—') + ' | ' + mimeCell(role) + ' |');
+  push('### 5.1 三条规则', '');
+  push('1. **role 必须用当前积木声明的**：上传时 role 必须是该条目模板某积木 `file_slots` 中声明过的值，否则 `INVALID_ROLE`。');
+  push('2. **同一个 role 可传多张**：按上传顺序，第一张是主图；取第 N 张用 `?i=N-1`（0 基）。');
+  push('3. **类型服务端判定**：按文件内容魔数嗅探并对照该 role 槽位的 `mimes` 白名单；改名没用，不接受就换 role 或转格式（`MIME_NOT_ALLOWED`）。');
+  push('4. **单文件 ≤ 100MB**：超限 413，图片先压缩，3D 优先 glb。');
   push('');
-  push('### 5.2 三条规则', '');
-  push('1. **同一个 role 可传多张**：按上传顺序，第一张是主图；取第 N 张用 `?i=N-1`（0 基）。');
-  push('2. **类型服务端判定**：改名也没用，不接受就换 role 或转格式（`MIME_NOT_ALLOWED`）。');
-  push('3. **单文件 ≤ 100MB**：超限 413，图片先压缩，3D 优先 glb。');
-  push('');
-  push('### 5.3 上传文件', '');
+  push('### 5.2 上传文件', '');
   push('```bash');
   push('curl -s -X POST "' + base + '/items/{publicId}/files" \\');
   push('  -H "Authorization: Bearer <令牌>" \\');
-  push('  -F "role=preview" -F "file=@/path/to/preview.png"');
+  push('  -F "role=<来自 /taxonomy 的 key>" -F "file=@/path/to/file.png"');
   push('```', '');
 
   push('## 6. title 与 summary 怎么写', '');
@@ -177,5 +144,6 @@ function buildIngestGuide(options) {
   return L.join('\n');
 }
 
+const ingestGuide = { buildIngestGuide };
 export { buildIngestGuide };
-export default { buildIngestGuide };
+export default ingestGuide;

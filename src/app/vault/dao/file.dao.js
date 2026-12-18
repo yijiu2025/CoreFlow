@@ -82,7 +82,7 @@ class FileDao {
   }
 
   /**
-   * 批量取多个条目的文件（manifest 拼 roles 用，避免 N+1）
+   * 批量取多个条目的文件（search 算封面 / manifest 拼 roles 用，避免 N+1）
    * @param {Array<number|string>} itemIds 条目主键数组
    * @returns {Promise<object[]>} 行数组
    */

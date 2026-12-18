@@ -1,0 +1,23 @@
+/* 库浏览页外框（桌面版式）：侧栏 + 结果区两列 */
+.lib {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lib__body {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 16px;
+  /* 高度占满：两列都撑到视口可用高度，别在下半屏留一大片空白 */
+  align-items: stretch;
+  min-height: calc(100vh - 106px);
+}
+
+/* 侧栏：桌面端吸顶，滚动时导航一直在手边；高度跟着主体撑满 */
+.lib__side {
+  position: sticky;
+  top: 76px;
+  height: calc(100vh - 106px);
+  max-height: calc(100vh - 106px);
+}

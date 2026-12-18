@@ -2,20 +2,21 @@
  * 模板 / 积木视图适配层（DB 记录 ↔ 版式视图模型）
  *
  * 后端 2026-12-13 新契约只下发配置：模板 = code/category/… + blocks（绑定积木位），
- * 积木 = fieldSchema/fileSlots/specPrompt/sampleValues。旧版式依赖的
- * slots / metaFields / editorUi / accept / renderer 等字段从这里派生：
+ * 积木 = fieldSchema/fileSlots/specPrompt/sampleValues。视图层需要的
+ * slots / metaFields / defaults / accept / renderer 等字段从这里派生：
  *
- *   · UI 元数据 → `blocks/registry.ts`（前端代码，不落 DB）
- *   · 文件槽位 → 由积木 fileSlots 展开成版式槽位，role 由积木语义兜底
- *   · 数据字段 → 由积木 fieldSchema 展开成动态表单字段
+ *   · UI 元数据 → `blocks/index.ts`（积木子目录自动发现，不落 DB）
+ *   · 文件槽位 → 只由积木 fileSlots 展开成版式槽位，role 取 fileSlot 声明或槽名兜底
+ *   · 数据字段 → 由积木 fieldSchema 展开成动态表单字段（markdown/text 也是普通文本字段）
  *
  * 反向 `fromTemplateView()` 把版式草稿压回新契约的 blocks 绑定，API 层直接提交。
  *
  * @author yijiu2025
  * @since 2026-12-13
  */
-import { getBlockUi } from '@/blocks/registry';
+import { getBlockUi } from '@/blocks';
 import type {
+  TemplateVisibility,
   UpsertBlockPayload,
   UpsertTemplatePayload,
   VaultBlock,
@@ -28,21 +29,6 @@ import type {
   VaultTemplateSlot
 } from '@/api/types';
 
-/** 积木 code → 上传 role（fileSlots 只声明 slot/accept，role 由积木语义兜底） */
-const BLOCK_ROLE: Record<string, string> = {
-  'layout-overview': 'cover',
-  'image-preview': 'preview',
-  'card-flow': 'preview',
-  video: 'video',
-  audio: 'audio',
-  model3d: 'model',
-  document: 'doc',
-  'code-snippet': 'source',
-  markdown: 'doc',
-  'any-file': 'attachment',
-  'layout-files': 'attachment'
-};
-
 /** fieldSchema.type → 版式动态字段 type（版式只认 7 种，json/markdown 收敛到 object/string） */
 function fieldType(type: string): VaultTemplateMetaField['type'] {
   if (type === 'json' || type === 'file') return 'object';
@@ -51,10 +37,9 @@ function fieldType(type: string): VaultTemplateMetaField['type'] {
   return allowed.includes(type as VaultTemplateMetaField['type']) ? (type as VaultTemplateMetaField['type']) : 'string';
 }
 
-/** 模板积木位 → 版式槽位（文件槽展开；同一 slot 出现多次时加积木前缀避免撞 key） */
+/** 模板积木位 → 版式槽位（只展开 fileSlots；同一 slot 出现多次时加积木前缀避免撞 key） */
 export function deriveSlots(blocks: VaultTemplateBlock[] = []): VaultTemplateSlot[] {
   const seen = new Set<string>();
-  const usedKeys = new Set<string>();
   const slots: VaultTemplateSlot[] = [];
   for (const tb of blocks) {
     if (tb.enabled === false) continue;
@@ -62,13 +47,12 @@ export function deriveSlots(blocks: VaultTemplateBlock[] = []): VaultTemplateSlo
     const ui = getBlockUi(code);
     for (const fs of tb.fileSlots ?? []) {
       const base = String(fs.slot || 'files');
-      const role = BLOCK_ROLE[code] || (base === 'files' ? 'attachment' : base);
+      const role = fs.role || fs.slot || 'attachment';
       const key = seen.has(base) ? `${code}:${base}` : base;
       seen.add(base);
-      usedKeys.add(key);
       slots.push({
         key,
-        label: fs.slot || '文件',
+        label: fs.label || fs.slot || '文件',
         role,
         type: 'file',
         ui: ui.ui === 'files' ? 'any' : ui.ui,
@@ -76,31 +60,15 @@ export function deriveSlots(blocks: VaultTemplateBlock[] = []): VaultTemplateSlo
         editor: { ...(ui.editor || {}), multiple: Boolean(fs.multiple) },
         accept: fs.accept || ui.accept || '',
         required: Boolean(fs.required),
-        hint: tb.name || code
-      });
-    }
-    // 无文件槽但有文本字段的积木（markdown / code-snippet）：给版式一个文本槽
-    const textField = (tb.fieldSchema ?? []).find(f => f.type === 'markdown' || f.type === 'text');
-    if (textField && !usedKeys.has(textField.key)) {
-      usedKeys.add(textField.key);
-      slots.push({
-        key: textField.key,
-        label: textField.label || textField.key,
-        role: 'doc',
-        type: 'markdown',
-        ui: textField.type === 'text' && code === 'code-snippet' ? 'code' : 'markdown',
-        block: code,
-        editor: { ...(ui.editor || {}) },
-        accept: '',
-        required: Boolean(textField.required),
-        hint: textField.hint || ''
+        hint: tb.name || code,
+        allowCustomRoles: Boolean(fs.allowCustomRoles)
       });
     }
   }
   return slots;
 }
 
-/** 模板积木位 → 动态表单字段（按 fieldSchema 声明，去重保留首次） */
+/** 模板积木位 → 动态表单字段（按 fieldSchema 声明，去重保留首次；文本字段同样走动态表单） */
 export function deriveMetaFields(blocks: VaultTemplateBlock[] = []): VaultTemplateMetaField[] {
   const seen = new Set<string>();
   const out: VaultTemplateMetaField[] = [];
@@ -108,8 +76,6 @@ export function deriveMetaFields(blocks: VaultTemplateBlock[] = []): VaultTempla
     if (tb.enabled === false) continue;
     for (const f of tb.fieldSchema ?? []) {
       if (!f?.key || seen.has(f.key)) continue;
-      // 文本型字段已由版式文本槽承载，不重复出现在动态表单
-      if (f.type === 'markdown' || f.type === 'text') continue;
       seen.add(f.key);
       out.push({
         key: f.key,
@@ -125,6 +91,14 @@ export function deriveMetaFields(blocks: VaultTemplateBlock[] = []): VaultTempla
   return out;
 }
 
+/** 归一模板可见性：空值默认 public；旧值/未知值保守收敛到 admin_only */
+function normalizeTemplateVisibility(value: unknown): TemplateVisibility {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 'public';
+  if (raw === 'public' || raw === 'vip_only' || raw === 'admin_only') return raw;
+  return 'admin_only';
+}
+
 /** 模板记录 → 版式视图（派生字段全部标注为只读语义，不回写 DB） */
 export function toTemplateView(record: VaultTemplateRecord): VaultTemplate {
   const blocks = Array.isArray(record.blocks) ? record.blocks : [];
@@ -134,26 +108,20 @@ export function toTemplateView(record: VaultTemplateRecord): VaultTemplate {
     if (values && typeof values === 'object' && !Array.isArray(values)) Object.assign(meta, values);
   }
   const tags = Array.isArray(record.tags) ? [...record.tags] : [];
-  const visibility = record.visibility || 'private';
+  const visibility = normalizeTemplateVisibility(record.visibility);
   return {
     ...record,
     blocks,
     slots: deriveSlots(blocks),
     metaFields: deriveMetaFields(blocks),
-    defaults: { tags, visibility, meta },
-    detailSections: blocks
-      .filter(b => b.enabled !== false)
-      .map(b => b.blockCode)
-      .filter(code => !['layout-overview', 'layout-files'].includes(code)),
-    editorUi: getBlockUi('layout-overview').codeHtml ? { codeHtml: getBlockUi('layout-overview').codeHtml } : null,
-    displayUi: null
+    defaults: { tags, visibility, meta }
   };
 }
 
 /** 版式视图 → 后端模板写入体（只提交后端认识的字段） */
 export function fromTemplateView(view: Partial<VaultTemplate> & { code: string }): UpsertTemplatePayload {
   const blocks = (view.blocks ?? []).map((raw, idx) => {
-    const item = raw as Record<string, unknown>;
+    const item = raw as unknown as Record<string, unknown>;
     const blockCode = String(item.blockCode || item.code || '').trim();
     const order = Number(item.sortOrder ?? item.order ?? idx + 1) || idx + 1;
     const config =
@@ -169,7 +137,7 @@ export function fromTemplateView(view: Partial<VaultTemplate> & { code: string }
     description: String(view.description || ''),
     tags: Array.isArray(view.tags) ? view.tags : [],
     version: String(view.version || '1.0'),
-    visibility: view.visibility || 'private',
+    visibility: normalizeTemplateVisibility(view.visibility),
     aiPrompt: String(view.aiPrompt || ''),
     enabled: view.enabled !== false,
     sortOrder: Number(view.sortOrder) || 100,
@@ -195,9 +163,7 @@ export function toBlockView(record: VaultBlockRecord): VaultBlock {
     renderer: ui.renderer,
     editor: ui.editor,
     display: ui.display,
-    codeHtml: ui.codeHtml,
-    displayHtml: ui.displayHtml,
-    installed: true
+    installed: record.installed ?? true
   };
 }
 
@@ -218,10 +184,4 @@ export function fromBlockView(view: Partial<VaultBlock> & { code: string }): Ups
   if (view.version !== undefined) payload.version = view.version;
   if (view.protocol !== undefined) payload.protocol = view.protocol;
   return payload;
-}
-
-/** 模板绑定的积木是否可用（库里禁用 / 删除后整块隐藏） */
-export function blockAlive(code: string, blocks: VaultBlock[] | null): boolean {
-  if (!blocks) return true;
-  return blocks.some(b => b.code === code && b.enabled !== false);
 }

@@ -1,0 +1,30 @@
+/* 页面骨架（.tw / .tw-board / .tw-panel） */
+
+.tw {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  padding-bottom: 40px;
+}
+
+.tw-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tw-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (max-width: 820px) {
+  .tw {
+    gap: 18px;
+    padding-bottom: 28px;
+  }
+}

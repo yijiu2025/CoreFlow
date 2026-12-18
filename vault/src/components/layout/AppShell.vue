@@ -30,14 +30,27 @@
  * @author yijiu2025
  * @since 2026-12-07
  */
-import { computed, defineComponent, h, markRaw, onMounted, reactive } from 'vue';
+import { computed, defineComponent, h, markRaw, onMounted, reactive, ref } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import { ThemeScope, ThemeView } from 'skinsuite/vue';
 import type { Component } from 'vue';
 import { useThemeStore } from '@/stores/theme';
 import { useSessionStore } from '@/stores/session';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
-import type { ShellViewContext } from '@/theme/views/shell';
+import {
+  fetchDevices,
+  kickDevice,
+  kickOtherDevices,
+  updateVaultDisplayName,
+  uploadVaultAvatar,
+  vaultAvatarUrl,
+  type VaultDevice
+} from '@/api/vault';
+import { relativeTime } from '@/utils/format';
+import { createLogger } from 'wb-logkit';
+import type { ShellAccountDevice, ShellViewContext } from '@/theme/views/shell';
+
+const log = createLogger('vault:shell-account');
 
 const theme = useThemeStore();
 const session = useSessionStore();
@@ -48,19 +61,32 @@ const device = useRenderDevice();
 /**
  * 桌面顶栏的四个平级入口
  *
- * `spec` 是「AI 入库规范」：给"准备入库的人/AI"看的一页说明书，不是管理后台。
+ * 桌面顶栏的三个平级入口（`spec` 入库规范页已下线，不再保留入口）。
  * `me` 不在桌面顶栏里（入口在账号卡）—— 手机端导航是**另一套设计**，由手机版式
  * 自己声明，不在这里出现。
  */
-const NAV = [
+const NAV: ReadonlyArray<{
+  name: string;
+  label: string;
+  to: string;
+  /** 进入该入口所需权限码；未声明则对所有登录用户可见 */
+  permission?: string;
+}> = [
   { name: 'library', label: '库浏览', to: '/' },
-  { name: 'collections', label: '集合树', to: '/collections' },
-  { name: 'templates', label: '模板管理', to: '/templates' },
-  { name: 'spec', label: 'AI 入库规范', to: '/spec' }
-] as const;
+  { name: 'collections', label: '集合树', to: '/collections', permission: 'vault:collection:write' },
+  { name: 'templates', label: '模板管理', to: '/templates', permission: 'vault:template:write' }
+];
 
 /** 当前路由归属的导航项（详情页归到库浏览；上传页不属于任何视图，不点亮） */
 const activeName = computed(() => (route.name === 'item' ? 'library' : String(route.name ?? '')));
+
+/**
+ * 可见导航：按 /permissions 下发的码表过滤（只读入口无 permission，恒可见）。
+ *
+ * 匹配语义与后端 access.service.js#hasCode 同源；这里只做显隐，不是安全边界
+ * ——就算硬闯路由，页面里的写操作仍会被后端挡住。
+ */
+const visibleNav = computed(() => NAV.filter(item => !item.permission || session.hasPermission(item.permission)));
 
 /** 当前页标题（版式标题栏中间显示；路由 meta 缺则由版式回落） */
 const title = computed(() => (route.meta.title as string | undefined) || '藏宝阁');
@@ -124,6 +150,150 @@ function setMode(mode: string): void {
   if (mode === 'system' || mode === 'light' || mode === 'dark') theme.setMode(mode);
 }
 
+/* ── 设置弹窗「个人中心 / 登录设备」二级面板 ─────────────────────────
+ * 宿主侧的账号数据与动作：版式只读这些字段、只调这些回调。
+ *
+ * 🔴 头像与昵称**全部走 vault 自己的名字空间**，不碰共享 `/user/v1/*`：
+ *    · 昵称 → /api/vault/v1/profile（写 vault_user_profiles.display_name）
+ *    · 头像 → /api/vault/v1/avatar（落 storage/vault/u/<userId>/，鉴权下发）
+ *    · 账号基础字段（uid/email/登录名）→ 复用 session 的 /me 快照
+ *    · 设备 → vault /devices
+ * 这里独立维护一份轻量状态，避免为弹窗引入路由页面级的复杂度。
+ */
+const accName = ref('');
+const accRows = ref<VaultDevice[]>([]);
+const accProfileLoading = ref(false);
+const accDevicesLoading = ref(false);
+const accBusy = ref(false);
+const accError = ref('');
+const accNotice = ref('');
+/** 头像版本戳：换头像后 ++，让 <img src> 的 URL 变化，绕开浏览器缓存 */
+const accAvatarVersion = ref(0);
+/** 已加载过就不重复拉（打开面板幂等）；保存后由动作内部刷新 */
+const accProfileLoaded = ref(false);
+const accDevicesLoaded = ref(false);
+
+const accDirty = computed(() => accName.value.trim() !== (session.displayName === '我的库' ? '' : session.displayName));
+/** vault 头像接口 URL（带版本戳强制刷新）；未设过时回落 session 里的头像 */
+const accAvatarUrl = computed(() => (session.avatar ? vaultAvatarUrl(accAvatarVersion.value) : ''));
+const accAvatarInitial = computed(() =>
+  (accName.value || session.displayName || '藏').trim().slice(0, 1).toUpperCase()
+);
+const accEmail = computed(() => session.email || '');
+const accUid = computed(() => session.uid || '');
+const accDevices = computed<ShellAccountDevice[]>(() =>
+  accRows.value.map(row => ({
+    id: row.id,
+    maskedId: row.maskedId || '未知设备',
+    ip: row.ip || '—',
+    lastActive: relativeTime(row.lastActive),
+    isCurrent: row.isCurrent
+  }))
+);
+
+function accClearMessages(): void {
+  accError.value = '';
+  accNotice.value = '';
+}
+
+async function accLoadProfile(): Promise<void> {
+  if (accProfileLoading.value || accProfileLoaded.value) return;
+  accProfileLoading.value = true;
+  try {
+    // 刷新 /me 拿到最新 displayName / avatar（都是 vault 自己的口径）
+    await session.load(true);
+    accName.value = session.displayName === '我的库' ? session.accountName || '' : session.displayName;
+    accProfileLoaded.value = true;
+  } catch (err) {
+    accError.value = err instanceof Error ? err.message : '资料读取失败';
+    log.warn('读取资料失败', err);
+  } finally {
+    accProfileLoading.value = false;
+  }
+}
+
+async function accLoadDevices(): Promise<void> {
+  if (accDevicesLoading.value || accDevicesLoaded.value) return;
+  accDevicesLoading.value = true;
+  try {
+    accRows.value = await fetchDevices();
+    accDevicesLoaded.value = true;
+  } catch (err) {
+    accError.value = err instanceof Error ? err.message : '设备列表读取失败';
+    log.warn('读取登录设备失败', err);
+  } finally {
+    accDevicesLoading.value = false;
+  }
+}
+
+async function accSaveProfile(): Promise<void> {
+  const trimmed = accName.value.trim();
+  if (!trimmed) {
+    accError.value = '昵称不能为空';
+    return;
+  }
+  accClearMessages();
+  accBusy.value = true;
+  try {
+    await updateVaultDisplayName(trimmed);
+    await session.load(true); // 顶栏称呼同步刷新
+    accName.value = session.displayName || trimmed;
+    accNotice.value = '资料已保存';
+  } catch (err) {
+    accError.value = err instanceof Error ? err.message : '保存失败';
+  } finally {
+    accBusy.value = false;
+  }
+}
+
+async function accPickAvatar(file: File): Promise<void> {
+  accClearMessages();
+  accBusy.value = true;
+  try {
+    await uploadVaultAvatar(file);
+    accAvatarVersion.value += 1; // URL 变一次，<img> 立刻重载新图
+    await session.load(true); // 顶栏头像同步刷新
+    accNotice.value = '头像已更新';
+  } catch (err) {
+    accError.value = err instanceof Error ? err.message : '头像上传失败';
+  } finally {
+    accBusy.value = false;
+  }
+}
+
+async function accKickDevice(id: number): Promise<void> {
+  const row = accRows.value.find(r => r.id === id);
+  const label = row?.isCurrent ? '当前这台' : `「${row?.maskedId || '该'}」`;
+  if (!window.confirm(`${label}设备会立刻退出藏宝阁，需要重新登录才能继续。`)) return;
+  accClearMessages();
+  accBusy.value = true;
+  try {
+    const result = await kickDevice(id);
+    accRows.value = accRows.value.filter(r => r.id !== id);
+    if (result.current) await session.load(true);
+    accNotice.value = result.current ? '当前设备已下线' : '设备已下线';
+  } catch (err) {
+    accError.value = err instanceof Error ? err.message : '下线失败';
+  } finally {
+    accBusy.value = false;
+  }
+}
+
+async function accKickOthers(): Promise<void> {
+  if (!window.confirm('将下线除当前设备外的所有登录设备，需要重新登录才能继续。')) return;
+  accClearMessages();
+  accBusy.value = true;
+  try {
+    const result = await kickOtherDevices();
+    accRows.value = accRows.value.filter(r => r.isCurrent);
+    accNotice.value = `已下线 ${result.kicked} 台设备`;
+  } catch (err) {
+    accError.value = err instanceof Error ? err.message : '下线失败';
+  } finally {
+    accBusy.value = false;
+  }
+}
+
 /**
  * 路由内容组件
  *
@@ -144,9 +314,15 @@ const ctx = reactive<ShellViewContext>({
   get title() {
     return title.value;
   },
-  nav: NAV,
+  get nav() {
+    return visibleNav.value;
+  },
   get activeName() {
     return activeName.value;
+  },
+  /** 权限判定（/permissions 码表，仅作入口/按钮显隐；真判定在后端） */
+  hasPermission(code: string) {
+    return session.hasPermission(code);
   },
   modes: MODES,
   get mode() {
@@ -170,14 +346,71 @@ const ctx = reactive<ShellViewContext>({
   get memberLevelName() {
     return session.memberLevelName;
   },
-  get otherRoleNames() {
-    return session.otherRoleNames;
+  get memberLevelLv() {
+    return session.memberLevelLv;
+  },
+  get memberBadgeTone() {
+    return session.memberBadgeTone;
+  },
+  get isCreator() {
+    return session.isCreator;
+  },
+  get memberDaysLeft() {
+    return session.memberDaysLeft;
   },
   get ownerLabel() {
     return ownerLabel.value;
   },
   get loggingOut() {
     return session.loggingOut;
+  },
+  account: {
+    get profileLoading() {
+      return accProfileLoading.value;
+    },
+    get devicesLoading() {
+      return accDevicesLoading.value;
+    },
+    get busy() {
+      return accBusy.value;
+    },
+    get error() {
+      return accError.value;
+    },
+    get notice() {
+      return accNotice.value;
+    },
+    get uid() {
+      return accUid.value;
+    },
+    get name() {
+      return accName.value;
+    },
+    get dirty() {
+      return accDirty.value;
+    },
+    get avatarUrl() {
+      return accAvatarUrl.value;
+    },
+    get avatarInitial() {
+      return accAvatarInitial.value;
+    },
+    get email() {
+      return accEmail.value;
+    },
+    get devices() {
+      return accDevices.value;
+    },
+    loadProfile: accLoadProfile,
+    loadDevices: accLoadDevices,
+    setName(value: string) {
+      accName.value = value;
+    },
+    saveProfile: accSaveProfile,
+    pickAvatar: accPickAvatar,
+    kickDevice: accKickDevice,
+    kickOthers: accKickOthers,
+    clearNotice: accClearMessages
   },
   navigate,
   back,

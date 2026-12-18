@@ -36,6 +36,8 @@ interface Tab {
   path: string;
   /** 未选中的图标路径（24×24 viewBox，stroke=currentColor） */
   icon: string;
+  /** 可选：进入该 tab 所需权限码（/permissions 码表，仅作入口显隐；真判定在后端） */
+  permission?: string;
 }
 
 const TABS: Tab[] = [
@@ -49,13 +51,15 @@ const TABS: Tab[] = [
     key: 'collections',
     label: '集合树',
     path: '/collections',
-    icon: 'M4 5h6l2 3h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z'
+    icon: 'M4 5h6l2 3h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
+    permission: 'vault:collection:write'
   },
   {
     key: 'templates',
     label: '模板管理',
     path: '/templates',
-    icon: 'M5 4h11a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 4h7M8 12h7M8 16h4'
+    icon: 'M5 4h11a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 4h7M8 12h7M8 16h4',
+    permission: 'vault:template:write'
   },
   {
     key: 'me',
@@ -65,11 +69,14 @@ const TABS: Tab[] = [
   }
 ];
 
-/** 是否站在某个 tab 根页上（本版式自己算，不依赖宿主预设） */
-const isTabRoot = computed(() => TABS.some(tab => tab.key === ctx.routeName));
+/** 可见 tab：按 /permissions 码表过滤（无 permission 的入口恒可见） */
+const visibleTabs = computed(() => TABS.filter(tab => !tab.permission || ctx.hasPermission(tab.permission)));
+
+/** 是否站在某个可见 tab 根页上（本版式自己算，不依赖宿主预设） */
+const isTabRoot = computed(() => visibleTabs.value.some(tab => tab.key === ctx.routeName));
 
 /** 当前 tab 根页的 key（二级页为空 —— 没有 TabBar 也就没有高亮项） */
-const activeTab = computed(() => TABS.find(tab => tab.key === ctx.routeName)?.key ?? '');
+const activeTab = computed(() => visibleTabs.value.find(tab => tab.key === ctx.routeName)?.key ?? '');
 </script>
 
 <template>
@@ -113,7 +120,13 @@ const activeTab = computed(() => TABS.find(tab => tab.key === ctx.routeName)?.ke
       <h1 class="m-nav__title">{{ ctx.title }}</h1>
 
       <div class="m-nav__side m-nav__side--right">
-        <button class="m-nav__add" type="button" aria-label="新建入库" @click="ctx.goCreate()">
+        <button
+          v-if="ctx.hasPermission('vault:item:write')"
+          class="m-nav__add"
+          type="button"
+          aria-label="新建入库"
+          @click="ctx.goCreate()"
+        >
           <svg
             viewBox="0 0 24 24"
             width="21"
@@ -139,7 +152,7 @@ const activeTab = computed(() => TABS.find(tab => tab.key === ctx.routeName)?.ke
     <!-- 底部四档：只在 tab 根页出现（二级页靠左上角返回） -->
     <nav v-if="isTabRoot" class="m-tab" aria-label="主导航">
       <button
-        v-for="tab in TABS"
+        v-for="tab in visibleTabs"
         :key="tab.key"
         class="m-tab__item"
         :class="{ 'is-on': activeTab === tab.key }"
@@ -160,7 +173,25 @@ const activeTab = computed(() => TABS.find(tab => tab.key === ctx.routeName)?.ke
         >
           <path :d="tab.icon" />
         </svg>
-        <span>{{ tab.label }}</span>
+        <span class="m-tab__label">
+          {{ tab.label }}
+          <!-- 「我的」档位星：与桌面账号卡同一档位色，窄屏也能看出等级 -->
+          <svg
+            v-if="tab.key === 'me' && ctx.memberLevelName"
+            class="m-tab__rank"
+            :data-lv="ctx.memberLevelLv"
+            :data-tone="ctx.memberBadgeTone"
+            viewBox="0 0 24 24"
+            width="10"
+            height="10"
+            aria-hidden="true"
+          >
+            <path
+              d="m12 2 2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8L12 2z"
+              fill="currentColor"
+            />
+          </svg>
+        </span>
       </button>
     </nav>
   </div>
@@ -171,6 +202,9 @@ const activeTab = computed(() => TABS.find(tab => tab.key === ctx.routeName)?.ke
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  /* 顶栏外框实高：.m-nav 是 content-box，height(44+安全区) + padding-top(安全区) + 1px 下边框
+     = 45 + 2×安全区。作为变量上报给吸顶子页算 top，免得它们按 44px 硬编码而在刘海机上被压住 */
+  --shell-bar-h: calc(45px + 2 * env(safe-area-inset-top));
   background: var(--mauth-bg);
   color: var(--mauth-text);
   -webkit-text-size-adjust: 100%;
@@ -318,6 +352,26 @@ const activeTab = computed(() => TABS.find(tab => tab.key === ctx.routeName)?.ke
 
 .m-tab__item.is-on {
   color: var(--mauth-primary);
+}
+
+.m-tab__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* 档位星：配色由后端 memberLevel.tone 驱动，与桌面账号卡同口径（vault 自有语义，非 IAM 职级） */
+.m-tab__rank {
+  color: var(--mauth-text-faint);
+}
+.m-tab__rank[data-tone='warn'] {
+  color: var(--mauth-warn);
+}
+.m-tab__rank[data-tone='creator'] {
+  color: var(--mauth-primary);
+}
+.m-tab__rank[data-tone='secondary'] {
+  color: var(--mauth-primary-2, var(--mauth-primary));
 }
 
 .m-tab__item:active {
