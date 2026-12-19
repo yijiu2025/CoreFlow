@@ -4,23 +4,20 @@
  *
  * 动态字段已并入「积木内容」各积木块内（积木是编辑的唯一单位）；
  * 这里只留模板级 AI 提示词。
- * 模板没有声明文件槽位（AI 提示词无附着对象）时整个面板不渲染。
+ * AI 提示词是每个模板都有的模板级配置（存 vault_templates.aiPrompt），
+ * 与是否声明文件槽位无关——槽位只是素材说明，所以所有模板都渲染本面板。
  *
  * @author yijiu2025
  * @since 2026-12-17
  */
-import { computed } from 'vue';
 import type { CreateViewContext } from '@/theme/views/new';
 import PromptBox from '../../shared/PromptBox.vue';
 
-const props = defineProps<{ ctx: CreateViewContext }>();
-
-/** 有槽位（AI 提示词有附着对象）才渲染面板 */
-const hasContent = computed(() => props.ctx.framework.value.slots.length > 0);
+defineProps<{ ctx: CreateViewContext }>();
 </script>
 
 <template>
-  <section v-if="hasContent" class="panel make__section">
+  <section class="panel make__section">
     <div class="make__section-head">
       <strong>AI 提示词</strong>
       <span class="hint">交给其他 AI 按模板生成内容；编辑只对本次新建生效（模板原稿在模板管理页维护）</span>
@@ -28,7 +25,8 @@ const hasContent = computed(() => props.ctx.framework.value.slots.length > 0);
 
     <div class="field">
       <label>交给其他 AI 生成的内容（{{ ctx.framework.value.name }}）</label>
-      <ul class="make__ai-list">
+      <!-- 槽位是素材说明：模板声明了才列，没有不占版面 -->
+      <ul v-if="ctx.framework.value.slots.length" class="make__ai-list">
         <li v-for="slot in ctx.framework.value.slots" :key="slot.key">
           <code>{{ slot.label }}</code>
           <span class="make__ai-role">role {{ slot.role }}</span>
