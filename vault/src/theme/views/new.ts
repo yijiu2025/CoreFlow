@@ -41,6 +41,11 @@ export interface CreateViewContext extends BlockEditContext {
   setMode: (mode: 'content' | 'directory') => void;
   dirName: Ref<string>;
   dirCover: Ref<string>;
+  /**
+   * 目录封面的上传图片暂存（type=image 时；非空表示封面走文件链路）
+   * File 不进深层响应式（压缩产物，提交建目录后由容器 multipart 上传）。
+   */
+  dirCoverFile: Ref<File | null>;
   /** 目录封面显示位置（CSS `object-position`；仅图片型封面生效，空 = 居中） */
   dirCoverPosition: Ref<string>;
   dirDescription: Ref<string>;
@@ -64,6 +69,8 @@ export interface CreateViewContext extends BlockEditContext {
   /** 必填但还没选文件的槽位名（空数组 = 可以提交） */
   missingSlots: ComputedRef<string[]>;
   goTemplates: () => void;
+  /** 能否进入模板管理（template:write 或创作者 item:write） */
+  canManageTemplates: ComputedRef<boolean>;
 
   /** 积木库级可用性：库里停用 / 删除的积木返回 false（对应编辑区整块消失）；库未加载时放行 */
   blockUsable: (code: string) => boolean;
@@ -92,8 +99,12 @@ export interface CreateViewContext extends BlockEditContext {
   >;
 
   /* ── 封面（新建阶段只暂存，建好条目后按 role 上传） ──────────────── */
-  /** 条目封面值（库页入口卡片，role = cover；弹窗回传的自包含 HTML 或图片 URL） */
+  /** 条目封面值（库页入口卡片，role = cover；HTML 片段或图片 URL；上传图片时为空串） */
   itemCover: Ref<string>;
+  /** 条目封面的显式类型（弹窗保存时确定：image/url/html；空 = 未设置） */
+  itemCoverType: Ref<string>;
+  /** 上传图片的原始 File（type=image 时暂存，提交时二进制上传；其余类型为 null） */
+  itemCoverFile: Ref<File | null>;
   /** 条目封面显示位置（CSS `object-position`；仅图片型封面生效，空 = 居中） */
   itemCoverPosition: Ref<string>;
 
@@ -113,6 +124,13 @@ export interface CreateViewContext extends BlockEditContext {
   copyKindPrompt: () => Promise<void>;
   kindPromptCopied: Ref<boolean>;
   kindPromptText: ComputedRef<string>;
+  /**
+   * 覆盖当前模板的 AI 提示词（编辑态保存）
+   *
+   * 提示词唯一来源是模板 `aiPrompt`；这里只覆盖**本次会话的草稿**（页面内存），
+   * 不回写模板 —— 模板提示词的正版编辑入口在模板管理页。
+   */
+  overrideKindPrompt: (text: string) => void;
   /** 重传失败的文件（条目已建好才能重试） */
   retryFailed: () => Promise<void>;
   submit: () => Promise<void>;

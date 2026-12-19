@@ -76,6 +76,13 @@
   overflow: auto;
 }
 
+/* [!] 子项禁止收缩：body 是 overflow:auto 的 flex column，内容超高时必须走滚动，
+    而不是把预览框 / 裁剪区等压到 min-height 再被 overflow:hidden 裁掉
+    （历史 bug：图片显示不全 + 三个预览尺寸全被压扁，就是缺这条）。 */
+.cvdlg-body > * {
+  flex-shrink: 0;
+}
+
 .cvdlg-targets {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
@@ -148,23 +155,24 @@
   font-weight: 600;
 }
 
+/* 预设快捷项（代码页内嵌）：点选即预填代码；缩略图比独立预设页更小，不抢代码区 */
 .cvdlg-presets {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .cvdlg-preset {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px;
+  gap: 4px;
+  padding: 5px;
   border: 1px solid var(--mauth-border);
   border-radius: 10px;
   background: var(--mauth-surface-2);
   color: var(--mauth-text-mid);
   font: inherit;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs, 11px);
   cursor: pointer;
   transition:
     border-color 0.15s,
@@ -581,6 +589,18 @@
   pointer-events: none;
 }
 
+.cvdlg-preview-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
 /* 已上传预览：整块可点 / 可拖，点一下重新选文件（不再显示上传框） */
 .cvdlg-preview-frame--pick {
   padding: 0;
@@ -613,7 +633,7 @@
   white-space: nowrap;
 }
 
-/* 显示位置（仅图片型封面）：九宫格锚点 + 水平/垂直滑块 + 居中复位 */
+/* 显示位置（仅图片型封面）：可视化裁剪 —— 拖动画面 / 点击定位 + 居中复位 */
 .cvdlg-pos {
   display: flex;
   flex-direction: column;
@@ -682,88 +702,172 @@
 
 .cvdlg-pos-body {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-
-.cvdlg-pos-grid {
-  flex: none;
-  display: grid;
-  grid-template-columns: repeat(3, 14px);
-  grid-template-rows: repeat(3, 14px);
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid var(--mauth-border);
-  border-radius: 8px;
-  background: var(--mauth-surface-3);
-}
-
-.cvdlg-pos-dot {
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--mauth-text-faint) 60%, transparent);
-  border-radius: 999px;
-  background: var(--mauth-surface);
-  cursor: pointer;
-  transition:
-    background-color 0.15s,
-    border-color 0.15s,
-    box-shadow 0.15s;
-}
-
-.cvdlg-pos-dot:hover {
-  border-color: var(--mauth-primary);
-}
-
-.cvdlg-pos-dot.is-on {
-  border-color: var(--mauth-primary);
-  background: var(--mauth-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mauth-primary) 25%, transparent);
-}
-
-.cvdlg-pos-dot:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--mauth-primary) 50%, transparent);
-  outline-offset: 1px;
-}
-
-.cvdlg-pos-sliders {
-  flex: 1;
-  min-width: 0;
-  display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.cvdlg-pos-slider {
-  display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+/* 大小调节：− / 滑块 / + 与当前百分比（与裁剪画布同宽，限制最大宽度） */
+.cvdlg-zoom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 280px;
+  padding: 4px 6px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 10px;
+  background: var(--mauth-surface-2);
+  box-sizing: border-box;
+}
+
+.cvdlg-zoom-label {
+  flex: none;
   color: var(--mauth-text-mid);
   font-size: var(--fs-xs, 11px);
-}
-
-.cvdlg-pos-slider-label {
-  flex: none;
-  width: 2em;
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.cvdlg-pos-slider input[type='range'] {
-  flex: 1;
+.cvdlg-zoom-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--mauth-border);
+  border-radius: 6px;
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.cvdlg-zoom-btn:hover:not(:disabled) {
+  border-color: var(--mauth-primary);
+  color: var(--mauth-text);
+}
+
+.cvdlg-zoom-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cvdlg-zoom-range {
+  flex: 1 1 0;
   min-width: 0;
   accent-color: var(--mauth-primary);
   cursor: pointer;
 }
 
-.cvdlg-pos-value {
+.cvdlg-zoom-value {
   flex: none;
-  width: 3.2em;
-  text-align: right;
+  min-width: 38px;
   color: var(--mauth-text);
+  font-size: var(--fs-xs, 11px);
   font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cvdlg-pos-empty {
+  display: grid;
+  place-items: center;
+  min-height: 84px;
+  padding: 12px;
+  border: 1px dashed var(--mauth-border);
+  border-radius: 10px;
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-xs, 11px);
+  text-align: center;
+}
+
+/* 裁剪画布：完整原图 contain 在画布内，叠加当前预览比例的裁剪窗口（窗口外压暗） */
+.cvdlg-crop-canvas {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  border: 1px solid var(--mauth-border);
+  border-radius: 10px;
+  background: #0b1020;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  -webkit-user-drag: none;
+}
+
+.cvdlg-crop-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.cvdlg-crop-canvas.is-static {
+  cursor: default;
+}
+
+.cvdlg-crop-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* 窗口外压暗：与窗口同位置同尺寸，用超大外阴影盖住画布其余区域 */
+.cvdlg-crop-shade {
+  position: absolute;
+  box-shadow: 0 0 0 9999px color-mix(in srgb, #0b1020 58%, transparent);
+  pointer-events: none;
+}
+
+.cvdlg-crop-window {
+  position: absolute;
+  border: 2px solid var(--mauth-primary);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #fff 65%, transparent) inset;
+  pointer-events: none;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.cvdlg-crop-tag {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-primary) 86%, #000);
+  color: #fff;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.cvdlg-crop-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--mauth-text-faint);
+  font-size: var(--fs-xs, 11px);
+  font-variant-numeric: tabular-nums;
+}
+
+.cvdlg-crop-value {
+  color: var(--mauth-text);
 }
 
 .cvdlg-error {

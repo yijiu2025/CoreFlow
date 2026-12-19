@@ -16,15 +16,14 @@
 /** 封面上限（后端 COVER_HTML_MAX；MEDIUMTEXT 列，超限会被拒收） */
 export const COVER_HTML_MAX = 400_000;
 
-/** 封面编辑器的四个 tab（预设 / 上传 / 图片 URL / 代码） */
-export type CoverEditorTab = 'preset' | 'upload' | 'url' | 'code';
+/** 封面编辑器的三个 tab（预设并入代码页 / 上传 / 图片 URL） */
+export type CoverEditorTab = 'code' | 'upload' | 'url';
 
 /** tab → 按钮文案（两处封面弹窗共用，顺序即展示顺序） */
 export const COVER_TAB_LABELS: Record<CoverEditorTab, string> = {
-  preset: '预设',
+  code: '预设 / 代码',
   upload: '上传',
-  url: '图片 URL',
-  code: '代码'
+  url: '图片 URL'
 };
 
 /** 一个预设封面 */
@@ -34,12 +33,12 @@ export interface CoverPreset {
   html: string;
 }
 
-/** 四个 tab 各自的封面 HTML（图片 URL 不是 HTML，恒为空串；切换互不串台，提交只取当前 tab） */
+/** 三个 tab 各自的封面 HTML（图片 URL 不是 HTML，恒为空串；切换互不串台，提交只取当前 tab） */
 export type CoverHtmlByTab = Record<CoverEditorTab, string>;
 
-/** 空的四 tab 状态 */
+/** 空的三个 tab 状态 */
 export function emptyCoverTabs(): CoverHtmlByTab {
-  return { preset: '', upload: '', url: '', code: '' };
+  return { code: '', upload: '', url: '' };
 }
 
 /**
@@ -159,7 +158,7 @@ export function coverValueToFile(value: string, name = 'cover.html'): File | nul
   return new File([raw], name, { type: 'text/html' });
 }
 
-/** 把图片 data URL 包成自包含 HTML（iframe srcdoc 用） */
+/** 把图片 data URL 包成自包含 HTML（iframe srcdoc 用；仅旧数据兼容，新保存不走这条） */
 function imageHtml(src: string): string {
   return `<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b1020}img{width:100%;height:100%;object-fit:cover;display:block}</style><img src="${src}" alt="">`;
 }
@@ -167,6 +166,8 @@ function imageHtml(src: string): string {
 /**
  * 文件 → 自包含 HTML（data URL 内联，无外部依赖）
  *
+ * [!] 旧链路兼容：历史上传把图片压成 data URL 再包成 HTML 落库。现在上传走
+ *    `fileToCoverFile`（真图片二进制），本函数仅用于旧包装数据的回填识别。
  * [!] GIF 绝不压缩：一压就掉帧变静图。SVG/HTML 是文本，data URL 直接内联。
  *    结果超 `COVER_HTML_MAX` 由调用方拦截并提示换小图，不静默截断成半个标签。
  */
@@ -180,58 +181,261 @@ export function fileToCoverHtml(file: File): Promise<string> {
   return compressImage(file).then(imageHtml);
 }
 
-/* ── 封面显示位置（CSS object-position 焦点） ───────────────────────────── */
+/**
+ * 弹窗保存值的显式类型（设置时确定，一路透传到后端 `cover_type`）
+ *
+ *   · `image` = 上传的真图片文件；
+ *   · `url`   = 图片外链（http(s)）；
+ *   · `html`  = 自包含 HTML 片段（预设 / 代码 / 历史 HTML 文件）。
+ */
+export type CoverValueType = 'image' | 'url' | 'html';
+
+/** 弹窗保存载荷：类型 + 值 + 图片型封面的显示位置 */
+export interface CoverSavePayload {
+  key: string;
+  type: CoverValueType;
+  /** image 时是被包装的原始 File；url/html 时是字符串 */
+  value: string | File;
+  position?: string;
+}
+
+/**
+ * 封面图片体积目标（压缩后仍超过则继续迭代降质降分辨率）
+ *
+ * 卡片封面只是「小图预览」，不是原图位（原图在条目文件区）——不值得占大带宽。
+ * 128KB 经验值：640px WebP 0.82 一般落在 40–90KB；细节重（照片噪点多）的可能破百。
+ */
+export const COVER_BLOB_TARGET = 128 * 1024;
+
+/**
+ * 单次 canvas 编码（mime + 质量参数 → Blob；浏览器不支持该 mime 时回落 jpeg）
+ */
+function encodeCanvas(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob | null> {
+  return new Promise(resolve => {
+    canvas.toBlob(
+      blob => {
+        if (blob && blob.size > 0) {
+          resolve(blob);
+          return;
+        }
+        // 指定 mime 不支持 / 编码失败 → 回落 jpeg 再试一次
+        if (mime !== 'image/jpeg') {
+          canvas.toBlob(fb => resolve(fb && fb.size > 0 ? fb : null), 'image/jpeg', quality);
+          return;
+        }
+        resolve(null);
+      },
+      mime,
+      quality
+    );
+  });
+}
+
+/**
+ * 图片压缩为二进制（webp 优先，回落 jpeg）——不再是 data URL 字符串
+ *
+ * 后端按魔数嗅探落真图片文件，卡片直接 `<img src="/files/cover">` 渲染，
+ * 不再经过 dataUrl → HTML 包装 → 文本落库 → iframe 的绕路。
+ *
+ * 固定起点（最长边 640、质量 0.82），压完若仍超 `COVER_BLOB_TARGET`（128KB）
+ * 则逐级迭代：质量 0.82 → 0.7 → 0.6 → 0.5，仍超则最长边再降 480 → 384（每档
+ * 分辨率下质量重新从 0.82 走）。到最低档还超就取**迭代过程中体积最小的那份**，
+ * 不无限压。压缩失败（画布不可用 / 图片解码失败）回落原文件。
+ *
+ * @param file 原始图片文件
+ * @returns 压缩后的 File（webp/jpeg）；失败回落原文件
+ */
+export function compressImageToBlob(file: File): Promise<File> {
+  return readAsDataUrl(file).then(
+    src =>
+      new Promise<File>(resolve => {
+        const img = new Image();
+        img.onload = async () => {
+          const ctx2d = document.createElement('canvas').getContext('2d');
+          if (!ctx2d) {
+            resolve(file);
+            return;
+          }
+          const canvas = ctx2d.canvas;
+          let best: File | null = null; // 迭代中体积最小的产物
+          let bestSize = Infinity;
+
+          const encodeAt = async (max: number, quality: number): Promise<File | null> => {
+            const scale = Math.min(1, max / Math.max(img.width, img.height));
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const blob = await encodeCanvas(canvas, 'image/webp', quality);
+            if (!blob) return null;
+            const mime = blob.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+            const ext = mime === 'image/webp' ? 'webp' : 'jpg';
+            return new File([blob], `cover.${ext}`, { type: mime });
+          };
+
+          // 外层：分辨率档位 640 → 480 → 384；内层：质量 0.82 → 0.7 → 0.6 → 0.5
+          const MAX_STEPS = [640, 480, 384];
+          const QUALITY_STEPS = [0.82, 0.7, 0.6, 0.5];
+          try {
+            for (const max of MAX_STEPS) {
+              for (const quality of QUALITY_STEPS) {
+                const out = await encodeAt(max, quality);
+                if (!out) {
+                  resolve(best || file);
+                  return;
+                }
+                if (out.size < bestSize) {
+                  best = out;
+                  bestSize = out.size;
+                }
+                if (out.size <= COVER_BLOB_TARGET) {
+                  resolve(out);
+                  return;
+                }
+              }
+            }
+          } catch {
+            resolve(best || file);
+            return;
+          }
+          // 全档位都超限 → 取迭代中体积最小的产物（大概率是 384/0.5 那档）
+          resolve(best || file);
+        };
+        img.onerror = () => resolve(file);
+        img.src = src;
+      })
+  );
+}
+
+/**
+ * 按显式类型把弹窗保存值转成上传 File
+ *
+ * 类型在弹窗里就已确定（当前 tab），一路显式传递，不做任何嗅探推断：
+ *   · `image` → 压缩成真图片二进制（GIF/SVG 原样保留，动画/矢量不能压）；
+ *   · `url`   → URL 文本 `cover.url`（text/uri-list）；
+ *   · `html`  → HTML 文本 `cover.html`（text/html）。
+ *
+ * @param type 显式类型
+ * @param value 弹窗保存值（image 时为原始 File，url/html 时为字符串）
+ * @returns 对应类型的 File；空值返回 null
+ */
+export function coverPayloadToFile(type: CoverValueType, value: string | File): Promise<File | null> {
+  if (type === 'image') {
+    const file = value instanceof File ? value : null;
+    if (!file) return Promise.resolve(null);
+    const isGif = /\.gif$/i.test(file.name) || file.type === 'image/gif';
+    const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
+    // GIF/SVG 原样上传（压缩会掉帧 / 破坏矢量）；其余压成 webp/jpeg 二进制
+    return isGif || isSvg ? Promise.resolve(file) : compressImageToBlob(file);
+  }
+  const raw = String(value ?? '').trim();
+  if (!raw) return Promise.resolve(null);
+  if (type === 'url') return Promise.resolve(new File([raw], 'cover.url', { type: 'text/uri-list' }));
+  return Promise.resolve(new File([raw], 'cover.html', { type: 'text/html' }));
+}
+
+/* ── 封面显示位置与缩放（CSS object-position + scale） ─────────────────── */
 
 /** 封面显示位置默认值（居中，与 CSS object-position 默认值一致） */
 export const DEFAULT_COVER_POSITION = '50% 50%';
 
-/** 封面显示位置上限（后端列 VARCHAR(16)；`"100% 100%"` 9 字符） */
+/** 封面缩放默认值（百分比；100 = object-fit: cover 铺满，不另外放大） */
+export const DEFAULT_COVER_ZOOM = 100;
+
+/** 封面缩放范围（百分比：只放大不缩小，避免封面出现留白） */
+export const COVER_ZOOM_MIN = 100;
+export const COVER_ZOOM_MAX = 400;
+
+/** 封面位置与缩放字符串上限（后端列 VARCHAR(16)；`"100% 100% 400%"` 14 字符） */
 export const COVER_POSITION_MAX = 16;
 
-/** 封面显示位置坐标（0–100 的整数） */
+/** 封面显示位置 + 缩放（位置 0–100 整数；zoom 100–400 整数） */
 export interface CoverPositionPoint {
   x: number;
   y: number;
+  zoom: number;
 }
 
 /**
- * 归一化封面显示位置（与后端 `cover-position.js` 同规则）
+ * 解析并校验「位置(+缩放)」原始字符串
  *
- * 接受 `"X% Y%"` 或 `"X Y"`（缺省百分号按百分比处理），取整并限制 0–100；
- * 非法输入返回空串（= 未配置，按默认居中渲染）。
+ * 接受 `"X% Y%"`、`"X% Y% Z%"` 或省略百分号的纯数字形式；越界/非法返回 null。
  *
  * @param value 原始值
- * @returns 归一化后的 `"X% Y%"`；非法返回空串
+ * @returns 取整后的 `{ x, y, zoom }`；非法返回 null
  */
-export function normalizeCoverPosition(value: unknown): string {
-  if (typeof value !== 'string') return '';
+function parseCoverPositionRaw(value: unknown): CoverPositionPoint | null {
+  if (typeof value !== 'string') return null;
   const text = value.trim().slice(0, COVER_POSITION_MAX * 2);
-  if (!text) return '';
+  if (!text) return null;
   const matched =
+    text.match(/^(\d{1,3}(?:\.\d+)?)%\s+(\d{1,3}(?:\.\d+)?)%\s+(\d{1,3}(?:\.\d+)?)%$/) ||
     text.match(/^(\d{1,3}(?:\.\d+)?)%\s+(\d{1,3}(?:\.\d+)?)%$/) ||
+    text.match(/^(\d{1,3}(?:\.\d+)?)\s+(\d{1,3}(?:\.\d+)?)\s+(\d{1,3}(?:\.\d+)?)$/) ||
     text.match(/^(\d{1,3}(?:\.\d+)?)\s+(\d{1,3}(?:\.\d+)?)$/);
-  if (!matched) return '';
+  if (!matched) return null;
   const x = Math.round(Number(matched[1]));
   const y = Math.round(Number(matched[2]));
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return '';
-  if (x < 0 || x > 100 || y < 0 || y > 100) return '';
-  return `${x}% ${y}%`;
+  const zoom = matched[3] !== undefined ? Math.round(Number(matched[3])) : DEFAULT_COVER_ZOOM;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(zoom)) return null;
+  if (x < 0 || x > 100 || y < 0 || y > 100) return null;
+  if (zoom < COVER_ZOOM_MIN || zoom > COVER_ZOOM_MAX) return null;
+  return { x, y, zoom };
 }
 
-/** 解析位置为坐标（空/非法回落默认居中） */
+/**
+ * 归一化封面显示位置与缩放（与后端 `cover-position.js` 同规则）
+ *
+ * 接受 `"X% Y%"`、`"X% Y% Z%"` 或省略百分号的纯数字形式；取整并限制范围；
+ * 缩放为 100% 时省略第三段保持旧格式。非法输入返回空串（= 未配置，按默认渲染）。
+ *
+ * @param value 原始值
+ * @returns 归一化后的 `"X% Y%"` 或 `"X% Y% Z%"`；非法返回空串
+ */
+export function normalizeCoverPosition(value: unknown): string {
+  const point = parseCoverPositionRaw(value);
+  if (!point) return '';
+  return formatCoverPosition(point.x, point.y, point.zoom);
+}
+
+/** 解析位置为坐标与缩放（空/非法回落默认居中、100%） */
 export function parseCoverPosition(value: unknown): CoverPositionPoint {
-  const normalized = normalizeCoverPosition(value) || DEFAULT_COVER_POSITION;
-  const [x, y] = normalized.split(/\s+/).map(part => parseInt(part, 10));
-  return { x: Number.isFinite(x) ? x : 50, y: Number.isFinite(y) ? y : 50 };
+  return parseCoverPositionRaw(value) ?? { x: 50, y: 50, zoom: DEFAULT_COVER_ZOOM };
 }
 
-/** 坐标 → 位置字符串（取整并夹到 0–100） */
-export function formatCoverPosition(x: number, y: number): string {
-  const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(Number.isFinite(n) ? n : 50)));
-  return `${clamp(x)}% ${clamp(y)}%`;
+/** 坐标与缩放 → 位置字符串（取整；范围夹到 0–100 / 100–400） */
+export function formatCoverPosition(x: number, y: number, zoom: number = DEFAULT_COVER_ZOOM): string {
+  const clamp = (n: number, min: number, max: number, fallback: number) =>
+    Math.min(max, Math.max(min, Math.round(Number.isFinite(n) ? n : fallback)));
+  const px = clamp(x, 0, 100, 50);
+  const py = clamp(y, 0, 100, 50);
+  const pz = clamp(zoom, COVER_ZOOM_MIN, COVER_ZOOM_MAX, DEFAULT_COVER_ZOOM);
+  return pz === DEFAULT_COVER_ZOOM ? `${px}% ${py}%` : `${px}% ${py}% ${pz}%`;
 }
 
 /** 位置 → 可直接绑到 `<img>` `object-position` 的 CSS 值（空/非法回落居中） */
 export function coverPositionCss(value: unknown): string {
-  return normalizeCoverPosition(value) || DEFAULT_COVER_POSITION;
+  const { x, y } = parseCoverPosition(value);
+  return `${x}% ${y}%`;
+}
+
+/**
+ * 图片型封面渲染内联样式（`object-position` + 缩放 `transform`）
+ *
+ * 缩放用 `transform: scale(z)`，`transform-origin` 与 `object-position` 同百分比：
+ * 这样裁剪窗口始终固定为 `object-fit: cover` 可见区的 1/z，位置百分比在
+ * 缩放后的可移动范围内线性平移（与 CoverDialog 裁剪画布几何一致）。
+ * 缩放为 100% 时不输出 transform（不干扰卡片 hover 等比放大）。
+ *
+ * @param value 存储的位置(+缩放)字符串
+ * @returns 可绑到 `<img>` 的 style 对象
+ */
+export function coverImageStyle(value: unknown): Record<string, string> {
+  const { x, y, zoom } = parseCoverPosition(value);
+  const position = `${x}% ${y}%`;
+  const style: Record<string, string> = { objectPosition: position };
+  if (zoom !== DEFAULT_COVER_ZOOM) {
+    style.transformOrigin = position;
+    style.transform = `scale(${zoom / DEFAULT_COVER_ZOOM})`;
+  }
+  return style;
 }

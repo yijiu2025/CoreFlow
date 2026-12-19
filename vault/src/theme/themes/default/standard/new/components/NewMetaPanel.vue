@@ -3,13 +3,15 @@
  * 新建入库 · ④ 积木字段与 AI 提示词
  *
  * 动态字段走公用 `shared/MetaFieldsForm.vue`（模板绑定积木 `fieldSchema` 派生）；
- * 下面列模板声明的槽位与 AI 提示词复制。
+ * 下面列模板声明的槽位与 AI 提示词（公用 `shared/PromptBox.vue`：查看 / 复制 / 编辑，
+ * 编辑只覆盖本次会话草稿，不回写模板）。
  *
  * @author yijiu2025
  * @since 2026-12-17
  */
 import type { CreateViewContext } from '@/theme/views/new';
 import MetaFieldsForm from '../../shared/MetaFieldsForm.vue';
+import PromptBox from '../../shared/PromptBox.vue';
 
 defineProps<{ ctx: CreateViewContext }>();
 </script>
@@ -32,16 +34,14 @@ defineProps<{ ctx: CreateViewContext }>();
           — {{ slot.hint }}
         </li>
       </ul>
-      <div class="make__ai-actions">
-        <button class="btn" type="button" @click="ctx.copyKindPrompt()">
-          {{ ctx.kindPromptCopied.value ? '已复制' : '复制该框架 AI 提示词' }}
-        </button>
-      </div>
-      <details class="make__ai-detail">
-        <summary>查看 / 手动复制完整提示词</summary>
-        <textarea class="textarea make__ai-text" readonly :value="ctx.kindPromptText.value"></textarea>
-      </details>
-      <p class="hint">提示词用于让外部 AI 按模板生成内容；文件类内容由上面的积木上传，不写进提示词。</p>
+      <PromptBox
+        :text="ctx.kindPromptText.value"
+        title="该框架 AI 提示词"
+        editable
+        placeholder="这个模板还没有 AI 提示词（去模板管理页给模板补一个，或点编辑直接写）"
+        @save="ctx.overrideKindPrompt($event)"
+      />
+      <p class="hint">提示词用于让外部 AI 按模板生成内容；编辑只对本次新建生效（模板原稿在模板管理页维护）。</p>
     </div>
 
     <p v-for="item in ctx.warnings.value" :key="item" class="notice-line">{{ item }}</p>

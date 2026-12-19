@@ -20,7 +20,7 @@ import { computed, onMounted, ref } from 'vue';
 import type { ComputedRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
-import { createCollection, createItem, uploadItemFile } from '@/api/vault';
+import { createCollection, createItem, uploadCollectionCover, uploadItemFile } from '@/api/vault';
 import type {
   VaultCollection,
   VaultTemplate,
@@ -32,6 +32,7 @@ import { emptyTemplate, useTemplateStore } from '@/stores/templates';
 import { useBlocksStore } from '@/stores/blocks';
 import { useCollectionsStore } from '@/stores/collections';
 import { useSessionStore } from '@/stores/session';
+import { TEMPLATE_MANAGE_CODES } from '@/utils/permission';
 import { visibilityOptionsFor, normalizeVaultVisibility, canPickVisibility } from '@/utils/visibility';
 import { flattenTree } from '@/utils/tree';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
@@ -40,7 +41,7 @@ import { blockAlive, getBlockEditComponent } from '@/blocks';
 import { sameFile, slotIsMultiple } from '@/utils/item-create-slot';
 import { describePickedFile, roleValidationMessage } from '@/utils/block-edit';
 import type { PickedFileInfo } from '@/utils/block-edit';
-import { coverValueToFile, normalizeCoverPosition } from '@/utils/cover-editor';
+import { coverPayloadToFile, normalizeCoverPosition } from '@/utils/cover-editor';
 import type { BlockEditContext, BlockEditFileStatus, BlockEditSlot, BlockGroup } from '@/theme/views/block-edit';
 import type { CollectionOption, CreateViewContext } from '@/theme/views/new';
 
@@ -77,6 +78,8 @@ function setMode(next: 'content' | 'directory'): void {
 
 const dirName = ref('');
 const dirCover = ref('');
+/** 目录封面的上传图片暂存（dirCover 为空且此值非空 = image 类型，建好目录后 multipart 上传） */
+const dirCoverFile = ref<File | null>(null);
 const dirCoverPosition = ref('');
 const dirDescription = ref('');
 const dirSelectedIds = ref<number[]>([]);
@@ -95,16 +98,35 @@ async function createDirectory(): Promise<void> {
   dirError.value = '';
   dirDone.value = null;
   try {
+    // image 类型：cover 走文件链路（cover 列留空，建好目录后 multipart 上传真图片文件）
+    const isImageCover = Boolean(dirCoverFile.value);
     const created = await createCollection({
       name,
       parentId,
       description: dirDescription.value.trim(),
-      cover: dirCover.value.trim(),
-      coverPosition: /^https?:\/\//i.test(dirCover.value.trim()) ? normalizeCoverPosition(dirCoverPosition.value) : ''
+      cover: isImageCover ? '' : dirCover.value.trim(),
+      coverType: isImageCover ? 'image' : '',
+      coverPosition:
+        isImageCover || /^https?:\/\//i.test(dirCover.value.trim())
+          ? normalizeCoverPosition(dirCoverPosition.value)
+          : ''
     });
+    // 暂存的上传图片：目录已建好，补传文件（失败给出明确提示，目录保留可重试）
+    if (isImageCover) {
+      try {
+        await uploadCollectionCover(created.id, dirCoverFile.value as File, dirCoverPosition.value);
+      } catch (err) {
+        dirDone.value = created.id;
+        dirError.value =
+          err instanceof Error ? `目录已建好，但封面图片没传上：${err.message}` : '封面图片没传上，可到集合管理重试';
+        dirBusy.value = false;
+        return;
+      }
+    }
     dirDone.value = created.id;
     dirName.value = '';
     dirCover.value = '';
+    dirCoverFile.value = null;
     dirCoverPosition.value = '';
     dirDescription.value = '';
     await loadCollections(true);
@@ -116,8 +138,12 @@ async function createDirectory(): Promise<void> {
 }
 
 /* ── 封面（新建阶段只暂存值，建好条目后按 role=cover 上传） ──────────── */
-/** 条目封面值（role = cover，库页入口卡片；弹窗回传的自包含 HTML 或图片 URL） */
+/** 条目封面值（role = cover，库页入口卡片；HTML 片段或图片 URL；上传图片时为空串） */
 const itemCover = ref('');
+/** 条目封面的显式类型（弹窗保存时确定：image/url/html；空 = 未设置） */
+const itemCoverType = ref('');
+/** 上传图片的原始 File（type=image 时暂存，提交时二进制上传；其余类型为 null） */
+const itemCoverFile = ref<File | null>(null);
 /** 条目封面显示位置（CSS object-position；仅图片型封面生效，空 = 居中） */
 const itemCoverPosition = ref('');
 type CoverUploadStatus = 'idle' | 'uploading' | 'done' | 'error';
@@ -369,6 +395,7 @@ function selectFramework(code: string): void {
   if (changed) {
     staged.value = [];
     slotRoles.value = {};
+    promptOverride.value = null; // 换模板：提示词覆盖清空，跟新模板走
   }
   applyTemplateDefaults(next, false);
   error.value = '';
@@ -449,7 +476,16 @@ function removeTag(tag: string): void {
 
 function currentKindPrompt(): string {
   // 模板即类别：AI 提示词唯一来源是选中模板的 aiPrompt（字段骨架由各积木 fieldSchema 决定）
-  return framework.value.aiPrompt?.trim() || '';
+  // 会话内编辑过（promptOverride 非空）以编辑稿为准；换模板清空覆盖。
+  return (promptOverride.value ?? framework.value.aiPrompt?.trim()) || '';
+}
+
+/** 会话内对当前模板提示词的手工覆盖（null = 未编辑，跟模板走） */
+const promptOverride = ref<string | null>(null);
+
+/** 编辑保存：覆盖本次会话的提示词草稿（不回写模板，模板编辑在模板管理页） */
+function overrideKindPrompt(text: string): void {
+  promptOverride.value = text;
 }
 
 const kindPromptText = computed(() => currentKindPrompt());
@@ -493,6 +529,9 @@ async function copyKindPrompt(): Promise<void> {
 function goTemplates(): void {
   void router.push({ name: 'templates' });
 }
+
+/** 能否进入模板管理（template:write 或创作者 item:write） */
+const canManageTemplates = computed(() => session.hasAnyPermission(TEMPLATE_MANAGE_CODES));
 
 /**
  * 把新建表单的动态字段，映射成后端 `POST /items` 的 `blocks[]` 契约。
@@ -571,16 +610,22 @@ async function uploadStagedFiles(targetId: string, list: StagedFile[] = visibleS
   return failedCount;
 }
 
-/** 封面暂存值 → 按 role=cover 上传；未设封面直接跳过 */
+/** 封面暂存值 → 按 role=cover 上传（显式类型随上传落 `cover_type`）；未设封面直接跳过 */
 async function uploadCoverFile(targetId: string): Promise<number> {
-  const file = coverValueToFile(itemCover.value, 'cover.html');
+  const type = itemCoverType.value as 'image' | 'url' | 'html' | '';
+  if (!type) {
+    coverUpload.value = { status: 'idle', error: '' };
+    return 0;
+  }
+  // image：上传暂存的原始 File（压缩在 `coverPayloadToFile` 里做）；url/html：字符串转对应文本文件
+  const file = await coverPayloadToFile(type, type === 'image' ? (itemCoverFile.value ?? '') : itemCover.value);
   if (!file) {
     coverUpload.value = { status: 'idle', error: '' };
     return 0;
   }
   coverUpload.value = { status: 'uploading', error: '' };
   try {
-    await uploadItemFile(targetId, 'cover', file);
+    await uploadItemFile(targetId, 'cover', file, undefined, undefined, type);
     coverUpload.value = { status: 'done', error: '' };
     return 0;
   } catch (err) {
@@ -616,10 +661,12 @@ async function submit(): Promise<void> {
       collectionId: collectionId.value,
       tags: tags.value,
       visibility: visibility.value,
-      // 封面显示位置随条目一起落库（图片型封面用；空串 = 居中）
-      coverPosition: /^https?:\/\//i.test(itemCover.value.trim())
-        ? normalizeCoverPosition(itemCoverPosition.value)
-        : '',
+      // 封面显示位置随条目一起落库（图片型封面用；空串 = 居中）。类型显式判断，
+      // 不再用 URL 正则嗅探：image/url 都是图片型，html 不应用位置
+      coverPosition:
+        itemCoverType.value === 'image' || itemCoverType.value === 'url'
+          ? normalizeCoverPosition(itemCoverPosition.value)
+          : '',
       blocks
     };
     publicId.value = await createItem(payload);
@@ -669,6 +716,8 @@ function resetForm(): void {
   tags.value = [];
   metaFieldValues.value = {};
   itemCover.value = '';
+  itemCoverType.value = '';
+  itemCoverFile.value = null;
   itemCoverPosition.value = '';
   coverUpload.value = { status: 'idle', error: '' };
   staged.value = [];
@@ -700,6 +749,7 @@ const ctx: CreateViewContext = {
   setMode,
   dirName,
   dirCover,
+  dirCoverFile,
   dirCoverPosition,
   dirDescription,
   dirSelectedIds,
@@ -717,12 +767,15 @@ const ctx: CreateViewContext = {
   selectFramework,
   missingSlots,
   goTemplates,
+  canManageTemplates,
   blockUsable,
   blockGroups,
   metaFields,
   metaFieldValues,
   updateMetaField,
   itemCover,
+  itemCoverType,
+  itemCoverFile,
   itemCoverPosition,
   title,
   summary,
@@ -741,6 +794,7 @@ const ctx: CreateViewContext = {
   copyKindPrompt,
   kindPromptCopied,
   kindPromptText,
+  overrideKindPrompt,
   retryFailed,
   submit,
   resetForm,
@@ -765,8 +819,8 @@ async function loadCollections(force = false): Promise<void> {
 async function loadTemplates(presetCode?: string): Promise<void> {
   templatesLoading.value = true;
   try {
-    // 强制刷新：模板管理页改绑积木后缓存可能还是旧版，新建页积木编辑区要跟最新绑定一致
-    await templateStore.load(true);
+    // 模板清单走共享 store 缓存（首次加载后不再重复请求）；模板管理页写操作后已强制刷新
+    await templateStore.load();
   } finally {
     templatesLoading.value = false;
   }

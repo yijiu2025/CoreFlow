@@ -22,7 +22,10 @@ import {
   COVER_HTML_MAX,
   COVER_PRESETS,
   COVER_TAB_LABELS,
+  COVER_ZOOM_MAX,
+  COVER_ZOOM_MIN,
   DEFAULT_COVER_POSITION,
+  coverImageStyle,
   emptyCoverTabs,
   fileToCoverHtml,
   formatCoverPosition,
@@ -30,7 +33,8 @@ import {
   parseCoverPosition,
   unwrapCoverImageHtml,
   type CoverEditorTab,
-  type CoverHtmlByTab
+  type CoverHtmlByTab,
+  type CoverSavePayload
 } from '@/utils/cover-editor';
 import { onMaskClick, onMaskPointerDown } from '@/utils/mask-click';
 
@@ -54,12 +58,13 @@ const emit = defineEmits<{
   /** 关闭弹窗 */
   (e: 'close'): void;
   /**
-   * 保存当前目标（value 为空串 = 清除）
+   * 保存当前目标（显式类型，不做嗅探推断）
    *
-   * `position` 仅图片型封面携带（`"X% Y%"`）；预设 / 代码等自包含 HTML 封面不传，
+   * `type`: 'image'（上传图片，value 为原始 File）/ 'url'（图片外链）/'html'（自包含 HTML）；
+   * `position` 仅图片型封面携带（`"X% Y%"` 或带缩放的 `"X% Y% Z%"`）；HTML 封面不传，
    * 父级据此保留原位置、不覆盖。
    */
-  (e: 'save', payload: { key: string; value: string; position?: string }): void;
+  (e: 'save', payload: CoverSavePayload): void;
   /** 清除当前目标 */
   (e: 'clear', key: string): void;
 }>();
@@ -67,10 +72,11 @@ const emit = defineEmits<{
 /* ── 1. 本地状态 ─────────────────────────────────────────────────────── */
 
 const activeKey = ref(props.targets[0]?.key ?? '');
-const tab = ref<CoverEditorTab>('preset');
+const tab = ref<CoverEditorTab>('code');
 const tabs = ref<CoverHtmlByTab>(emptyCoverTabs());
+/** 上传页选中的原始文件（保存时按 type:'image'/'html' 原样交给父级，不再转字符串） */
+const uploadFile = ref<File | null>(null);
 const coverUrl = ref('');
-const activePreset = ref('');
 const reading = ref(false);
 const dragging = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -94,12 +100,20 @@ const currentHtml = computed(() => tabs.value[tab.value]);
 const busy = computed(() => props.busy || reading.value);
 const shownError = computed(() => internalError.value || props.error);
 
-/* ── 封面显示位置（仅图片型封面：CSS object-position 焦点） ───────────── */
+/* ── 封面显示位置（仅图片型封面：可视化裁剪编辑） ───────────────────── */
 
-/** 当前编辑的位置（`"X% Y%"`，默认居中） */
+/** 当前编辑的位置 + 缩放（`"X% Y%"` 或 `"X% Y% Z%"`，默认居中、100%） */
 const coverPosition = ref(DEFAULT_COVER_POSITION);
-const positionX = computed(() => parseCoverPosition(coverPosition.value).x);
-const positionY = computed(() => parseCoverPosition(coverPosition.value).y);
+const parsedPosition = computed(() => parseCoverPosition(coverPosition.value));
+const positionX = computed(() => parsedPosition.value.x);
+const positionY = computed(() => parsedPosition.value.y);
+const coverZoom = computed(() => parsedPosition.value.zoom);
+
+/** 当前预览比例（宽 / 高，从 activePreviewSize.ratio 解析，如 `1 / 1` → 1） */
+const previewRatio = computed<number>(() => {
+  const [w, h] = activePreviewSize.value.ratio.split('/').map(part => Number(part.trim()));
+  return w > 0 && h > 0 ? w / h : 1;
+});
 
 /**
  * 当前是否为「图片型」封面（URL / 上传图片 / 普通图片文件 → `<img>` 渲染）
@@ -123,16 +137,17 @@ const isImageCover = computed<boolean>(() => {
   return false;
 });
 
-/** 预览框内联样式：图片型封面带 object-position，实时反映位置调整 */
-const previewFrameStyle = computed<Record<string, string>>(() => {
+/** 预览框尺寸内联样式（宽高比随预览尺寸切换） */
+const previewBoxStyle = computed<Record<string, string>>(() => {
   const size = activePreviewSize.value;
-  const style: Record<string, string> = {
+  return {
     width: size.width ? `${size.width}px` : '100%',
     aspectRatio: size.ratio
   };
-  if (isImageCover.value) style.objectPosition = coverPosition.value;
-  return style;
 });
+
+/** 图片型封面 `<img>` 的内联样式：显示位置 + 缩放（外层框负责尺寸与裁剪） */
+const previewImageStyle = computed<Record<string, string>>(() => coverImageStyle(coverPosition.value));
 
 /** 上传页预览（iframe 包裹图片 HTML）注入位置样式后的 srcdoc */
 const uploadPreviewSrcdoc = computed(() => injectPositionIntoImageHtml(tabs.value.upload, coverPosition.value));
@@ -143,61 +158,270 @@ const previewSrcdoc = computed(() =>
 );
 
 /**
- * 把位置写进「图片 HTML」里的 img 规则（上传页 / 历史包装体用 iframe 渲染时的预览）
+ * 把显示位置与缩放写进「图片 HTML」里的 img（上传页 / 历史包装体用 iframe 渲染时的预览）
  *
- * 只替换既有的 `object-fit:cover` 规则，不改变结构；非图片 HTML 原样返回。
+ * 直接改写原有 `img{...}` 规则里的 `object-fit:cover`（与渲染端 `coverImageStyle`
+ * 同一套 `object-position + transform-origin + scale` 模型）：可反复调用，结果幂等；
+ * 找不到 `object-fit` 规则时原样返回。
  *
- * @param html 自包含 HTML
- * @param position `"X% Y%"`
- * @returns 注入 object-position 后的 HTML
+ * @param html 自包含 HTML（`imageHtml` / `coverImageHtml` 固定包装体）
+ * @param position `"X% Y%"` 或 `"X% Y% Z%"`
+ * @returns 注入样式后的 HTML
  */
 function injectPositionIntoImageHtml(html: string, position: string): string {
   const text = String(html || '');
-  if (!text || !position) return text;
-  const safe = normalizeCoverPosition(position) || DEFAULT_COVER_POSITION;
-  if (text.includes('object-position:')) {
-    return text.replace(/object-position:[^;}]*/g, `object-position:${safe}`);
+  if (!text) return text;
+  const { x, y, zoom } = parseCoverPosition(position);
+  const pos = `${x}% ${y}%`;
+  const extra =
+    zoom === 100
+      ? `object-position:${pos}`
+      : `object-position:${pos};transform-origin:${pos};transform:scale(${zoom / 100})`;
+  // 先清掉历史注入过的 position / 缩放（旧页面 / 多次调用不叠层）
+  const cleaned = text
+    .replace(/;?object-position:[^;}]*/g, '')
+    .replace(/;?transform-origin:[^;}]*/g, '')
+    .replace(/;?transform:scale\([^)]*\)/g, '');
+  if (!/object-fit:\s*cover/.test(cleaned)) return text;
+  return cleaned.replace(/object-fit:\s*cover/g, `object-fit:cover;${extra}`);
+}
+
+/* ── 图片型封面的「原始图片地址」（裁剪画布用） ───────────────────────── */
+
+/**
+ * 图片型封面的原始图片地址（裁剪编辑画布的唯一来源）
+ *
+ * 取当前 tab 的图片 URL；上传 / 代码页若是历史包装成 `coverImageHtml` 的图片也能还原。
+ * 非图片型封面或读不到地址返回空串（裁剪区不渲染）。
+ */
+const imageSourceUrl = computed<string>(() => {
+  if (!isImageCover.value) return '';
+  if (tab.value === 'url') return coverUrl.value.trim() || activeTarget.value?.url || '';
+  if (tab.value === 'upload') return unwrapCoverImageHtml(tabs.value.upload);
+  if (tab.value === 'code') return unwrapCoverImageHtml(tabs.value.code.trim());
+  return '';
+});
+
+/** 原图自然尺寸（`naturalWidth × naturalHeight`；加载成功后才可裁剪） */
+const imageSize = ref<{ w: number; h: number } | null>(null);
+const cropReady = computed(() => Boolean(imageSourceUrl.value && imageSize.value && imageSize.value.w > 0));
+
+/** 原图尺寸随图片地址 / 图片加载回调刷新 */
+function onCropImageLoad(event: Event): void {
+  const el = event.target as HTMLImageElement;
+  imageSize.value = el.naturalWidth && el.naturalHeight ? { w: el.naturalWidth, h: el.naturalHeight } : null;
+}
+
+watch(imageSourceUrl, () => {
+  imageSize.value = null;
+});
+
+/**
+ * 裁剪画布几何（完整原图 contain 在画布内，叠一个「预览比例 + 缩放」裁剪窗口）
+ *
+ * 渲染模型（与 `coverImageStyle` 完全同构）：
+ *   · `object-fit: cover` 在 `z = 1` 时可见区 = 窗口 `winW0 × winH0`（原图显示坐标）；
+ *   · `transform: scale(z)` + `transform-origin: X% Y%` 后可见窗口缩小为
+ *     `winW0 / z × winH0 / z`，窗口在完整图内的可移动范围 = `display - win`；
+ *   · 窗口位置 = 位置百分比 × 可移动范围（0% 贴左上，100% 贴右下）。
+ * 用户拖动（或点一下）改位置，缩放改 z：两者都即时反映到裁剪窗口与预览。
+ */
+interface CropGeometry {
+  /** 完整原图在画布里的显示尺寸（px） */
+  displayW: number;
+  displayH: number;
+  /** 裁剪窗口尺寸（px） */
+  winW: number;
+  winH: number;
+  /** 窗口可移动范围（px；0 = 该方向已贴满） */
+  overflowX: number;
+  overflowY: number;
+  draggableX: boolean;
+  draggableY: boolean;
+  /** 窗口左 / 上边缘在画布坐标系里的位置（px） */
+  offsetX: number;
+  offsetY: number;
+  /** 当前缩放倍数（1 = cover 铺满） */
+  zoom: number;
+}
+
+/** 画布最大展示尺寸（完整原图按 contain 缩进这个框） */
+const CROP_MAX_W = 280;
+const CROP_MAX_H = 210;
+
+const cropGeometry = computed<CropGeometry | null>(() => {
+  const size = imageSize.value;
+  if (!size || size.w <= 0 || size.h <= 0) return null;
+  const ratio = previewRatio.value;
+  const scale = Math.min(CROP_MAX_W / size.w, CROP_MAX_H / size.h);
+  const displayW = Math.max(1, Math.round(size.w * scale));
+  const displayH = Math.max(1, Math.round(size.h * scale));
+  const imageRatio = displayW / displayH;
+  // cover 在 z=1 时的可见窗口：原图更宽 → 左右裁；原图更高 → 上下裁
+  const winW0 = imageRatio > ratio ? displayH * ratio : displayW;
+  const winH0 = imageRatio > ratio ? displayH : displayW / ratio;
+  const zoom = coverZoom.value / 100;
+  const winW = winW0 / zoom;
+  const winH = winH0 / zoom;
+  const overflowX = Math.max(0, displayW - winW);
+  const overflowY = Math.max(0, displayH - winH);
+  return {
+    displayW,
+    displayH,
+    winW,
+    winH,
+    overflowX,
+    overflowY,
+    draggableX: overflowX >= 1,
+    draggableY: overflowY >= 1,
+    offsetX: (positionX.value / 100) * overflowX,
+    offsetY: (positionY.value / 100) * overflowY,
+    zoom
+  };
+});
+
+/** 画布内联尺寸（按 contain 后的原图纵横比，窄屏被 max-width 缩小时高度同比缩放） */
+const cropCanvasStyle = computed<Record<string, string>>(() => {
+  const g = cropGeometry.value;
+  if (!g) return { width: `${CROP_MAX_W}px`, aspectRatio: `${CROP_MAX_W} / ${CROP_MAX_H}` };
+  return { width: `${g.displayW}px`, aspectRatio: `${g.displayW} / ${g.displayH}` };
+});
+
+/** 裁剪窗口内联样式（绝对定位在完整显示图上，百分比实时跟随位置） */
+const cropWindowStyle = computed<Record<string, string>>(() => {
+  const g = cropGeometry.value;
+  if (!g) return { left: '0%', top: '0%', width: '100%', height: '100%' };
+  return {
+    left: `${(g.offsetX / g.displayW) * 100}%`,
+    top: `${(g.offsetY / g.displayH) * 100}%`,
+    width: `${(g.winW / g.displayW) * 100}%`,
+    height: `${(g.winH / g.displayH) * 100}%`
+  };
+});
+
+/** 能否拖动整幅画面（任一方向有溢出） */
+const cropMovable = computed(() => Boolean(cropGeometry.value?.draggableX || cropGeometry.value?.draggableY));
+
+/** 拖拽状态：拖动开始时记下窗口偏移与指针坐标，移动时按像素差更新偏移 */
+const cropDrag = ref<{
+  pointerId: number;
+  startX: number;
+  startY: number;
+  originOffsetX: number;
+  originOffsetY: number;
+} | null>(null);
+const cropDragging = computed(() => cropDrag.value !== null);
+
+/** 本次 pointerdown 后是否真的拖动过（用于过滤拖动结束后的 click，避免误跳位） */
+let cropMoved = false;
+
+/** 画布元素（拿它的像素尺寸把拖拽距离换算成「显示图单位」） */
+const cropCanvasRef = ref<HTMLElement | null>(null);
+
+/** 开始拖动画布（拖动的是可见裁剪窗口 / 画面） */
+function onCropPointerDown(event: PointerEvent): void {
+  if (!cropReady.value || props.busy) return;
+  const g = cropGeometry.value;
+  if (!g || !(g.draggableX || g.draggableY)) return;
+  cropMoved = false;
+  cropDrag.value = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originOffsetX: g.offsetX,
+    originOffsetY: g.offsetY
+  };
+  try {
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  } catch {
+    /* 某些环境不支持 pointer capture：退化为 document 级别没问题 */
   }
-  if (/object-fit:\s*cover/.test(text)) {
-    return text.replace(/object-fit:\s*cover/g, `object-fit:cover;object-position:${safe}`);
+  event.preventDefault();
+}
+
+/** 拖动中：像素位移 → 窗口偏移（px）→ `object-position` 百分比 */
+function onCropPointerMove(event: PointerEvent): void {
+  const drag = cropDrag.value;
+  const g = cropGeometry.value;
+  const canvas = cropCanvasRef.value;
+  if (!drag || !g || !canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  // 画布可能被窄屏 max-width 缩小：把屏幕像素位移换算回画布布局单位
+  const dx = (event.clientX - drag.startX) * (g.displayW / rect.width);
+  const dy = (event.clientY - drag.startY) * (g.displayH / rect.height);
+  // 窗口随指针移动；窗口相对完整图右移 = 显示原图更右侧 = object-position X 增大
+  const nextOffsetX = g.draggableX ? drag.originOffsetX + dx : drag.originOffsetX;
+  const nextOffsetY = g.draggableY ? drag.originOffsetY + dy : drag.originOffsetY;
+  const nextX = g.draggableX ? (nextOffsetX / g.overflowX) * 100 : positionX.value;
+  const nextY = g.draggableY ? (nextOffsetY / g.overflowY) * 100 : positionY.value;
+  coverPosition.value = formatCoverPosition(nextX, nextY, coverZoom.value);
+  cropMoved = true;
+}
+
+/** 结束拖动（pointerup / pointercancel / 失焦都收口） */
+function onCropPointerUp(event?: PointerEvent): void {
+  const drag = cropDrag.value;
+  if (!drag) return;
+  if (event && event.pointerId !== drag.pointerId) return;
+  try {
+    const target = event?.currentTarget as HTMLElement | null;
+    if (target?.hasPointerCapture?.(drag.pointerId)) target.releasePointerCapture(drag.pointerId);
+  } catch {
+    /* 已释放 */
   }
-  return text;
+  cropDrag.value = null;
 }
 
-/** 九宫格锚点预设（0 / 50 / 100） */
-const POSITION_ANCHORS: ReadonlyArray<{ label: string; x: number; y: number }> = [
-  { label: '左上', x: 0, y: 0 },
-  { label: '上', x: 50, y: 0 },
-  { label: '右上', x: 100, y: 0 },
-  { label: '左', x: 0, y: 50 },
-  { label: '中', x: 50, y: 50 },
-  { label: '右', x: 100, y: 50 },
-  { label: '左下', x: 0, y: 100 },
-  { label: '下', x: 50, y: 100 },
-  { label: '右下', x: 100, y: 100 }
-];
-
-/** 点九宫格锚点 */
-function setPositionAnchor(x: number, y: number): void {
-  coverPosition.value = formatCoverPosition(x, y);
+/** 在画布上点一下：把该点挪到可见窗口中心（不拖动时也能快速定位） */
+function onCropCanvasClick(event: MouseEvent): void {
+  if (cropMoved) {
+    cropMoved = false;
+    return;
+  }
+  if (!cropReady.value || props.busy) return;
+  if (event.detail > 1) return; // 忽略双击的第二下
+  const g = cropGeometry.value;
+  const canvas = cropCanvasRef.value;
+  if (!g || !canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  // 屏幕像素 → 画布布局单位（窄屏可能被 max-width 缩小）
+  const clickX = ((event.clientX - rect.left) / rect.width) * g.displayW;
+  const clickY = ((event.clientY - rect.top) / rect.height) * g.displayH;
+  if (g.draggableX) {
+    const offset = Math.min(g.overflowX, Math.max(0, clickX - g.winW / 2));
+    coverPosition.value = formatCoverPosition((offset / g.overflowX) * 100, positionY.value, coverZoom.value);
+  }
+  if (g.draggableY) {
+    const offset = Math.min(g.overflowY, Math.max(0, clickY - g.winH / 2));
+    coverPosition.value = formatCoverPosition(positionX.value, (offset / g.overflowY) * 100, coverZoom.value);
+  }
 }
 
-/** 拖水平滑块（X） */
-function setPositionX(event: Event): void {
-  const value = Number((event.target as HTMLInputElement).value);
-  coverPosition.value = formatCoverPosition(value, positionY.value);
+/** 修改缩放（100–400，取整并夹取）；位置保持不变 */
+function setZoom(zoom: number): void {
+  if (props.busy) return;
+  coverPosition.value = formatCoverPosition(positionX.value, positionY.value, zoom);
 }
 
-/** 拖垂直滑块（Y） */
-function setPositionY(event: Event): void {
-  const value = Number((event.target as HTMLInputElement).value);
-  coverPosition.value = formatCoverPosition(positionX.value, value);
+/** 缩放滑块 input */
+function onZoomInput(event: Event): void {
+  setZoom(Number((event.target as HTMLInputElement).value));
 }
 
-/** 位置是否偏离默认居中 */
+/** 画布滚轮缩放（每次 5%，按住 Shift 每次 20%） */
+function onCropWheel(event: WheelEvent): void {
+  if (!cropReady.value || props.busy || !event.deltaY) return;
+  event.preventDefault();
+  const step = event.shiftKey ? 20 : 5;
+  setZoom(coverZoom.value + (event.deltaY < 0 ? step : -step));
+}
+
+/** 位置或缩放是否偏离默认（居中 + 100%） */
 const positionMoved = computed(() => coverPosition.value !== DEFAULT_COVER_POSITION);
 
-/** 居中复位 */
+/** 居中并恢复 100% 缩放 */
 function resetPosition(): void {
   coverPosition.value = DEFAULT_COVER_POSITION;
 }
@@ -217,10 +441,9 @@ function resetFor(key: string): void {
   const url = String(target.url || '').trim();
   tabs.value = emptyCoverTabs();
   tabs.value.code = html;
-  tab.value = html ? 'code' : url ? 'url' : 'preset';
+  tab.value = html ? 'code' : url ? 'url' : 'code';
   coverUrl.value = html ? '' : url;
   coverPosition.value = normalizeCoverPosition(target.position) || DEFAULT_COVER_POSITION;
-  activePreset.value = '';
   internalError.value = '';
   dragging.value = false;
   promptBrief.value = '';
@@ -255,26 +478,47 @@ function setTab(next: CoverEditorTab): void {
   internalError.value = '';
 }
 
+/**
+ * 点预设：填入代码页 textarea（再次点同一个预设 = 清掉回到空代码）
+ *
+ * 预设只是「预填好的代码」，落库语义与手写代码完全一致（type:'html'）。
+ */
 function pickPreset(preset: (typeof COVER_PRESETS)[number]): void {
-  activePreset.value = preset.id;
-  tabs.value = { ...tabs.value, preset: preset.html };
-  coverUrl.value = '';
+  tabs.value = { ...tabs.value, code: tabs.value.code === preset.html ? '' : preset.html };
   internalError.value = '';
 }
+
+/** 当前代码内容命中哪个预设（高亮用；手改过就不亮） */
+const activePresetId = computed(() => COVER_PRESETS.find(preset => preset.html === tabs.value.code)?.id ?? '');
 
 async function applyFile(file: File): Promise<void> {
   reading.value = true;
   internalError.value = '';
   try {
+    const isHtmlFile = /\.html?$/i.test(file.name) || file.type === 'text/html';
+    if (isHtmlFile) {
+      // 上传 .html 文件：按自包含 HTML 处理（回填进代码页语义，走 iframe 渲染）
+      const html = await file.text();
+      if (html.length > COVER_HTML_MAX) {
+        internalError.value = '封面太大（上限 400KB），换份小一点的';
+        return;
+      }
+      uploadFile.value = null;
+      tabs.value = { ...emptyCoverTabs(), code: html };
+      tab.value = 'code';
+      coverUrl.value = '';
+      return;
+    }
+    // 图片文件：记住原始 File（保存时按 type:'image' 原样上交）；预览用包装体仅用于弹窗内展示
     const html = await fileToCoverHtml(file);
     if (html.length > COVER_HTML_MAX) {
       internalError.value = '封面太大（上限 400KB），换张小一点的图';
       return;
     }
+    uploadFile.value = file;
     tabs.value = { ...tabs.value, upload: html };
     tab.value = 'upload';
     coverUrl.value = '';
-    activePreset.value = '';
   } catch (err) {
     log.warn('读取封面文件失败', { err });
     internalError.value = err instanceof Error ? err.message : '读取文件失败';
@@ -299,10 +543,10 @@ function onDrop(event: DragEvent): void {
 
 function clearEditing(): void {
   tabs.value = emptyCoverTabs();
+  uploadFile.value = null;
   coverUrl.value = '';
   coverPosition.value = DEFAULT_COVER_POSITION;
-  activePreset.value = '';
-  tab.value = 'preset';
+  tab.value = 'code';
   internalError.value = '';
 }
 
@@ -313,17 +557,41 @@ function clear(): void {
   emit('clear', activeKey.value);
 }
 
-/** 保存当前目标：URL 页取输入框，其余页取当前 tab 的 HTML；图片型封面一并回传位置 */
+/**
+ * 保存当前目标：类型从当前 tab 显式得出（不嗅探），图片型封面一并回传位置
+ *
+ *   · `url` tab → type:'url'，值为输入框里的 http(s) 地址；
+ *   · `upload` tab → type:'image'（图片文件）或 'html'（上传的是 .html 文件），
+ *     value 为原始 File，由父级经 `coverPayloadToFile` 压缩/包装后上传；
+ *   · `code` tab → type:'html'，值为 textarea 里的自包含 HTML（预设是预填好的代码，同走这里）。
+ */
 function save(): void {
   if (busy.value) return;
-  const value = tab.value === 'url' ? coverUrl.value.trim() : currentHtml.value.trim();
-  if (isImageCover.value) {
-    emit('save', { key: activeKey.value, value, position: normalizeCoverPosition(coverPosition.value) });
-  } else {
-    emit('save', { key: activeKey.value, value });
+  if (tab.value === 'url') {
+    const value = coverUrl.value.trim();
+    emit('save', { key: activeKey.value, type: 'url', value, position: normalizeCoverPosition(coverPosition.value) });
+    return;
   }
+  if (tab.value === 'upload') {
+    const file = uploadFile.value;
+    if (!file) return;
+    const isHtmlFile = /\.html?$/i.test(file.name) || file.type === 'text/html';
+    // 上传 .html 文件按 HTML 封面走 iframe 渲染；图片文件走 <img> 真图链路
+    if (isHtmlFile) {
+      emit('save', { key: activeKey.value, type: 'html', value: file });
+    } else {
+      emit('save', {
+        key: activeKey.value,
+        type: 'image',
+        value: file,
+        position: normalizeCoverPosition(coverPosition.value)
+      });
+    }
+    return;
+  }
+  const value = currentHtml.value.trim();
+  emit('save', { key: activeKey.value, type: 'html', value });
 }
-
 async function copyPrompt(): Promise<void> {
   const text = prompt.value;
   try {
@@ -378,7 +646,7 @@ const hasContent = computed(() => {
 
           <div class="cvdlg-tabs" role="tablist" aria-label="封面来源">
             <button
-              v-for="item in ['preset', 'upload', 'url', 'code'] as CoverEditorTab[]"
+              v-for="item in ['code', 'upload', 'url'] as CoverEditorTab[]"
               :key="item"
               class="cvdlg-tab"
               :class="{ 'is-on': tab === item }"
@@ -391,34 +659,8 @@ const hasContent = computed(() => {
             </button>
           </div>
 
-          <!-- 预设 -->
-          <div v-if="tab === 'preset'" class="cvdlg-presets">
-            <button
-              v-for="preset in COVER_PRESETS"
-              :key="preset.id"
-              class="cvdlg-preset"
-              :class="{ 'is-on': activePreset === preset.id }"
-              type="button"
-              @click="pickPreset(preset)"
-            >
-              <iframe
-                class="cvdlg-preset-thumb"
-                :srcdoc="preset.html"
-                sandbox=""
-                tabindex="-1"
-                aria-hidden="true"
-              ></iframe>
-              <span>{{ preset.label }}</span>
-            </button>
-          </div>
-
           <!-- 预览尺寸：弹窗里的演示与实际容器同比例，不误导裁剪 -->
-          <div
-            v-if="tab !== 'preset' && !(tab === 'upload' && !tabs.upload)"
-            class="cvdlg-sizes"
-            role="tablist"
-            aria-label="预览尺寸"
-          >
+          <div v-if="!(tab === 'upload' && !tabs.upload)" class="cvdlg-sizes" role="tablist" aria-label="预览尺寸">
             <span class="cvdlg-sizes-label">预览尺寸</span>
             <div class="cvdlg-sizes-seg">
               <button
@@ -469,7 +711,7 @@ const hasContent = computed(() => {
             <div v-else class="cvdlg-preview">
               <button
                 class="cvdlg-preview-frame cvdlg-preview-frame--pick"
-                :style="previewFrameStyle"
+                :style="previewBoxStyle"
                 type="button"
                 :disabled="reading || busy"
                 aria-label="点击更换封面"
@@ -502,11 +744,31 @@ const hasContent = computed(() => {
           <!-- 图片 URL -->
           <div v-else-if="tab === 'url'" class="cvdlg-urlpage">
             <input v-model="coverUrl" class="input cvdlg-url" maxlength="500" placeholder="填图片 URL（http(s)）" />
-            <p class="cvdlg-hint">填了就以这里的图片为准，会盖过预设 / 上传 / 代码里的封面。</p>
+            <p class="cvdlg-hint">填了就以这里的图片为准，会盖过预设 / 上传里的封面。</p>
           </div>
 
-          <!-- 代码 -->
-          <div v-else class="cvdlg-code">
+          <!-- 代码（预设并入：点预设即预填代码） -->
+          <div v-if="tab === 'code'" class="cvdlg-code">
+            <!-- 预设快捷项：点选填入下方 textarea，再点一次清空 -->
+            <div class="cvdlg-presets" role="group" aria-label="预设封面">
+              <button
+                v-for="preset in COVER_PRESETS"
+                :key="preset.id"
+                class="cvdlg-preset"
+                :class="{ 'is-on': activePresetId === preset.id }"
+                type="button"
+                @click="pickPreset(preset)"
+              >
+                <iframe
+                  class="cvdlg-preset-thumb"
+                  :srcdoc="preset.html"
+                  sandbox=""
+                  tabindex="-1"
+                  aria-hidden="true"
+                ></iframe>
+                <span>{{ preset.label }}</span>
+              </button>
+            </div>
             <textarea
               v-model="tabs.code"
               class="input cvdlg-area"
@@ -602,81 +864,123 @@ const hasContent = computed(() => {
             </section>
           </div>
 
-          <!-- 预览：预设页不显示（卡片自带缩略图）；上传页已在上面展示同一份预览，避免重复 -->
-          <div v-if="tab !== 'preset' && tab !== 'upload'" class="cvdlg-preview">
+          <!-- 预览：上传页已在上面展示同一份预览，避免重复 -->
+          <div v-if="tab !== 'upload'" class="cvdlg-preview">
             <iframe
               v-if="currentHtml"
               class="cvdlg-preview-frame"
-              :style="previewFrameStyle"
+              :style="previewBoxStyle"
               :srcdoc="previewSrcdoc"
               sandbox="allow-scripts"
               title="封面预览"
             ></iframe>
-            <img
-              v-else-if="coverUrl"
-              class="cvdlg-preview-frame"
-              :style="previewFrameStyle"
-              :src="coverUrl"
-              alt="封面预览"
-            />
+            <div v-else-if="coverUrl" class="cvdlg-preview-frame" :style="previewBoxStyle">
+              <img class="cvdlg-preview-img" :style="previewImageStyle" :src="coverUrl" alt="封面预览" />
+            </div>
             <span v-else class="cvdlg-preview-empty">还没有封面内容</span>
             <span v-if="currentHtml || coverUrl" class="cvdlg-preview-tag">
               {{ activePreviewSize.label }} · {{ activePreviewSize.ratioLabel }}
             </span>
           </div>
 
-          <!-- 显示位置：仅图片型封面（URL / 上传图片 / 普通图片）可调；HTML 动效封面不适用 -->
-          <section v-if="isImageCover" class="cvdlg-pos" aria-label="图片显示位置">
+          <!-- 显示位置与大小：仅图片型封面（URL / 上传图片 / 普通图片）可调；HTML 动效封面不适用 -->
+          <section v-if="isImageCover" class="cvdlg-pos" aria-label="裁剪显示位置与大小">
             <div class="cvdlg-pos-head">
-              <span class="cvdlg-pos-title">显示位置</span>
-              <span class="cvdlg-pos-hint">大图被容器裁剪时，保留哪一块作为画面主体</span>
+              <span class="cvdlg-pos-title">裁剪显示位置与大小</span>
+              <span class="cvdlg-pos-hint">
+                <template v-if="!imageSourceUrl">填好图片地址后，这里会出现可拖动的裁剪框</template>
+                <template v-else-if="!cropReady">图片加载中…</template>
+                <template v-else-if="cropMovable"
+                  >拖动裁剪框（或点一下要保留的位置），滚轮 / 滑块缩放裁剪框大小</template
+                >
+                <template v-else>当前预览比例下整图刚好铺满，可拖动「大小」滑块放大取景</template>
+              </span>
               <button class="cvdlg-pos-reset" type="button" :disabled="!positionMoved" @click="resetPosition">
                 居中复位
               </button>
             </div>
-            <div class="cvdlg-pos-body">
-              <div class="cvdlg-pos-grid" role="group" aria-label="位置锚点">
-                <button
-                  v-for="anchor in POSITION_ANCHORS"
-                  :key="anchor.label"
-                  class="cvdlg-pos-dot"
-                  :class="{ 'is-on': positionX === anchor.x && positionY === anchor.y }"
-                  type="button"
-                  :aria-label="anchor.label"
-                  :aria-pressed="positionX === anchor.x && positionY === anchor.y"
-                  :title="anchor.label"
-                  @click="setPositionAnchor(anchor.x, anchor.y)"
-                ></button>
+
+            <div v-if="imageSourceUrl" class="cvdlg-pos-body">
+              <div
+                ref="cropCanvasRef"
+                class="cvdlg-crop-canvas"
+                :class="{
+                  'is-dragging': cropDragging,
+                  'is-ready': cropReady,
+                  'is-static': cropReady && !cropMovable
+                }"
+                :style="cropCanvasStyle"
+                role="group"
+                aria-label="拖动调整封面显示区域"
+                @pointerdown="onCropPointerDown"
+                @pointermove="onCropPointerMove"
+                @pointerup="onCropPointerUp"
+                @pointercancel="onCropPointerUp"
+                @click="onCropCanvasClick"
+                @wheel="onCropWheel"
+              >
+                <img
+                  class="cvdlg-crop-img"
+                  :src="imageSourceUrl"
+                  alt=""
+                  draggable="false"
+                  @load="onCropImageLoad"
+                  @error="imageSize = null"
+                />
+                <template v-if="cropReady">
+                  <!-- 窗口外压暗：用超大描边阴影圈出窗口，避免再算一层遮罩 -->
+                  <span class="cvdlg-crop-shade" :style="cropWindowStyle" aria-hidden="true"></span>
+                  <span class="cvdlg-crop-window" :style="cropWindowStyle" aria-hidden="true">
+                    <span class="cvdlg-crop-tag">卡片显示</span>
+                  </span>
+                </template>
               </div>
-              <div class="cvdlg-pos-sliders">
-                <label class="cvdlg-pos-slider">
-                  <span class="cvdlg-pos-slider-label">水平</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    :value="positionX"
-                    aria-label="水平位置"
-                    @input="setPositionX"
-                  />
-                  <span class="cvdlg-pos-value">{{ positionX }}%</span>
-                </label>
-                <label class="cvdlg-pos-slider">
-                  <span class="cvdlg-pos-slider-label">垂直</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    :value="positionY"
-                    aria-label="垂直位置"
-                    @input="setPositionY"
-                  />
-                  <span class="cvdlg-pos-value">{{ positionY }}%</span>
-                </label>
+
+              <div v-if="cropReady" class="cvdlg-zoom">
+                <span class="cvdlg-zoom-label">大小</span>
+                <button
+                  class="cvdlg-zoom-btn"
+                  type="button"
+                  :disabled="busy || coverZoom <= COVER_ZOOM_MIN"
+                  aria-label="缩小裁剪框"
+                  title="缩小（每次 5%）"
+                  @click="setZoom(coverZoom - 5)"
+                >
+                  −
+                </button>
+                <input
+                  class="cvdlg-zoom-range"
+                  type="range"
+                  :min="COVER_ZOOM_MIN"
+                  :max="COVER_ZOOM_MAX"
+                  step="1"
+                  :value="coverZoom"
+                  :disabled="busy"
+                  aria-label="裁剪框大小"
+                  @input="onZoomInput"
+                />
+                <button
+                  class="cvdlg-zoom-btn"
+                  type="button"
+                  :disabled="busy || coverZoom >= COVER_ZOOM_MAX"
+                  aria-label="放大裁剪框"
+                  title="放大（每次 5%）"
+                  @click="setZoom(coverZoom + 5)"
+                >
+                  +
+                </button>
+                <span class="cvdlg-zoom-value">{{ coverZoom }}%</span>
+              </div>
+
+              <div class="cvdlg-crop-meta">
+                <span class="cvdlg-crop-ratio">{{ activePreviewSize.label }} · {{ activePreviewSize.ratioLabel }}</span>
+                <span class="cvdlg-crop-value"
+                  >水平 {{ positionX }}% · 垂直 {{ positionY }}% · 大小 {{ coverZoom }}%</span
+                >
               </div>
             </div>
+
+            <div v-else class="cvdlg-pos-empty">先填图片 URL 或上传图片，才能拖动裁剪显示区域。</div>
           </section>
 
           <p v-if="shownError" class="cvdlg-error" role="alert">{{ shownError }}</p>
