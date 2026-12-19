@@ -8,6 +8,7 @@
  *
  * 面板直接渲染当前封面预览（按库页卡片 1:1）：HTML 走 sandbox iframe，
  * 图片 URL 走 `<img>`，点预览或按钮都能打开弹窗更换。
+ * 主次：预览图为主，右侧只留一个操作按钮，不再堆状态与说明小字。
  *
  * @author yijiu2025
  * @since 2026-12-18
@@ -42,13 +43,6 @@ const targets = computed<CoverDialogTarget[]>(() => {
   ];
 });
 
-/** 封面现值摘要 */
-const coverSummary = computed(() => {
-  const raw = rawCover.value;
-  if (!raw) return '未设置（使用默认占位）';
-  return coverIsHtml.value ? '自包含 HTML' : '图片 URL';
-});
-
 /**
  * 弹窗保存：按显式类型回写封面暂存值与显示位置（类型随提交一路传到后端 `cover_type`）
  *
@@ -80,7 +74,6 @@ function onClear(): void {
   <section class="panel make__section">
     <div class="make__section-head">
       <strong>封面</strong>
-      <span class="hint">库页入口卡片上显示的封面，和库页设置封面同一个弹窗</span>
     </div>
 
     <div class="make__cover">
@@ -111,14 +104,9 @@ function onClear(): void {
         <span v-if="rawCover" class="make__cover-hover">点击更换</span>
       </button>
 
-      <div class="make__cover-meta">
-        <strong class="make__cover-title">封面</strong>
-        <span class="make__cover-state">{{ coverSummary }}</span>
-        <p class="hint make__cover-tip">支持预设 / 上传图片 / 图片 URL / 自包含 HTML 代码；提交时随条目一起上传。</p>
-        <button class="btn btn--ghost" type="button" :disabled="ctx.busy.value" @click="open = true">
-          {{ rawCover ? '更换封面' : '设置封面' }}
-        </button>
-      </div>
+      <button class="btn btn--ghost" type="button" :disabled="ctx.busy.value" @click="open = true">
+        {{ rawCover ? '更换封面' : '设置封面' }}
+      </button>
     </div>
 
     <CoverDialog

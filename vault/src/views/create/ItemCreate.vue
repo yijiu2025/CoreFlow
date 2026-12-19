@@ -69,73 +69,10 @@ function visibilityCapForCreate(): VaultVisibility {
   return list.length ? list[list.length - 1].value : 'public';
 }
 
-/* ── 模式：新建内容 / 新建目录 ─────────────────────────────────────────── */
-const mode = ref<'content' | 'directory'>('content');
-function setMode(next: 'content' | 'directory'): void {
-  mode.value = next;
-  error.value = '';
-}
-
-const dirName = ref('');
-const dirCover = ref('');
-/** 目录封面的上传图片暂存（dirCover 为空且此值非空 = image 类型，建好目录后 multipart 上传） */
-const dirCoverFile = ref<File | null>(null);
-const dirCoverPosition = ref('');
-const dirDescription = ref('');
-const dirSelectedIds = ref<number[]>([]);
+/* ── 目录创建（存放路径「+ 新增」模态框的状态位；表单在公用模态框里） ──── */
 const dirBusy = ref(false);
 const dirError = ref('');
 const dirDone = ref<number | null>(null);
-
-async function createDirectory(): Promise<void> {
-  const name = dirName.value.trim();
-  if (!name) {
-    dirError.value = '先填目录名';
-    return;
-  }
-  const parentId = dirSelectedIds.value.length ? dirSelectedIds.value[dirSelectedIds.value.length - 1] : null;
-  dirBusy.value = true;
-  dirError.value = '';
-  dirDone.value = null;
-  try {
-    // image 类型：cover 走文件链路（cover 列留空，建好目录后 multipart 上传真图片文件）
-    const isImageCover = Boolean(dirCoverFile.value);
-    const created = await createCollection({
-      name,
-      parentId,
-      description: dirDescription.value.trim(),
-      cover: isImageCover ? '' : dirCover.value.trim(),
-      coverType: isImageCover ? 'image' : '',
-      coverPosition:
-        isImageCover || /^https?:\/\//i.test(dirCover.value.trim())
-          ? normalizeCoverPosition(dirCoverPosition.value)
-          : ''
-    });
-    // 暂存的上传图片：目录已建好，补传文件（失败给出明确提示，目录保留可重试）
-    if (isImageCover) {
-      try {
-        await uploadCollectionCover(created.id, dirCoverFile.value as File, dirCoverPosition.value);
-      } catch (err) {
-        dirDone.value = created.id;
-        dirError.value =
-          err instanceof Error ? `目录已建好，但封面图片没传上：${err.message}` : '封面图片没传上，可到集合管理重试';
-        dirBusy.value = false;
-        return;
-      }
-    }
-    dirDone.value = created.id;
-    dirName.value = '';
-    dirCover.value = '';
-    dirCoverFile.value = null;
-    dirCoverPosition.value = '';
-    dirDescription.value = '';
-    await loadCollections(true);
-  } catch (err) {
-    dirError.value = err instanceof Error ? err.message : '新建目录失败';
-  } finally {
-    dirBusy.value = false;
-  }
-}
 
 /* ── 封面（新建阶段只暂存值，建好条目后按 role=cover 上传） ──────────── */
 /** 条目封面值（role = cover，库页入口卡片；HTML 片段或图片 URL；上传图片时为空串） */
@@ -750,18 +687,9 @@ const blockEditCtx: BlockEditContext = {
 
 const ctx: CreateViewContext = {
   ...blockEditCtx,
-  mode,
-  setMode,
-  dirName,
-  dirCover,
-  dirCoverFile,
-  dirCoverPosition,
-  dirDescription,
-  dirSelectedIds,
   dirBusy,
   dirError,
   dirDone,
-  createDirectory,
   collectionOptions,
   collectionError,
   templatesLoading,
@@ -842,9 +770,6 @@ onMounted(async () => {
   const raw = Array.isArray(route.query.collection) ? route.query.collection[0] : route.query.collection;
   const preset = Number(raw);
   if (Number.isInteger(preset) && preset > 0) collectionId.value = preset;
-
-  const modeRaw = Array.isArray(route.query.mode) ? route.query.mode[0] : route.query.mode;
-  if (modeRaw === 'directory') mode.value = 'directory';
 
   const tplRaw = Array.isArray(route.query.template) ? route.query.template[0] : route.query.template;
   applyTemplateDefaults(framework.value, true);

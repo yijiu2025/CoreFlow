@@ -75,9 +75,6 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
       fileSlots: []
     });
     expect(promptBlock.fieldSchema).toEqual([
-      expect.objectContaining({ key: 'title', type: 'string', required: false }),
-      expect.objectContaining({ key: 'prompt', type: 'text', required: false }),
-      expect.objectContaining({ key: 'hint', type: 'string', required: false }),
       expect.objectContaining({ key: 'items', type: 'array', itemType: 'object', maxItems: 20 })
     ]);
   });

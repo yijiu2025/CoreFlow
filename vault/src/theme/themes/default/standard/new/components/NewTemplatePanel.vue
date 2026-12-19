@@ -57,13 +57,6 @@ function onSelectChange(event: Event): void {
           {{ tpl.name }}（{{ tpl.code }}）
         </option>
       </select>
-      <p v-if="ctx.framework.value.description" class="hint">{{ ctx.framework.value.description }}</p>
-      <p class="hint make__tpl-count">
-        {{ ctx.framework.value.blocks?.length ?? 0 }} 块积木
-        <template v-if="(ctx.framework.value.metaFields ?? []).length">
-          · {{ ctx.framework.value.metaFields?.length }} 个字段
-        </template>
-      </p>
     </div>
   </section>
 </template>

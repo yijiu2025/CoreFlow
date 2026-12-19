@@ -36,24 +36,13 @@ export interface CollectionOption {
 
 /** 上传 / 新建版式上下文 */
 export interface CreateViewContext extends BlockEditContext {
-  /* ── 模式与路径 ───────────────────────────────────────────────────── */
-  mode: Ref<'content' | 'directory'>;
-  setMode: (mode: 'content' | 'directory') => void;
-  dirName: Ref<string>;
-  dirCover: Ref<string>;
-  /**
-   * 目录封面的上传图片暂存（type=image 时；非空表示封面走文件链路）
-   * File 不进深层响应式（压缩产物，提交建目录后由容器 multipart 上传）。
-   */
-  dirCoverFile: Ref<File | null>;
-  /** 目录封面显示位置（CSS `object-position`；仅图片型封面生效，空 = 居中） */
-  dirCoverPosition: Ref<string>;
-  dirDescription: Ref<string>;
-  dirSelectedIds: Ref<number[]>;
+  /* ── 目录创建（存放路径「+ 新增」公用模态框；表单状态在模态框内） ───── */
+  /** 模态框提交中（禁用提交按钮） */
   dirBusy: Ref<boolean>;
+  /** 模态框错误话术（显示在弹窗内） */
   dirError: Ref<string>;
+  /** 最近一次建好的目录 id（诊断用） */
   dirDone: Ref<number | null>;
-  createDirectory: () => Promise<void>;
   collectionOptions: ComputedRef<CollectionOption[]>;
   /** 集合树没读到的原因（空串 = 正常） */
   collectionError: Ref<string>;

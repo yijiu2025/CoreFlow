@@ -1,51 +1,32 @@
 {
   "code": "prompt-block",
   "name": "提示词积木",
-  "description": "展示一组给使用者复制走的提示词：详情页可见、可复制；AI 消费时直接采用 prompt 原文。支持多条（items 数组）或单条（prompt 字段）两种形态。",
+  "description": "展示一组给使用者复制走的提示词：详情页可见、可复制；AI 消费时直接采用 prompt 原文。统一走 items 列表，一条也是列表的一项。",
   "groupId": "other",
-  "version": 2,
+  "version": 3,
   "protocol": 1,
   "sortOrder": 100,
   "enabled": true,
   "dataContract": {
     "fieldSchema": [
       {
-        "key": "title",
-        "label": "提示词标题",
-        "type": "string",
-        "required": false,
-        "placeholder": "单条形态缺省显示「提示词」；多条形态此字段不生效",
-        "searchable": false
-      },
-      {
-        "key": "prompt",
-        "label": "提示词内容（单条）",
-        "type": "text",
-        "required": false,
-        "placeholder": "要展示 / 让 AI 复用的提示词原文（与 items 二选一，单条形态用这个）",
-        "searchable": true
-      },
-      {
-        "key": "hint",
-        "label": "使用说明（单条）",
-        "type": "string",
-        "required": false,
-        "placeholder": "一句话说明这段提示词的使用场景",
-        "searchable": false
-      },
-      {
         "key": "items",
-        "label": "提示词列表（多条）",
+        "label": "提示词列表",
         "type": "array",
         "itemType": "object",
         "required": false,
         "maxItems": 20,
-        "placeholder": "多条形态：[{\"title\":\"绘图提示词\",\"prompt\":\"…\",\"hint\":\"…\"}]，与 prompt 二选一",
+        "fields": [
+          { "key": "title", "label": "标题" },
+          { "key": "prompt", "label": "内容", "multiline": true },
+          { "key": "hint", "label": "说明" }
+        ],
+        "placeholder": "每条 {\"title\":\"绘图提示词\",\"prompt\":\"…\",\"hint\":\"…\"}",
         "searchable": false
       }
     ],
     "fileSlots": [],
-    "specPrompt": "提示词积木存放一组给使用者复制走的提示词。两种形态二选一：单条 = prompt 字段（多行原文）+ 可选 title/hint；多条 = items 数组，每项 {title, prompt, hint}（prompt 是该条提示词原文，title 是展示名，hint 是使用场景）。AI 使用该资源时按场景采用对应条的 prompt 原文即可。本积木没有文件，不需要下载任何附件。",
+    "specPrompt": "提示词积木存放一组给使用者复制走的提示词，数据在 items 数组里，每项 {title, prompt, hint}（prompt 是该条提示词原文，title 是展示名，hint 是使用场景；只有一条时 items 里也只放一项）。AI 使用该资源时按场景采用对应条的 prompt 原文即可。本积木没有文件，不需要下载任何附件。",
     "sampleValues": {
       "items": [
         {

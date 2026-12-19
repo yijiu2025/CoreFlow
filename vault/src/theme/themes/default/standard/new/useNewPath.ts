@@ -2,11 +2,11 @@
  * 新建入库 · 存放路径派生与切换（路径树 / 当前层子目录）
  *
  * 从 `standard/new/index.vue` 抽出：把扁平的 `collectionOptions` 按 DFS 顺序还原成
- * 带 `parentId` 的树节点，再按当前模式计算高亮路径与可进入的子目录：
- *   · 目录模式：`dirSelectedIds` 就是当前路径链（新建目录将挂到链尾）；
- *   · 内容模式：从 `collectionId` 反推出「根 → 所属集合」链。
+ * 带 `parentId` 的树节点，再从 `collectionId` 反推出「根 → 所属集合」链。
+ * 目录创建已并入路径区的「+ 新增」模态框（公用 CollectionCreateDialog），
+ * 本 composable 不再有目录模式的独立路径链。
  *
- * 本 composable 只读 `ctx` 中已有的响应式字段并调其 `setMode` / `resetForm`，
+ * 本 composable 只读 `ctx` 中已有的响应式字段并调其 `resetForm`，
  * 不请求、不自行判断业务口径。
  *
  * @author yijiu2025
@@ -29,11 +29,11 @@ export interface UseNewPathReturn {
   selectedPath: ComputedRef<PathNode[]>;
   /** 当前层可进入的子目录 */
   currentChildren: ComputedRef<PathNode[]>;
-  /** 点路径条某一级：目录模式设为挂靠父路径，内容模式选中该集合 */
+  /** 点路径条某一级：选中该集合 */
   selectPathNode: (node: PathNode) => void;
-  /** 回到根目录（内容模式 = 未归类） */
+  /** 回到根目录（未归类） */
   chooseRoot: () => void;
-  /** 清空当前模式的表单 */
+  /** 清空当前表单 */
   resetCurrent: () => void;
 }
 
@@ -44,18 +44,7 @@ export interface UseNewPathReturn {
  * @returns 路径派生值与切换动作
  */
 export function useNewPath(ctx: CreateViewContext): UseNewPathReturn {
-  const {
-    mode,
-    dirName,
-    dirCover,
-    dirDescription,
-    dirSelectedIds,
-    dirError,
-    dirDone,
-    collectionOptions,
-    collectionId,
-    resetForm
-  } = ctx;
+  const { collectionOptions, collectionId, resetForm } = ctx;
 
   /** 把扁平的 collectionOptions 按 DFS 顺序还原成带 parentId 的节点 */
   const pathNodes = computed<PathNode[]>(() => {
@@ -87,10 +76,8 @@ export function useNewPath(ctx: CreateViewContext): UseNewPathReturn {
     return chain;
   }
 
-  /** 当前模式下的路径链：目录模式读 dirSelectedIds，内容模式从 collectionId 反推 */
-  const activeIds = computed<number[]>(() =>
-    mode.value === 'directory' ? dirSelectedIds.value : pathToRoot(collectionId.value)
-  );
+  /** 当前路径链：从 collectionId 反推 */
+  const activeIds = computed<number[]>(() => pathToRoot(collectionId.value));
 
   /** 路径条上要显示的节点 */
   const selectedPath = computed<PathNode[]>(() => {
@@ -105,42 +92,31 @@ export function useNewPath(ctx: CreateViewContext): UseNewPathReturn {
   });
 
   /**
-   * 点路径条某一级：目录模式设为挂靠父路径，内容模式选中该集合
+   * 点路径条某一级：选中该集合
    *
    * @param node 被点击的路径节点
    * @returns 无
    */
   function selectPathNode(node: PathNode): void {
-    const chain = pathToRoot(node.id);
-    if (mode.value === 'directory') dirSelectedIds.value = chain;
-    else collectionId.value = node.id;
+    collectionId.value = node.id;
   }
 
   /**
-   * 回到根目录（内容模式 = 未归类）
+   * 回到根目录（未归类）
    *
    * @returns 无
    */
   function chooseRoot(): void {
-    if (mode.value === 'directory') dirSelectedIds.value = [];
-    else collectionId.value = null;
+    collectionId.value = null;
   }
 
   /**
-   * 清空当前模式的表单
+   * 清空当前表单
    *
    * @returns 无
    */
   function resetCurrent(): void {
-    if (mode.value === 'directory') {
-      dirName.value = '';
-      dirCover.value = '';
-      dirDescription.value = '';
-      dirError.value = '';
-      dirDone.value = null;
-    } else {
-      resetForm();
-    }
+    resetForm();
   }
 
   return {

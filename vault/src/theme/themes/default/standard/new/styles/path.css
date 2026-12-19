@@ -87,10 +87,14 @@
   color: var(--mauth-text-faint);
 }
 
-.make__path-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+/* 「+ 新增」：与子目录 chips 并排的虚线幽灵项 */
+.make__crumb--add {
+  border-style: dashed;
+  color: var(--mauth-text-mid);
+  background: transparent;
+}
+
+.make__crumb--add:hover {
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary);
 }
