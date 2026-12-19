@@ -9,7 +9,7 @@
  * 三条红线（§2.3）：
  *   1. 白名单：`other` 的键必须都在 field_schema 声明的 key 内，未知键拒绝；
  *   2. 原型污染：显式拒绝 `__proto__` / `constructor` / `prototype`（含嵌套）；
- *   3. 上限：字符串 ≤ 8000、数组 ≤ 200、嵌套深度 ≤ 3、顶层键 ≤ 200。
+ *   3. 上限：字符串 ≤ 8000、数组 ≤ 200、嵌套深度 ≤ 4、顶层键 ≤ 200。
  *
  * 错误一律 `INVALID_PARAM:` 前缀，交由 item-validation.js#mapServiceError 翻译成 400。
  * 本文件不碰 DAO、不做 IO，可独立单测。
@@ -32,10 +32,12 @@ const FIELD_TYPES = new Set([
   'file'
 ]);
 
-/** 硬上限（§2.3）：声明值超过硬上限时按硬上限收紧，不放宽 */
+/** 硬上限（§2.3）：声明值超过硬上限时按硬上限收紧，不放宽。
+ *  深度 4 = 「数组 → 对象 → 标量」结构化列表的最低需求（如 items: [{title, prompt}]），
+ *  从 3 放宽到 4（放宽方向符合 §2.3 规则 6）。 */
 const STRING_HARD_MAX = 8000;
 const ARRAY_HARD_MAX = 200;
-const DEPTH_HARD_MAX = 3;
+const DEPTH_HARD_MAX = 4;
 const TOP_KEYS_HARD_MAX = 200;
 
 /** 危险键：原型污染防护，大小写敏感（JS 原型属性名固定小写） */

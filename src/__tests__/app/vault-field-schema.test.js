@@ -57,7 +57,19 @@ describe('field-schema · validateOther', () => {
     const longArr = Array.from({ length: 201 }, () => 'x');
     expect(() => validateOther({ prompt: 'x', tech: longArr }, SCHEMA)).toThrow(/最多 20 项/);
     const deep = { a: { b: { c: { d: { e: 1 } } } } };
-    expect(() => validateOther({ canvas: deep }, SCHEMA)).toThrow(/嵌套超过 3 层/);
+    expect(() => validateOther({ canvas: deep }, SCHEMA)).toThrow(/嵌套超过 4 层/);
+  });
+
+  it('上限：数组套对象（items: [{title, prompt}]）在深度 4 内放行', () => {
+    const s = [
+      { key: 'prompt', type: 'string' },
+      { key: 'items', type: 'array', itemType: 'object', maxItems: 20, label: '提示词列表' }
+    ];
+    const other = { prompt: 'legacy', items: [{ title: '绘图', prompt: '赛博朋克夜景', hint: '文生图' }] };
+    expect(validateOther(other, s)).toEqual(other);
+    // 超过 4 层仍拒绝
+    const tooDeep = { prompt: 'x', items: [{ a: { b: { c: { d: { e: 1 } } } } }] };
+    expect(() => validateOther(tooDeep, s)).toThrow(/嵌套超过 4 层/);
   });
 
   it('file 类型字段拒绝写入 other', () => {

@@ -51,6 +51,86 @@
   line-height: 1.5;
 }
 
+/* ── 对象列表编辑器（array + itemType=object） ──
+   平铺分组：行间 1px 分隔线 + 留白，不加内层卡片壳（D5） */
+
+.mf__objlist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mf__objrow {
+  padding: 8px 0;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.mf__objrow:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.mf__objrow-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.mf__objrow-no {
+  color: var(--mauth-text-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mf__objrow-del {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--mauth-text-faint);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mf__objrow-del:hover {
+  color: var(--mauth-danger, #d03050);
+}
+
+.mf__objrow-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mf__objrow-field + .mf__objrow-field {
+  margin-top: 8px;
+}
+
+.mf__objrow-field > label {
+  color: var(--mauth-text-mid);
+  font-size: 11px;
+}
+
+.mf__objadd {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px dashed var(--mauth-border);
+  border-radius: var(--mauth-radius-sm, 8px);
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.mf__objadd:hover {
+  border-color: var(--mauth-primary);
+  color: var(--mauth-primary);
+}
+
 @media (max-width: 820px) {
   .mf {
     grid-template-columns: minmax(0, 1fr);

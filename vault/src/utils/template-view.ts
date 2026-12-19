@@ -94,6 +94,11 @@ export function deriveMetaFields(blocks: VaultTemplateBlock[] = []): VaultTempla
         required: Boolean(f.required),
         hint: f.hint,
         values: f.values,
+        // array 字段的结构化信息：itemType=object 时表单渲染为对象列表编辑器
+        itemType: f.itemType,
+        maxItems: f.maxItems,
+        fields: f.fields,
+        placeholder: f.placeholder,
         default: (tb.config as Record<string, unknown> | undefined)?.[f.key]
       });
     }

@@ -256,6 +256,11 @@ export interface VaultFieldSchema {
   hint?: string;
   required?: boolean;
   itemType?: string;
+  /** array 专用：元素上限 */
+  maxItems?: number;
+  /** array + itemType=object 专用：元素列结构 */
+  fields?: Array<{ key: string; label?: string; multiline?: boolean }>;
+  placeholder?: string;
   values?: string[];
   searchable?: boolean;
 }
@@ -413,6 +418,12 @@ export interface VaultTemplateMetaField {
   hint?: string;
   placeholder?: string;
   values?: string[];
+  /** array 专用：元素类型（object 时表单渲染为对象列表编辑器） */
+  itemType?: string;
+  /** array 专用：元素上限 */
+  maxItems?: number;
+  /** array + itemType=object 专用：元素列结构（缺省回落 title/prompt/hint 惯例） */
+  fields?: Array<{ key: string; label?: string; multiline?: boolean }>;
 }
 
 export interface VaultTemplate extends VaultTemplateRecord {

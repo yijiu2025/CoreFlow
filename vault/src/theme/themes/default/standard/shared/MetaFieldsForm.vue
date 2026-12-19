@@ -2,8 +2,11 @@
 /**
  * 公用 · 积木动态字段表单（按模板积木 fieldSchema 派生）
  *
- * 新建页与条目编辑弹窗共用：string / color / number / boolean / enum / array / object
- * 七种类型统一渲染；array / object 的文本 ↔ 值转换只留在本组件。
+ * 新建页与条目编辑弹窗共用：string / text / color / number / boolean / enum /
+ * array / object 统一渲染。array 字段两种子形态：
+ *   · itemType=object → 对象列表编辑器（加行/删行，行内按元素结构出输入框）；
+ *   · 其余 → 逗号分隔单行输入（沿用旧行为）。
+ * object 的文本 ↔ 值转换只留在本组件。
  *
  * @author yijiu2025
  * @since 2026-12-18
@@ -93,6 +96,94 @@ function onObjectFieldInput(key: string, raw: string): void {
     log.warn('meta 字段 JSON 解析失败（录入中），保留原值', { err });
   }
 }
+
+/* ── 对象列表编辑器（array + itemType=object） ──────────────────────── */
+
+/** 元素结构声明：从 fieldSchema 的 fields 描述派生（无声明时回落到 prompt-block 惯例） */
+interface ObjListCol {
+  key: string;
+  label: string;
+  multiline?: boolean;
+}
+
+/**
+ * 解析对象列表的列结构：field.fields 数组（[{key,label,multiline}]），
+ * 缺省回落 [{title},{prompt 多行},{hint}]
+ *
+ * @param field 字段声明
+ * @returns 列结构
+ */
+function objectListCols(field: VaultTemplateMetaField): ObjListCol[] {
+  const raw = (field as unknown as { fields?: Array<{ key?: string; label?: string; multiline?: boolean }> }).fields;
+  if (Array.isArray(raw) && raw.length) {
+    return raw
+      .filter(col => col && typeof col.key === 'string' && col.key)
+      .map(col => ({ key: col.key as string, label: col.label || (col.key as string), multiline: col.multiline }));
+  }
+  return [
+    { key: 'title', label: '标题' },
+    { key: 'prompt', label: '内容', multiline: true },
+    { key: 'hint', label: '说明' }
+  ];
+}
+
+/**
+ * 对象列表当前行数据（非数组/脏数据归一为对象数组）
+ *
+ * @param val 原始字段值
+ * @returns 行对象数组
+ */
+function objectListRows(val: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(val)) return [];
+  return val.map(row => (row && typeof row === 'object' && !Array.isArray(row) ? row : {}));
+}
+
+/**
+ * 加一行：按列结构派生空对象追加
+ *
+ * @param field 字段声明
+ * @param key 字段 key
+ * @returns 无
+ */
+function addObjectRow(field: VaultTemplateMetaField, key: string): void {
+  const rows = objectListRows(vals.value[key]);
+  const blank: Record<string, unknown> = {};
+  for (const col of objectListCols(field)) blank[col.key] = '';
+  props.update(key, [...rows, blank]);
+}
+
+/**
+ * 删一行
+ *
+ * @param key 字段 key
+ * @param index 行下标
+ * @returns 无
+ */
+function removeObjectRow(key: string, index: number): void {
+  const rows = objectListRows(vals.value[key]);
+  props.update(
+    key,
+    rows.filter((_, i) => i !== index)
+  );
+}
+
+/**
+ * 改一行某列
+ *
+ * @param key 字段 key
+ * @param index 行下标
+ * @param colKey 列 key
+ * @param value 新值
+ * @returns 无
+ */
+function updateObjectRow(key: string, index: number, colKey: string, value: unknown): void {
+  const rows = objectListRows(vals.value[key]);
+  if (!rows[index]) return;
+  props.update(
+    key,
+    rows.map((row, i) => (i === index ? { ...row, [colKey]: value } : row))
+  );
+}
 </script>
 
 <template>
@@ -146,6 +237,42 @@ function onObjectFieldInput(key: string, raw: string): void {
         <option value="">请选择</option>
         <option v-for="opt in field.values ?? []" :key="opt" :value="opt">{{ opt }}</option>
       </select>
+      <div v-else-if="field.type === 'array' && field.itemType === 'object'" class="mf__objlist">
+        <div v-for="(row, ri) in objectListRows(vals[field.key])" :key="ri" class="mf__objrow">
+          <div class="mf__objrow-head">
+            <span class="mf__objrow-no">{{ ri + 1 }}</span>
+            <button
+              type="button"
+              class="mf__objrow-del"
+              :aria-label="`删除第 ${ri + 1} 条`"
+              @click="removeObjectRow(field.key, ri)"
+            >
+              删除
+            </button>
+          </div>
+          <div v-for="col in objectListCols(field)" :key="col.key" class="mf__objrow-field">
+            <label :for="`vault-dyn-${field.key}-${ri}-${col.key}`">{{ col.label }}</label>
+            <textarea
+              v-if="col.multiline"
+              :id="`vault-dyn-${field.key}-${ri}-${col.key}`"
+              class="textarea"
+              rows="4"
+              :value="String(row[col.key] ?? '')"
+              :placeholder="field.placeholder || ''"
+              @input="updateObjectRow(field.key, ri, col.key, ($event.target as HTMLTextAreaElement).value)"
+            ></textarea>
+            <input
+              v-else
+              :id="`vault-dyn-${field.key}-${ri}-${col.key}`"
+              type="text"
+              class="input"
+              :value="String(row[col.key] ?? '')"
+              @input="updateObjectRow(field.key, ri, col.key, ($event.target as HTMLInputElement).value)"
+            />
+          </div>
+        </div>
+        <button type="button" class="mf__objadd" @click="addObjectRow(field, field.key)">+ 添加一条</button>
+      </div>
       <input
         v-else-if="field.type === 'array'"
         :id="`vault-dyn-${field.key}`"
