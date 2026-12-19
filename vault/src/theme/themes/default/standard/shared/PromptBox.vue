@@ -44,7 +44,8 @@ const emit = defineEmits<{
 
 /* ── 折叠 ── */
 
-const collapsed = ref(props.defaultCollapsed);
+// 无折叠开关（collapsible=false）时不允许初始折叠，否则正文永久不可见
+const collapsed = ref(props.defaultCollapsed && props.collapsible);
 function toggleCollapse(): void {
   collapsed.value = !collapsed.value;
 }
