@@ -34,7 +34,7 @@ const hint = computed(() => String(other.value.hint ?? '').trim());
   <!-- prompt 为空不渲染整块 -->
   <section v-if="prompt" class="pblock">
     <p v-if="hint" class="pblock__hint">{{ hint }}</p>
-    <PromptBox :text="prompt" :title="title" :editable="false" :collapsible="false" />
+    <PromptBox :text="prompt" :title="title" :editable="false" :collapsible="false" flat />
   </section>
 </template>
 

@@ -38,6 +38,7 @@ defineProps<{ ctx: CreateViewContext }>();
         :text="ctx.kindPromptText.value"
         title="该框架 AI 提示词"
         editable
+        flat
         placeholder="这个模板还没有 AI 提示词（去模板管理页给模板补一个，或点编辑直接写）"
         @save="ctx.overrideKindPrompt($event)"
       />

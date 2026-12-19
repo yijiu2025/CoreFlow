@@ -24,6 +24,8 @@ const props = withDefaults(
     placeholder?: string;
     /** 编辑保存进行中（禁用保存按钮） */
     saving?: boolean;
+    /** 平铺变体：去外壳（无边框/底色/圆角），用于已处于宿主卡片内部的场景（D5 不卡片套卡片） */
+    flat?: boolean;
   }>(),
   {
     title: 'AI 提示词',
@@ -31,7 +33,8 @@ const props = withDefaults(
     collapsible: true,
     defaultCollapsed: true,
     placeholder: '（还没有提示词）',
-    saving: false
+    saving: false,
+    flat: false
   }
 );
 
@@ -102,7 +105,7 @@ const hasText = computed(() => Boolean(props.text.trim()));
 </script>
 
 <template>
-  <div class="pbox" :class="{ 'is-collapsed': collapsed && collapsible }">
+  <div class="pbox" :class="{ 'is-collapsed': collapsed && collapsible, 'is-flat': flat }">
     <!-- 头栏：折叠开关 + 操作按钮，常显 -->
     <div class="pbox__head">
       <button v-if="collapsible" class="pbox__toggle" type="button" :aria-expanded="!collapsed" @click="toggleCollapse">
@@ -166,6 +169,14 @@ const hasText = computed(() => Boolean(props.text.trim()));
   border-radius: var(--mauth-radius-sm, 8px);
   background: var(--mauth-surface-2);
   overflow: hidden;
+}
+
+/* flat 平铺：宿主已提供卡片壳，这里只留内容（D5 不卡片套卡片） */
+.pbox.is-flat {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
 }
 
 .pbox__head {
@@ -274,11 +285,8 @@ const hasText = computed(() => Boolean(props.text.trim()));
 .pbox__text {
   max-height: 320px;
   margin: 0;
-  padding: 8px;
+  padding: 8px 0 0;
   overflow: auto;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-sm, 8px);
-  background: var(--mauth-surface);
   color: var(--mauth-text-mid);
   white-space: pre-wrap;
   word-break: break-word;
