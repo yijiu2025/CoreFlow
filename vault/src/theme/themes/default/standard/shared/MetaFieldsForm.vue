@@ -4,14 +4,15 @@
  *
  * 新建页与条目编辑弹窗共用：string / text / color / number / boolean / enum /
  * array / object 统一渲染。array 字段两种子形态：
- *   · itemType=object → 对象列表编辑器（加行/删行，行内按元素结构出输入框）；
+ *   · itemType=object → 对象列表手风琴编辑器（默认每条只显示序号+缩略内容，
+ *     点哪条展开哪条，展开新的自动收起旧的；行内按元素结构出输入框）；
  *   · 其余 → 逗号分隔单行输入（沿用旧行为）。
  * object 的文本 ↔ 值转换只留在本组件。
  *
  * @author yijiu2025
  * @since 2026-12-18
  */
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { createLogger } from 'wb-logkit';
 import type { VaultTemplateMetaField } from '@/api/types';
 
@@ -150,6 +151,7 @@ function addObjectRow(field: VaultTemplateMetaField, key: string): void {
   const blank: Record<string, unknown> = {};
   for (const col of objectListCols(field)) blank[col.key] = '';
   props.update(key, [...rows, blank]);
+  expandedRow.value = `${key}:${rows.length}`; // 新行自动展开
 }
 
 /**
@@ -183,6 +185,52 @@ function updateObjectRow(key: string, index: number, colKey: string, value: unkn
     key,
     rows.map((row, i) => (i === index ? { ...row, [colKey]: value } : row))
   );
+}
+
+/* ── 对象列表手风琴：默认收起（序号 + 缩略内容），点哪条展开哪条 ────── */
+
+/** 展开的行：`字段key:行下标`；同一时刻全局只展开一条 */
+const expandedRow = ref<string | null>(null);
+
+/**
+ * 切换某条展开/收起（展开新的自动收起旧的）
+ *
+ * @param key 字段 key
+ * @param index 行下标
+ * @returns 无
+ */
+function toggleObjectRow(key: string, index: number): void {
+  const id = `${key}:${index}`;
+  expandedRow.value = expandedRow.value === id ? null : id;
+}
+
+/**
+ * 某条是否处于展开态
+ *
+ * @param key 字段 key
+ * @param index 行下标
+ * @returns 是否展开
+ */
+function isRowExpanded(key: string, index: number): boolean {
+  return expandedRow.value === `${key}:${index}`;
+}
+
+/**
+ * 收起态缩略摘要：按列结构取第一条有值的列，超长截断
+ *
+ * @param field 字段声明
+ * @param row 行数据
+ * @returns 单行摘要文本
+ */
+function rowSummary(field: VaultTemplateMetaField, row: Record<string, unknown>): string {
+  for (const col of objectListCols(field)) {
+    const raw = row[col.key];
+    const text = typeof raw === 'string' ? raw.trim() : raw != null ? String(raw) : '';
+    if (text) {
+      return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+    }
+  }
+  return '（空）';
 }
 </script>
 
@@ -238,38 +286,56 @@ function updateObjectRow(key: string, index: number, colKey: string, value: unkn
         <option v-for="opt in field.values ?? []" :key="opt" :value="opt">{{ opt }}</option>
       </select>
       <div v-else-if="field.type === 'array' && field.itemType === 'object'" class="mf__objlist">
-        <div v-for="(row, ri) in objectListRows(vals[field.key])" :key="ri" class="mf__objrow">
-          <div class="mf__objrow-head">
+        <div
+          v-for="(row, ri) in objectListRows(vals[field.key])"
+          :key="ri"
+          class="mf__objrow"
+          :class="{ 'is-open': isRowExpanded(field.key, ri) }"
+        >
+          <!-- 收起态：序号 + 缩略内容，点哪条展开哪条 -->
+          <button
+            type="button"
+            class="mf__objrow-toggle"
+            :aria-expanded="isRowExpanded(field.key, ri)"
+            @click="toggleObjectRow(field.key, ri)"
+          >
             <span class="mf__objrow-no">{{ ri + 1 }}</span>
-            <button
-              type="button"
-              class="mf__objrow-del"
-              :aria-label="`删除第 ${ri + 1} 条`"
-              @click="removeObjectRow(field.key, ri)"
-            >
-              删除
-            </button>
-          </div>
-          <div v-for="col in objectListCols(field)" :key="col.key" class="mf__objrow-field">
-            <label :for="`vault-dyn-${field.key}-${ri}-${col.key}`">{{ col.label }}</label>
-            <textarea
-              v-if="col.multiline"
-              :id="`vault-dyn-${field.key}-${ri}-${col.key}`"
-              class="textarea"
-              rows="4"
-              :value="String(row[col.key] ?? '')"
-              :placeholder="field.placeholder || ''"
-              @input="updateObjectRow(field.key, ri, col.key, ($event.target as HTMLTextAreaElement).value)"
-            ></textarea>
-            <input
-              v-else
-              :id="`vault-dyn-${field.key}-${ri}-${col.key}`"
-              type="text"
-              class="input"
-              :value="String(row[col.key] ?? '')"
-              @input="updateObjectRow(field.key, ri, col.key, ($event.target as HTMLInputElement).value)"
-            />
-          </div>
+            <span class="mf__objrow-sum">{{ rowSummary(field, row) }}</span>
+            <span class="mf__objrow-caret" aria-hidden="true"></span>
+          </button>
+          <template v-if="isRowExpanded(field.key, ri)">
+            <div class="mf__objrow-head">
+              <span class="mf__objrow-hint">第 {{ ri + 1 }} 条</span>
+              <button
+                type="button"
+                class="mf__objrow-del"
+                :aria-label="`删除第 ${ri + 1} 条`"
+                @click.stop="removeObjectRow(field.key, ri)"
+              >
+                删除
+              </button>
+            </div>
+            <div v-for="col in objectListCols(field)" :key="col.key" class="mf__objrow-field">
+              <label :for="`vault-dyn-${field.key}-${ri}-${col.key}`">{{ col.label }}</label>
+              <textarea
+                v-if="col.multiline"
+                :id="`vault-dyn-${field.key}-${ri}-${col.key}`"
+                class="textarea"
+                rows="4"
+                :value="String(row[col.key] ?? '')"
+                :placeholder="field.placeholder || ''"
+                @input="updateObjectRow(field.key, ri, col.key, ($event.target as HTMLTextAreaElement).value)"
+              ></textarea>
+              <input
+                v-else
+                :id="`vault-dyn-${field.key}-${ri}-${col.key}`"
+                type="text"
+                class="input"
+                :value="String(row[col.key] ?? '')"
+                @input="updateObjectRow(field.key, ri, col.key, ($event.target as HTMLInputElement).value)"
+              />
+            </div>
+          </template>
         </div>
         <button type="button" class="mf__objadd" @click="addObjectRow(field, field.key)">+ 添加一条</button>
       </div>

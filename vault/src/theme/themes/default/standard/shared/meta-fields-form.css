@@ -51,17 +51,17 @@
   line-height: 1.5;
 }
 
-/* ── 对象列表编辑器（array + itemType=object） ──
-   平铺分组：行间 1px 分隔线 + 留白，不加内层卡片壳（D5） */
+/* ── 对象列表手风琴编辑器（array + itemType=object） ──
+   默认每条收起为一行「序号 + 缩略内容」，点哪条展开哪条，
+   展开新的自动收起旧的；行间 1px 分隔线 + 留白，不加内层卡片壳（D5） */
 
 .mf__objlist {
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .mf__objrow {
-  padding: 8px 0;
+  padding: 4px 0;
   border-top: 1px solid var(--mauth-border);
 }
 
@@ -70,17 +70,68 @@
   border-top: 0;
 }
 
+/* 收起态行头：整行可点 */
+.mf__objrow-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mf__objrow-toggle:hover .mf__objrow-sum {
+  color: var(--mauth-text);
+}
+
+.mf__objrow-no {
+  flex: none;
+  min-width: 16px;
+  color: var(--mauth-text-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mf__objrow-sum {
+  flex: 1;
+  overflow: hidden;
+  color: var(--mauth-text-mid);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf__objrow-caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--mauth-text-faint);
+  transition: transform 0.15s ease;
+}
+
+.mf__objrow.is-open .mf__objrow-caret {
+  transform: rotate(90deg);
+}
+
 .mf__objrow-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin: 4px 0 8px;
+  padding-left: 24px;
 }
 
-.mf__objrow-no {
+.mf__objrow-hint {
   color: var(--mauth-text-faint);
   font-size: 11px;
-  font-variant-numeric: tabular-nums;
 }
 
 .mf__objrow-del {
@@ -102,6 +153,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding-left: 24px;
 }
 
 .mf__objrow-field + .mf__objrow-field {
@@ -116,6 +168,7 @@
 .mf__objadd {
   align-self: flex-start;
   height: 32px;
+  margin-top: 8px;
   padding: 0 12px;
   border: 1px dashed var(--mauth-border);
   border-radius: var(--mauth-radius-sm, 8px);
