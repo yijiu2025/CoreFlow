@@ -99,6 +99,10 @@ src.zip
 /firewall/
 /phonecopy/
 
+# vault 前端已拆分为独立仓库：https://github.com/yijiu2025/vault（GPL-3.0）
+# 🔴 必须带前导斜杠：写成 `vault/` 会匹配任意层级的同名目录
+/vault/
+
 
 # --- 编辑器 / AI 工具配置 ---
 .claude
