@@ -396,10 +396,10 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 
 `/search` 的 `data[]` 是**列表摘要**，只含卡片渲染字段：`publicId / templateId / title / summary / collectionId / tags / visibility / fileCount / updatedAt / mine / cover`。
 
-- `cover`：服务端算好的列表卡片封面 `{ role, isHtml, url, position } | null`，按 `cover > preview > thumb` 选第一个有文件的 role，并用该 role 第 0 张（id 最小）判定形态；`position` 为该条目的 `coverPosition`（归一化 `"X% Y%"`，默认 `"50% 50%"`，图片型封面用 `object-position` 消费）：
-  - `isHtml=true`（自包含 HTML）→ 前端 iframe inline 跑动效，`url=null`；
-  - 外链图片 URL（`text/uri-list` / `.url`；历史被包成 HTML 的 URL 也还原为此形态，`isHtml=false`）→ `url` 为原始 http(s) 地址，前端直接 `<img src>`；
-  - 普通图片（image/*）→ `url` 为同源文件地址 `/api/vault/v1/items/{publicId}/files/{role}`。
+- `cover`：服务端算好的列表卡片封面 `{ role, type, url, position } | null`，按 `cover > preview > thumb` 选第一个有文件的 role，并用该 role 第 0 张（id 最小）判定形态；`position` 为该条目的 `coverPosition`（归一化 `"X% Y%"`，默认 `"50% 50%"`，图片型封面用 `object-position` 消费）：
+  - `type='html'`（自包含 HTML）→ 前端 iframe inline 跑动效，`url=null`；
+  - 外链图片 URL（`text/uri-list` / `.url`；历史被包成 HTML 的 URL 也还原为此形态，`type='url'`）→ `url` 为原始 http(s) 地址，前端直接 `<img src>`；
+  - 普通图片（`type='image'`）→ `url` 为同源文件地址 `/api/vault/v1/items/{publicId}/files/{role}`。
     无可用封面时为 `null`。
 - `creatorId / accessCount / totalBytes / createdAt` 不随摘要下发，属详情口径（`GET /items/:publicId`）。
 - `/manifest` 仍下发 `roles[]`（文件角色去重列表，AI 据此拼 `/files/{role}`），与摘要的 `cover` 分工不同。
@@ -416,14 +416,18 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 
 ### 2.6 集合树 `/collections`（管理面写）
 
-| 方法   | 路径               | 权限                     | 说明                       |
-| ------ | ------------------ | ------------------------ | -------------------------- |
-| GET    | `/collections`     | 登录                     | 整棵树（含每节点条目计数） |
-| POST   | `/collections`     | `vault:collection:write` | 建节点                     |
-| PATCH  | `/collections/:id` | `vault:collection:write` | 改名 / 说明 / 排序 / 挪动  |
-| DELETE | `/collections/:id` | `vault:collection:write` | 删（有子节点或条目 → 409） |
+| 方法   | 路径                       | 权限                     | 说明                       |
+| ------ | -------------------------- | ------------------------ | -------------------------- |
+| GET    | `/collections`             | 登录                     | 整棵树（含每节点条目计数） |
+| POST   | `/collections`             | `vault:collection:write` | 建节点                     |
+| PATCH  | `/collections/:id`         | `vault:collection:write` | 改名 / 说明 / 排序 / 挪动  |
+| DELETE | `/collections/:id`         | `vault:collection:write` | 删（有子节点或条目 → 409） |
+| POST   | `/collections/:id/cover`   | `vault:collection:write` | multipart 上传封面图片（≤2MB，覆盖旧文件） |
+| GET    | `/collections/:id/cover`   | 登录                     | 流式下发上传的封面图片（`cover_type=image` 才有） |
 
-写入体：`name`（≤100）、`parentId`、`description`（≤500）、`cover`（≤400000）、`coverPosition`（可选，≤16，CSS object-position 风格 `"X% Y%"`，归一化 0–100 取整；空/非法 = 居中，仅图片型封面生效）、`docMd`（≤400000）、`sortOrder`。`cover` 是封面唯一真相源：http(s) URL 或自包含 HTML 片段（以 `<` 开头，sandbox iframe 渲染）。集合树节点（`GET /collections`）与单集合视图均回传 `coverPosition`（默认 `"50% 50%"`）。旧 `coverHtml` 字段与数据库列已彻底删除（迁移 20261215000001），不接受该入参。`depth` 由 service 按父节点推导，**不接受前端直传**。集合树全局唯一（服务商运营库），条目挂叶子节点，路由用 `/?collection=<叶子id>`。
+写入体：`name`（≤100）、`parentId`、`description`（≤500）、`cover`（≤400000）、`coverType`（`''|image|url|html`，显式类型与 cover 成对落库）、`coverPosition`（可选，≤16，CSS object-position 风格 `"X% Y%"`，归一化 0–100 取整；空/非法 = 居中，仅图片型封面生效）、`docMd`（≤400000）、`sortOrder`。`cover` 是封面唯一真相源，三种形态：http(s) URL（`<img>` 渲染）、自包含 HTML 片段（以 `<` 开头，sandbox iframe 渲染）、上传图片的内部引用（`vaultfile:` 前缀，只在 DB 与 service 内部流转）。集合树节点（`GET /collections`）与单集合视图均回传 `coverPosition`（默认 `"50% 50%"`）。旧 `coverHtml` 字段与数据库列已彻底删除（迁移 20261215000001），不接受该入参。`depth` 由 service 按父节点推导，**不接受前端直传**。集合树全局唯一（服务商运营库），条目挂叶子节点，路由用 `/?collection=<叶子id>`。
+
+**封面图片文件链路**（上传真图片，区别于 URL/HTML 文本）：`POST /collections/:id/cover`（multipart `file`，服务端魔数嗅探只收 `image/*`，≤2MB）落盘到 `storage/vault/u/<ownerId>/collection-<id>/cover-<sha8>.<ext>`，写 `cover_type='image'`，cover 列存 `vaultfile:` 内部引用。**防堆积**：替换时旧上传文件必删（换成 URL/HTML/清空同样清理）；删集合时整个 `collection-<id>` 目录一并清理。树视图下发时内部引用翻译成 `GET /collections/:id/cover?v=<updatedAt>`（行更新时间做版本戳，换封面后 URL 自变逼浏览器重取），前端永远见不到 `vaultfile:` 前缀。
 
 ### 2.7 账号与设备
 

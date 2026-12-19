@@ -13,7 +13,7 @@
  */
 import { ref } from 'vue';
 import type { LibraryCard, LibraryViewContext } from '@/theme/views/library';
-import { coverPositionCss } from '@/utils/cover-editor';
+import { coverImageStyle } from '@/utils/cover-editor';
 import type { GalleryCollectionItem, GalleryItem } from '../types';
 
 /* ── 1. Props & Context ──────────────────────────────────────────────── */
@@ -78,6 +78,19 @@ function markBroken(url: string): void {
 function coverStyle(card: LibraryCard): Record<string, string> {
   return card.cardBg ? { background: card.cardBg } : {};
 }
+
+/**
+ * 条目格子是否需要流光占位背景
+ *
+ * 只有完全没有任何封面形态（自定义背景 / 动态 HTML / 动效兜底 / 图片）时才画；
+ * 有封面时再画会在透明图或加载过程中从封面底下透出动画光斑。
+ *
+ * @param card 卡片数据
+ * @returns 是否渲染 `.lib__tile-flow`
+ */
+function showFlow(card: LibraryCard): boolean {
+  return !card.cardBg && !card.animatedSrc && !card.animatedCover && !showCover(card.coverUrl);
+}
 </script>
 
 <template>
@@ -94,10 +107,13 @@ function coverStyle(card: LibraryCard): Record<string, string> {
     @keydown.space.prevent="emit('drill', item.id)"
   >
     <div class="lib__tile-art">
-      <span class="lib__tile-flow" aria-hidden="true"></span>
-      <!-- 集合封面：cover 以 < 开头是 HTML 片段 → sandbox iframe 跑代码，否则当 URL 用 <img>；
-           空才画四宫格占位。iframe sandbox 只给 allow-scripts —— 动效照跑，但拿不到父页 cookie/DOM。 -->
-      <template v-if="String(item.cover || '').startsWith('<')">
+      <!-- 流光背景只在「没有封面」的占位态出现：有封面（图片 / HTML）时不再渲染，
+           否则透明封面或在加载中时会从封面底下透出动画光斑。 -->
+      <span v-if="!item.cover" class="lib__tile-flow" aria-hidden="true"></span>
+      <!-- 集合封面：按显式 coverType 渲染（html → iframe；url → <img>；image/空但有 cover → <img>）。
+           旧数据 coverType 为空时按 cover 首字符兜底（以 < 开头视作 HTML）。
+           iframe sandbox 只给 allow-scripts —— 动效照跑，但拿不到父页 cookie/DOM。 -->
+      <template v-if="item.coverType === 'html' || (!item.coverType && String(item.cover || '').startsWith('<'))">
         <iframe
           class="lib__tile-collection-cover"
           :srcdoc="item.cover"
@@ -109,7 +125,7 @@ function coverStyle(card: LibraryCard): Record<string, string> {
       <img
         v-else-if="item.cover"
         class="lib__tile-collection-cover"
-        :style="{ objectPosition: coverPositionCss(item.coverPosition) }"
+        :style="coverImageStyle(item.coverPosition)"
         :src="item.cover"
         :alt="item.name"
         loading="lazy"
@@ -150,7 +166,7 @@ function coverStyle(card: LibraryCard): Record<string, string> {
       type="button"
       @click="emit('open', item.card.publicId)"
     >
-      <span class="lib__tile-flow" aria-hidden="true"></span>
+      <span v-if="showFlow(item.card)" class="lib__tile-flow" aria-hidden="true"></span>
       <template v-if="!item.card.cardBg">
         <!-- 动态封面：iframe 直连文件接口（?inline=1），浏览器自己流式加载 + 缓存。
              sandbox 只给 allow-scripts：动效照跑，但脚本拿不到父页 cookie/DOM。 -->
@@ -174,7 +190,7 @@ function coverStyle(card: LibraryCard): Record<string, string> {
         <img
           v-else-if="showCover(item.card.coverUrl)"
           :src="item.card.coverUrl as string"
-          :style="{ objectPosition: coverPositionCss(item.card.coverPosition) }"
+          :style="coverImageStyle(item.card.coverPosition)"
           :alt="item.card.title"
           loading="lazy"
           @error="markBroken(item.card.coverUrl as string)"

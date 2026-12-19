@@ -18,6 +18,8 @@ export interface GalleryCollectionItem {
   count: number;
   depth: number;
   cover: string;
+  /** 封面类型（'' = 未设置 | image | url | html） */
+  coverType: string;
   /** 封面显示位置（CSS `object-position`；仅图片型封面生效） */
   coverPosition: string;
   docMd: string;

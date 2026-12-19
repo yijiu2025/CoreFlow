@@ -43,6 +43,7 @@ const {
   goLibrary,
   goCollections,
   goCollection,
+  canManageCollections,
   editing,
   cancelEdit,
   startEdit,
@@ -135,8 +136,10 @@ useOverlayKeys({ editing, cancelEdit });
         </button>
         <nav class="detail__crumb" aria-label="位置">
           <button class="detail__link" type="button" @click="goLibrary">库浏览</button>
-          <span class="detail__sep" aria-hidden="true">›</span>
-          <button class="detail__link" type="button" @click="goCollections">集合</button>
+          <template v-if="canManageCollections">
+            <span class="detail__sep" aria-hidden="true">›</span>
+            <button class="detail__link" type="button" @click="goCollections">集合</button>
+          </template>
           <template v-for="(crumb, index) in collectionCrumbs" :key="crumb.id">
             <span class="detail__sep" aria-hidden="true">›</span>
             <button

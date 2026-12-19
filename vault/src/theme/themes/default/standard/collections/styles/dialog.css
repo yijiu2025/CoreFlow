@@ -346,6 +346,17 @@
   border-radius: 8px;
   background: var(--mauth-surface-2);
   object-fit: cover;
+  overflow: hidden;
+}
+
+.c-pv-cover__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .c-pv-cover__empty {

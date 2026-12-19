@@ -32,6 +32,21 @@ function matchPermission(patterns: readonly string[] | null | undefined, code: s
   });
 }
 
+/**
+ * 多个权限码任一命中（OR）
+ *
+ * @param patterns 用户持有的权限码集合
+ * @param codes 候选权限码列表；空数组视为无要求（true）
+ * @returns 是否至少命中一个
+ */
+function matchAnyPermission(
+  patterns: readonly string[] | null | undefined,
+  codes: readonly string[] | null | undefined
+): boolean {
+  if (!Array.isArray(codes) || codes.length === 0) return true;
+  return codes.some(code => matchPermission(patterns, code));
+}
+
 /** 本应用用到的权限码（与后端 vault/permission/index.js 一一对应） */
 export const VAULT_PERMISSION = {
   ITEM_READ: 'vault:item:read',
@@ -43,4 +58,15 @@ export const VAULT_PERMISSION = {
   ADMIN_CONFIG: 'vault:admin:config'
 } as const;
 
-export { matchPermission };
+/**
+ * 集合树管理入口的权限码（管理员/超管持 collection:write，创作者持 item:write）
+ *
+ * 与后端 collection/template/block service 的写判据同口径：
+ * 管理员（vault_admin/superadmin）· 对应写码 · 创作者（vault:item:write）。
+ */
+export const COLLECTION_MANAGE_CODES = [VAULT_PERMISSION.COLLECTION_WRITE, VAULT_PERMISSION.ITEM_WRITE] as const;
+
+/** 模板管理入口的权限码（管理员/超管持 template:write，创作者持 item:write） */
+export const TEMPLATE_MANAGE_CODES = [VAULT_PERMISSION.TEMPLATE_WRITE, VAULT_PERMISSION.ITEM_WRITE] as const;
+
+export { matchPermission, matchAnyPermission };

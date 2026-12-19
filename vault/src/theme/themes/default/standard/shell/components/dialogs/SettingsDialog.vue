@@ -51,6 +51,10 @@ const PERM = {
   collectionWrite: 'vault:collection:write'
 } as const;
 
+/** 集合管理 / 模板管理对管理员、对应写码持有者与创作者（item:write）可见 */
+const COLLECTION_CODES = [PERM.collectionWrite, PERM.itemWrite] as const;
+const TEMPLATE_CODES = [PERM.templateWrite, PERM.itemWrite] as const;
+
 /** 左侧分类定义 */
 const SECTION_DEFS = [
   {
@@ -80,6 +84,8 @@ interface SettingItem {
   icon: string;
   /** 所需权限码；不填=所有登录用户可用 */
   permission?: string;
+  /** 多个权限码任一命中即可（OR）；与 permission 同时声明时任一命中即通过 */
+  permissions?: readonly string[];
   /** 点击动作；展示型条目可省略 */
   run?: () => void;
 }
@@ -166,7 +172,7 @@ const sections = computed<{ key: SectionKey; label: string; icon: string; items:
         label: '集合管理',
         desc: '整理目录结构与归类',
         icon: 'M4 6h16v4H4zM4 14h16v4H4z',
-        permission: PERM.collectionWrite,
+        permissions: COLLECTION_CODES,
         run: () => {
           emit('close');
           ctx.value.navigate('/collections');
@@ -177,7 +183,7 @@ const sections = computed<{ key: SectionKey; label: string; icon: string; items:
         label: '模板管理',
         desc: '配置模板与积木定义',
         icon: 'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5',
-        permission: PERM.templateWrite,
+        permissions: TEMPLATE_CODES,
         run: () => {
           emit('close');
           ctx.value.navigate('/templates');
@@ -203,9 +209,17 @@ const sections = computed<{ key: SectionKey; label: string; icon: string; items:
 /** 当前分类的条目清单 */
 const activeItems = computed(() => sections.value.find(s => s.key === activeSection.value)?.items ?? []);
 
-/** 权限是否满足（无要求或已持有） */
+/** 权限是否满足（无要求或已持有；权限码/多码任一命中） */
 function itemEnabled(item: SettingItem): boolean {
-  return !item.permission || ctx.value.hasPermission(item.permission);
+  if (item.permission && !ctx.value.hasPermission(item.permission)) return false;
+  if (item.permissions && !ctx.value.hasAnyPermission(item.permissions)) return false;
+  return true;
+}
+
+/** 锁定提示文案：单码给码，多码用「/」连接 */
+function itemPermissionText(item: SettingItem): string {
+  const codes = [...(item.permission ? [item.permission] : []), ...(item.permissions ?? [])];
+  return codes.join(' / ');
 }
 
 /** 是否是可点击的动作项：权限满足且有 run（mode 有专门的就地切换区，不当作列表动作） */
@@ -375,8 +389,11 @@ function selectSection(key: SectionKey): void {
               <span class="settings__item-text">
                 <strong>{{ item.label }}</strong>
                 <small>{{ item.desc }}</small>
-                <small v-if="item.permission && !itemEnabled(item)" class="settings__item-req">
-                  需要权限：{{ item.permission }}
+                <small
+                  v-if="(item.permission || item.permissions?.length) && !itemEnabled(item)"
+                  class="settings__item-req"
+                >
+                  需要权限：{{ itemPermissionText(item) }}
                 </small>
               </span>
               <span v-if="itemActionable(item)" class="settings__item-chev" aria-hidden="true">›</span>

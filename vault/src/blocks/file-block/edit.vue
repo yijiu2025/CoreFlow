@@ -152,7 +152,7 @@ const hasFiles = computed(() => props.group.slots.some(slot => slot.files.length
           @input="ctx.setSlotRole(slot.key, ($event.target as HTMLInputElement).value)"
         />
         <span class="fe__role-tip">
-          {{ slot.allowCustomRoles ? '可自填归属（如：左视图 / 正视图 / 封面）' : '由槽位固定，无需修改' }}
+          {{ slot.allowCustomRoles ? '可自填归属（如：左视图 / 正视图）' : '由槽位固定，无需修改' }}
         </span>
       </div>
       <p v-if="slotRoleError(slot)" class="fe__err">{{ slotRoleError(slot) }}（填好 role 后再选文件）</p>

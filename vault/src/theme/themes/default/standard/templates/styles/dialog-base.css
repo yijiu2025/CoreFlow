@@ -206,6 +206,13 @@
   margin-inline: auto;
 }
 
+/* 积木预览卡片：与详情页 `.extrablock` 同构，外框交给全局 `.panel`
+   （白底 / 1px 边框 / 圆角 / 阴影）；无样式覆写时它只是一个语义钩子，
+   保证预览里看到的积木和详情页里一样有一张卡片托着。 */
+.tpl-previewdialog__card {
+  min-width: 0;
+}
+
 .tpl-tplpreview__body {
   flex: 1 1 auto;
   min-height: 360px;

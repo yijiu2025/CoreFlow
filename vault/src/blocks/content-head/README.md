@@ -1,6 +1,6 @@
 # 内容头积木（content-head）
 
-展示条目头部的四项基础信息：**名称（title）/ 简介（summary）/ publicId / 标签（tags）**。
+展示条目头部基础信息：**名称（title）+ 可见性徽章 / publicId 胶囊 / 简介（summary）/ 标签（tags）/ 更新时间（updatedAt）**。
 数据全部来自条目本身，由新建页「基础信息」与详情页「编辑资料」弹窗维护；本积木只负责只读展示，不额外配置字段、不上传文件。
 
 ## 目录结构
@@ -15,11 +15,15 @@ content-head/
 ## 展示规则
 
 - 名称：`ctx.item.value.title`，空值兜底「未命名条目」。
-- 简介：`ctx.item.value.summary`，空值不渲染简介行。
-- publicId：`ctx.item.value.publicId`，等宽胶囊展示，附「复制」按钮（纯前端 `copyText`，不请求接口、不写库）。
-- 标签：`ctx.item.value.tags`（数组，兼容分隔文本），自动去空、去重、保持顺序；无标签时整行隐藏。
+- 可见性徽章：`ctx.item.value.visibility` 经 `visibilityMeta()` 取「公开 / 仅高级会员 / 仅管理员」文案与色调；非法值或缺省时不渲染。
+- publicId：`ctx.item.value.publicId`，轻量胶囊 `ID · 等宽值 + 复制键`；点击复制纯前端 `copyText`，按钮 1.6s 后复原，底部居中弹出 `已复制 {publicId}` Toast（约 1.8s 消失）。
+- 简介：`ctx.item.value.summary`，空值不渲染；行宽上限 68ch，默认两行截断，仅在内容超出两行时显示「展开全部 / 收起」按钮（`scrollHeight` 实测，窗口尺寸变化时重测）。
+- 标签：`ctx.item.value.tags`（数组，兼容分隔文本），自动去空、去重、保持顺序；前 3 个直接展示（首个略重），超出收进 `+N` 虚线键，展开后显示「收起」；无标签时整块隐藏。
+- 更新时间：`ctx.item.value.updatedAt` 格式化为 `YYYY-MM-DD`，显示「更新于 {日期}」；无有效时间时不渲染。
 - 无任何操作按钮与权限判断，也不读取 `config`；样式只使用 `--mauth-*` 主题令牌，浅色 / 深色自适应。
-- 不需要 `edit.vue`：四项信息都在条目基础表单（新建页元数据 / 详情「编辑资料」）里填写，新建页积木编辑区不会为本积木生成空卡片。
+- 外框（白底 / 边框 / 圆角 / 阴影）由宿主 `.panel` 提供（详情页 `section.panel.extrablock`、预览弹窗 `section.panel.tpl-previewdialog__card`），组件本身不带外框，避免叠卡。
+- 复制 Toast 通过 `Teleport to="body"` 挂载（`fixed` 底部居中、`z-index: 3200`、不拦截点击），避免被弹窗 `transform` 或 `overflow` 裁剪。
+- 不需要 `edit.vue`：相关字段都在条目基础表单（新建页元数据 / 详情「编辑资料」）里填写，新建页积木编辑区不会为本积木生成空卡片。
 
 ## 数据契约与预览
 
@@ -38,8 +42,8 @@ content-head/
 }
 ```
 
-- 积木库 / 模板管理里的「积木预览」：`buildBlockPreviewContext()` 用 `sampleValues.item` 填充假条目的标题、简介、publicId、标签，再喂给真实 `index.vue` 渲染；
-- 模板展示页预览：`buildTemplatePreviewContext()` 用模板本身的名称、简介、标签构造假条目（与模板预览整页一致）。
+- 积木库 / 模板管理里的「积木预览」：`buildBlockPreviewContext()` 用 `sampleValues.item` 填充假条目的标题、简介、publicId、标签，可见性固定 `public`、更新时间固定为预览常量，再喂给真实 `index.vue` 渲染；
+- 模板展示页预览：`buildTemplatePreviewContext()` 用模板本身的名称、简介、标签与草稿可见性构造假条目（与模板预览整页一致）。
 
 ## 安装 / 卸载
 

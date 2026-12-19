@@ -47,6 +47,7 @@ import {
   type VaultDevice
 } from '@/api/vault';
 import { relativeTime } from '@/utils/format';
+import { COLLECTION_MANAGE_CODES, TEMPLATE_MANAGE_CODES } from '@/utils/permission';
 import { createLogger } from 'wb-logkit';
 import type { ShellAccountDevice, ShellViewContext } from '@/theme/views/shell';
 
@@ -59,34 +60,55 @@ const router = useRouter();
 const device = useRenderDevice();
 
 /**
- * 桌面顶栏的四个平级入口
+ * 桌面顶栏的平级入口
  *
  * 桌面顶栏的三个平级入口（`spec` 入库规范页已下线，不再保留入口）。
  * `me` 不在桌面顶栏里（入口在账号卡）—— 手机端导航是**另一套设计**，由手机版式
  * 自己声明，不在这里出现。
+ *
+ * 权限：`collections` / `templates` 对管理员（vault_admin，超管进本应用自动追加）、
+ * 对应写码持有者与创作者（vault:item:write）可见 —— 故用 `permissions`（任一命中）。
  */
 const NAV: ReadonlyArray<{
   name: string;
   label: string;
   to: string;
-  /** 进入该入口所需权限码；未声明则对所有登录用户可见 */
+  /** 进入该入口所需权限码（任一命中即可）；未声明则对所有登录用户可见 */
   permission?: string;
+  permissions?: readonly string[];
 }> = [
   { name: 'library', label: '库浏览', to: '/' },
-  { name: 'collections', label: '集合树', to: '/collections', permission: 'vault:collection:write' },
-  { name: 'templates', label: '模板管理', to: '/templates', permission: 'vault:template:write' }
+  {
+    name: 'collections',
+    label: '集合树',
+    to: '/collections',
+    permissions: COLLECTION_MANAGE_CODES
+  },
+  {
+    name: 'templates',
+    label: '模板管理',
+    to: '/templates',
+    permissions: TEMPLATE_MANAGE_CODES
+  }
 ];
 
 /** 当前路由归属的导航项（详情页归到库浏览；上传页不属于任何视图，不点亮） */
 const activeName = computed(() => (route.name === 'item' ? 'library' : String(route.name ?? '')));
 
 /**
- * 可见导航：按 /permissions 下发的码表过滤（只读入口无 permission，恒可见）。
+ * 单个导航项是否对当前会话可见：无权限要求恒可见；声明的码任一命中即可。
  *
  * 匹配语义与后端 access.service.js#hasCode 同源；这里只做显隐，不是安全边界
  * ——就算硬闯路由，页面里的写操作仍会被后端挡住。
  */
-const visibleNav = computed(() => NAV.filter(item => !item.permission || session.hasPermission(item.permission)));
+function navVisible(item: (typeof NAV)[number]): boolean {
+  if (item.permission && !session.hasPermission(item.permission)) return false;
+  if (item.permissions && !session.hasAnyPermission(item.permissions)) return false;
+  return true;
+}
+
+/** 可见导航：按 /permissions 下发的码表过滤（只读入口无权限要求，恒可见）。 */
+const visibleNav = computed(() => NAV.filter(navVisible));
 
 /** 当前页标题（版式标题栏中间显示；路由 meta 缺则由版式回落） */
 const title = computed(() => (route.meta.title as string | undefined) || '藏宝阁');
@@ -323,6 +345,10 @@ const ctx = reactive<ShellViewContext>({
   /** 权限判定（/permissions 码表，仅作入口/按钮显隐；真判定在后端） */
   hasPermission(code: string) {
     return session.hasPermission(code);
+  },
+  /** 多个权限码任一命中（OR，如集合树 = collection:write 或 item:write） */
+  hasAnyPermission(codes: readonly string[]) {
+    return session.hasAnyPermission(codes);
   },
   modes: MODES,
   get mode() {

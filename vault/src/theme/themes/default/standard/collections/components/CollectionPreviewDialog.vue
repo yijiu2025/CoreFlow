@@ -16,7 +16,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { createLogger } from 'wb-logkit';
 import { onMaskClick, onMaskPointerDown } from '@/utils/mask-click';
-import { coverPositionCss } from '@/utils/cover-editor';
+import { coverImageStyle } from '@/utils/cover-editor';
 import type { CollectionRow, CollectionsViewContext, PreviewItem } from '@/theme/views/collections';
 
 const log = createLogger('vault:collections-preview-dialog');
@@ -76,15 +76,17 @@ function showCover(url: string | null): boolean {
 
 /* ── 4. 封面源与动作 ─────────────────────────────────────────────────── */
 
-/** 封面源：只有 HTML 片段（< 开头）才走 iframe，URL 走 <img> */
+/** 封面源：显式 coverType=html（或旧数据 < 开头兜底）走 iframe，其余 URL 走 <img> */
 const coverSrc = computed(() => {
   const raw = String(props.row.cover || '').trim();
-  return raw.startsWith('<') ? raw : '';
+  const isHtml = props.row.coverType === 'html' || (!props.row.coverType && raw.startsWith('<'));
+  return isHtml ? raw : '';
 });
 
 const coverUrl = computed(() => {
   const raw = String(props.row.cover || '').trim();
-  return raw && !raw.startsWith('<') ? raw : '';
+  const isHtml = props.row.coverType === 'html' || (!props.row.coverType && raw.startsWith('<'));
+  return raw && !isHtml ? raw : '';
 });
 
 function close(): void {
@@ -125,13 +127,9 @@ function goToLibrary(): void {
               sandbox="allow-scripts"
               title="集合封面"
             ></iframe>
-            <img
-              v-else-if="coverUrl"
-              class="c-pv-cover__frame"
-              :style="{ objectPosition: coverPositionCss(row.coverPosition) }"
-              :src="coverUrl"
-              alt="集合封面"
-            />
+            <div v-else-if="coverUrl" class="c-pv-cover__frame">
+              <img class="c-pv-cover__img" :style="coverImageStyle(row.coverPosition)" :src="coverUrl" alt="集合封面" />
+            </div>
             <div v-else class="c-pv-cover__empty">默认流光封面</div>
           </div>
 
@@ -149,7 +147,7 @@ function goToLibrary(): void {
                 <img
                   v-if="showCover(item.coverUrl)"
                   class="c-pv-card__img"
-                  :style="{ objectPosition: coverPositionCss(item.coverPosition) }"
+                  :style="coverImageStyle(item.coverPosition)"
                   :src="item.coverUrl as string"
                   :alt="item.title"
                   @error="markBroken(item.coverUrl as string)"

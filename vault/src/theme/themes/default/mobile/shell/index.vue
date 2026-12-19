@@ -38,6 +38,8 @@ interface Tab {
   icon: string;
   /** 可选：进入该 tab 所需权限码（/permissions 码表，仅作入口显隐；真判定在后端） */
   permission?: string;
+  /** 可选：多个权限码任一命中即可见（OR）；与 permission 同时声明时任一命中即通过 */
+  permissions?: readonly string[];
 }
 
 const TABS: Tab[] = [
@@ -52,14 +54,14 @@ const TABS: Tab[] = [
     label: '集合树',
     path: '/collections',
     icon: 'M4 5h6l2 3h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
-    permission: 'vault:collection:write'
+    permissions: ['vault:collection:write', 'vault:item:write']
   },
   {
     key: 'templates',
     label: '模板管理',
     path: '/templates',
     icon: 'M5 4h11a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 4h7M8 12h7M8 16h4',
-    permission: 'vault:template:write'
+    permissions: ['vault:template:write', 'vault:item:write']
   },
   {
     key: 'me',
@@ -69,8 +71,15 @@ const TABS: Tab[] = [
   }
 ];
 
-/** 可见 tab：按 /permissions 码表过滤（无 permission 的入口恒可见） */
-const visibleTabs = computed(() => TABS.filter(tab => !tab.permission || ctx.hasPermission(tab.permission)));
+/** 单个 tab 是否可见：无权限要求恒可见；声明的码任一命中即可 */
+function tabVisible(tab: Tab): boolean {
+  if (tab.permission && !ctx.hasPermission(tab.permission)) return false;
+  if (tab.permissions && !ctx.hasAnyPermission(tab.permissions)) return false;
+  return true;
+}
+
+/** 可见 tab：按 /permissions 码表过滤（无权限要求恒可见） */
+const visibleTabs = computed(() => TABS.filter(tabVisible));
 
 /** 是否站在某个可见 tab 根页上（本版式自己算，不依赖宿主预设） */
 const isTabRoot = computed(() => visibleTabs.value.some(tab => tab.key === ctx.routeName));

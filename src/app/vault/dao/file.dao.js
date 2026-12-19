@@ -118,6 +118,19 @@ class FileDao {
   async removeByItemId(itemId) {
     return Number((await model().destroy({ where: { itemId: Number(itemId) } })) || 0);
   }
+
+  /**
+   * 统计引用某个存储路径的文件行数（集合封面删旧文件的引用计数判据之一）
+   *
+   * 集合封面与条目文件共用内容寻址存储空间：删集合封面的旧盘文件前，确认没有
+   * 条目文件行还指着同一路径（目录段不同一般不撞，但判据必须闭环而不是靠「一般」）。
+   *
+   * @param {string} storagePath 相对仓库根的存储路径
+   * @returns {Promise<number>} 引用行数
+   */
+  async countByStoragePath(storagePath) {
+    return Number(await model().count({ where: { storagePath: String(storagePath) } }));
+  }
 }
 
 const fileDao = new FileDao();

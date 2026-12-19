@@ -35,7 +35,7 @@ export interface TemplatesViewContext {
   blocks: ComputedRef<VaultBlock[]>;
   /** 全库积木（含停用），用于启用率统计，与「显示已停用」筛选无关 */
   allBlocks: Ref<VaultBlock[]>;
-  /** 是否可以管理积木（vault_admin） */
+  /** 是否可以管理积木（管理员 / template:write / 创作者 item:write） */
   canManageBlocks: ComputedRef<boolean>;
   /** 正在操作的积木编码（loading 用） */
   blockBusyCode: Ref<string>;

@@ -63,6 +63,7 @@ export function useLibraryGallery(ctx: LibraryViewContext): LibraryGalleryApi {
         count: row.count,
         depth: row.depth,
         cover: row.cover || '',
+        coverType: row.coverType || '',
         coverPosition: row.coverPosition || '',
         docMd: row.docMd || ''
       }))

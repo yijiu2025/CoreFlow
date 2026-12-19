@@ -44,6 +44,7 @@ const {
   selectUnfiled,
   resetFilters,
   goCollections,
+  canManageCollections,
   goCreate,
   unfiled,
   unfiledCount,
@@ -79,7 +80,7 @@ const {
         <span class="lib__nav-name">库浏览</span>
       </button>
 
-      <button class="lib__nav-row" type="button" @click="goCollections">
+      <button v-if="canManageCollections" class="lib__nav-row" type="button" @click="goCollections">
         <svg
           class="lib__nav-icon"
           viewBox="0 0 24 24"

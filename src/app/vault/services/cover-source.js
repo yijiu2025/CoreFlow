@@ -1,17 +1,23 @@
 /**
  * 条目封面文件描述（检索摘要 `cover` 字段的唯一计算点）
  *
- * 封面是 `vault_files` 里某个 role 的第 0 张，可能有三种形态：
- *   · 普通图片（image/*） → 卡片直接 `<img src="{src}"`；
- *   · 图片 URL（text/uri-list / `.url`） → 读文本得到外链 URL，卡片直接用 `<img>`；
- *   · 自包含 HTML（text/html） → 卡片走 iframe inline 跑动效。
+ * 封面类型在**设置时**已显式落库（`vault_items.cover_type`：image / url / html），
+ * 这里只做两件事：
+ *   1. `describeCoverFileWithMeta(file, publicId, coverType)`：按显式类型描述封面；
+ *   2. `describeCoverFile(file, publicId)`：`cover_type` 为空（历史数据/迁移前）时的
+ *      兜底——按文件形态推断一次类型，结果与显式字段同构。
+ *
+ * 描述结构统一为 `{ role, type, url }`：
+ *   · type  = 'image' | 'url' | 'html'（image/url→`<img src={url}>`、html→iframe 渲染）；
+ *   · url   = image 时同源文件流地址 / url 时读盘还原的外链；html 时为 null；
+ * 是否 HTML 由 `type === 'html'` 单一判定（历史冗余的 `isHtml` 已合并进 type）。
  *
  * [!] 历史数据兼容：旧保存链路曾把图片 URL 包成 `<style>…</style><img src="url" alt="">`
- *     的 HTML 落库。这里识别这层固定包装并还原为外链 URL（`isHtml: false` + `url`），
- *     避免卡片仍按 iframe 渲染破图、回填落进代码页。普通 HTML 封面不受影响。
+ *     的 HTML 落库。推断与显式类型都不用管它 —— 包装体在迁移时已按 url 回填；
+ *     兜底路径（`cover_type` 为空）读到包装体同样还原为外链 URL（`type:'url'` + `url`）。
  *
  * @author yijiu2025
- * @since 2026-12-18
+ * @since 2026-12-19（cover_type 显式类型改造）
  */
 import fs from 'node:fs';
 import { createLogger } from '../../../framework/support/log/index.js';
@@ -25,6 +31,9 @@ const COVER_HTML_WRAPPER =
 
 /** 整段就是一个 http(s) 图片地址（`.url` 文件内容判定） */
 const HTTP_URL_PATTERN = /^https?:\/\/[^\s"'<>]+$/i;
+
+/** 封面类型闭集（与 `vault_items.cover_type` / `vault_collections.cover_type` 一致） */
+const COVER_TYPES = new Set(['image', 'url', 'html']);
 
 /**
  * 识别「被包成 HTML 的图片 URL」（历史 coverImageHtml 产物）并还原 URL
@@ -55,38 +64,78 @@ async function readStoredText(file) {
 }
 
 /**
- * 计算一个封面文件的对外描述
+ * 归一化显式类型：闭集外（空/非法/未知值）返回空串
+ *
+ * @param {string} coverType 显式类型字段（vault_items.cover_type）
+ * @returns {string} image / url / html / ''
+ */
+function normalizeCoverType(coverType) {
+  const value = String(coverType || '').trim().toLowerCase();
+  return COVER_TYPES.has(value) ? value : '';
+}
+
+/**
+ * 按显式类型描述封面（`cover_type` 有值时走这里，不做任何推断）
+ *
+ * @param {object} file vault_files 行（需含 role/name/storagePath）
+ * @param {string} publicId 条目对外标识（image 类型拼同源文件地址用）
+ * @param {string} coverType 显式类型（image / url / html）
+ * @param {(file: object) => Promise<string|null>} [readText] 文本读取器（测试可注入）
+ * @returns {Promise<{role: string, type: string, url: string|null}>} 封面描述
+ */
+async function describeCoverFileWithMeta(file, publicId, coverType, readText = readStoredText) {
+  const role = String(file.role || '');
+  const type = normalizeCoverType(coverType);
+  if (!type) return describeCoverFile(file, publicId, readText);
+
+  if (type === 'image') {
+    // 同源文件流地址（与 toFileView 的 url 拼接规则一致，不带版本戳）
+    const url = `/api/vault/v1/items/${encodeURIComponent(publicId)}/files/${encodeURIComponent(role)}`;
+    return { role, type, url };
+  }
+
+  if (type === 'url') {
+    const text = String((await readText(file)) || '').trim();
+    const url = HTTP_URL_PATTERN.test(text) ? text : null;
+    return { role, type, url };
+  }
+
+  // html：读盘还原历史包装体（包装体 = 图片外链，按 url 描述）；真实 HTML 保持 iframe 渲染
+  const text = await readText(file);
+  if (text !== null) {
+    const inner = unwrapCoverImageHtml(text);
+    if (inner) return { role, type: 'url', url: inner };
+  }
+  return { role, type, url: null };
+}
+
+/**
+ * 按文件形态推断封面类型（`cover_type` 为空的历史数据兜底；推断规则与迁移回填一致）
  *
  * @param {object} file vault_files 行（需含 role/mime/name/storagePath）
- * @param {string} publicId 条目对外标识（普通图片拼同源文件地址用）
+ * @param {string} publicId 条目对外标识
  * @param {(file: object) => Promise<string|null>} [readText] 文本读取器（测试可注入）
- * @returns {Promise<{role: string, isHtml: boolean, url: string|null}>} 封面描述
+ * @returns {Promise<{role: string, type: string, url: string|null}>} 封面描述
  */
 async function describeCoverFile(file, publicId, readText = readStoredText) {
   const role = String(file.role || '');
-  const name = String(file.name || '');
   const mime = String(file.mime || '');
-  const isUrlFile = mime === 'text/uri-list' || /\.url$/i.test(name);
-  const isHtmlFile = mime === 'text/html' || /\.html?$/i.test(name);
+  const name = String(file.name || '');
 
-  if (isUrlFile) {
-    const text = String((await readText(file)) || '').trim();
-    const url = HTTP_URL_PATTERN.test(text) ? text : null;
-    return { role, isHtml: false, url };
+  if (mime.startsWith('image/')) {
+    return describeCoverFileWithMeta(file, publicId, 'image', readText);
+  }
+  if (mime === 'text/uri-list' || /\.url$/i.test(name)) {
+    return describeCoverFileWithMeta(file, publicId, 'url', readText);
+  }
+  if (mime === 'text/html' || /\.html?$/i.test(name)) {
+    const described = await describeCoverFileWithMeta(file, publicId, 'html', readText);
+    // html 分支内部已处理包装体还原（返回 type:'url'），直接透传
+    return described;
   }
 
-  if (isHtmlFile) {
-    const text = await readText(file);
-    if (text !== null) {
-      const inner = unwrapCoverImageHtml(text);
-      if (inner) return { role, isHtml: false, url: inner };
-    }
-    return { role, isHtml: true, url: null };
-  }
-
-  // 普通图片：同源文件流地址（与 toFileView 的 url 拼接规则一致，不带版本戳）
-  const url = `/api/vault/v1/items/${encodeURIComponent(publicId)}/files/${encodeURIComponent(role)}`;
-  return { role, isHtml: false, url };
+  // 其它（text/plain 坏数据等）：无 url 可给，type 留空串（前端按未设置渲染占位）
+  return { role, type: '', url: null };
 }
 
-export { describeCoverFile, unwrapCoverImageHtml };
+export { describeCoverFile, describeCoverFileWithMeta, normalizeCoverType, unwrapCoverImageHtml };

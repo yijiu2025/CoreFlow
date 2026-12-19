@@ -3,7 +3,8 @@
  * 库浏览 · 设置封面弹窗（委托公用 `shared/CoverDialog.vue`）
  *
  * 早先这里自持整套封面编辑界面；现已收敛到 `shared/CoverDialog.vue`，本组件只做
- * 库页适配：把 `CoverEditorTarget` 转成弹窗目标、保存走 `ctx.updateCollection(id,{cover})`。
+ * 库页适配：把 `CoverEditorTarget` 转成弹窗目标、保存走 `ctx.updateCollection(id,{cover})`；
+ * 上传图片走 `ctx.uploadCollectionCover`（multipart，后端落真图片文件并清理旧文件）。
  *
  * @author yijiu2025
  * @since 2026-12-17
@@ -12,6 +13,7 @@ import { computed } from 'vue';
 import type { LibraryViewContext } from '@/theme/views/library';
 import type { CoverEditorTarget } from '../useLibraryOverlays';
 import type { CoverDialogTarget } from '../../shared/cover-dialog';
+import { coverPayloadToFile, type CoverSavePayload } from '@/utils/cover-editor';
 import CoverDialog from '../../shared/CoverDialog.vue';
 
 const props = defineProps<{
@@ -44,15 +46,32 @@ const dialogTarget = computed<CoverDialogTarget[]>(() => {
 });
 
 /**
- * 保存封面：只提交 `cover`（图片型封面一并提交 `coverPosition`），不碰名字 / 说明
+ * 保存封面：显式类型随 `cover` 一起提交（落 `cover_type`），图片型封面一并提交 `coverPosition`
  *
- * @param payload 弹窗回传的目标与值（图片型封面带 `position`）
+ * 三条链路：image → multipart 上传（`ctx.uploadCollectionCover`）；
+ * url/html → PATCH cover 文本链路；清空 → PATCH cover:''（后端清理旧上传文件）。
+ *
+ * @param payload 弹窗回传的目标、类型与值（图片型封面带 `position`）
  * @returns 无
  */
-async function onSave(payload: { key: string; value: string; position?: string }): Promise<void> {
-  const value = String(payload.value || '').trim();
+async function onSave(payload: CoverSavePayload): Promise<void> {
+  if (payload.type === 'image') {
+    const file = await coverPayloadToFile('image', payload.value);
+    if (!file) return;
+    const ok = await props.ctx.uploadCollectionCover(
+      props.target.id,
+      file,
+      payload.position !== undefined ? payload.position : ''
+    );
+    if (ok) emit('saved');
+    return;
+  }
+  const value = String(payload.value ?? '').trim();
   // 清除封面时位置一并归零；HTML 等自包含封面不动原位置（它们没有 object-position 语义）
-  const patch: { cover: string; coverPosition?: string } = { cover: value };
+  const patch: { cover: string; coverType?: string; coverPosition?: string } = {
+    cover: value,
+    coverType: value ? payload.type : ''
+  };
   if (!value) patch.coverPosition = '';
   else if (payload.position !== undefined) patch.coverPosition = payload.position;
   const ok = await props.ctx.updateCollection(props.target.id, patch);
@@ -67,6 +86,6 @@ async function onSave(payload: { key: string; value: string; position?: string }
     :error="ctx.error.value"
     @close="emit('close')"
     @save="onSave"
-    @clear="onSave({ key: $event, value: '' })"
+    @clear="onSave({ key: $event, type: 'html', value: '' })"
   />
 </template>

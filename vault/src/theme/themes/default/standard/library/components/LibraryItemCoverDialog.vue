@@ -14,7 +14,7 @@ import { computed, ref } from 'vue';
 import type { LibraryViewContext } from '@/theme/views/library';
 import type { ItemCoverEditingTarget } from '../types';
 import type { CoverDialogTarget } from '../../shared/cover-dialog';
-import { coverValueToFile } from '@/utils/cover-editor';
+import { coverPayloadToFile, type CoverSavePayload } from '@/utils/cover-editor';
 import CoverDialog from '../../shared/CoverDialog.vue';
 
 const props = defineProps<{
@@ -46,16 +46,16 @@ const targets = computed<CoverDialogTarget[]>(() => [
 ]);
 
 /**
- * 保存：弹窗值 → 封面文件 → 容器替换封面
+ * 保存：弹窗值按显式类型转 File → 容器替换封面（类型一路透传到后端 `cover_type`）
  *
- * @param payload 弹窗回传的目标与值（图片型封面带 `position`）
+ * @param payload 弹窗回传的目标、类型与值（图片型封面带 `position`）
  * @returns 无
  */
-async function onSave(payload: { key: string; value: string; position?: string }): Promise<void> {
-  const file = coverValueToFile(payload.value, 'cover.html');
+async function onSave(payload: CoverSavePayload): Promise<void> {
+  const file = await coverPayloadToFile(payload.type, payload.value);
   if (!file) return;
   localError.value = '';
-  await props.ctx.replaceCover(props.target.publicId, file, payload.position);
+  await props.ctx.replaceCover(props.target.publicId, file, payload.position, payload.type);
   if (!props.ctx.error.value) emit('saved');
   else localError.value = props.ctx.error.value;
 }

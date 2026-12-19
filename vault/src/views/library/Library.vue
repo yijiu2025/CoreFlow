@@ -13,7 +13,7 @@
  *   ① **筛选状态是唯一真相**：template / collection / q 都在这里，URL 只读一次
  *      （从集合管理页跳进来带 `?collection=`），之后不再回写 —— 回写会让"分享一条
  *      带筛选的链接"变成隐性 API，而 AI 走的是 `/search` 而不是页面地址；
- *   ② **封面优先级**由服务端 `/search` 算好（`item.cover`: `{ role, isHtml, url }`，
+ *   ② **封面优先级**由服务端 `/search` 算好（`item.cover`: `{ role, type, url }`，
  *      优先级 cover → preview → thumb）；外链图片 URL 直接用 `<img>`，HTML 封面走 iframe；
  *   ③ 请求带 epoch：连点筛选时后到的旧响应必须丢弃，否则列表会"闪回上一组结果"。
  *
@@ -23,7 +23,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
-import { fileUrl, liveCoverUrl, updateCollection as patchCollection } from '@/api/vault';
+import { fileUrl, liveCoverUrl, updateCollection as patchCollection, uploadCollectionCover } from '@/api/vault';
 import {
   clearItemCoverFiles,
   getCoverVersion,
@@ -36,6 +36,8 @@ import type { VaultCatalog, VaultCollection, VaultItemCover, VaultItemSummary, V
 import { useTemplateStore } from '@/stores/templates';
 import { useCollectionsStore } from '@/stores/collections';
 import { useLibraryStore } from '@/stores/library';
+import { useSessionStore } from '@/stores/session';
+import { COLLECTION_MANAGE_CODES } from '@/utils/permission';
 import { relativeTime, copyText } from '@/utils/format';
 import { collectionPath, findNode, flattenTree, pathTo, subtreeIds, subtreeItemCount } from '@/utils/tree';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
@@ -56,6 +58,10 @@ const device = useRenderDevice();
 const templateStore = useTemplateStore();
 const collectionsStore = useCollectionsStore();
 const libraryStore = useLibraryStore();
+const session = useSessionStore();
+
+/** 能否进入集合树管理（collection:write 或创作者 item:write） */
+const canManageCollections = computed(() => session.hasAnyPermission(COLLECTION_MANAGE_CODES));
 
 /** 每页条数（网格 4 列 × 6 行 = 24，一屏半） */
 const PAGE_SIZE = 24;
@@ -334,8 +340,9 @@ const cards = computed<LibraryCard[]>(() =>
     //    不加这个，src 字符串一模一样，Vue 不更新 DOM，用户看到的就是「换了没反应」。
     const cv = getCoverVersion(item.publicId);
     // [!] 入口卡片封面只读服务端选的 `cover.role`（cover → preview → thumb）——
-    //    与详情页展示图（source）严格分开。isHtml → iframe inline 跑动效；否则 <img>。
-    const coverIsHtml = cover?.isHtml === true;
+    //    与详情页展示图（source）严格分开。type=html（显式字段）→ iframe inline 跑动效；
+    //    否则 <img>。
+    const coverIsHtml = cover?.type === 'html';
     return {
       publicId: item.publicId,
       title: item.title || '(未命名)',
@@ -463,17 +470,18 @@ function copyPublicId(publicId: string): void {
  * 替换条目封面（卡片右键菜单用）
  *
  * @param publicId 条目 id
- * @param file 新封面文件（图片 / HTML）
+ * @param file 新封面文件（真图片二进制 / .url 文本 / .html 文本）
  * @param position 可选：图片型封面的显示位置（`"X% Y%"`；不传保持原位置）
+ * @param coverType 可选：显式封面类型（'image'/'url'/'html'；随上传落 `cover_type`）
  * @returns 无
  */
 const replacingCover = ref('');
-async function replaceCover(publicId: string, file: File, position?: string): Promise<void> {
+async function replaceCover(publicId: string, file: File, position?: string, coverType?: string): Promise<void> {
   if (replacingCover.value) return;
   replacingCover.value = publicId;
   error.value = '';
   try {
-    await replaceItemCover(publicId, file, position);
+    await replaceItemCover(publicId, file, position, coverType);
     await loadResults();
   } catch (err) {
     error.value = err instanceof Error ? err.message : '更换封面失败';
@@ -540,6 +548,28 @@ async function updateCollection(
   }
 }
 
+/**
+ * 上传集合封面图片（设置封面弹窗选了本地图时走 multipart，后端落真图片文件）
+ *
+ * @param id 集合主键
+ * @param file 已压缩的图片文件（弹窗保存链路经 coverPayloadToFile 压缩）
+ * @param position 可选：封面显示位置（`"X% Y%"`）
+ * @returns 成功与否（版式据此关弹窗）
+ */
+async function uploadCollectionCoverById(id: number, file: File, position?: string): Promise<boolean> {
+  error.value = '';
+  try {
+    await uploadCollectionCover(id, file, position);
+    // 上传后必须强制重取集合树（封面地址带行更新时间戳，重取后 URL 自变）
+    await collectionsStore.load(true);
+    return true;
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '封面上传失败';
+    log.warn('集合封面上传失败', { id, err });
+    return false;
+  }
+}
+
 /** 去上传页；带上当前集合，点「入库」就进当前目录 */
 function goCreate(): void {
   const query = collectionId.value != null && !featured.value ? { collection: String(collectionId.value) } : {};
@@ -570,6 +600,7 @@ const ctx: LibraryViewContext = {
   openItem,
   goCreate,
   goCollections,
+  canManageCollections,
   refresh,
   copyPublicId,
   copiedId,
@@ -577,7 +608,8 @@ const ctx: LibraryViewContext = {
   replacingCover,
   loadItemCover,
   clearItemCover,
-  updateCollection
+  updateCollection,
+  uploadCollectionCover: uploadCollectionCoverById
 };
 
 onMounted(() => {

@@ -26,6 +26,7 @@ import {
 import type { VaultBlock, VaultTemplate, VaultTemplateBlock } from '@/api/types';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useSessionStore } from '@/stores/session';
+import { TEMPLATE_MANAGE_CODES } from '@/utils/permission';
 import { useBlocksStore } from '@/stores/blocks';
 import { useTemplateStore } from '@/stores/templates';
 import type { TemplatesViewContext } from '@/theme/views/templates';
@@ -38,7 +39,7 @@ const templateStore = useTemplateStore();
 
 const allTemplates = ref<VaultTemplate[]>([]);
 const serverCanManage = ref(false);
-const canManage = computed(() => serverCanManage.value || session.hasPermission('vault:template:write'));
+const canManage = computed(() => serverCanManage.value || session.hasAnyPermission(TEMPLATE_MANAGE_CODES));
 const loading = ref(true);
 const error = ref('');
 const notice = ref('');
@@ -56,7 +57,7 @@ const totalPages = ref(0);
 /* ── 积木库 ──────────────────────────────────────────────────────────── */
 /** 积木库走共享 store 缓存（首次进入拉一次，写操作后 force 重取） */
 const allBlocks = computed<VaultBlock[]>(() => blocksStore.blocks);
-const canManageBlocks = computed(() => blocksStore.canManage || session.hasPermission('vault:template:write'));
+const canManageBlocks = computed(() => blocksStore.canManage || session.hasAnyPermission(TEMPLATE_MANAGE_CODES));
 const blockBusyCode = ref('');
 const showDisabledBlocks = ref(false);
 

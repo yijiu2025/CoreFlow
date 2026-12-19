@@ -13,7 +13,7 @@
  */
 import { computed, ref } from 'vue';
 import type { ItemViewContext } from '@/theme/views/item';
-import { coverPositionCss, coverValueToFile } from '@/utils/cover-editor';
+import { coverImageStyle, coverPayloadToFile, type CoverSavePayload } from '@/utils/cover-editor';
 import CoverDialog from '../../shared/CoverDialog.vue';
 import type { CoverDialogTarget } from '../../shared/cover-dialog';
 
@@ -48,10 +48,11 @@ const summary = computed(() => {
   return '未设置';
 });
 
-async function onSave(payload: { key: string; value: string; position?: string }): Promise<void> {
-  const file = coverValueToFile(payload.value, 'cover.html');
+async function onSave(payload: CoverSavePayload): Promise<void> {
+  // 类型显式透传：image/url/html 三类，保存值按类型转 File 后上传
+  const file = await coverPayloadToFile(payload.type, payload.value);
   if (!file) return;
-  await replaceCover(file, payload.position);
+  await replaceCover(file, payload.position, payload.type);
   if (!uploadError.value) open.value = false;
 }
 
@@ -83,7 +84,7 @@ async function onClear(): Promise<void> {
         <img
           v-else-if="current.url"
           class="icv__fill"
-          :style="{ objectPosition: coverPositionCss(current.position) }"
+          :style="coverImageStyle(current.position)"
           :src="current.url"
           alt="封面预览"
         />

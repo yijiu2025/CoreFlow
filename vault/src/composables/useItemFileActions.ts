@@ -75,17 +75,18 @@ export function useItemFileActions(s: ItemFileActionsState) {
    *
    * [!] 图片、HTML **都只替换 cover**。
    *
-   * @param file 新封面文件（图片 / 自包含 HTML）
+   * @param file 新封面文件（真图片二进制 / .url 文本 / .html 文本）
    * @param position 可选：图片型封面的显示位置（`"X% Y%"`；不传保持原位置）
+   * @param coverType 可选：显式封面类型（'image'/'url'/'html'；随上传落 `cover_type`）
    * @returns 无
    */
-  async function replaceCover(file: File, position?: string): Promise<void> {
+  async function replaceCover(file: File, position?: string, coverType?: string): Promise<void> {
     if (s.replacingCover.value) return;
     s.replacingCover.value = true;
     s.uploadError.value = '';
     s.uploadProgress.value = 0;
     try {
-      await replaceItemCover(s.publicId.value, file, position);
+      await replaceItemCover(s.publicId.value, file, position, coverType);
       await s.load();
     } catch (err) {
       s.uploadError.value = err instanceof Error ? err.message : '更换封面失败';

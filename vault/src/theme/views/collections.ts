@@ -31,8 +31,10 @@ export interface CollectionRow {
   itemCount: number;
   /** 是否还能加子集（恒 true：集合树可无限下钻） */
   canAddChild: boolean;
-  /** 封面内容：http(s) URL 或自包含 HTML 片段（sandbox iframe 渲染）；空 = 默认流光 */
+  /** 封面内容：http(s) URL / 自包含 HTML 片段（sandbox iframe 渲染）/ 上传图片的读流地址；空 = 默认流光 */
   cover: string;
+  /** 封面的显式类型（image/url/html；空 = 未设置） */
+  coverType: string;
   /** 封面显示位置（CSS `object-position`，如 `"50% 50%"`；仅图片型封面生效） */
   coverPosition: string;
   /** Markdown 文档（查看弹窗内嵌渲染）；空 = 不显示文档区 */
@@ -43,8 +45,10 @@ export interface CollectionRow {
 export interface CollectionDraft {
   name: string;
   parentId: number | null;
-  /** 封面内容：http(s) URL 或自包含 HTML 片段 */
+  /** 封面内容：http(s) URL 或自包含 HTML 片段（image 类型时为空串，文件走 coverFile 暂存） */
   cover: string;
+  /** 封面的显式类型（弹窗保存时确定：image/url/html；空 = 未设置） */
+  coverType: string;
   /** 封面显示位置（CSS `object-position`；仅图片型封面生效） */
   coverPosition: string;
   /** 集合说明（纯文字；沿用 docMd 字段存储，不做 Markdown 渲染） */
@@ -83,11 +87,15 @@ export interface CollectionsViewContext {
   dropTargetId: Ref<number | null>;
   /** 建集合（draft.parentId = null 即顶层；同级重名由容器拦下并把原因写进 error） */
   createCollection: (draft: CollectionDraft) => Promise<boolean>;
-  /** 改集合（改名 / 改封面 / 改文档） */
+  /** 改集合（改名 / 改封面(URL/HTML) / 改文档；`coverType` 显式类型随封面落 `cover_type`） */
   updateCollection: (
     id: number,
-    patch: { name?: string; cover?: string; coverPosition?: string; docMd?: string }
+    patch: { name?: string; cover?: string; coverType?: string; coverPosition?: string; docMd?: string }
   ) => Promise<boolean>;
+  /** 上传集合封面图片（multipart；后端落真图片文件、覆盖并清理旧上传文件） */
+  uploadCollectionCover: (id: number, file: File, position?: string) => Promise<boolean>;
+  /** 最近一次新建成功的集合 id（版式「新建+上传图片」两段提交用；null = 没有） */
+  lastCreatedCollectionId: Ref<number | null>;
   startRename: (row: CollectionRow) => void;
   commitRename: () => Promise<void>;
   cancelRename: () => void;
@@ -102,6 +110,8 @@ export interface CollectionsViewContext {
   loadPreview: (row: CollectionRow) => Promise<PreviewItem[]>;
   /** 从预览弹窗跳到库浏览看完整列表 */
   openCollection: (row: CollectionRow) => void;
+  /** 是否有集合写权限（collection:write / item:write / 管理员）；无权限时页面只读 */
+  canManage: ComputedRef<boolean>;
   refresh: () => Promise<void>;
 }
 

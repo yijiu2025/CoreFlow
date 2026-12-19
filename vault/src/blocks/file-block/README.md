@@ -37,4 +37,4 @@ file-block/
 
 详情页 `ItemDetail.vue` 按模板绑定的积木位渲染：内置布局六块走专用渲染器，其余走 `extraBlocks`。
 文件积木作为 Vue 组件，通过 `getBlockComponent(code)` 动态加载并嵌入，只传入 `ctx`（`ItemViewContext`）；无配置参数。
-详情编辑弹窗与新建页 `NewBlockEditorsPanel.vue` 通过 `getBlockEditComponent('file-block')` 加载 `edit.vue`，传入 `{ ctx: BlockEditContext, group: BlockGroup }` 渲染上传界面（新建页暂存、提交统一上传；详情编辑弹窗选完即传）。
+详情编辑弹窗与新建页 `NewBlockEditorsPanel.vue` 通过 `getBlockEditComponent('file-block')` 加载 `edit.vue`，传入 `{ ctx: BlockEditContext, group: BlockGroup }` 渲染上传界面（新建页与详情编辑弹窗都先暂存，提交 / 保存时统一上传）。

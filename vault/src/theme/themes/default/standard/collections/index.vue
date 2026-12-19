@@ -31,6 +31,7 @@ const {
   loading,
   error,
   busy,
+  canManage,
   editingId,
   editingName,
   draggingId,
@@ -155,7 +156,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="cols__head-actions">
         <button class="btn btn--ghost" type="button" :disabled="loading" @click="refresh">刷新</button>
-        <button class="btn btn--primary" type="button" @click="openCreate">+ 新建集合</button>
+        <button v-if="canManage" class="btn btn--primary" type="button" @click="openCreate">+ 新建集合</button>
       </div>
     </div>
 
@@ -169,6 +170,7 @@ onBeforeUnmount(() => {
     <!-- 树 -->
     <section class="panel cols__tree">
       <div
+        v-if="canManage"
         class="cols__root"
         :class="{ 'cols__root--drop': dropTargetId === null && draggingId != null }"
         @dragover.prevent="hoverDrop(null)"
@@ -194,14 +196,14 @@ onBeforeUnmount(() => {
             'tree__row--drop': dropTargetId === row.id && draggingId !== row.id
           }"
           :style="{ paddingLeft: `${10 + row.depth * 20}px` }"
-          draggable="true"
-          @dragstart="startDrag(row)"
-          @dragend="hoverDrop(null)"
-          @dragover.prevent="hoverDrop(row.id)"
-          @dragleave="hoverDrop(null)"
-          @drop.stop.prevent="dropOn(row.id)"
+          :draggable="canManage"
+          @dragstart="canManage && startDrag(row)"
+          @dragend="canManage && hoverDrop(null)"
+          @dragover.prevent="canManage && hoverDrop(row.id)"
+          @dragleave="canManage && hoverDrop(null)"
+          @drop.stop.prevent="canManage && dropOn(row.id)"
         >
-          <span class="tree__grip" aria-hidden="true">⋮⋮</span>
+          <span v-if="canManage" class="tree__grip" aria-hidden="true">⋮⋮</span>
           <template v-if="editingId === row.id">
             <input
               v-model="editingName"
@@ -220,21 +222,23 @@ onBeforeUnmount(() => {
 
             <span class="tree__actions">
               <button class="btn btn--ghost" type="button" @click="openPreview(row)">查看</button>
-              <button class="btn btn--ghost" type="button" @click="openEditCover(row)">封面</button>
-              <button class="btn btn--ghost" type="button" @click="openEditDoc(row)">说明</button>
-              <button v-if="row.canAddChild" class="btn btn--ghost" type="button" @click="openChild(row)">
-                + 子集
-              </button>
-              <button class="btn btn--ghost" type="button" @click="startRename(row)">改名</button>
-              <button class="btn btn--ghost" type="button" :disabled="busy" @click="reorder(row, -1)">↑</button>
-              <button class="btn btn--ghost" type="button" :disabled="busy" @click="reorder(row, 1)">↓</button>
-              <button class="btn btn--danger" type="button" :disabled="busy" @click="remove(row)">删除</button>
+              <template v-if="canManage">
+                <button class="btn btn--ghost" type="button" @click="openEditCover(row)">封面</button>
+                <button class="btn btn--ghost" type="button" @click="openEditDoc(row)">说明</button>
+                <button v-if="row.canAddChild" class="btn btn--ghost" type="button" @click="openChild(row)">
+                  + 子集
+                </button>
+                <button class="btn btn--ghost" type="button" @click="startRename(row)">改名</button>
+                <button class="btn btn--ghost" type="button" :disabled="busy" @click="reorder(row, -1)">↑</button>
+                <button class="btn btn--ghost" type="button" :disabled="busy" @click="reorder(row, 1)">↓</button>
+                <button class="btn btn--danger" type="button" :disabled="busy" @click="remove(row)">删除</button>
+              </template>
             </span>
           </template>
         </li>
       </ul>
 
-      <p v-if="rows.length" class="cols__help hint">拖拽行可以改父级或排序；任意层级都能继续挂子集</p>
+      <p v-if="canManage && rows.length" class="cols__help hint">拖拽行可以改父级或排序；任意层级都能继续挂子集</p>
     </section>
 
     <!-- 弹窗：新建 / + 子集 / 改封面 / 改说明 -->

@@ -66,9 +66,17 @@ export function touchFileVersion(publicId: string, role: string): void {
  * @param publicId 条目对外标识
  * @param role 要替换的 role（cover / preview / source …）
  * @param file 新文件（浏览器 File）
+ * @param bump 是否 bump 版本戳（封面替换链路由 `replaceItemCover` 自管，传 false）
+ * @param coverType 显式封面类型（仅 role=cover 用；随上传落 `cover_type`）
  * @returns 无异常即成功；调用方负责刷新自己的视图
  */
-export async function replaceItemRoleFiles(publicId: string, role: string, file: File, bump = true): Promise<void> {
+export async function replaceItemRoleFiles(
+  publicId: string,
+  role: string,
+  file: File,
+  bump = true,
+  coverType?: string
+): Promise<void> {
   const detail = await fetchItem(publicId);
   const targets = (detail.files ?? []).filter(row => row.role === role);
   // 每次删第 0 张：删掉后后端会重排，循环 targets.length 次即清空。
@@ -76,7 +84,7 @@ export async function replaceItemRoleFiles(publicId: string, role: string, file:
   for (let i = 0; i < targets.length; i++) {
     await deleteItemFile(publicId, role, 0);
   }
-  await uploadItemFile(publicId, role, file);
+  await uploadItemFile(publicId, role, file, undefined, undefined, coverType);
   // [!] 所有字节落库后才 bump：早一步 bump 会让 <img>/<iframe> 去拉还没传完的旧文件。
   //    只 bump 这一个 role —— 换封面不会让详情页展示图跟着重载。
   if (bump) touchFileVersion(publicId, role);
@@ -87,16 +95,21 @@ export async function replaceItemRoleFiles(publicId: string, role: string, file:
  *
  * [!] 图片、HTML **都替换 `cover`**，绝不碰 `source`（详情页展示图）。
  *    HTML 封面在库页卡片里用 iframe inline 跑动效；图片封面用 `<img>`。
- *    渲染方式由 cover 文件自身类型判断，不再写 meta；详情页展示图是独立的一块，换封面不该动它。
  *
  * @param publicId 条目对外标识
- * @param file 新封面文件（图片或自包含 HTML）
+ * @param file 新封面文件（真图片二进制 / .url 文本 / .html 文本）
  * @param position 可选：封面显示位置（`"X% Y%"`；传则一并保存，不传保持原位置）
+ * @param coverType 可选：显式封面类型（'image'/'url'/'html'；传则随上传落 `cover_type`）
  * @returns 无异常即成功
  */
-export async function replaceItemCover(publicId: string, file: File, position?: string): Promise<void> {
+export async function replaceItemCover(
+  publicId: string,
+  file: File,
+  position?: string,
+  coverType?: string
+): Promise<void> {
   // 先传文件、最后才 bump —— 顺序反了会让卡片拿新 URL 去拉还没传完的内容。
-  await replaceItemRoleFiles(publicId, 'cover', file, false);
+  await replaceItemRoleFiles(publicId, 'cover', file, false, coverType);
   if (position !== undefined) {
     await updateItem(publicId, { coverPosition: normalizeCoverPosition(position) });
   }

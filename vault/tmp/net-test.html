@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><body><div id="out">pending</div><script>
+fetch('https://wx4.sinaimg.cn/mw690/73f7ce81ly1i89d4y8q3wj20kg10c0vu.jpg',{mode:'no-cors'}).then(r=>document.title='ok '+r.type).catch(e=>document.title='err '+e.message);
+const im=new Image(); im.onload=()=>{document.getElementById('out').textContent='IMG OK '+im.width}; im.onerror=()=>{document.getElementById('out').textContent='IMG FAIL'}; im.src='https://wx4.sinaimg.cn/mw690/73f7ce81ly1i89d4y8q3wj20kg10c0vu.jpg';
+</script></body>

@@ -25,6 +25,8 @@ export interface LibraryTreeRow {
   active: boolean;
   /** 封面内容：http(s) URL 或自包含 HTML 片段；空 = 默认流光 */
   cover?: string;
+  /** 封面类型（'' = 未设置 | image | url | html） */
+  coverType?: string;
   /** 封面显示位置（CSS `object-position`，如 `"50% 50%"`；仅图片型封面生效，空 = 居中） */
   coverPosition?: string;
   /** 集合说明（纯文字，存 docMd 字段）；右键编辑时用现值回填 */
@@ -62,13 +64,12 @@ export interface LibraryCard {
    */
   cardRatio: string;
   /**
-   * 入口卡片封面是不是自包含 HTML（来自 `/search` 摘要的 `cover.isHtml`）。
+   * 入口卡片封面是不是自包含 HTML（来自 `/search` 摘要的 `cover.type === 'html'`）。
    *
    * [!] 这是 **`cover` role**（入口卡片封面），不是详情页展示图 `source`。
    *    true → 版式把 animatedSrc 塞进 iframe 跑动效封面；false → 走 coverUrl 的 <img>。
    */
-  animatedCover: boolean;
-  /**
+  animatedCover: boolean; /**
    * HTML 封面封面的预览地址（iframe src 直连 cover 文件接口；空串 = 封面是图片）
    *
    * [!] 这里**不是** HTML 源码：容器只给一个 `?inline=1` 的 URL，浏览器自己流式
@@ -181,8 +182,14 @@ export interface LibraryViewContext {
   resetFilters: () => void;
   openItem: (publicId: string) => void;
   goCreate: () => void;
-  /** 去集合树管理页（侧栏「集合树管理」那一行） */
+  /** 去集合树管理页（侧栏「集合树管理」那一行；仅持管理码/创作者可见） */
   goCollections: () => void;
+  /**
+   * 能否进入集合树管理（collection:write 或创作者 item:write）
+   *
+   * 版式据此显隐侧栏「集合树管理」入口；真判定在后端 service 层。
+   */
+  canManageCollections: ComputedRef<boolean>;
   refresh: () => Promise<void>;
   /**
    * 复制条目的 12 位 publicId
@@ -198,8 +205,9 @@ export interface LibraryViewContext {
    *
    * 后端同 role 是追加，所以「换封面」= 删掉所有旧 cover + 传一张新 cover。
    * 这套语义收在容器里（`utils/cover.ts`），版式只把弹窗产出的 File 交过来。
+   * `coverType` 是弹窗显式给出的类型（image/url/html），随上传落后端 `cover_type`。
    */
-  replaceCover: (publicId: string, file: File, position?: string) => Promise<void>;
+  replaceCover: (publicId: string, file: File, position?: string, coverType?: string) => Promise<void>;
   /** 正在换封面的条目 id（空串 = 没有）；版式只禁用那一张卡片，不锁整页 */
   replacingCover: Ref<string>;
   /**
@@ -220,12 +228,20 @@ export interface LibraryViewContext {
    *
    * 成功返回 true；版式负责关弹窗，容器负责重拉目录（树上的名字、说明、封面会立刻更新）。
    * cover 供「设置封面」弹窗提交：传空 cover = 清掉封面回到默认流光。
+   * `coverType` 是弹窗显式给出的类型（url/html），随封面落 `cover_type`。
    * [!] 只提交本次要改的字段，别把别处已存的值顺手覆盖（见容器的 updateCollection 注释）。
    */
   updateCollection: (
     id: number,
-    patch: { name?: string; docMd?: string; cover?: string; coverPosition?: string }
+    patch: { name?: string; docMd?: string; cover?: string; coverType?: string; coverPosition?: string }
   ) => Promise<boolean>;
+  /**
+   * 上传集合封面图片（库页集合卡片「设置封面」弹窗选了本地图时用）
+   *
+   * multipart 上传，后端落真图片文件（≤2MB，前端已压缩）并覆盖清理旧上传文件。
+   * 成功返回 true；容器负责重拉目录让卡片立刻更新。
+   */
+  uploadCollectionCover: (id: number, file: File, position?: string) => Promise<boolean>;
 }
 
 /** 页面域声明（`<ThemeView page="library">` / `<ThemeScope page="library">` 依赖它） */

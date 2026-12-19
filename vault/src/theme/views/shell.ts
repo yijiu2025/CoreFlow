@@ -34,12 +34,16 @@ import type { Component } from 'vue';
  *
  * `permission` 可选：标了就按该权限码显隐（/permissions 下发的码表，宿主用
  * `hasPermission` 判定）。未标注的入口对所有登录用户可见。
+ *
+ * `permissions` 可选：多个权限码任一命中即可见（OR，如集合树 = collection:write 或
+ * 创作者 item:write）；与 `permission` 同时声明时任一命中即通过。
  */
 export interface ShellNavItem {
   name: string;
   label: string;
   to: string;
   permission?: string;
+  permissions?: readonly string[];
 }
 
 /** 明暗意图的一档（跟随系统 / 明 / 暗） */
@@ -130,6 +134,12 @@ export interface ShellViewContext {
    * 版式用它决定入口/按钮显隐；真判定在后端 service 层，显隐不是安全边界。
    */
   hasPermission(code: string): boolean;
+  /**
+   * 多个权限码任一命中（OR）
+   *
+   * 入口/按钮按「管理员或对应写码或创作者」显隐时用它；空数组视为无要求。
+   */
+  hasAnyPermission(codes: readonly string[]): boolean;
   /** 明暗三档 */
   modes: readonly ShellModeOption[];
   /** 当前明暗意图 */

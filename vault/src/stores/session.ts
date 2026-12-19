@@ -39,10 +39,11 @@ import {
   type CurrentUser,
   type VaultPermissions
 } from '@/api/session';
-import { matchPermission, VAULT_PERMISSION } from '@/utils/permission';
+import { matchAnyPermission, matchPermission, VAULT_PERMISSION } from '@/utils/permission';
 import { useCollectionsStore } from '@/stores/collections';
 import { useLibraryStore } from '@/stores/library';
 import { useBlocksStore } from '@/stores/blocks';
+import { useTemplateStore } from '@/stores/templates';
 import { createLogger } from 'wb-logkit';
 
 const log = createLogger('vault:session');
@@ -150,6 +151,16 @@ export const useSessionStore = defineStore('session', () => {
    */
   function hasPermission(code: string): boolean {
     return matchPermission(permissions.value?.permissions, code);
+  }
+
+  /**
+   * 多个权限码任一命中（OR）
+   *
+   * 入口显隐用（如集合树 = collection:write 或创作者 item:write）；
+   * 空数组视为无要求。
+   */
+  function hasAnyPermission(codes: readonly string[]): boolean {
+    return matchAnyPermission(permissions.value?.permissions, codes);
   }
 
   /** 同时在飞的探活只发一条，后到者共享同一个 Promise（避免 boot/load 各发一条） */
@@ -299,6 +310,8 @@ export const useSessionStore = defineStore('session', () => {
     useBlocksStore().reset();
     // 库浏览数据（/catalog 统计 + /search 结果）随账号可见范围变化，换账号要清缓存
     useLibraryStore().reset();
+    // 模板清单的可见性视图（停用 / 权限）随账号变化，换账号要清缓存
+    useTemplateStore().reset();
   }
 
   /** 正在退出（按钮防连点：退出是一次性动作，点两次会白吃一个 401） */
@@ -351,6 +364,7 @@ export const useSessionStore = defineStore('session', () => {
     appId,
     permissions,
     hasPermission,
+    hasAnyPermission,
     boot,
     load,
     establishSession,

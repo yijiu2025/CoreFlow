@@ -97,7 +97,11 @@ const previewCtx = computed(() => (props.block ? buildBlockPreviewContext(props.
         </header>
         <template v-if="hasVue">
           <div class="tpl-previewdialog__body tpl-previewdialog__body--vue">
-            <component :is="component" v-if="component && previewCtx" :ctx="previewCtx" />
+            <!-- 与详情页 `section.panel.extrablock` 同构：外层 .panel 提供白底 / 边框 / 圆角 / 阴影，
+                 积木组件本身不带外框；缺了这一层预览就只剩背景色、没有卡片边框 -->
+            <section v-if="component && previewCtx" class="panel tpl-previewdialog__card">
+              <component :is="component" :ctx="previewCtx" />
+            </section>
             <p v-else class="tpl-empty">组件加载失败。</p>
           </div>
         </template>

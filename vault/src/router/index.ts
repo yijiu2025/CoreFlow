@@ -82,13 +82,15 @@ const routes: RouteRecordRaw[] = [
         path: 'collections',
         name: 'collections',
         component: () => import('@/views/collections/Collections.vue'),
-        meta: { title: '集合管理', permission: 'vault:collection:write' }
+        // 管理员/超管（collection:write）或创作者（item:write）可进；真判定在后端
+        meta: { title: '集合管理', permissions: ['vault:collection:write', 'vault:item:write'] }
       },
       {
         path: 'templates',
         name: 'templates',
         component: () => import('@/views/templates/Templates.vue'),
-        meta: { title: '模板管理', permission: 'vault:template:write' }
+        // 管理员/超管（template:write）或创作者（item:write）可进；真判定在后端
+        meta: { title: '模板管理', permissions: ['vault:template:write', 'vault:item:write'] }
       },
       {
         /*
@@ -152,15 +154,20 @@ router.beforeEach(async to => {
   if (session.status !== 'ready') return true;
 
   /*
-   * 权限闸门（仅引导，非安全边界）：meta.permission 声明进入该页所需的权限码，
-   * 用 /permissions 下发的码表匹配；只读账号被挡在写页面之外。
-   * 真判定始终在 service 层，硬闯路由也写不进数据。
+   * 权限闸门（仅引导，非安全边界）：meta.permission（单码）或 meta.permissions（多码
+   * 任一命中）声明进入该页所需的权限，用 /permissions 下发的码表匹配；只读账号被挡在
+   * 写页面之外。真判定始终在 service 层，硬闯路由也写不进数据。
    *
    * [!] 权限快照拿不到（permissions === null，如后端不可达时 loadPermissions 失败）
    *     时不拦：没拿到快照不等于没权限，页面自己会用只读/错误态处理。
    */
   const required = to.meta.permission as string | undefined;
-  if (required && session.permissions && !session.hasPermission(required)) return { name: 'library' };
+  const requiredAny = Array.isArray(to.meta.permissions) ? (to.meta.permissions as string[]) : undefined;
+  if (session.permissions) {
+    const deniedSingle = Boolean(required) && !session.hasPermission(required as string);
+    const deniedAny = Boolean(requiredAny?.length) && !session.hasAnyPermission(requiredAny as string[]);
+    if (deniedSingle || deniedAny) return { name: 'library' };
+  }
 
   return true;
 });
