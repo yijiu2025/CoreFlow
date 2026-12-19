@@ -24,6 +24,12 @@ import type { ItemViewContext } from '@/theme/views/item';
 import { copyText, formatDateTime } from '@/utils/format';
 import { visibilityMeta } from '@/utils/visibility';
 
+/* AI 提示词动作来自容器（组件不请求接口） */
+const aiPromptLoading = computed(() => Boolean(props.ctx.aiPromptLoading?.value));
+function onCopyAiPrompt(): void {
+  void props.ctx.copyAiPrompt?.();
+}
+
 const props = defineProps<{
   /** 条目上下文（详情页 / 预览上下文统一注入） */
   ctx: ItemViewContext;
@@ -174,6 +180,18 @@ onBeforeUnmount(() => {
         >
           <BlockIcon :name="copied ? 'check' : 'copy'" :size="13" />
           <span>{{ copied ? '已复制' : '复制' }}</span>
+        </button>
+        <span class="ch__id-sep" aria-hidden="true">·</span>
+        <button
+          class="ch__copy"
+          type="button"
+          :disabled="aiPromptLoading"
+          aria-label="复制资源 AI 提示词（含资源 ID、获取方式与积木说明，可直接粘给任意 AI）"
+          title="复制资源 AI 提示词：粘给任意 AI，它就能自己取用这个资源"
+          @click="onCopyAiPrompt"
+        >
+          <BlockIcon :name="aiPromptLoading ? 'clock' : 'copy'" :size="13" />
+          <span>{{ aiPromptLoading ? '取词中…' : 'AI 提示词' }}</span>
         </button>
       </div>
     </div>
@@ -416,6 +434,16 @@ onBeforeUnmount(() => {
 .ch__copy:hover {
   background: var(--mauth-surface-3);
   color: var(--mauth-text);
+}
+
+.ch__copy:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ch__copy:disabled:hover {
+  background: transparent;
+  color: var(--mauth-text-mid);
 }
 
 .ch__copy.is-copied {

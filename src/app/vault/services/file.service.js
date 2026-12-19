@@ -23,8 +23,10 @@
 import fs from 'node:fs';
 import { createLogger } from '../../../framework/support/log/index.js';
 import fileDao from '../dao/file.dao.js';
+import itemDao from '../dao/item.dao.js';
 import storageService from './storage.service.js';
 import { loadDeletable, listFileViews, recalculateStats, toFileView, resolveRoleRule } from './item.service.js';
+import { normalizeCoverType } from './cover-source.js';
 
 const log = createLogger('app.vault.file');
 
@@ -97,16 +99,20 @@ function probeImageSize(buffer, mime) {
  * 同 role 不再覆盖：每传一次就多一行，按 id 升序排列（第一张是主图）。
  * 同 role 同 `sha256` 视为重复上传 —— 直接返回已有那一行，不落盘也不建行。
  *
+ * `role === 'cover'` 且带显式 `coverType`（image / url / html）时：落盘成功后把
+ * 类型写进条目列 `cover_type` —— 封面类型在设置时确定，加载时按字段渲染，不再推断。
+ *
  * @param {object} params 参数
  * @param {object} params.item 条目行（需含 id / ownerId / publicId / visibility）
  * @param {string} params.role 文件角色（闭集或自定义标签）
  * @param {Buffer} params.buffer 文件内容
  * @param {string} [params.filename] 原文件名（仅展示）
  * @param {string} [params.clientMime] 客户端声明的 MIME（仅日志）
+ * @param {string} [params.coverType] 显式封面类型（仅 role=cover；image / url / html）
  * @returns {Promise<object>} 文件视图（含该 role 内的位置 `index`）
  * @throws {Error} `INVALID_ROLE:` / `MIME_NOT_ALLOWED:` / `FILE_TOO_LARGE:`
  */
-async function upload({ item, role, buffer, filename, clientMime }) {
+async function upload({ item, role, buffer, filename, clientMime, coverType }) {
   const roleName = String(role || '').trim();
   // role 由积木定义：从条目模板绑定的积木槽位解析该 role 的 MIME 白名单；
   // role 未被任何积木声明时当场 INVALID_ROLE，连嗅探都不必做。
@@ -144,6 +150,15 @@ async function upload({ item, role, buffer, filename, clientMime }) {
   });
 
   await recalculateStats(item.id);
+
+  // 封面类型显式落库：设置时确定，加载按字段渲染（闭集外/未传不覆盖旧值）
+  if (roleName === 'cover') {
+    const normalized = normalizeCoverType(coverType);
+    if (normalized) {
+      await itemDao.updateById(item.id, { coverType: normalized });
+      log.info(`🏷️ [Vault] cover_type=${normalized} → ${item.publicId}`);
+    }
+  }
 
   // 新行 id 一定大于同 role 的所有旧行，位置就是「排在末尾」
   const index = siblings.length;

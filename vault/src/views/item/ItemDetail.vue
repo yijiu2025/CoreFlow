@@ -21,7 +21,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
-import { deleteItemFile, fetchItemEnvelope, updateItem } from '@/api/vault';
+import { deleteItemFile, fetchItemAiPrompt, fetchItemEnvelope, updateItem } from '@/api/vault';
 import { useBlocksStore } from '@/stores/blocks';
 import { useCollectionsStore } from '@/stores/collections';
 import type { VaultCollection, VaultItem, VaultTemplate, VaultTemplateSlot } from '@/api/types';
@@ -29,7 +29,7 @@ import { blockAlive, getBlockComponent, getBlockEditComponent } from '@/blocks';
 import { useTemplateStore } from '@/stores/templates';
 import { useSessionStore } from '@/stores/session';
 import { normalizeVaultVisibility, visibilityOptionsFor } from '@/utils/visibility';
-import { VAULT_PERMISSION } from '@/utils/permission';
+import { COLLECTION_MANAGE_CODES, VAULT_PERMISSION } from '@/utils/permission';
 import { copyText } from '@/utils/format';
 import { flattenTree } from '@/utils/tree';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
@@ -255,9 +255,8 @@ async function load(): Promise<void> {
     const [detail] = await Promise.all([
       fetchItemEnvelope(publicId.value),
       collectionsStore.load().catch(() => null),
-      // 强制刷新模板清单：模板管理页改绑积木后 store 缓存可能还是旧版，
-      // 否则详情编辑弹窗会按旧模板渲染出已删掉的积木编辑区（如文件上传）
-      templateStore.load(true),
+      // 模板清单走共享 store 缓存（首次加载后不再重复请求）；模板管理页写操作后已强制刷新
+      templateStore.load(),
       blocksStore.load()
     ]);
     if (seq !== loadSeq) return;
@@ -266,8 +265,7 @@ async function load(): Promise<void> {
     const tplId = detail.item.templateId;
     let tpl = tplId != null ? templateStore.byId(tplId) : null;
     if (!tpl && tplId != null) {
-      // store 可能还是旧缓存（模板管理页改绑后未同步）：强制重拉一次再按 id 反查，
-      // 避免条目已改绑到不含文件积木的模板、编辑弹窗却仍按旧模板渲染出文件上传区。
+      // 缓存里查不到该 templateId（模板管理页刚新建 / 改名）：强制重拉一次再反查
       await templateStore.load(true);
       if (seq !== loadSeq) return;
       tpl = templateStore.byId(tplId);
@@ -576,6 +574,37 @@ async function doCopyIngestGuide(): Promise<void> {
   await copyWithFlash(uploadPromptText.value, ingestCopied);
 }
 
+/* ── 资源消费提示词（内容头 ID 胶囊旁的「AI 提示词」键） ─────────────── */
+
+/** 取提示词进行中（按钮禁用防连点） */
+const aiPromptLoading = ref(false);
+
+/**
+ * 复制「资源 AI 提示词」：取后端拼好的整段说明后写剪贴板
+ *
+ * 文案由 `GET /items/:id/ai-prompt` 下发（publicId / API 形态 / 各积木 specPrompt），
+ * 前端不拼内容。失败原因写页面提示栈。
+ */
+async function doCopyAiPrompt(): Promise<void> {
+  if (aiPromptLoading.value) return;
+  const pid = publicId.value;
+  if (!pid) return;
+  aiPromptLoading.value = true;
+  try {
+    const prompt = await fetchItemAiPrompt(pid);
+    if (!prompt) {
+      error.value = 'AI 提示词为空（后端未返回内容）';
+      return;
+    }
+    const ok = await copyText(prompt);
+    if (!ok) error.value = '复制失败（浏览器拒绝了剪贴板写入）';
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '获取 AI 提示词失败';
+  } finally {
+    aiPromptLoading.value = false;
+  }
+}
+
 const collectionOptions = computed(() =>
   flattenTree(collections.value).map(({ node, depth }) => ({ id: node.id, name: node.name, depth }))
 );
@@ -720,6 +749,9 @@ function goCollections(): void {
   void router.push({ name: 'collections' });
 }
 
+/** 能否进入集合管理（collection:write 或创作者 item:write） */
+const canManageCollections = computed(() => session.hasAnyPermission(COLLECTION_MANAGE_CODES));
+
 /**
  * 跳到「库浏览」并按某一级集合筛
  *
@@ -749,11 +781,14 @@ const ctx: ItemViewContext = {
   uploadPromptText,
   ingestCopied,
   copyIngestGuide: doCopyIngestGuide,
+  aiPromptLoading,
+  copyAiPrompt: doCopyAiPrompt,
   removeItem: doRemove,
   reload: () => void load(),
   back: goBack,
   goLibrary,
   goCollections,
+  canManageCollections,
   goCollection,
   editing,
   draft,

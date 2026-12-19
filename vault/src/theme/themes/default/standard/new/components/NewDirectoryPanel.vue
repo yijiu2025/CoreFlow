@@ -3,7 +3,8 @@
  * 新建入库 · 新建目录面板（目录名 / 封面 / 说明 / 提交）
  *
  * 只在 `mode === 'directory'` 时挂载；封面复用公用 `shared/CoverDialog.vue`
- * （预设 / 上传 / URL / 代码四页，支持 HTML 与 URL），保存回写 `ctx.dirCover`，
+ * （预设 / 上传 / URL / 代码四页，支持 HTML 与 URL 与上传图片），保存回写 `ctx.dirCover`
+ * （image 类型暂存 `ctx.dirCoverFile`，建好目录后由容器 multipart 上传），
  * 创建动作走 `ctx.createDirectory()`。
  *
  * @author yijiu2025
@@ -11,6 +12,7 @@
  */
 import { computed, ref } from 'vue';
 import type { CreateViewContext } from '@/theme/views/new';
+import { coverPayloadToFile, type CoverSavePayload } from '@/utils/cover-editor';
 import CoverDialog from '../../shared/CoverDialog.vue';
 import type { CoverDialogTarget } from '../../shared/cover-dialog';
 
@@ -40,14 +42,25 @@ const targets = computed<CoverDialogTarget[]>(() => {
 
 /** 封面现值摘要 */
 const coverSummary = computed(() => {
+  if (props.ctx.dirCoverFile.value) return '上传图片（建目录时上传）';
   const raw = String(props.ctx.dirCover.value || '').trim();
   if (!raw) return '未设置（使用默认流光占位）';
   return raw.startsWith('<') ? '自包含 HTML' : '图片 URL';
 });
 
-/** 弹窗保存：回写目录封面与显示位置（仅图片型封面带 position） */
-function onSave(payload: { key: string; value: string; position?: string }): void {
-  props.ctx.dirCover.value = payload.value;
+/** 弹窗保存：按显式类型回写目录封面（image 压缩后暂存 File，建好目录再上传） */
+async function onSave(payload: CoverSavePayload): Promise<void> {
+  if (payload.type === 'image') {
+    const file = await coverPayloadToFile('image', payload.value);
+    if (!file) return;
+    props.ctx.dirCoverFile.value = file;
+    props.ctx.dirCover.value = '';
+    if (payload.position !== undefined) props.ctx.dirCoverPosition.value = payload.position;
+    open.value = false;
+    return;
+  }
+  props.ctx.dirCover.value = String(payload.value ?? '').trim();
+  props.ctx.dirCoverFile.value = null;
   if (payload.position !== undefined) props.ctx.dirCoverPosition.value = payload.position;
   open.value = false;
 }
@@ -55,6 +68,7 @@ function onSave(payload: { key: string; value: string; position?: string }): voi
 /** 弹窗清除：清空目录封面并归零显示位置 */
 function onClear(): void {
   props.ctx.dirCover.value = '';
+  props.ctx.dirCoverFile.value = null;
   props.ctx.dirCoverPosition.value = '';
   open.value = false;
 }

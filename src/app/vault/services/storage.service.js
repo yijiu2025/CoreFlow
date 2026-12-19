@@ -43,6 +43,9 @@ const MAX_FILE_SIZE = 100 * 1024 * 1024;
 /** publicId 形态：`randomBytes(9).toString('base64url')` = 12 位 */
 const PUBLIC_ID_PATTERN = /^[A-Za-z0-9_-]{6,16}$/;
 
+/** 集合封面目录段形态：`collection-<数字主键>`（集合没有 publicId，用主键派生目录名） */
+const COLLECTION_SEGMENT_PATTERN = /^collection-[0-9]{1,20}$/;
+
 /**
  * 内容 sha256（16 进制）
  * @param {Buffer} buffer 文件内容
@@ -69,13 +72,18 @@ function ownerSegment(ownerId) {
 
 /**
  * 校验 publicId 目录段
- * @param {unknown} publicId 对外标识
+ *
+ * 条目传 publicId（12 位随机 id）；集合封面传 `collection-<主键>` —— 两种形态都放行，
+ * 其余（含 `..`、路径分隔符）一律拒掉：归属写进路径是「下载路由不查表判归属」的前提。
+ *
+ * @param {unknown} publicId 对外标识（条目）或集合目录段（`collection-<id>`）
  * @returns {string} 目录段
  */
 function publicSegment(publicId) {
   const value = String(publicId ?? '').trim();
-  if (!PUBLIC_ID_PATTERN.test(value)) throw new Error(`INVALID_PARAM:非法的 publicId ${value}`);
-  return value;
+  if (PUBLIC_ID_PATTERN.test(value)) return value;
+  if (COLLECTION_SEGMENT_PATTERN.test(value)) return value;
+  throw new Error(`INVALID_PARAM:非法的 publicId ${value}`);
 }
 
 /**
@@ -165,10 +173,10 @@ async function remove(storagePath) {
 }
 
 /**
- * 删除一个条目的整个私有目录（条目删除 / 清盘）
+ * 删除一个条目/集合的整个私有目录（条目删除 / 集合删除 / 清盘）
  *
  * @param {number|string} ownerId 归属用户 id
- * @param {string} publicId 条目对外标识
+ * @param {string} publicId 条目对外标识或集合目录段（`collection-<id>`）
  * @returns {Promise<void>}
  */
 async function removeItemDir(ownerId, publicId) {

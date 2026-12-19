@@ -10,7 +10,7 @@
   "dataContract": {
     "fieldSchema": [],
     "fileSlots": [],
-    "specPrompt": "",
+    "specPrompt": "内容头数据全部来自条目本身：title（是什么）+ summary（长什么样、什么场景用、有什么限制）+ tags。无需积木字段；AI 使用资源时先读 title 判断像不像、再读 summary 决定要不要用。",
     "sampleValues": {
       "item": {
         "title": "示例条目名称",

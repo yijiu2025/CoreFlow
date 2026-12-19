@@ -3,6 +3,7 @@
  *
  *   POST   /api/vault/v1/items                     建条目（templateCode + blocks），返回 { item }
  *   GET    /api/vault/v1/items/:publicId           详情（含 files + blocks 列表）
+ *   GET    /api/vault/v1/items/:publicId/ai-prompt 资源消费提示词（含 publicId / API 形态 / 积木说明）
  *   PATCH  /api/vault/v1/items/:publicId           改元数据 + 积木位局部更新
  *   POST   /api/vault/v1/items/:publicId/publish   置 public（跨用户可读，不落文件副本）
  *   DELETE /api/vault/v1/items/:publicId           软删 + 清盘
@@ -116,6 +117,34 @@ async function registerItemRoutes(fastify) {
         return reply.result.success('获取成功', detail);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '获取资源失败');
+      }
+    }
+  });
+
+  registerSecureRoute(fastify, {
+    name: 'vaultGetItemAiPrompt',
+    alias: '获取资源 AI 提示词',
+    method: 'GET',
+    url: '/items/:publicId/ai-prompt',
+    requireLogin: true,
+    schema: { params: { type: 'object', required: ['publicId'], properties: { publicId: PUBLIC_ID_SCHEMA } } },
+    handler: async (request, reply) => {
+      try {
+        const viewerId = Number(request.state?.user?.userId) || 0;
+        const roles = request.state?.user?.roles || [];
+        // 接口根：协议 + Host + /api/vault/v1（与 guide.js#resolveBaseUrl 同口径）
+        const protocol = request.protocol || 'http';
+        const host = request.headers?.host || 'localhost';
+        const baseUrl = `${protocol}://${host}/api/vault/v1`;
+        const result = await itemService.buildAiPrompt({
+          baseUrl,
+          viewerId,
+          roles,
+          publicId: request.params.publicId
+        });
+        return reply.result.success('获取成功', result);
+      } catch (err) {
+        return itemService.mapServiceError(reply, err, '获取 AI 提示词失败');
       }
     }
   });

@@ -92,6 +92,22 @@ class TemplateDao {
   }
 
   /**
+   * 按主键取单条模板
+   * @param {number|string} id 模板主键
+   * @returns {Promise<object|null>} 行
+   */
+  async findById(id) {
+    const m = model();
+    if (!m) return null;
+    try {
+      return plain(await m.findOne({ where: { id: Number(id) } }));
+    } catch (err) {
+      if (isTableUnavailable(err)) return null;
+      throw err;
+    }
+  }
+
+  /**
    * 创建模板行
    * @param {object} payload 列值
    * @returns {Promise<object>} 落库后的行

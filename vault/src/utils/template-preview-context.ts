@@ -84,6 +84,9 @@ function createPreviewContext(input: PreviewContextInput): ItemViewContext {
   const publishError = ref('');
   const ingestCopied = ref(false);
   const uploadPromptText = computed(() => '');
+  // 预览是假上下文：AI 提示词键给空实现（按钮点了不动作、不请求）
+  const aiPromptLoading = ref(false);
+  const copyAiPrompt = noop;
   const draftState = reactive<ItemDraft>({
     title: mockItem.title,
     summary: mockItem.summary,
@@ -135,6 +138,8 @@ function createPreviewContext(input: PreviewContextInput): ItemViewContext {
     kindName: computed(() => kindName),
     visibilityOptions: computed(() => [...VISIBILITY_OPTIONS]),
     collectionCrumbs,
+    // 预览是只读的假上下文，不开放集合管理入口（与 item/index.vue 面包屑显隐契约对齐）
+    canManageCollections: computed(() => false),
     filesSummary,
     apiPayloadJson,
     apiItemUrl,
@@ -145,6 +150,8 @@ function createPreviewContext(input: PreviewContextInput): ItemViewContext {
     uploadPromptText,
     ingestCopied,
     copyIngestGuide: noop,
+    aiPromptLoading,
+    copyAiPrompt,
     removeItem: noop,
     reload: () => undefined,
     back: () => undefined,

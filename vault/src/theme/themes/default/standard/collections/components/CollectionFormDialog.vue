@@ -11,9 +11,9 @@
 import { computed, ref } from 'vue';
 import { onMaskClick, onMaskPointerDown } from '@/utils/mask-click';
 import type { CollectionDraft, CollectionRow, CollectionsViewContext } from '@/theme/views/collections';
+import { coverPayloadToFile, type CoverSavePayload } from '@/utils/cover-editor';
 import CoverDialog from '../../shared/CoverDialog.vue';
 import type { CoverDialogTarget } from '../../shared/cover-dialog';
-
 /* ── 1. Props & Emits ────────────────────────────────────────────────── */
 
 const props = defineProps<{
@@ -49,17 +49,20 @@ function initialDraft(): CollectionDraft {
       name: row.name,
       parentId: row.id,
       cover: row.cover,
+      coverType: row.coverType || '',
       coverPosition: row.coverPosition || '',
       docMd: row.docMd
     };
   }
   if (props.mode === 'child' && row) {
-    return { name: '', parentId: row.id, cover: '', coverPosition: '', docMd: '' };
+    return { name: '', parentId: row.id, cover: '', coverType: '', coverPosition: '', docMd: '' };
   }
-  return { name: '', parentId: null, cover: '', coverPosition: '', docMd: '' };
+  return { name: '', parentId: null, cover: '', coverType: '', coverPosition: '', docMd: '' };
 }
 
 const draft = ref<CollectionDraft>(initialDraft());
+/** 草稿里暂存的上传图片 File（type=image 时；建好集合后 multipart 上传） */
+const draftCoverFile = ref<File | null>(null);
 /** 表单内封面弹窗是否打开（新建 / 子集模式） */
 const coverOpen = ref(false);
 
@@ -92,6 +95,11 @@ function targetOf(rawValue: string, position = ''): CoverDialogTarget[] {
   return [{ key: 'cover', label: '封面', html: isHtml ? raw : '', url: isHtml ? '' : raw, position }];
 }
 
+/** 弹窗回传值 → 待上传 File（image 压缩成 webp/jpeg，url/html 转对应文本文件；空值 null） */
+function toUploadFile(payload: CoverSavePayload): Promise<File | null> {
+  return coverPayloadToFile(payload.type, payload.value);
+}
+
 /** 改封面模式：弹窗直接编辑该行封面（含显示位置） */
 const rowTargets = computed<CoverDialogTarget[]>(() =>
   targetOf(props.row?.cover ?? '', props.row?.coverPosition ?? '')
@@ -102,6 +110,7 @@ const draftTargets = computed<CoverDialogTarget[]>(() => targetOf(draft.value.co
 /** 封面现值摘要 */
 function summaryOf(rawValue: string): string {
   const raw = String(rawValue || '').trim();
+  if (draftCoverFile.value) return '上传图片（提交时上传）';
   if (!raw) return '未设置（使用默认流光占位）';
   return raw.startsWith('<') ? '自包含 HTML' : '图片 URL';
 }
@@ -118,16 +127,38 @@ function close(): void {
 }
 
 /**
- * 改封面模式：保存 / 清除封面（图片型封面一并保存显示位置）
+ * 改封面模式：保存 / 清除封面（显式类型随封面落 `cover_type`；图片型封面一并保存显示位置）
  *
- * @param payload 弹窗回传的封面值（图片型封面带 `position`）
+ * 三条链路：
+ *   · image → 走 multipart 上传（`ctx.uploadCollectionCover`），后端落真图片文件并清理旧文件；
+ *   · url / html → 走 PATCH cover 文本链路；
+ *   · 清空 → PATCH cover:''（后端顺手清理旧上传文件）。
+ *
+ * @param payload 弹窗回传的封面类型与值（图片型封面带 `position`）
  * @returns 无
  */
-async function saveRowCover(payload: { key: string; value: string; position?: string }): Promise<void> {
+async function saveRowCover(payload: CoverSavePayload): Promise<void> {
   if (!props.row) return;
   formError.value = '';
-  const value = String(payload.value || '').trim();
-  const patch: { cover: string; coverPosition?: string } = { cover: value };
+  if (payload.type === 'image') {
+    const file = await toUploadFile(payload);
+    if (!file) {
+      formError.value = '图片读取失败，换一张试试';
+      return;
+    }
+    const ok = await props.ctx.uploadCollectionCover(
+      props.row.id,
+      file,
+      payload.position !== undefined ? payload.position : ''
+    );
+    if (ok) emit('close');
+    return;
+  }
+  const value = String(payload.value ?? '').trim();
+  const patch: { cover: string; coverType?: string; coverPosition?: string } = {
+    cover: value,
+    coverType: value ? payload.type : ''
+  };
   // 清除封面时位置一并归零；HTML 等自包含封面不传 position → 保留原位置
   if (!value) patch.coverPosition = '';
   else if (payload.position !== undefined) patch.coverPosition = payload.position;
@@ -135,19 +166,39 @@ async function saveRowCover(payload: { key: string; value: string; position?: st
   if (ok) emit('close');
 }
 
-/** 草稿封面弹窗保存：回写 cover，图片型封面一并回写显示位置 */
-function onDraftSave(payload: { key: string; value: string; position?: string }): void {
+/** 草稿封面弹窗保存：按显式类型回写草稿（image 暂存 File，提交建集合后再上传） */
+async function onDraftSave(payload: CoverSavePayload): Promise<void> {
+  if (payload.type === 'image') {
+    const file = await toUploadFile(payload);
+    if (!file) {
+      formError.value = '图片读取失败，换一张试试';
+      return;
+    }
+    draftCoverFile.value = file;
+    draft.value = {
+      ...draft.value,
+      cover: '',
+      coverType: 'image',
+      coverPosition: payload.position !== undefined ? payload.position : draft.value.coverPosition
+    };
+    coverOpen.value = false;
+    return;
+  }
+  const value = String(payload.value ?? '').trim();
   draft.value = {
     ...draft.value,
-    cover: payload.value,
+    cover: value,
+    coverType: value ? payload.type : '',
     coverPosition: payload.position !== undefined ? payload.position : draft.value.coverPosition
   };
+  draftCoverFile.value = null;
   coverOpen.value = false;
 }
 
-/** 草稿封面弹窗清除：清空 cover 并把显示位置归零 */
+/** 草稿封面弹窗清除：清空封面草稿并归零显示位置 */
 function onDraftClear(): void {
-  draft.value = { ...draft.value, cover: '', coverPosition: '' };
+  draft.value = { ...draft.value, cover: '', coverType: '', coverPosition: '' };
+  draftCoverFile.value = null;
   coverOpen.value = false;
 }
 
@@ -169,10 +220,21 @@ async function submit(): Promise<void> {
     name,
     parentId: draft.value.parentId,
     cover: draft.value.cover.trim(),
+    coverType: draft.value.coverType,
     coverPosition: draft.value.coverPosition,
     docMd: draft.value.docMd
   });
-  if (ok) emit('close');
+  if (!ok) return;
+  // 草稿里暂存了上传图片：集合已建好，补传文件（失败不关弹窗，错误区给重试提示）
+  if (draftCoverFile.value && ctx.lastCreatedCollectionId.value != null) {
+    const uploaded = await ctx.uploadCollectionCover(
+      ctx.lastCreatedCollectionId.value,
+      draftCoverFile.value,
+      draft.value.coverPosition
+    );
+    if (!uploaded) return;
+  }
+  emit('close');
 }
 </script>
 
@@ -186,7 +248,7 @@ async function submit(): Promise<void> {
     :error="ctx.error.value"
     @close="close"
     @save="saveRowCover"
-    @clear="saveRowCover({ key: $event, value: '' })"
+    @clear="saveRowCover({ key: $event, type: 'html', value: '' })"
   />
 
   <Teleport v-else to="body">

@@ -20,10 +20,19 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
-import { createCollection, deleteCollection, searchItems, updateCollection, fileUrl } from '@/api/vault';
+import {
+  createCollection,
+  deleteCollection,
+  searchItems,
+  updateCollection,
+  uploadCollectionCover,
+  fileUrl
+} from '@/api/vault';
 import type { VaultCollection, VaultItemSummary } from '@/api/types';
 import { findNode, flattenTree, toTree } from '@/utils/tree';
 import { useCollectionsStore } from '@/stores/collections';
+import { useSessionStore } from '@/stores/session';
+import { COLLECTION_MANAGE_CODES } from '@/utils/permission';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { createLogger } from 'wb-logkit';
 import type { CollectionDraft, CollectionRow, CollectionsViewContext, PreviewItem } from '@/theme/views/collections';
@@ -33,6 +42,10 @@ const log = createLogger('vault:collections');
 const router = useRouter();
 const device = useRenderDevice();
 const collectionsStore = useCollectionsStore();
+const session = useSessionStore();
+
+/** 是否有集合写权限（collection:write / item:write / 管理员）；无权限时页面只读 */
+const canManage = computed(() => session.hasAnyPermission(COLLECTION_MANAGE_CODES));
 
 const loading = ref(true);
 const error = ref('');
@@ -47,6 +60,8 @@ const editingId = ref<number | null>(null);
 const editingName = ref('');
 const draggingId = ref<number | null>(null);
 const dropTargetId = ref<number | null>(null);
+/** 最近一次新建成功的集合 id（版式建集合后补传封面图片用；null = 没有或已消费） */
+const lastCreatedCollectionId = ref<number | null>(null);
 
 /**
  * 拉树（`force = true` 时绕过缓存强制重取 —— 写操作后 / 用户点「刷新」时用）
@@ -82,6 +97,7 @@ const rows = computed<CollectionRow[]>(() =>
     // 集合树可无限下钻，任何层级都能继续加子级（MAX_DEPTH 只是后端防成环的安全上限）
     canAddChild: true,
     cover: node.cover || '',
+    coverType: node.coverType || '',
     coverPosition: node.coverPosition || '',
     docMd: node.docMd || ''
   }))
@@ -112,17 +128,42 @@ async function doCreate(draft: CollectionDraft): Promise<boolean> {
   busy.value = true;
   error.value = '';
   try {
-    await createCollection({
+    const created = await createCollection({
       name,
       parentId: draft.parentId,
       cover: draft.cover.trim(),
+      coverType: draft.coverType,
       coverPosition: draft.coverPosition,
       docMd: draft.docMd
     });
+    lastCreatedCollectionId.value = created?.id ?? null;
     await forceRefresh();
     return true;
   } catch (err) {
     error.value = err instanceof Error ? err.message : '创建失败';
+    return false;
+  } finally {
+    busy.value = false;
+  }
+}
+
+/**
+ * 上传集合封面图片（multipart；后端落真图片文件、覆盖并清理旧上传文件）
+ *
+ * @param id 集合主键
+ * @param file 已压缩的图片文件
+ * @param position 封面显示位置（可选）
+ * @returns 成功与否
+ */
+async function doUploadCover(id: number, file: File, position?: string): Promise<boolean> {
+  busy.value = true;
+  error.value = '';
+  try {
+    await uploadCollectionCover(id, file, position);
+    await forceRefresh();
+    return true;
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '封面上传失败';
     return false;
   } finally {
     busy.value = false;
@@ -337,9 +378,9 @@ function toPreviewItem(item: VaultItemSummary, collectionName: string): PreviewI
     summary: item.summary,
     collectionName,
     // 预览卡版式只有 <img>，HTML 封面没有图片可渲染 → 交给占位块，别把 HTML 当图片 src
-    coverUrl: cover && !cover.isHtml ? cover.url || fileUrl(item.publicId, cover.role, 0) : null,
+    coverUrl: cover && cover.type !== 'html' ? cover.url || fileUrl(item.publicId, cover.role, 0) : null,
     // 图片型封面的显示位置（空/非法回落居中）
-    coverPosition: cover && !cover.isHtml ? cover.position || '50% 50%' : '50% 50%'
+    coverPosition: cover && cover.type !== 'html' ? cover.position || '50% 50%' : '50% 50%'
   };
 }
 
@@ -359,6 +400,8 @@ const ctx: CollectionsViewContext = {
   dropTargetId,
   createCollection: doCreate,
   updateCollection: doUpdate,
+  uploadCollectionCover: doUploadCover,
+  lastCreatedCollectionId,
   startRename,
   commitRename,
   cancelRename,
@@ -369,6 +412,7 @@ const ctx: CollectionsViewContext = {
   reorder,
   loadPreview,
   openCollection,
+  canManage,
   refresh: () => refresh(true)
 };
 

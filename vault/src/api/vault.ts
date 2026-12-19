@@ -144,6 +144,14 @@ export async function fetchItem(publicId: string): Promise<VaultItem> {
   return (await fetchItemEnvelope(publicId)).item;
 }
 
+/** 资源消费提示词（后端拼好整段自包含说明：publicId / API 形态 / 积木说明） */
+export async function fetchItemAiPrompt(publicId: string): Promise<string> {
+  const raw = await get<{ publicId?: string; prompt?: string }>(
+    `${BASE}/items/${encodeURIComponent(publicId)}/ai-prompt`
+  );
+  return String(raw?.prompt || '');
+}
+
 /** 建条目 → 返回 publicId（templateCode + blocks 一次提交，同事务校验；响应 `{ item }`） */
 export async function createItem(payload: CreateItemPayload): Promise<string> {
   const raw = await post<{ item?: { publicId?: string } } | string>(`${BASE}/items`, payload);
@@ -190,6 +198,8 @@ export async function publishItem(publicId: string): Promise<unknown> {
  * @param file 浏览器 File
  * @param onProgress 进度回调（-1 = 不定进度）
  * @param signal 取消信号
+ * @param coverType 显式封面类型（仅 role=cover；'image'/'url'/'html'，随 multipart
+ *        表单与 query 双写，后端落库到 `vault_items.cover_type`）
  * @returns 落库后的文件行
  */
 export async function uploadItemFile(
@@ -197,15 +207,20 @@ export async function uploadItemFile(
   role: string,
   file: File,
   onProgress?: (percent: number) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  coverType?: string
 ): Promise<VaultFile> {
   const form = new FormData();
   form.append('role', role);
   form.append('file', file, file.name);
+  if (coverType) {
+    form.append('coverType', coverType);
+  }
   // [!] 后端包了一层 `{ file: view }`（`files.js:93`）；直接当 `VaultFile` 用会让
   //    `res.role` / `res.mime` 恒 undefined —— 当前调用方不读返回值，所以这个谎还没炸。
+  const suffix = coverType ? `?coverType=${encodeURIComponent(coverType)}` : '';
   const raw = await upload<{ file?: VaultFile } & VaultFile>(
-    `${BASE}/items/${encodeURIComponent(publicId)}/files`,
+    `${BASE}/items/${encodeURIComponent(publicId)}/files${suffix}`,
     form,
     onProgress,
     signal
@@ -287,6 +302,8 @@ export async function createCollection(payload: {
   parentId?: number | null;
   description?: string;
   cover?: string;
+  /** 封面显式类型（'' = 未设置 | image | url | html）；设置封面时随 cover 落库 */
+  coverType?: string;
   coverPosition?: string;
   docMd?: string;
 }): Promise<VaultCollection> {
@@ -320,6 +337,29 @@ export async function deleteCollection(id: number): Promise<unknown> {
   const result = await del(`${BASE}/collections/${id}`);
   bumpVaultCacheVersion();
   return result;
+}
+
+/**
+ * 上传集合封面图片（multipart；后端落真图片文件并覆盖旧上传文件）
+ *
+ * @param id 集合主键
+ * @param file 图片文件（前端已压缩；≤2MB）
+ * @param position 可选：封面显示位置（"X% Y%"）
+ * @returns 后端信封（`{ collection }`）
+ */
+export async function uploadCollectionCover(id: number, file: File, position?: string): Promise<unknown> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  const suffix = position ? `?position=${encodeURIComponent(position)}` : '';
+  const result = await upload(`${BASE}/collections/${id}/cover${suffix}`, form);
+  bumpVaultCacheVersion();
+  return result;
+}
+
+/** 集合封面图片地址（coverType=image 时 `<img src>` 直接用；`v` 为行更新时间戳） */
+export function collectionCoverUrl(id: number, version = 0): string {
+  const base = `${BASE}/collections/${id}/cover`;
+  return version ? `${base}?v=${version}` : base;
 }
 
 /* ── 内容模板管理 ──────────────────────────────────────────────────────── */

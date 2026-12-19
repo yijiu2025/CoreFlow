@@ -48,19 +48,26 @@ export interface VaultBlockData {
  * 检索摘要 · 列表卡片封面
  *
  * 服务端按 `cover > preview > thumb` 优先级选出唯一封面角色，并用该 role 的
- * 第 0 张文件（卡片实际渲染的那张）判定是否自包含 HTML —— 前端不再各自维护
+ * 第 0 张文件（卡片实际渲染的那张）判定形态 —— 前端不再各自维护
  * 一份优先级与 `roles` 列表。
  */
 export interface VaultItemCover {
   /** 选中的封面角色（`cover` / `preview` / `thumb`） */
   role: string;
-  /** 该封面是否为自包含 HTML：true → 卡片走 iframe inline，false → `<img>` */
-  isHtml: boolean;
+  /**
+   * 封面类型（服务端 `cover_type` 显式下发；旧服务端未下发时为空串，前端按
+   * `url` 兜底渲染）：
+   *   · `image` → `<img src={url}>`（url 为同源文件流地址）；
+   *   · `url`   → `<img src={url}>`（url 为外链图片地址）；
+   *   · `html`  → iframe 渲染；
+   *   · `''`    → 未设置/无法识别（渲染默认占位）。
+   */
+  type: string;
   /**
    * 图片形态封面的地址：
    *   · 外链图片 URL（`text/uri-list` / `.url`）→ 原始 http(s) 地址（前端直接 `<img src>`）；
    *   · 普通图片文件 → 同源文件流地址（`/api/vault/v1/items/…/files/{role}`）；
-   *   · HTML 封面（`isHtml=true`）或无效 URL → `null`。
+   *   · HTML 封面（`type='html'`）或无效 URL → `null`。
    * 旧服务端未下发该字段时按 `null` 处理，前端回退 `fileUrl(publicId, role)`。
    */
   url: string | null;
@@ -127,6 +134,8 @@ export interface VaultItem extends Omit<VaultItemSummary, 'mine' | 'cover'> {
   creatorId: number | null;
   /** 封面显示位置（CSS object-position，如 `"50% 50%"`；空 = 居中） */
   coverPosition?: string;
+  /** 封面类型（image=图片文件 / url=图片外链 / html=自包含 HTML；空 = 未设置） */
+  coverType?: string;
   totalBytes: number;
   accessCount: number;
   createdAt?: string;
@@ -151,6 +160,8 @@ export interface CreateItemPayload {
   visibility?: VaultVisibility;
   /** 封面显示位置（CSS object-position，如 `"50% 50%"`；空串 = 居中） */
   coverPosition?: string;
+  /** 封面类型（image=图片文件 / url=图片外链 / html=自包含 HTML；空 = 未设置） */
+  coverType?: string;
   blocks?: Array<{ blockCode: string; other?: Record<string, unknown>; files?: VaultBlockFileRef[] }>;
 }
 
@@ -165,6 +176,8 @@ export interface VaultCollection {
   name: string;
   description?: string;
   cover?: string;
+  /** 封面类型（image=图片文件 / url=图片外链 / html=自包含 HTML；空 = 未设置） */
+  coverType?: string;
   /** 封面显示位置（CSS object-position，如 `"50% 50%"`；空 = 居中） */
   coverPosition?: string;
   docMd?: string;

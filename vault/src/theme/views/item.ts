@@ -128,6 +128,8 @@ export interface ItemViewContext {
   back: () => void;
   goLibrary: () => void;
   goCollections: () => void;
+  /** 能否进入集合管理（collection:write 或创作者 item:write）；面包屑「集合」据此显隐 */
+  canManageCollections: ComputedRef<boolean>;
   /** 跳到「库浏览」并按某一级集合筛（面包屑用） */
   goCollection: (id: number) => void;
 
@@ -144,6 +146,18 @@ export interface ItemViewContext {
   /** 复制「入库说明」的短暂反馈（编辑弹窗） */
   ingestCopied: Ref<boolean>;
   copyIngestGuide: () => Promise<void>;
+
+  /* ── 资源消费提示词（内容头 ID 胶囊旁的「AI 提示词」键） ─────────────── */
+
+  /**
+   * 复制「资源 AI 提示词」：向 `GET /items/:id/ai-prompt` 取整段说明后写剪贴板
+   *
+   * 内容是给**拿到这个资源 id 的外部 AI** 的自包含说明（API 形态 + 认证 + 各积木
+   * specPrompt）。请求进行中 `aiPromptLoading` 为 true（按钮禁用防连点）；
+   * 失败走页面提示栈，由容器写 `error`。
+   */
+  aiPromptLoading: Ref<boolean>;
+  copyAiPrompt: () => Promise<void>;
 
   /* ── 改元数据（弹窗表单，不跳页） ────────────────────────────────────── */
 
@@ -196,8 +210,9 @@ export interface ItemViewContext {
    *
    * 后台同 role 是追加，用户之前选「附件」传图当然不会同步到卡片封面。
    * 这里给一个明确动作：删光旧 cover + 传新 cover，成功重拉详情。
+   * `coverType` 是弹窗显式给出的类型（image/url/html），随上传落 `cover_type`。
    */
-  replaceCover: (file: File, position?: string) => Promise<void>;
+  replaceCover: (file: File, position?: string, coverType?: string) => Promise<void>;
   /** 换封面进行中（期间禁用按钮、防止重复删/传） */
   replacingCover: Ref<boolean>;
 

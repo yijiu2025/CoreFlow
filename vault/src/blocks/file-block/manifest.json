@@ -21,16 +21,9 @@
         "allowCustomRoles": true
       }
     ],
-    "specPrompt": "",
+    "specPrompt": "文件积木承载条目的全部附件：详情 files[] 与本积木 files[] 都按 role 区分用途，同名 role 多张按 index 排序（0 是主文件）。常见 role：cover/preview 是展示图，doc 是说明文档，source 是源文件包。下载用 GET /items/{publicId}/files/{role}?i=<index>，或直接用 files[].url。",
     "sampleValues": {
       "files": [
-        {
-          "role": "cover",
-          "name": "封面主视觉.png",
-          "mime": "image/png",
-          "size": 838860,
-          "updatedAt": "2026-12-15T10:24:00"
-        },
         {
           "role": "turnaround-left",
           "name": "角色左视图.png",

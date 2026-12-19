@@ -43,7 +43,7 @@ import itemDao from '../dao/item.dao.js';
 import fileDao from '../dao/file.dao.js';
 import collectionDao from '../dao/collection.dao.js';
 import storageService from './storage.service.js';
-import { describeCoverFile } from './cover-source.js';
+import { describeCoverFile, describeCoverFileWithMeta, normalizeCoverType } from './cover-source.js';
 import { normalizeCoverPosition, resolveCoverPosition } from '../utils/cover-position.js';
 import catalogSnapshot from './catalog-snapshot.service.js';
 import { validateOther, flattenSearchText } from '../utils/field-schema.js';
@@ -379,6 +379,7 @@ function toItemView(row) {
     visibility: row.visibility,
     creatorId: row.creatorId === null || row.creatorId === undefined ? null : Number(row.creatorId),
     coverPosition: resolveCoverPosition(row.coverPosition),
+    coverType: normalizeCoverType(row.coverType),
     fileCount: Number(row.fileCount || 0),
     totalBytes: Number(row.totalBytes || 0),
     accessCount: Number(row.accessCount || 0),
@@ -470,20 +471,18 @@ function toSearchItemView(row, viewerId) {
 const COVER_ROLE_PRIORITY = ['cover', 'preview', 'thumb'];
 
 /**
- * 给检索摘要批量补 `cover`（列表卡片封面：`{ role, isHtml, url, position } | null`）
+ * 给检索摘要批量补 `cover`（列表卡片封面：`{ role, type, url, position } | null`）
  *
  * 文件行与条目是 1:N，单次 `fileDao.findByItemIds` 批量取回后按 itemId 分组，
- * 避免每条目各查一次。按 `cover > preview > thumb` 选第一个有文件的 role，
- * 并以该 role 的**第 0 张**（id 最小，即卡片实际渲染的那张）判定封面形态：
- *   · 普通图片 → `url` 为同源文件地址（前端直接 `<img>`）；
- *   · `.url` / 历史包装 HTML → 读出外链 URL，`isHtml:false`（前端直接 `<img>`）；
- *   · 真实自包含 HTML → `isHtml:true`，`url:null`（前端 iframe inline）。
+ * 避免每条目各查一次。按 `cover > preview > thumb` 选第一个有文件的 role：
+ *   · `cover_type` 有值（正常链路）→ 按显式类型描述，不做推断；
+ *   · `cover_type` 为空（历史数据）→ 兜底按文件形态推断一次。
  * `position` 来自条目列 `cover_position`（归一化为 `"X% Y%"`，空回落 `"50% 50%"`），
  * 只对图片型封面有意义（HTML 封面渲染端不应用）。
  *
  * 只用于 `/search`；`/manifest` 需要完整 `roles` 列表供 AI 拼文件地址，仍走 attachFileFlags。
  *
- * @param {object[]} rows 条目行（需含 id / publicId）
+ * @param {object[]} rows 条目行（需含 id / publicId / coverType）
  * @param {object[]} views 已组装好的检索摘要（与 rows 一一对应）
  * @returns {Promise<object[]>} 带 cover 的视图
  */
@@ -507,7 +506,11 @@ async function attachCovers(rows, views) {
         for (const role of COVER_ROLE_PRIORITY) {
           const first = byRole.get(role);
           if (!first) continue;
-          cover = await describeCoverFile(first, rows[index].publicId);
+          cover = await describeCoverFileWithMeta(
+            first,
+            rows[index].publicId,
+            normalizeCoverType(rows[index].coverType)
+          );
           if (cover) cover = { ...cover, position: resolveCoverPosition(rows[index].coverPosition) };
           break;
         }
@@ -755,6 +758,7 @@ async function updateItem({ ownerId: viewerId, roles = [], permissions, publicId
       .slice(0, SUMMARY_MAX);
   if (input?.tags !== undefined) patch.tags = normalizeTags(input.tags);
   if (input?.coverPosition !== undefined) patch.coverPosition = normalizeCoverPosition(input.coverPosition);
+  if (input?.coverType !== undefined) patch.coverType = normalizeCoverType(input.coverType);
   if (input?.visibility !== undefined) {
     const visibility = normalizeVisibility(input.visibility);
     if (!canPublishVisibility({ roles }, visibility)) {
@@ -871,6 +875,40 @@ async function getByPublicId({ viewerId, roles = [], permissions, publicId }) {
   // 累计访问量：DB 原子 +1（`/search?sort=featured` 按 access_count 排序用）
   void itemDao.incrementAccessCount(row.id).catch(err => log.warn(`条目 ${publicId} 访问量递增失败`, err));
   return buildItemDetail(row, { viewerId, roles, permissions });
+}
+
+/**
+ * 组装资源消费提示词（GET /items/:publicId/ai-prompt）
+ *
+ * 复用详情链路读条目 + 模板 + 绑定积木定义，交给 `vault/docs/resource-guide.js`
+ * 生成自包含提示词全文（含 publicId / API 形态 / 各积木 specPrompt）。
+ * 读权限与详情接口同口径（loadReadable：visibility + 会员档）。
+ *
+ * @param {{baseUrl: string, viewerId: number, roles?: string[], publicId: string}} params
+ * @returns {Promise<{publicId: string, prompt: string}>} 提示词负载
+ * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:`
+ */
+async function buildAiPrompt({ baseUrl, viewerId, roles = [], publicId }) {
+  const row = await loadReadable({ viewerId, roles, publicId });
+  const detail = await buildItemDetail(row, { viewerId, roles });
+  const template = row.templateId ? await templateDao.findById(row.templateId).catch(() => null) : null;
+  // 模板绑定积木位 → 按 blockId 反查积木定义（与 toBlockViews 同一路径）
+  const tbRows = row.templateId ? await templateBlockDao.listByTemplate(row.templateId) : [];
+  const blocksByCode = await loadBlocksByCode();
+  const blocksById = new Map([...blocksByCode.values()].map(b => [Number(b.id), b]));
+  const blockDocs = tbRows
+    .map(tb => blocksById.get(Number(tb.blockId)))
+    .filter(Boolean)
+    .map(block => ({
+      code: String(block.code || ''),
+      name: String(block.name || block.code || ''),
+      specPrompt: block.specPrompt,
+      fieldSchema: block.fieldSchema,
+      fileSlots: block.fileSlots
+    }));
+  const { buildResourcePrompt } = await import('../../../../vault/docs/resource-guide.js');
+  const prompt = buildResourcePrompt({ baseUrl, item: detail.item, template, blockDocs });
+  return { publicId: row.publicId, prompt };
 }
 
 /**
@@ -1059,6 +1097,7 @@ const itemService = {
   createItem,
   updateItem,
   getByPublicId,
+  buildAiPrompt,
   search,
   manifest,
   publish,
@@ -1085,6 +1124,7 @@ export {
   createItem,
   updateItem,
   getByPublicId,
+  buildAiPrompt,
   search,
   manifest,
   publish,

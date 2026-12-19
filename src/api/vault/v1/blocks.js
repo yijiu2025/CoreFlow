@@ -3,15 +3,15 @@
  *
  *   GET    /api/vault/v1/blocks               积木列表（只读 vault_blocks 表）
  *   GET    /api/vault/v1/blocks/:code         积木详情
- *   POST   /api/vault/v1/blocks               新建自定义积木（需 vault_admin）
- *   POST   /api/vault/v1/blocks/:code/install 恢复软删的内置积木（兼容旧 API，需 vault_admin）
- *   PATCH  /api/vault/v1/blocks/:code         更新积木（需 vault_admin）
- *   DELETE /api/vault/v1/blocks/:code         软删积木（需 vault_admin）
+ *   POST   /api/vault/v1/blocks               新建自定义积木（需 vault:template:write 或 vault:item:write）
+ *   POST   /api/vault/v1/blocks/:code/install 恢复软删的内置积木（兼容旧 API，同上；内置积木仅管理员/模板写码可管）
+ *   PATCH  /api/vault/v1/blocks/:code         更新积木（同上；创作者仅能改自己创建的自定义积木）
+ *   DELETE /api/vault/v1/blocks/:code         软删积木（同上；创作者仅能删自己创建的自定义积木）
  *
  * 🔴 2026-12-13 DB 驱动：内置积木启动时由 app/vault/config.js#init 同步入库，
  *    不再有"未安装内置积木"概念；UI/renderer 归前端注册表，不在 DB/API 落库。
  *
- * 权限判据在 blockService 内部（vault_admin）；路由只做参数校验、取会话与错误翻译。
+ * 权限判据：路由层 `requirePermission` 先过一道，归属与权限码复核在 `blockService` 内部。
  *
  * @author yijiu2025
  * @since 2026-12-11
@@ -20,6 +20,19 @@ import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import blockService from '../../../app/vault/services/block.service.js';
 import itemService from '../../../app/vault/services/item.service.js';
 import { VAULT_PERMISSIONS } from '../../../app/vault/permission/index.js';
+
+/** 积木写路由权限：模板写码（管理员/授权）或创作者写码（仅能写自己创建的自定义积木） */
+const WRITE_PERMISSION = {
+  any: [VAULT_PERMISSIONS.TEMPLATE.WRITE, VAULT_PERMISSIONS.ITEM.WRITE]
+};
+
+/** 写接口透传给 service 的权限上下文 */
+function writerCtx(request) {
+  return {
+    roles: request.state?.user?.roles || [],
+    permissions: request.state?.user?.permissions || {}
+  };
+}
 
 const CODE_PARAM_SCHEMA = {
   type: 'object',
@@ -74,12 +87,11 @@ async function registerBlockRoutes(fastify) {
     },
     handler: async (request, reply) => {
       try {
-        const roles = request.state?.user?.roles || [];
         const includeDisabled = request.query?.includeDisabled === '1' || request.query?.includeDisabled === 'true';
         const blocks = await blockService.listBlocks({ includeDisabled });
         return reply.result.success('获取成功', {
           blocks,
-          canManage: blockService.canManageBlocks(roles)
+          canManage: blockService.canManageBlocks(request.state?.user || {})
         });
       } catch (err) {
         return itemService.mapServiceError(reply, err, '获取积木列表失败');
@@ -110,7 +122,7 @@ async function registerBlockRoutes(fastify) {
     method: 'POST',
     url: '/blocks',
     requireLogin: true,
-    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: WRITE_PERMISSION,
     schema: {
       body: {
         type: 'object',
@@ -122,8 +134,7 @@ async function registerBlockRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const actorId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
-        const block = await blockService.createBlock({ actorId, roles, input: request.body || {} });
+        const block = await blockService.createBlock({ actorId, ...writerCtx(request), input: request.body || {} });
         return reply.result.success('积木已创建', { block });
       } catch (err) {
         return itemService.mapServiceError(reply, err, '新建积木失败');
@@ -137,13 +148,12 @@ async function registerBlockRoutes(fastify) {
     method: 'POST',
     url: '/blocks/:code/install',
     requireLogin: true,
-    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: WRITE_PERMISSION,
     schema: { params: CODE_PARAM_SCHEMA },
     handler: async (request, reply) => {
       try {
         const actorId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
-        const block = await blockService.installBuiltin({ actorId, roles, code: request.params.code });
+        const block = await blockService.installBuiltin({ actorId, ...writerCtx(request), code: request.params.code });
         return reply.result.success('积木已安装', { block });
       } catch (err) {
         return itemService.mapServiceError(reply, err, '安装积木失败');
@@ -157,7 +167,7 @@ async function registerBlockRoutes(fastify) {
     method: 'PATCH',
     url: '/blocks/:code',
     requireLogin: true,
-    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: WRITE_PERMISSION,
     schema: {
       params: CODE_PARAM_SCHEMA,
       body: {
@@ -169,10 +179,9 @@ async function registerBlockRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const actorId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
         const block = await blockService.updateBlock({
           actorId,
-          roles,
+          ...writerCtx(request),
           code: request.params.code,
           input: request.body || {}
         });
@@ -189,13 +198,12 @@ async function registerBlockRoutes(fastify) {
     method: 'DELETE',
     url: '/blocks/:code',
     requireLogin: true,
-    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: WRITE_PERMISSION,
     schema: { params: CODE_PARAM_SCHEMA },
     handler: async (request, reply) => {
       try {
         const actorId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
-        const result = await blockService.deleteBlock({ actorId, roles, code: request.params.code });
+        const result = await blockService.deleteBlock({ actorId, ...writerCtx(request), code: request.params.code });
         return reply.result.success('积木已删除', result);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '删除积木失败');
