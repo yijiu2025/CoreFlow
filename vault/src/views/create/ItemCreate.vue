@@ -40,7 +40,7 @@ import { blockAlive, getBlockEditComponent } from '@/blocks';
 import { sameFile, slotIsMultiple } from '@/utils/item-create-slot';
 import { describePickedFile, roleValidationMessage } from '@/utils/block-edit';
 import type { PickedFileInfo } from '@/utils/block-edit';
-import { coverValueToFile } from '@/utils/cover-editor';
+import { coverValueToFile, normalizeCoverPosition } from '@/utils/cover-editor';
 import type { BlockEditContext, BlockEditFileStatus, BlockEditSlot, BlockGroup } from '@/theme/views/block-edit';
 import type { CollectionOption, CreateViewContext } from '@/theme/views/new';
 
@@ -77,6 +77,7 @@ function setMode(next: 'content' | 'directory'): void {
 
 const dirName = ref('');
 const dirCover = ref('');
+const dirCoverPosition = ref('');
 const dirDescription = ref('');
 const dirSelectedIds = ref<number[]>([]);
 const dirBusy = ref(false);
@@ -98,11 +99,13 @@ async function createDirectory(): Promise<void> {
       name,
       parentId,
       description: dirDescription.value.trim(),
-      cover: dirCover.value.trim()
+      cover: dirCover.value.trim(),
+      coverPosition: /^https?:\/\//i.test(dirCover.value.trim()) ? normalizeCoverPosition(dirCoverPosition.value) : ''
     });
     dirDone.value = created.id;
     dirName.value = '';
     dirCover.value = '';
+    dirCoverPosition.value = '';
     dirDescription.value = '';
     await loadCollections(true);
   } catch (err) {
@@ -115,6 +118,8 @@ async function createDirectory(): Promise<void> {
 /* ── 封面（新建阶段只暂存值，建好条目后按 role=cover 上传） ──────────── */
 /** 条目封面值（role = cover，库页入口卡片；弹窗回传的自包含 HTML 或图片 URL） */
 const itemCover = ref('');
+/** 条目封面显示位置（CSS object-position；仅图片型封面生效，空 = 居中） */
+const itemCoverPosition = ref('');
 type CoverUploadStatus = 'idle' | 'uploading' | 'done' | 'error';
 const coverUpload = ref<{ status: CoverUploadStatus; error: string }>({ status: 'idle', error: '' });
 
@@ -611,6 +616,10 @@ async function submit(): Promise<void> {
       collectionId: collectionId.value,
       tags: tags.value,
       visibility: visibility.value,
+      // 封面显示位置随条目一起落库（图片型封面用；空串 = 居中）
+      coverPosition: /^https?:\/\//i.test(itemCover.value.trim())
+        ? normalizeCoverPosition(itemCoverPosition.value)
+        : '',
       blocks
     };
     publicId.value = await createItem(payload);
@@ -660,6 +669,7 @@ function resetForm(): void {
   tags.value = [];
   metaFieldValues.value = {};
   itemCover.value = '';
+  itemCoverPosition.value = '';
   coverUpload.value = { status: 'idle', error: '' };
   staged.value = [];
   slotRoles.value = {};
@@ -690,6 +700,7 @@ const ctx: CreateViewContext = {
   setMode,
   dirName,
   dirCover,
+  dirCoverPosition,
   dirDescription,
   dirSelectedIds,
   dirBusy,
@@ -712,6 +723,7 @@ const ctx: CreateViewContext = {
   metaFieldValues,
   updateMetaField,
   itemCover,
+  itemCoverPosition,
   title,
   summary,
   collectionId,

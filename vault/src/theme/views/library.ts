@@ -25,6 +25,8 @@ export interface LibraryTreeRow {
   active: boolean;
   /** 封面内容：http(s) URL 或自包含 HTML 片段；空 = 默认流光 */
   cover?: string;
+  /** 封面显示位置（CSS `object-position`，如 `"50% 50%"`；仅图片型封面生效，空 = 居中） */
+  coverPosition?: string;
   /** 集合说明（纯文字，存 docMd 字段）；右键编辑时用现值回填 */
   docMd?: string;
 }
@@ -47,6 +49,8 @@ export interface LibraryCard {
   tags: string[];
   /** 封面地址；无图时为 null（版式画占位块） */
   coverUrl: string | null;
+  /** 封面显示位置（CSS `object-position`，如 `"50% 50%"`；空/非法回落居中） */
+  coverPosition: string;
   /**
    * 卡片自定义背景（CSS 背景值，来自条目 meta.cardBg）。
    * 空串表示没有配置，版式回退到封面图 / 首字占位。
@@ -195,15 +199,16 @@ export interface LibraryViewContext {
    * 后端同 role 是追加，所以「换封面」= 删掉所有旧 cover + 传一张新 cover。
    * 这套语义收在容器里（`utils/cover.ts`），版式只把弹窗产出的 File 交过来。
    */
-  replaceCover: (publicId: string, file: File) => Promise<void>;
+  replaceCover: (publicId: string, file: File, position?: string) => Promise<void>;
   /** 正在换封面的条目 id（空串 = 没有）；版式只禁用那一张卡片，不锁整页 */
   replacingCover: Ref<string>;
   /**
    * 读取某条目当前封面（给「更换封面」弹窗回填）
    *
-   * 返回 `{ html, url }`：自包含 HTML 落 `html`、图片落 `url`；无封面两者皆空。
+   * 返回 `{ html, url, position }`：自包含 HTML 落 `html`、图片落 `url`、
+   * 图片型封面的显示位置落 `position`（`"50% 50%"`）；无封面时 html/url 为空。
    */
-  loadItemCover: (publicId: string) => Promise<{ html: string; url: string }>;
+  loadItemCover: (publicId: string) => Promise<{ html: string; url: string; position: string }>;
   /**
    * 清除某条目封面（删光该条目 cover role 的全部文件，卡片回落到默认占位）
    *
@@ -217,7 +222,10 @@ export interface LibraryViewContext {
    * cover 供「设置封面」弹窗提交：传空 cover = 清掉封面回到默认流光。
    * [!] 只提交本次要改的字段，别把别处已存的值顺手覆盖（见容器的 updateCollection 注释）。
    */
-  updateCollection: (id: number, patch: { name?: string; docMd?: string; cover?: string }) => Promise<boolean>;
+  updateCollection: (
+    id: number,
+    patch: { name?: string; docMd?: string; cover?: string; coverPosition?: string }
+  ) => Promise<boolean>;
 }
 
 /** 页面域声明（`<ThemeView page="library">` / `<ThemeScope page="library">` 依赖它） */

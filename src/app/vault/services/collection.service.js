@@ -22,6 +22,7 @@ import collectionDao from '../dao/collection.dao.js';
 import itemDao from '../dao/item.dao.js';
 import { getPlatformOwnerId } from './access.service.js';
 import { canRead } from './access.service.js';
+import { normalizeCoverPosition, resolveCoverPosition } from '../utils/cover-position.js';
 
 /** §11：集合树写权限码（与 permission/index.js#VAULT_PERMISSIONS.COLLECTION.WRITE 一致） */
 const COLLECTION_WRITE_CODE = 'vault:collection:write';
@@ -235,6 +236,7 @@ async function tree({ ownerId, roles = [] }) {
       description: row.description || '',
       // 封面唯一真相源：cover（URL 或 HTML 片段）
       cover: String(row.cover || ''),
+      coverPosition: resolveCoverPosition(row.coverPosition),
       docMd: row.docMd || '',
       depth: Number(row.depth || 0),
       sortOrder: Number(row.sortOrder || 0),
@@ -295,6 +297,7 @@ async function create({ ownerId, roles = [], permissions, input }) {
       .trim()
       .slice(0, DESCRIPTION_MAX),
     cover,
+    coverPosition: normalizeCoverPosition(input?.coverPosition),
     docMd: normalizeDocMd(input?.docMd),
     depth,
     sortOrder: Number.isInteger(Number(input?.sortOrder)) ? Number(input.sortOrder) : 0,
@@ -327,6 +330,7 @@ async function update({ ownerId, roles = [], permissions, id, input }) {
       .slice(0, DESCRIPTION_MAX);
   // 封面唯一入口：cover
   if (input?.cover !== undefined) patch.cover = normalizeCover(input.cover);
+  if (input?.coverPosition !== undefined) patch.coverPosition = normalizeCoverPosition(input.coverPosition);
   if (input?.docMd !== undefined) patch.docMd = normalizeDocMd(input.docMd);
   if (input?.sortOrder !== undefined) {
     const sortOrder = Number(input.sortOrder);
@@ -429,6 +433,7 @@ function toView(row) {
     name: row.name,
     description: row.description || '',
     cover: String(row.cover || ''),
+    coverPosition: resolveCoverPosition(row.coverPosition),
     docMd: row.docMd || '',
     depth: Number(row.depth || 0),
     sortOrder: Number(row.sortOrder || 0),

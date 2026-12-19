@@ -287,6 +287,7 @@ export async function createCollection(payload: {
   parentId?: number | null;
   description?: string;
   cover?: string;
+  coverPosition?: string;
   docMd?: string;
 }): Promise<VaultCollection> {
   // 同样包了一层：`{ collection }`（`collections.js:72`）
@@ -305,6 +306,7 @@ export async function updateCollection(
     sortOrder?: number;
     description?: string;
     cover?: string;
+    coverPosition?: string;
     docMd?: string;
   }
 ): Promise<unknown> {

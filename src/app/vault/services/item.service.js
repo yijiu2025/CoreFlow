@@ -44,6 +44,7 @@ import fileDao from '../dao/file.dao.js';
 import collectionDao from '../dao/collection.dao.js';
 import storageService from './storage.service.js';
 import { describeCoverFile } from './cover-source.js';
+import { normalizeCoverPosition, resolveCoverPosition } from '../utils/cover-position.js';
 import catalogSnapshot from './catalog-snapshot.service.js';
 import { validateOther, flattenSearchText } from '../utils/field-schema.js';
 import blockCatalog from './block-catalog.js';
@@ -377,6 +378,7 @@ function toItemView(row) {
     tags: Array.isArray(row.tags) ? row.tags : [],
     visibility: row.visibility,
     creatorId: row.creatorId === null || row.creatorId === undefined ? null : Number(row.creatorId),
+    coverPosition: resolveCoverPosition(row.coverPosition),
     fileCount: Number(row.fileCount || 0),
     totalBytes: Number(row.totalBytes || 0),
     accessCount: Number(row.accessCount || 0),
@@ -468,7 +470,7 @@ function toSearchItemView(row, viewerId) {
 const COVER_ROLE_PRIORITY = ['cover', 'preview', 'thumb'];
 
 /**
- * 给检索摘要批量补 `cover`（列表卡片封面：`{ role, isHtml, url } | null`）
+ * 给检索摘要批量补 `cover`（列表卡片封面：`{ role, isHtml, url, position } | null`）
  *
  * 文件行与条目是 1:N，单次 `fileDao.findByItemIds` 批量取回后按 itemId 分组，
  * 避免每条目各查一次。按 `cover > preview > thumb` 选第一个有文件的 role，
@@ -476,6 +478,8 @@ const COVER_ROLE_PRIORITY = ['cover', 'preview', 'thumb'];
  *   · 普通图片 → `url` 为同源文件地址（前端直接 `<img>`）；
  *   · `.url` / 历史包装 HTML → 读出外链 URL，`isHtml:false`（前端直接 `<img>`）；
  *   · 真实自包含 HTML → `isHtml:true`，`url:null`（前端 iframe inline）。
+ * `position` 来自条目列 `cover_position`（归一化为 `"X% Y%"`，空回落 `"50% 50%"`），
+ * 只对图片型封面有意义（HTML 封面渲染端不应用）。
  *
  * 只用于 `/search`；`/manifest` 需要完整 `roles` 列表供 AI 拼文件地址，仍走 attachFileFlags。
  *
@@ -504,6 +508,7 @@ async function attachCovers(rows, views) {
           const first = byRole.get(role);
           if (!first) continue;
           cover = await describeCoverFile(first, rows[index].publicId);
+          if (cover) cover = { ...cover, position: resolveCoverPosition(rows[index].coverPosition) };
           break;
         }
       }
@@ -698,6 +703,7 @@ async function createItem({ ownerId: creatorId, roles = [], permissions, input }
         collectionId,
         tags,
         visibility,
+        coverPosition: normalizeCoverPosition(input?.coverPosition),
         fileCount: 0,
         totalBytes: 0,
         searchText,
@@ -748,6 +754,7 @@ async function updateItem({ ownerId: viewerId, roles = [], permissions, publicId
       .trim()
       .slice(0, SUMMARY_MAX);
   if (input?.tags !== undefined) patch.tags = normalizeTags(input.tags);
+  if (input?.coverPosition !== undefined) patch.coverPosition = normalizeCoverPosition(input.coverPosition);
   if (input?.visibility !== undefined) {
     const visibility = normalizeVisibility(input.visibility);
     if (!canPublishVisibility({ roles }, visibility)) {

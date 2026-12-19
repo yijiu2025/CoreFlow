@@ -13,6 +13,7 @@
  */
 import { ref } from 'vue';
 import type { LibraryCard, LibraryViewContext } from '@/theme/views/library';
+import { coverPositionCss } from '@/utils/cover-editor';
 import type { GalleryCollectionItem, GalleryItem } from '../types';
 
 /* ── 1. Props & Context ──────────────────────────────────────────────── */
@@ -108,6 +109,7 @@ function coverStyle(card: LibraryCard): Record<string, string> {
       <img
         v-else-if="item.cover"
         class="lib__tile-collection-cover"
+        :style="{ objectPosition: coverPositionCss(item.coverPosition) }"
         :src="item.cover"
         :alt="item.name"
         loading="lazy"
@@ -172,6 +174,7 @@ function coverStyle(card: LibraryCard): Record<string, string> {
         <img
           v-else-if="showCover(item.card.coverUrl)"
           :src="item.card.coverUrl as string"
+          :style="{ objectPosition: coverPositionCss(item.card.coverPosition) }"
           :alt="item.card.title"
           loading="lazy"
           @error="markBroken(item.card.coverUrl as string)"

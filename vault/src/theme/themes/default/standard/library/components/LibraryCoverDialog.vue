@@ -37,19 +37,25 @@ const dialogTarget = computed<CoverDialogTarget[]>(() => {
       key: 'cover',
       label: '封面',
       html: isHtml ? raw : '',
-      url: isHtml ? '' : raw
+      url: isHtml ? '' : raw,
+      position: props.target.coverPosition || ''
     }
   ];
 });
 
 /**
- * 保存封面：只提交 `cover`，不碰名字 / 说明
+ * 保存封面：只提交 `cover`（图片型封面一并提交 `coverPosition`），不碰名字 / 说明
  *
- * @param payload 弹窗回传的目标与值
+ * @param payload 弹窗回传的目标与值（图片型封面带 `position`）
  * @returns 无
  */
-async function onSave(payload: { key: string; value: string }): Promise<void> {
-  const ok = await props.ctx.updateCollection(props.target.id, { cover: payload.value });
+async function onSave(payload: { key: string; value: string; position?: string }): Promise<void> {
+  const value = String(payload.value || '').trim();
+  // 清除封面时位置一并归零；HTML 等自包含封面不动原位置（它们没有 object-position 语义）
+  const patch: { cover: string; coverPosition?: string } = { cover: value };
+  if (!value) patch.coverPosition = '';
+  else if (payload.position !== undefined) patch.coverPosition = payload.position;
+  const ok = await props.ctx.updateCollection(props.target.id, patch);
   if (ok) emit('saved');
 }
 </script>

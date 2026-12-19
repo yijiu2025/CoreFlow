@@ -14,6 +14,7 @@
  */
 import { computed, ref } from 'vue';
 import type { CreateViewContext } from '@/theme/views/new';
+import { coverPositionCss } from '@/utils/cover-editor';
 import CoverDialog from '../../shared/CoverDialog.vue';
 import type { CoverDialogTarget } from '../../shared/cover-dialog';
 
@@ -30,7 +31,15 @@ const coverIsHtml = computed(() => rawCover.value.startsWith('<'));
 const targets = computed<CoverDialogTarget[]>(() => {
   const raw = rawCover.value;
   const isHtml = coverIsHtml.value;
-  return [{ key: 'cover', label: '封面', html: isHtml ? raw : '', url: isHtml ? '' : raw }];
+  return [
+    {
+      key: 'cover',
+      label: '封面',
+      html: isHtml ? raw : '',
+      url: isHtml ? '' : raw,
+      position: props.ctx.itemCoverPosition.value || ''
+    }
+  ];
 });
 
 /** 封面现值摘要 */
@@ -40,15 +49,17 @@ const coverSummary = computed(() => {
   return coverIsHtml.value ? '自包含 HTML' : '图片 URL';
 });
 
-/** 弹窗保存：回写封面暂存值 */
-function onSave(payload: { key: string; value: string }): void {
+/** 弹窗保存：回写封面暂存值与显示位置（仅图片型封面带 position） */
+function onSave(payload: { key: string; value: string; position?: string }): void {
   props.ctx.itemCover.value = payload.value;
+  if (payload.position !== undefined) props.ctx.itemCoverPosition.value = payload.position;
   open.value = false;
 }
 
-/** 弹窗清除：清空封面暂存值 */
+/** 弹窗清除：清空封面暂存值并把显示位置归零 */
 function onClear(): void {
   props.ctx.itemCover.value = '';
+  props.ctx.itemCoverPosition.value = '';
   open.value = false;
 }
 </script>
@@ -77,7 +88,13 @@ function onClear(): void {
           tabindex="-1"
           title="封面预览"
         ></iframe>
-        <img v-else-if="rawCover" class="make__cover-fill" :src="rawCover" alt="封面预览" />
+        <img
+          v-else-if="rawCover"
+          class="make__cover-fill"
+          :style="{ objectPosition: coverPositionCss(ctx.itemCoverPosition.value) }"
+          :src="rawCover"
+          alt="封面预览"
+        />
         <span v-else class="make__cover-empty">未设置封面</span>
         <span v-if="rawCover" class="make__cover-hover">点击更换</span>
       </button>

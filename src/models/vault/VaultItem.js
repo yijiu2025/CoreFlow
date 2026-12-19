@@ -105,6 +105,13 @@ const defineVaultItem = (sequelize, DataTypes) => {
         onDelete: 'SET NULL',
         onUpdate: 'CASCADE'
       },
+      coverPosition: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: '',
+        field: 'cover_position',
+        comment: '封面显示位置（CSS object-position，如 "50% 50%"；空 = 居中）'
+      },
       visibility: {
         type: DataTypes.ENUM('public', 'vip_only', 'admin_only'),
         allowNull: false,

@@ -73,6 +73,7 @@ async function registerCollectionRoutes(fastify) {
           parentId: { type: ['integer', 'null'], minimum: 1 },
           description: { type: 'string', maxLength: 500 },
           cover: { type: 'string', maxLength: 400000 },
+          coverPosition: { type: 'string', maxLength: 32 },
           docMd: { type: 'string', maxLength: 400000 },
           sortOrder: { type: 'integer' }
         }
@@ -110,6 +111,7 @@ async function registerCollectionRoutes(fastify) {
           parentId: { type: ['integer', 'null'], minimum: 1 },
           description: { type: 'string', maxLength: 500 },
           cover: { type: 'string', maxLength: 400000 },
+          coverPosition: { type: 'string', maxLength: 32 },
           docMd: { type: 'string', maxLength: 400000 },
           sortOrder: { type: 'integer' }
         }

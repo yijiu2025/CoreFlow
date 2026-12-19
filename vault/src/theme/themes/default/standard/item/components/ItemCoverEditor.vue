@@ -13,7 +13,7 @@
  */
 import { computed, ref } from 'vue';
 import type { ItemViewContext } from '@/theme/views/item';
-import { coverValueToFile } from '@/utils/cover-editor';
+import { coverPositionCss, coverValueToFile } from '@/utils/cover-editor';
 import CoverDialog from '../../shared/CoverDialog.vue';
 import type { CoverDialogTarget } from '../../shared/cover-dialog';
 
@@ -31,7 +31,8 @@ const targets = computed<CoverDialogTarget[]>(() => [
     key: 'cover',
     label: '封面',
     html: coverSource?.value.html ?? '',
-    url: coverSource?.value.url ?? ''
+    url: coverSource?.value.url ?? '',
+    position: coverSource?.value.position ?? ''
   }
 ]);
 
@@ -47,10 +48,10 @@ const summary = computed(() => {
   return '未设置';
 });
 
-async function onSave(payload: { key: string; value: string }): Promise<void> {
+async function onSave(payload: { key: string; value: string; position?: string }): Promise<void> {
   const file = coverValueToFile(payload.value, 'cover.html');
   if (!file) return;
-  await replaceCover(file);
+  await replaceCover(file, payload.position);
   if (!uploadError.value) open.value = false;
 }
 
@@ -79,7 +80,13 @@ async function onClear(): Promise<void> {
           tabindex="-1"
           title="封面预览"
         ></iframe>
-        <img v-else-if="current.url" class="icv__fill" :src="current.url" alt="封面预览" />
+        <img
+          v-else-if="current.url"
+          class="icv__fill"
+          :style="{ objectPosition: coverPositionCss(current.position) }"
+          :src="current.url"
+          alt="封面预览"
+        />
         <span v-else class="icv__empty">未设置</span>
         <span v-if="hasCover" class="icv__hover">点击更换</span>
       </button>

@@ -18,6 +18,8 @@ export interface GalleryCollectionItem {
   count: number;
   depth: number;
   cover: string;
+  /** 封面显示位置（CSS `object-position`；仅图片型封面生效） */
+  coverPosition: string;
   docMd: string;
 }
 
@@ -45,6 +47,8 @@ export interface LibraryCollectionMenuTarget {
   name: string;
   docMd: string;
   cover: string;
+  /** 封面显示位置（CSS `object-position`；仅图片型封面生效） */
+  coverPosition: string;
   x: number;
   y: number;
 }
@@ -57,6 +61,8 @@ export interface ItemCoverEditingTarget {
   html: string;
   /** 图片地址（空 = 无） */
   url: string;
+  /** 封面显示位置（CSS `object-position`，如 `"50% 50%"`） */
+  position: string;
 }
 
 /** `<LibraryOverlays>` 对外暴露的打开入口 */

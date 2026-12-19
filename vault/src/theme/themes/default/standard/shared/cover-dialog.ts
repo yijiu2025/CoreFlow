@@ -17,6 +17,8 @@ export interface CoverDialogTarget {
   html: string;
   /** 现值：图片 URL */
   url: string;
+  /** 封面显示位置（CSS object-position，如 `"50% 50%"`）；仅图片型封面使用 */
+  position?: string;
 }
 
 /** 预览尺寸 id（对应封面实际展示的三种容器） */

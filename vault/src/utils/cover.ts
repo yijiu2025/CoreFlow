@@ -25,9 +25,9 @@
  * @since 2026-12-11
  */
 import { reactive } from 'vue';
-import { deleteItemFile, fetchItem, fileUrl, uploadItemFile } from '@/api/vault';
+import { deleteItemFile, fetchItem, fileUrl, updateItem, uploadItemFile } from '@/api/vault';
 import type { VaultFile } from '@/api/types';
-import { unwrapCoverImageHtml } from '@/utils/cover-editor';
+import { normalizeCoverPosition, unwrapCoverImageHtml } from '@/utils/cover-editor';
 
 /**
  * 文件版本戳（按「条目 + role」隔离）
@@ -91,12 +91,21 @@ export async function replaceItemRoleFiles(publicId: string, role: string, file:
  *
  * @param publicId 条目对外标识
  * @param file 新封面文件（图片或自包含 HTML）
+ * @param position 可选：封面显示位置（`"X% Y%"`；传则一并保存，不传保持原位置）
  * @returns 无异常即成功
  */
-export async function replaceItemCover(publicId: string, file: File): Promise<void> {
+export async function replaceItemCover(publicId: string, file: File, position?: string): Promise<void> {
   // 先传文件、最后才 bump —— 顺序反了会让卡片拿新 URL 去拉还没传完的内容。
   await replaceItemRoleFiles(publicId, 'cover', file, false);
+  if (position !== undefined) {
+    await updateItem(publicId, { coverPosition: normalizeCoverPosition(position) });
+  }
   touchFileVersion(publicId, 'cover');
+}
+
+/** 保存条目封面显示位置（`PATCH /items/:publicId`；空/非法归一为空串 = 居中） */
+export async function saveItemCoverPosition(publicId: string, position: string): Promise<void> {
+  await updateItem(publicId, { coverPosition: normalizeCoverPosition(position) });
 }
 
 /** 是否为「图片 URL」封面文件（新链路：保存为 `text/uri-list` / `.url`） */
@@ -152,15 +161,20 @@ export async function resolveRoleFileSource(
  *   · 自包含 HTML → 取文本源码放 `html`（历史包装被包成 HTML 的 URL 则还原成 `url`）；
  *   · 图片 URL（.url）/ 图片 → `url`（URL 文本取外链原文；普通图片取同源 `fileUrl`）；
  *   · 还没有封面 → 两者皆空串。
+ * `position` 取条目列 `coverPosition`（空/非法回落 `"50% 50%"`），供弹窗回填位置控件。
  *
  * @param publicId 条目对外标识
- * @returns `{ html, url }`；读取失败时返回两个空串
+ * @returns `{ html, url, position }`；读取失败时返回空串与默认位置
  */
-export async function resolveItemCoverSource(publicId: string): Promise<{ html: string; url: string }> {
+export async function resolveItemCoverSource(
+  publicId: string
+): Promise<{ html: string; url: string; position: string }> {
   const detail = await fetchItem(publicId);
+  const position = normalizeCoverPosition(detail.coverPosition) || '50% 50%';
   const file = (detail.files ?? []).find(row => row.role === 'cover' && (row.index ?? 0) === 0);
-  if (!file) return { html: '', url: '' };
-  return resolveRoleFileSource(publicId, 'cover', file);
+  if (!file) return { html: '', url: '', position };
+  const source = await resolveRoleFileSource(publicId, 'cover', file);
+  return { ...source, position };
 }
 
 /**

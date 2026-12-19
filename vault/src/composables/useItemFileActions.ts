@@ -12,6 +12,7 @@
 import { computed, ref, watch, type Ref } from 'vue';
 import type { VaultFile, VaultItem } from '@/api/types';
 import { replaceItemCover, resolveRoleFileSource, touchFileVersion } from '@/utils/cover';
+import { normalizeCoverPosition } from '@/utils/cover-editor';
 import { deleteItem, deleteItemFile, fetchItem, updateItem, uploadItemFile, publishItem } from '@/api/vault';
 import type { Router } from 'vue-router';
 
@@ -75,15 +76,16 @@ export function useItemFileActions(s: ItemFileActionsState) {
    * [!] 图片、HTML **都只替换 cover**。
    *
    * @param file 新封面文件（图片 / 自包含 HTML）
+   * @param position 可选：图片型封面的显示位置（`"X% Y%"`；不传保持原位置）
    * @returns 无
    */
-  async function replaceCover(file: File): Promise<void> {
+  async function replaceCover(file: File, position?: string): Promise<void> {
     if (s.replacingCover.value) return;
     s.replacingCover.value = true;
     s.uploadError.value = '';
     s.uploadProgress.value = 0;
     try {
-      await replaceItemCover(s.publicId.value, file);
+      await replaceItemCover(s.publicId.value, file, position);
       await s.load();
     } catch (err) {
       s.uploadError.value = err instanceof Error ? err.message : '更换封面失败';
@@ -96,19 +98,28 @@ export function useItemFileActions(s: ItemFileActionsState) {
    * 封面当前内容（给编辑弹窗的封面编辑器回填）
    *
    * 从 `item.files` 里按 role 的第 0 张判类型：自包含 HTML 读回源码落 `html`，
-   * 图片落 `url`（同源 `fileUrl`，带版本戳）。两者都空 = 还没设过。
+   * 图片落 `url`（同源 `fileUrl`，带版本戳）；`position` 取条目列 `coverPosition`
+   * （空/非法回落 `"50% 50%"`）。两者都空 = 还没设过。
    */
-  const coverSourceState = ref<{ html: string; url: string }>({ html: '', url: '' });
+  const coverSourceState = ref<{ html: string; url: string; position: string }>({
+    html: '',
+    url: '',
+    position: '50% 50%'
+  });
   const coverSource = computed(() => coverSourceState.value);
 
-  async function resolveSource(role: 'cover', target: Ref<{ html: string; url: string }>): Promise<void> {
+  async function resolveSource(
+    role: 'cover',
+    target: Ref<{ html: string; url: string; position: string }>
+  ): Promise<void> {
     const data = s.item.value;
+    const position = normalizeCoverPosition(data?.coverPosition) || '50% 50%';
     const file = (data?.files ?? []).find(row => row.role === role && (row.index ?? 0) === 0);
     if (!file) {
-      target.value = { html: '', url: '' };
+      target.value = { html: '', url: '', position };
       return;
     }
-    target.value = await resolveRoleFileSource(s.publicId.value, role, file);
+    target.value = { ...(await resolveRoleFileSource(s.publicId.value, role, file)), position };
   }
 
   watch(
@@ -129,6 +140,10 @@ export function useItemFileActions(s: ItemFileActionsState) {
     const targets = (detail.files ?? []).filter(row => row.role === role);
     for (let i = 0; i < targets.length; i++) {
       await deleteItemFile(s.publicId.value, role, 0);
+    }
+    // 清除封面时显示位置一并归零（下次新设封面回到默认居中）
+    if (role === 'cover' && normalizeCoverPosition(detail.coverPosition)) {
+      await updateItem(s.publicId.value, { coverPosition: '' });
     }
     touchFileVersion(s.publicId.value, role);
     await s.load();

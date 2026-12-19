@@ -179,3 +179,59 @@ export function fileToCoverHtml(file: File): Promise<string> {
   if (isGif || isSvg) return readAsDataUrl(file).then(imageHtml);
   return compressImage(file).then(imageHtml);
 }
+
+/* ── 封面显示位置（CSS object-position 焦点） ───────────────────────────── */
+
+/** 封面显示位置默认值（居中，与 CSS object-position 默认值一致） */
+export const DEFAULT_COVER_POSITION = '50% 50%';
+
+/** 封面显示位置上限（后端列 VARCHAR(16)；`"100% 100%"` 9 字符） */
+export const COVER_POSITION_MAX = 16;
+
+/** 封面显示位置坐标（0–100 的整数） */
+export interface CoverPositionPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * 归一化封面显示位置（与后端 `cover-position.js` 同规则）
+ *
+ * 接受 `"X% Y%"` 或 `"X Y"`（缺省百分号按百分比处理），取整并限制 0–100；
+ * 非法输入返回空串（= 未配置，按默认居中渲染）。
+ *
+ * @param value 原始值
+ * @returns 归一化后的 `"X% Y%"`；非法返回空串
+ */
+export function normalizeCoverPosition(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const text = value.trim().slice(0, COVER_POSITION_MAX * 2);
+  if (!text) return '';
+  const matched =
+    text.match(/^(\d{1,3}(?:\.\d+)?)%\s+(\d{1,3}(?:\.\d+)?)%$/) ||
+    text.match(/^(\d{1,3}(?:\.\d+)?)\s+(\d{1,3}(?:\.\d+)?)$/);
+  if (!matched) return '';
+  const x = Math.round(Number(matched[1]));
+  const y = Math.round(Number(matched[2]));
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return '';
+  if (x < 0 || x > 100 || y < 0 || y > 100) return '';
+  return `${x}% ${y}%`;
+}
+
+/** 解析位置为坐标（空/非法回落默认居中） */
+export function parseCoverPosition(value: unknown): CoverPositionPoint {
+  const normalized = normalizeCoverPosition(value) || DEFAULT_COVER_POSITION;
+  const [x, y] = normalized.split(/\s+/).map(part => parseInt(part, 10));
+  return { x: Number.isFinite(x) ? x : 50, y: Number.isFinite(y) ? y : 50 };
+}
+
+/** 坐标 → 位置字符串（取整并夹到 0–100） */
+export function formatCoverPosition(x: number, y: number): string {
+  const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(Number.isFinite(n) ? n : 50)));
+  return `${clamp(x)}% ${clamp(y)}%`;
+}
+
+/** 位置 → 可直接绑到 `<img>` `object-position` 的 CSS 值（空/非法回落居中） */
+export function coverPositionCss(value: unknown): string {
+  return normalizeCoverPosition(value) || DEFAULT_COVER_POSITION;
+}

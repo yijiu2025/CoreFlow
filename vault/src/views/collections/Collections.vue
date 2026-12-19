@@ -82,6 +82,7 @@ const rows = computed<CollectionRow[]>(() =>
     // 集合树可无限下钻，任何层级都能继续加子级（MAX_DEPTH 只是后端防成环的安全上限）
     canAddChild: true,
     cover: node.cover || '',
+    coverPosition: node.coverPosition || '',
     docMd: node.docMd || ''
   }))
 );
@@ -115,6 +116,7 @@ async function doCreate(draft: CollectionDraft): Promise<boolean> {
       name,
       parentId: draft.parentId,
       cover: draft.cover.trim(),
+      coverPosition: draft.coverPosition,
       docMd: draft.docMd
     });
     await forceRefresh();
@@ -134,7 +136,10 @@ async function doCreate(draft: CollectionDraft): Promise<boolean> {
  * @param patch 要改的字段
  * @returns 成功与否
  */
-async function doUpdate(id: number, patch: { name?: string; cover?: string; docMd?: string }): Promise<boolean> {
+async function doUpdate(
+  id: number,
+  patch: { name?: string; cover?: string; coverPosition?: string; docMd?: string }
+): Promise<boolean> {
   if (patch.name !== undefined) {
     const name = patch.name.trim();
     if (!name) {
@@ -332,7 +337,9 @@ function toPreviewItem(item: VaultItemSummary, collectionName: string): PreviewI
     summary: item.summary,
     collectionName,
     // 预览卡版式只有 <img>，HTML 封面没有图片可渲染 → 交给占位块，别把 HTML 当图片 src
-    coverUrl: cover && !cover.isHtml ? cover.url || fileUrl(item.publicId, cover.role, 0) : null
+    coverUrl: cover && !cover.isHtml ? cover.url || fileUrl(item.publicId, cover.role, 0) : null,
+    // 图片型封面的显示位置（空/非法回落居中）
+    coverPosition: cover && !cover.isHtml ? cover.position || '50% 50%' : '50% 50%'
   };
 }
 

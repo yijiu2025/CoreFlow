@@ -41,6 +41,8 @@ export interface CreateViewContext extends BlockEditContext {
   setMode: (mode: 'content' | 'directory') => void;
   dirName: Ref<string>;
   dirCover: Ref<string>;
+  /** 目录封面显示位置（CSS `object-position`；仅图片型封面生效，空 = 居中） */
+  dirCoverPosition: Ref<string>;
   dirDescription: Ref<string>;
   dirSelectedIds: Ref<number[]>;
   dirBusy: Ref<boolean>;
@@ -92,6 +94,8 @@ export interface CreateViewContext extends BlockEditContext {
   /* ── 封面（新建阶段只暂存，建好条目后按 role 上传） ──────────────── */
   /** 条目封面值（库页入口卡片，role = cover；弹窗回传的自包含 HTML 或图片 URL） */
   itemCover: Ref<string>;
+  /** 条目封面显示位置（CSS `object-position`；仅图片型封面生效，空 = 居中） */
+  itemCoverPosition: Ref<string>;
 
   /* ── 统一提交 ─────────────────────────────────────────────────────── */
   busy: Ref<boolean>;

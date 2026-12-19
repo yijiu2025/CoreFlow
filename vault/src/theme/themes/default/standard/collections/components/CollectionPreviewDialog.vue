@@ -16,6 +16,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { createLogger } from 'wb-logkit';
 import { onMaskClick, onMaskPointerDown } from '@/utils/mask-click';
+import { coverPositionCss } from '@/utils/cover-editor';
 import type { CollectionRow, CollectionsViewContext, PreviewItem } from '@/theme/views/collections';
 
 const log = createLogger('vault:collections-preview-dialog');
@@ -124,7 +125,13 @@ function goToLibrary(): void {
               sandbox="allow-scripts"
               title="集合封面"
             ></iframe>
-            <img v-else-if="coverUrl" class="c-pv-cover__frame" :src="coverUrl" alt="集合封面" />
+            <img
+              v-else-if="coverUrl"
+              class="c-pv-cover__frame"
+              :style="{ objectPosition: coverPositionCss(row.coverPosition) }"
+              :src="coverUrl"
+              alt="集合封面"
+            />
             <div v-else class="c-pv-cover__empty">默认流光封面</div>
           </div>
 
@@ -142,6 +149,7 @@ function goToLibrary(): void {
                 <img
                   v-if="showCover(item.coverUrl)"
                   class="c-pv-card__img"
+                  :style="{ objectPosition: coverPositionCss(item.coverPosition) }"
                   :src="item.coverUrl as string"
                   :alt="item.title"
                   @error="markBroken(item.coverUrl as string)"

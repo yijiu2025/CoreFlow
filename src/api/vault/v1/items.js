@@ -59,6 +59,7 @@ const ITEM_BODY = {
     summary: { type: 'string', maxLength: 4000 },
     collectionId: { type: ['integer', 'null'], minimum: 1 },
     tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 30 },
+    coverPosition: { type: 'string', maxLength: 32 },
     blocks: { type: 'array', maxItems: 200, items: BLOCK_INPUT },
     visibility: { type: 'string', enum: ['public', 'vip_only', 'admin_only'] }
   }

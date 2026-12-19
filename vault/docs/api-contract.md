@@ -12,12 +12,12 @@
 
 ## 0. 本轮变更摘要（2026-12-13）
 
-| 变更             | 说明                                                                                                                                                 |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 变更             | 说明                                                                                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 内置积木清空     | `seed/blocks.seed.json` 的 `blocks` 目前仅保留 `file-block`；旧 15 个积木备份于 `createDocs/vault-blocks-backup/`，待逐个重新开发后写回种子或通过 `POST /blocks` 创建 |
-| 积木定义 DB 驱动 | 积木唯一来源是 `vault_blocks` 表；UI / renderer 归前端注册表，不进 DB / API                                                                          |
-| 去 kind          | 没有 `kind` 概念；类别由模板承载（`template_id` / `templateCode`）                                                                                   |
-| 条目写入改契约   | `POST /items` 收 `templateCode` + `blocks:[{blockCode, other, files}]`，积木校验失败整单回滚                                                         |
+| 积木定义 DB 驱动 | 积木唯一来源是 `vault_blocks` 表；UI / renderer 归前端注册表，不进 DB / API                                                                                           |
+| 去 kind          | 没有 `kind` 概念；类别由模板承载（`template_id` / `templateCode`）                                                                                                    |
+| 条目写入改契约   | `POST /items` 收 `templateCode` + `blocks:[{blockCode, other, files}]`，积木校验失败整单回滚                                                                          |
 
 ---
 
@@ -69,12 +69,12 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 
 ### 1.4 权限三层（§11 服务商运营库）
 
-| 面                                     | 端点                                 | 权限落点                                                                                                  |
-| -------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| 读（条目 / 文件 / 搜索 / 索引 / 目录） | 所有 GET                             | 路由不挂码；service 按 `visibility` + IAM 会员角色分层（`canRead`）                                       |
-| 数据面写（条目 / 文件，含上传）        | `POST/PATCH /items`、`POST /files`   | 路由不挂码；service 的 `canWrite` 按 `vault:item:write` + `creator_id` 复核本人（保证 AI/Token 通道可写） |
-| 数据面删（条目 / 文件）                | `DELETE /items`、`DELETE /files`     | 路由不挂码；service 的 `canDelete` 按 `vault:item:delete` + `creator_id` 复核本人（管理员放行；无 creator 的资产仅管理员可删） |
-| 管理面写（模板 / 积木 / 集合 / 配置）  | 对应 POST/PATCH/DELETE               | 路由挂 `requirePermission`，service 再复核                                                                |
+| 面                                     | 端点                               | 权限落点                                                                                                                       |
+| -------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 读（条目 / 文件 / 搜索 / 索引 / 目录） | 所有 GET                           | 路由不挂码；service 按 `visibility` + IAM 会员角色分层（`canRead`）                                                            |
+| 数据面写（条目 / 文件，含上传）        | `POST/PATCH /items`、`POST /files` | 路由不挂码；service 的 `canWrite` 按 `vault:item:write` + `creator_id` 复核本人（保证 AI/Token 通道可写）                      |
+| 数据面删（条目 / 文件）                | `DELETE /items`、`DELETE /files`   | 路由不挂码；service 的 `canDelete` 按 `vault:item:delete` + `creator_id` 复核本人（管理员放行；无 creator 的资产仅管理员可删） |
+| 管理面写（模板 / 积木 / 集合 / 配置）  | 对应 POST/PATCH/DELETE             | 路由挂 `requirePermission`，service 再复核                                                                                     |
 
 权限码（`permission/index.js`）：`vault:item:read|write|delete`、`vault:template:read|write`、`vault:collection:write`、`vault:admin:config`。
 
@@ -136,12 +136,12 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 
 积木定义存 `vault_blocks`，四段数据职责正交（**一个事实只存一处**）：
 
-| 字段           | 职责                                                                                                                          | 消费方                                      |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `fieldSchema`  | `other` 结构的**唯一真相源**（字段 / 类型 / 必填 / 上限 / 是否入索引）                                                        | 校验器 + 前端表单                           |
+| 字段           | 职责                                                                                                                                            | 消费方                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `fieldSchema`  | `other` 结构的**唯一真相源**（字段 / 类型 / 必填 / 上限 / 是否入索引）                                                                          | 校验器 + 前端表单                           |
 | `fileSlots`    | 文件槽位声明 `[{slot, role, label, mimes, accept, multiple, required, allowCustomRoles}]`，**role 与其 MIME 白名单由积木定义**（DB 唯一真相源） | 上传 role 校验 + MIME 白名单 + 前端上传控件 |
-| `specPrompt`   | 生成规范·语义段：**只写要什么数据、怎么获取、怎么用**                                                                         | AI（生成规范语义段）                        |
-| `sampleValues` | 一份填好的样例（预填 / few-shot）；保留键 `files` 为预览用示例文件清单 `[{role, name, mime, size, updatedAt, url?}]`                | 用户预填 + AI 参考 + 预览渲染                |
+| `specPrompt`   | 生成规范·语义段：**只写要什么数据、怎么获取、怎么用**                                                                                           | AI（生成规范语义段）                        |
+| `sampleValues` | 一份填好的样例（预填 / few-shot）；保留键 `files` 为预览用示例文件清单 `[{role, name, mime, size, updatedAt, url?}]`                            | 用户预填 + AI 参考 + 预览渲染               |
 
 🔴 红线：`specPrompt` 禁止写字段清单、禁止内嵌 JSON 示例、禁止列枚举值——分别归 `fieldSchema` 和 `sampleValues`。
 生成规范**不落库**，运行时由 `utils/generation-spec.js#buildGenerationSpec()` 拼装三段。
@@ -304,6 +304,7 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
   "collectionId": 12, // 整数或 null，集合树叶子节点
   "tags": ["官网", "深色"], // ≤30 个，每个 ≤40
   "visibility": "public", // public | vip_only | admin_only
+  "coverPosition": "50% 50%", // 可选：封面显示位置（CSS object-position 风格 "X% Y%"，0–100 取整；空/非法 = 居中；仅图片型封面生效）
   "blocks": [
     // ≤200
     {
@@ -334,14 +335,25 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 {
   "item": {
     "publicId": "V1Pnjk_Djvdb",
-    "templateId": 5, "title": "...", "summary": "...", "collectionId": null, "tags": [],
-    "visibility": "public", "creatorId": 1, "fileCount": 0, "totalBytes": 0,
-    "accessCount": 47, "createdAt": "...", "updatedAt": "...",
-    "files": [],            // 条目级文件视图（vault_files）
-    "blocks": [             // 积木位数据；每项 files 是槽位引用（block_values.files）
+    "templateId": 5,
+    "title": "...",
+    "summary": "...",
+    "collectionId": null,
+    "tags": [],
+    "visibility": "public",
+    "creatorId": 1,
+    "fileCount": 0,
+    "totalBytes": 0,
+    "accessCount": 47,
+    "createdAt": "...",
+    "updatedAt": "...",
+    "coverPosition": "50% 50%", // 封面显示位置（归一化后的 "X% Y%"；空/非法回落居中）
+    "files": [], // 条目级文件视图（vault_files）
+    "blocks": [
+      // 积木位数据；每项 files 是槽位引用（block_values.files）
       { "code": "file-block", "name": "文件积木", "other": {}, "files": [] }
     ],
-    "collection": null,     // 所属集合摘要 { id, name, depth } | null
+    "collection": null, // 所属集合摘要 { id, name, depth } | null
     "permissions": { "owned": true }
   }
 }
@@ -355,10 +367,10 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 
 ### 2.4 文件 `/items/:publicId/files`（数据面）
 
-| 方法   | 路径                                           | 权限          | 说明                                 |
-| ------ | ---------------------------------------------- | ------------- | ------------------------------------ |
-| POST   | `/items/:publicId/files?role=preview`          | 本人 / 管理员（`vault:item:write`） | multipart 上传，字段 `file` + `role` |
-| GET    | `/items/:publicId/files/:role?i=0&inline=1&v=` | 登录 + 可见性 | 流式下发                             |
+| 方法   | 路径                                           | 权限                                 | 说明                                 |
+| ------ | ---------------------------------------------- | ------------------------------------ | ------------------------------------ |
+| POST   | `/items/:publicId/files?role=preview`          | 本人 / 管理员（`vault:item:write`）  | multipart 上传，字段 `file` + `role` |
+| GET    | `/items/:publicId/files/:role?i=0&inline=1&v=` | 登录 + 可见性                        | 流式下发                             |
 | DELETE | `/items/:publicId/files/:role?i=0`             | 本人 / 管理员（`vault:item:delete`） | 删单个文件                           |
 
 - 同 `role` 可传多张，按上传顺序，第一张为主图；`i` 从 0 起。
@@ -377,17 +389,18 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 | GET  | `/search?...`                     | 分页检索；见下表参数                                                                                                                                                                                                                                                                                                                                                      |
 | GET  | `/manifest`                       | 整库轻量索引（≤2000 条，`truncated` 提示改用 `/search`）                                                                                                                                                                                                                                                                                                                  |
 | GET  | `/taxonomy`                       | 权威枚举：`roleContract` / `roles`（由积木 file_slots 聚合）/ `varsContract` / `writeFlow` / `limits` / `templatesEndpoint` / `blocksEndpoint`（`version: 'v2'`，**无 kinds、无固定 role 闭集**）                                                                                                                                                                         |
-| GET  | `/ingest-guide?format=json\|text` | 自包含入库规范 Markdown（给 AI 整段复制）。正文唯一来源 `vault/docs/ingest-guide.js`（路由动态 import；`?format=text` 直接下发纯文本）                                                                                                                                                                                                                                                                                                                                 |
+| GET  | `/ingest-guide?format=json\|text` | 自包含入库规范 Markdown（给 AI 整段复制）。正文唯一来源 `vault/docs/ingest-guide.js`（路由动态 import；`?format=text` 直接下发纯文本）                                                                                                                                                                                                                                    |
 
 `/search` 参数：`q`（≤200）、`templateId`（模板 id，逗号分隔多选）、`collection`（单个 id / `none` / 逗号分隔多个，≤4096）、`tags`（逗号分隔或数组，≤20）、`visibility`、`mine=1`、`sort=featured|recent`、`page`、`pageSize`（≤100）。
 `/search` 走 `reply.result.paginated`，分页数据在信封的 `pagination` 字段（见 §1.2）。
 
 `/search` 的 `data[]` 是**列表摘要**，只含卡片渲染字段：`publicId / templateId / title / summary / collectionId / tags / visibility / fileCount / updatedAt / mine / cover`。
-- `cover`：服务端算好的列表卡片封面 `{ role, isHtml, url } | null`，按 `cover > preview > thumb` 选第一个有文件的 role，并用该 role 第 0 张（id 最小）判定形态：
+
+- `cover`：服务端算好的列表卡片封面 `{ role, isHtml, url, position } | null`，按 `cover > preview > thumb` 选第一个有文件的 role，并用该 role 第 0 张（id 最小）判定形态；`position` 为该条目的 `coverPosition`（归一化 `"X% Y%"`，默认 `"50% 50%"`，图片型封面用 `object-position` 消费）：
   - `isHtml=true`（自包含 HTML）→ 前端 iframe inline 跑动效，`url=null`；
   - 外链图片 URL（`text/uri-list` / `.url`；历史被包成 HTML 的 URL 也还原为此形态，`isHtml=false`）→ `url` 为原始 http(s) 地址，前端直接 `<img src>`；
   - 普通图片（image/*）→ `url` 为同源文件地址 `/api/vault/v1/items/{publicId}/files/{role}`。
-  无可用封面时为 `null`。
+    无可用封面时为 `null`。
 - `creatorId / accessCount / totalBytes / createdAt` 不随摘要下发，属详情口径（`GET /items/:publicId`）。
 - `/manifest` 仍下发 `roles[]`（文件角色去重列表，AI 据此拼 `/files/{role}`），与摘要的 `cover` 分工不同。
 
@@ -410,7 +423,7 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 | PATCH  | `/collections/:id` | `vault:collection:write` | 改名 / 说明 / 排序 / 挪动  |
 | DELETE | `/collections/:id` | `vault:collection:write` | 删（有子节点或条目 → 409） |
 
-写入体：`name`（≤100）、`parentId`、`description`（≤500）、`cover`（≤400000）、`docMd`（≤400000）、`sortOrder`。`cover` 是封面唯一真相源：http(s) URL 或自包含 HTML 片段（以 `<` 开头，sandbox iframe 渲染）。旧 `coverHtml` 字段与数据库列已彻底删除（迁移 20261215000001），不接受该入参。`depth` 由 service 按父节点推导，**不接受前端直传**。集合树全局唯一（服务商运营库），条目挂叶子节点，路由用 `/?collection=<叶子id>`。
+写入体：`name`（≤100）、`parentId`、`description`（≤500）、`cover`（≤400000）、`coverPosition`（可选，≤16，CSS object-position 风格 `"X% Y%"`，归一化 0–100 取整；空/非法 = 居中，仅图片型封面生效）、`docMd`（≤400000）、`sortOrder`。`cover` 是封面唯一真相源：http(s) URL 或自包含 HTML 片段（以 `<` 开头，sandbox iframe 渲染）。集合树节点（`GET /collections`）与单集合视图均回传 `coverPosition`（默认 `"50% 50%"`）。旧 `coverHtml` 字段与数据库列已彻底删除（迁移 20261215000001），不接受该入参。`depth` 由 service 按父节点推导，**不接受前端直传**。集合树全局唯一（服务商运营库），条目挂叶子节点，路由用 `/?collection=<叶子id>`。
 
 ### 2.7 账号与设备
 

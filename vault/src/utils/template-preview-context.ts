@@ -166,7 +166,7 @@ function createPreviewContext(input: PreviewContextInput): ItemViewContext {
     uploadError,
     replaceCover: noop,
     replacingCover,
-    coverSource: computed(() => ({ html: '', url: '' })),
+    coverSource: computed(() => ({ html: '', url: '', position: '50% 50%' })),
     clearCover: noop,
     extraBlocks,
     extraBlockOrder: (block: { order: number }) => 100 + (Number(block.order) || 1) * 10,

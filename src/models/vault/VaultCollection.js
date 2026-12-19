@@ -51,6 +51,13 @@ const defineVaultCollection = (sequelize, DataTypes) => {
         defaultValue: '',
         comment: '集合封面内容：http(s) URL 或自包含 HTML 片段（sandbox iframe 渲染）；空 = 代码生成流光占位'
       },
+      coverPosition: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: '',
+        field: 'cover_position',
+        comment: '封面显示位置（CSS object-position，如 "50% 50%"；空 = 居中）'
+      },
       docMd: {
         type: DataTypes.TEXT('medium'),
         allowNull: true,

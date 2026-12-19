@@ -197,17 +197,18 @@ export interface ItemViewContext {
    * 后台同 role 是追加，用户之前选「附件」传图当然不会同步到卡片封面。
    * 这里给一个明确动作：删光旧 cover + 传新 cover，成功重拉详情。
    */
-  replaceCover: (file: File) => Promise<void>;
+  replaceCover: (file: File, position?: string) => Promise<void>;
   /** 换封面进行中（期间禁用按钮、防止重复删/传） */
   replacingCover: Ref<boolean>;
 
   /**
    * 封面当前内容（给编辑弹窗的封面弹窗做「图片 URL」回填与「清除」判断）
    *
-   * 自包含 HTML 片段落在 `html`，图片 URL 落在 `url`；两者都没有时都是空串。
+   * 自包含 HTML 片段落在 `html`，图片 URL 落在 `url`，图片型封面的显示位置落在
+   * `position`（`"50% 50%"`）；无封面时 html/url 为空串。
    * 由容器从条目文件里解析好——版式只渲染，不请求、不判 role 优先级。
    */
-  coverSource?: ComputedRef<{ html: string; url: string }>;
+  coverSource?: ComputedRef<{ html: string; url: string; position: string }>;
   /**
    * 清除封面（传空串）—— 条目卡片回到默认流光/首字占位
    *

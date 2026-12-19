@@ -22,8 +22,13 @@ import {
   COVER_HTML_MAX,
   COVER_PRESETS,
   COVER_TAB_LABELS,
+  DEFAULT_COVER_POSITION,
   emptyCoverTabs,
   fileToCoverHtml,
+  formatCoverPosition,
+  normalizeCoverPosition,
+  parseCoverPosition,
+  unwrapCoverImageHtml,
   type CoverEditorTab,
   type CoverHtmlByTab
 } from '@/utils/cover-editor';
@@ -48,8 +53,13 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 关闭弹窗 */
   (e: 'close'): void;
-  /** 保存当前目标（value 为空串 = 清除） */
-  (e: 'save', payload: { key: string; value: string }): void;
+  /**
+   * 保存当前目标（value 为空串 = 清除）
+   *
+   * `position` 仅图片型封面携带（`"X% Y%"`）；预设 / 代码等自包含 HTML 封面不传，
+   * 父级据此保留原位置、不覆盖。
+   */
+  (e: 'save', payload: { key: string; value: string; position?: string }): void;
   /** 清除当前目标 */
   (e: 'clear', key: string): void;
 }>();
@@ -77,15 +87,6 @@ const previewSizeId = ref<CoverPreviewSizeId>('card');
 const activePreviewSize = computed(
   () => COVER_PREVIEW_SIZES.find(size => size.id === previewSizeId.value) ?? COVER_PREVIEW_SIZES[0]
 );
-/** 预览框内联样式：宽度按真实容器（如卡片 132px），比例按容器 aspect-ratio */
-const previewFrameStyle = computed<Record<string, string>>(() => {
-  const size = activePreviewSize.value;
-  return {
-    width: size.width ? `${size.width}px` : '100%',
-    aspectRatio: size.ratio
-  };
-});
-
 const activeTarget = computed<CoverDialogTarget | null>(
   () => props.targets.find(t => t.key === activeKey.value) ?? props.targets[0] ?? null
 );
@@ -93,9 +94,117 @@ const currentHtml = computed(() => tabs.value[tab.value]);
 const busy = computed(() => props.busy || reading.value);
 const shownError = computed(() => internalError.value || props.error);
 
+/* ── 封面显示位置（仅图片型封面：CSS object-position 焦点） ───────────── */
+
+/** 当前编辑的位置（`"X% Y%"`，默认居中） */
+const coverPosition = ref(DEFAULT_COVER_POSITION);
+const positionX = computed(() => parseCoverPosition(coverPosition.value).x);
+const positionY = computed(() => parseCoverPosition(coverPosition.value).y);
+
+/**
+ * 当前是否为「图片型」封面（URL / 上传图片 / 普通图片文件 → `<img>` 渲染）
+ *
+ * 预设 / 代码等自包含 HTML 封面不显示位置控件：它们靠内部代码排版，
+ * `object-position` 对 iframe 无效。历史「URL 被包成 HTML」的包装体按图片识别。
+ */
+const isImageCover = computed<boolean>(() => {
+  if (tab.value === 'url') return Boolean(coverUrl.value.trim() || activeTarget.value?.url);
+  if (tab.value === 'upload') {
+    // 上传图片会被包装成固定 `imageHtml` 结构（与历史包装体同构），只认这一层；
+    // 普通自包含 HTML 里带 `<img>` 不算「图片型封面」，不显示位置控件
+    return Boolean(unwrapCoverImageHtml(tabs.value.upload));
+  }
+  if (tab.value === 'code') {
+    const html = tabs.value.code.trim();
+    if (!html) return false;
+    return Boolean(unwrapCoverImageHtml(html));
+  }
+  // 预设页：不展示位置控件（预设本身就是 HTML 动效）
+  return false;
+});
+
+/** 预览框内联样式：图片型封面带 object-position，实时反映位置调整 */
+const previewFrameStyle = computed<Record<string, string>>(() => {
+  const size = activePreviewSize.value;
+  const style: Record<string, string> = {
+    width: size.width ? `${size.width}px` : '100%',
+    aspectRatio: size.ratio
+  };
+  if (isImageCover.value) style.objectPosition = coverPosition.value;
+  return style;
+});
+
+/** 上传页预览（iframe 包裹图片 HTML）注入位置样式后的 srcdoc */
+const uploadPreviewSrcdoc = computed(() => injectPositionIntoImageHtml(tabs.value.upload, coverPosition.value));
+
+/** 代码页 / 预览区：历史包装成的图片 HTML 也注入位置样式，普通 HTML 原样 */
+const previewSrcdoc = computed(() =>
+  isImageCover.value ? injectPositionIntoImageHtml(currentHtml.value, coverPosition.value) : currentHtml.value
+);
+
+/**
+ * 把位置写进「图片 HTML」里的 img 规则（上传页 / 历史包装体用 iframe 渲染时的预览）
+ *
+ * 只替换既有的 `object-fit:cover` 规则，不改变结构；非图片 HTML 原样返回。
+ *
+ * @param html 自包含 HTML
+ * @param position `"X% Y%"`
+ * @returns 注入 object-position 后的 HTML
+ */
+function injectPositionIntoImageHtml(html: string, position: string): string {
+  const text = String(html || '');
+  if (!text || !position) return text;
+  const safe = normalizeCoverPosition(position) || DEFAULT_COVER_POSITION;
+  if (text.includes('object-position:')) {
+    return text.replace(/object-position:[^;}]*/g, `object-position:${safe}`);
+  }
+  if (/object-fit:\s*cover/.test(text)) {
+    return text.replace(/object-fit:\s*cover/g, `object-fit:cover;object-position:${safe}`);
+  }
+  return text;
+}
+
+/** 九宫格锚点预设（0 / 50 / 100） */
+const POSITION_ANCHORS: ReadonlyArray<{ label: string; x: number; y: number }> = [
+  { label: '左上', x: 0, y: 0 },
+  { label: '上', x: 50, y: 0 },
+  { label: '右上', x: 100, y: 0 },
+  { label: '左', x: 0, y: 50 },
+  { label: '中', x: 50, y: 50 },
+  { label: '右', x: 100, y: 50 },
+  { label: '左下', x: 0, y: 100 },
+  { label: '下', x: 50, y: 100 },
+  { label: '右下', x: 100, y: 100 }
+];
+
+/** 点九宫格锚点 */
+function setPositionAnchor(x: number, y: number): void {
+  coverPosition.value = formatCoverPosition(x, y);
+}
+
+/** 拖水平滑块（X） */
+function setPositionX(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value);
+  coverPosition.value = formatCoverPosition(value, positionY.value);
+}
+
+/** 拖垂直滑块（Y） */
+function setPositionY(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value);
+  coverPosition.value = formatCoverPosition(positionX.value, value);
+}
+
+/** 位置是否偏离默认居中 */
+const positionMoved = computed(() => coverPosition.value !== DEFAULT_COVER_POSITION);
+
+/** 居中复位 */
+function resetPosition(): void {
+  coverPosition.value = DEFAULT_COVER_POSITION;
+}
+
 /** 目标现值指纹：父级刷新后据此对齐编辑态 */
 const sourceStamp = computed(() =>
-  props.targets.map(t => `${t.key}:${t.html.length}:${t.html.slice(0, 24)}:${t.url}`).join('|')
+  props.targets.map(t => `${t.key}:${t.html.length}:${t.html.slice(0, 24)}:${t.url}:${t.position || ''}`).join('|')
 );
 
 /* ── 2. 回填 ─────────────────────────────────────────────────────────── */
@@ -110,6 +219,7 @@ function resetFor(key: string): void {
   tabs.value.code = html;
   tab.value = html ? 'code' : url ? 'url' : 'preset';
   coverUrl.value = html ? '' : url;
+  coverPosition.value = normalizeCoverPosition(target.position) || DEFAULT_COVER_POSITION;
   activePreset.value = '';
   internalError.value = '';
   dragging.value = false;
@@ -190,6 +300,7 @@ function onDrop(event: DragEvent): void {
 function clearEditing(): void {
   tabs.value = emptyCoverTabs();
   coverUrl.value = '';
+  coverPosition.value = DEFAULT_COVER_POSITION;
   activePreset.value = '';
   tab.value = 'preset';
   internalError.value = '';
@@ -202,11 +313,15 @@ function clear(): void {
   emit('clear', activeKey.value);
 }
 
-/** 保存当前目标：URL 页取输入框，其余页取当前 tab 的 HTML */
+/** 保存当前目标：URL 页取输入框，其余页取当前 tab 的 HTML；图片型封面一并回传位置 */
 function save(): void {
   if (busy.value) return;
   const value = tab.value === 'url' ? coverUrl.value.trim() : currentHtml.value.trim();
-  emit('save', { key: activeKey.value, value });
+  if (isImageCover.value) {
+    emit('save', { key: activeKey.value, value, position: normalizeCoverPosition(coverPosition.value) });
+  } else {
+    emit('save', { key: activeKey.value, value });
+  }
 }
 
 async function copyPrompt(): Promise<void> {
@@ -365,7 +480,7 @@ const hasContent = computed(() => {
               >
                 <iframe
                   class="cvdlg-frame-fill"
-                  :srcdoc="tabs.upload"
+                  :srcdoc="uploadPreviewSrcdoc"
                   sandbox="allow-scripts"
                   title="已上传封面预览"
                 ></iframe>
@@ -493,7 +608,7 @@ const hasContent = computed(() => {
               v-if="currentHtml"
               class="cvdlg-preview-frame"
               :style="previewFrameStyle"
-              :srcdoc="currentHtml"
+              :srcdoc="previewSrcdoc"
               sandbox="allow-scripts"
               title="封面预览"
             ></iframe>
@@ -509,6 +624,60 @@ const hasContent = computed(() => {
               {{ activePreviewSize.label }} · {{ activePreviewSize.ratioLabel }}
             </span>
           </div>
+
+          <!-- 显示位置：仅图片型封面（URL / 上传图片 / 普通图片）可调；HTML 动效封面不适用 -->
+          <section v-if="isImageCover" class="cvdlg-pos" aria-label="图片显示位置">
+            <div class="cvdlg-pos-head">
+              <span class="cvdlg-pos-title">显示位置</span>
+              <span class="cvdlg-pos-hint">大图被容器裁剪时，保留哪一块作为画面主体</span>
+              <button class="cvdlg-pos-reset" type="button" :disabled="!positionMoved" @click="resetPosition">
+                居中复位
+              </button>
+            </div>
+            <div class="cvdlg-pos-body">
+              <div class="cvdlg-pos-grid" role="group" aria-label="位置锚点">
+                <button
+                  v-for="anchor in POSITION_ANCHORS"
+                  :key="anchor.label"
+                  class="cvdlg-pos-dot"
+                  :class="{ 'is-on': positionX === anchor.x && positionY === anchor.y }"
+                  type="button"
+                  :aria-label="anchor.label"
+                  :aria-pressed="positionX === anchor.x && positionY === anchor.y"
+                  :title="anchor.label"
+                  @click="setPositionAnchor(anchor.x, anchor.y)"
+                ></button>
+              </div>
+              <div class="cvdlg-pos-sliders">
+                <label class="cvdlg-pos-slider">
+                  <span class="cvdlg-pos-slider-label">水平</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    :value="positionX"
+                    aria-label="水平位置"
+                    @input="setPositionX"
+                  />
+                  <span class="cvdlg-pos-value">{{ positionX }}%</span>
+                </label>
+                <label class="cvdlg-pos-slider">
+                  <span class="cvdlg-pos-slider-label">垂直</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    :value="positionY"
+                    aria-label="垂直位置"
+                    @input="setPositionY"
+                  />
+                  <span class="cvdlg-pos-value">{{ positionY }}%</span>
+                </label>
+              </div>
+            </div>
+          </section>
 
           <p v-if="shownError" class="cvdlg-error" role="alert">{{ shownError }}</p>
         </div>

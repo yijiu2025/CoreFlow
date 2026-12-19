@@ -24,7 +24,14 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
 import { fileUrl, liveCoverUrl, updateCollection as patchCollection } from '@/api/vault';
-import { clearItemCoverFiles, getCoverVersion, replaceItemCover, resolveItemCoverSource } from '@/utils/cover';
+import {
+  clearItemCoverFiles,
+  getCoverVersion,
+  replaceItemCover,
+  resolveItemCoverSource,
+  saveItemCoverPosition
+} from '@/utils/cover';
+import { normalizeCoverPosition } from '@/utils/cover-editor';
 import type { VaultCatalog, VaultCollection, VaultItemCover, VaultItemSummary, VaultSearchParams } from '@/api/types';
 import { useTemplateStore } from '@/stores/templates';
 import { useCollectionsStore } from '@/stores/collections';
@@ -224,6 +231,8 @@ const tree = computed<LibraryTreeRow[]>(() => {
     active: collectionId.value === node.id,
     // 封面随树下发：库页集合格子靠它渲染，树组装时漏掉就永远显示默认流光
     cover: node.cover || '',
+    // 封面显示位置（CSS object-position；仅图片型封面生效）
+    coverPosition: node.coverPosition || '',
     // 说明随树下发：右键「编辑集合」要用现值回填，不能让用户在空框里重填
     docMd: node.docMd || ''
   }));
@@ -339,6 +348,7 @@ const cards = computed<LibraryCard[]>(() =>
       //    · 外链图片 URL（text/uri-list）→ 原样用（外链不能拼同源版本戳）
       //    · 普通图片文件 → 同源文件地址 + `cv` 版本戳（换封面后浏览器必然重取）
       coverUrl: cover && !coverIsHtml ? cardCoverUrl(item.publicId, cover, cv) : null,
+      coverPosition: cover && !coverIsHtml ? normalizeCoverPosition(cover.position) || '50% 50%' : '50% 50%',
       // 旧契约的 meta.cardBg / meta.cardRatio 已随 meta 删除，卡片背景与比例固定默认值
       cardBg: '',
       cardRatio: '',
@@ -454,15 +464,16 @@ function copyPublicId(publicId: string): void {
  *
  * @param publicId 条目 id
  * @param file 新封面文件（图片 / HTML）
+ * @param position 可选：图片型封面的显示位置（`"X% Y%"`；不传保持原位置）
  * @returns 无
  */
 const replacingCover = ref('');
-async function replaceCover(publicId: string, file: File): Promise<void> {
+async function replaceCover(publicId: string, file: File, position?: string): Promise<void> {
   if (replacingCover.value) return;
   replacingCover.value = publicId;
   error.value = '';
   try {
-    await replaceItemCover(publicId, file);
+    await replaceItemCover(publicId, file, position);
     await loadResults();
   } catch (err) {
     error.value = err instanceof Error ? err.message : '更换封面失败';
@@ -476,9 +487,9 @@ async function replaceCover(publicId: string, file: File): Promise<void> {
  * 读取某条目的当前封面（库页「更换封面」弹窗回填用）
  *
  * @param publicId 条目 id
- * @returns `{ html, url }`；失败向上抛出（由调用方决定是否轻提示）
+ * @returns `{ html, url, position }`；失败向上抛出（由调用方决定是否轻提示）
  */
-async function loadItemCover(publicId: string): Promise<{ html: string; url: string }> {
+async function loadItemCover(publicId: string): Promise<{ html: string; url: string; position: string }> {
   return resolveItemCoverSource(publicId);
 }
 
@@ -496,6 +507,8 @@ async function clearItemCover(publicId: string): Promise<void> {
   error.value = '';
   try {
     await clearItemCoverFiles(publicId);
+    // 清除封面时显示位置一并归零（下次新设封面回到默认居中）
+    await saveItemCoverPosition(publicId, '');
     await loadResults();
   } catch (err) {
     error.value = err instanceof Error ? err.message : '清除封面失败';
@@ -511,7 +524,7 @@ async function clearItemCover(publicId: string): Promise<void> {
  */
 async function updateCollection(
   id: number,
-  patch: { name?: string; docMd?: string; cover?: string }
+  patch: { name?: string; docMd?: string; cover?: string; coverPosition?: string }
 ): Promise<boolean> {
   error.value = '';
   try {

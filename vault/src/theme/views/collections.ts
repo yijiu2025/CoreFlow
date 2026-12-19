@@ -33,6 +33,8 @@ export interface CollectionRow {
   canAddChild: boolean;
   /** 封面内容：http(s) URL 或自包含 HTML 片段（sandbox iframe 渲染）；空 = 默认流光 */
   cover: string;
+  /** 封面显示位置（CSS `object-position`，如 `"50% 50%"`；仅图片型封面生效） */
+  coverPosition: string;
   /** Markdown 文档（查看弹窗内嵌渲染）；空 = 不显示文档区 */
   docMd: string;
 }
@@ -43,6 +45,8 @@ export interface CollectionDraft {
   parentId: number | null;
   /** 封面内容：http(s) URL 或自包含 HTML 片段 */
   cover: string;
+  /** 封面显示位置（CSS `object-position`；仅图片型封面生效） */
+  coverPosition: string;
   /** 集合说明（纯文字；沿用 docMd 字段存储，不做 Markdown 渲染） */
   docMd: string;
 }
@@ -60,6 +64,8 @@ export interface PreviewItem {
    */
   collectionName: string;
   coverUrl: string | null;
+  /** 封面显示位置（CSS `object-position`；空/非法回落居中） */
+  coverPosition: string;
 }
 
 /** 集合管理版式上下文 */
@@ -78,7 +84,10 @@ export interface CollectionsViewContext {
   /** 建集合（draft.parentId = null 即顶层；同级重名由容器拦下并把原因写进 error） */
   createCollection: (draft: CollectionDraft) => Promise<boolean>;
   /** 改集合（改名 / 改封面 / 改文档） */
-  updateCollection: (id: number, patch: { name?: string; cover?: string; docMd?: string }) => Promise<boolean>;
+  updateCollection: (
+    id: number,
+    patch: { name?: string; cover?: string; coverPosition?: string; docMd?: string }
+  ) => Promise<boolean>;
   startRename: (row: CollectionRow) => void;
   commitRename: () => Promise<void>;
   cancelRename: () => void;

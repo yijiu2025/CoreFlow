@@ -64,6 +64,12 @@ export interface VaultItemCover {
    * 旧服务端未下发该字段时按 `null` 处理，前端回退 `fileUrl(publicId, role)`。
    */
   url: string | null;
+  /**
+   * 封面显示位置（CSS `object-position`，如 `"50% 50%"`）：图片型封面在容器里被
+   * `object-fit: cover` 裁剪时保留的主体位置。仅图片型封面有意义（HTML 封面不应用）。
+   * 旧服务端未下发时缺省 `"50% 50%"`。
+   */
+  position?: string;
 }
 
 /**
@@ -119,6 +125,8 @@ export interface VaultItemPermissions {
 export interface VaultItem extends Omit<VaultItemSummary, 'mine' | 'cover'> {
   /** 创作者（审计/署名；资产归属是平台超管，不在条目上暴露） */
   creatorId: number | null;
+  /** 封面显示位置（CSS object-position，如 `"50% 50%"`；空 = 居中） */
+  coverPosition?: string;
   totalBytes: number;
   accessCount: number;
   createdAt?: string;
@@ -141,6 +149,8 @@ export interface CreateItemPayload {
   tags?: string[];
   /** 条目可见性（三档：public / vip_only / admin_only）；历史 'private' 后端已废弃，传必 400 */
   visibility?: VaultVisibility;
+  /** 封面显示位置（CSS object-position，如 `"50% 50%"`；空串 = 居中） */
+  coverPosition?: string;
   blocks?: Array<{ blockCode: string; other?: Record<string, unknown>; files?: VaultBlockFileRef[] }>;
 }
 
@@ -155,6 +165,8 @@ export interface VaultCollection {
   name: string;
   description?: string;
   cover?: string;
+  /** 封面显示位置（CSS object-position，如 `"50% 50%"`；空 = 居中） */
+  coverPosition?: string;
   docMd?: string;
   depth: number;
   sortOrder: number;

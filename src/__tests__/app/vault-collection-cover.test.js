@@ -106,6 +106,93 @@ describe('集合封面 cover', () => {
   });
 });
 
+describe('集合封面显示位置 coverPosition', () => {
+  it('create 归一化 coverPosition 写入 DAO；缺省为空串', async () => {
+    collectionDaoMock.create.mockImplementation(async payload => ({ id: 20, ...payload }));
+    collectionDaoMock.listChildren.mockResolvedValue([]);
+
+    await service.create({
+      ownerId: 1,
+      roles: ['vault_admin'],
+      input: { name: '定位', cover: 'https://x.test/a.png', coverPosition: ' 30.4%  70% ' }
+    });
+
+    expect(collectionDaoMock.create).toHaveBeenCalledWith(expect.objectContaining({ coverPosition: '30% 70%' }));
+  });
+
+  it('update 只改 coverPosition 时写进 patch，不碰 cover', async () => {
+    collectionDaoMock.findById.mockResolvedValue({
+      id: 21,
+      ownerId: 1,
+      parentId: null,
+      name: '集合',
+      cover: 'https://x.test/keep.png',
+      coverPosition: '',
+      depth: 0,
+      sortOrder: 0
+    });
+    collectionDaoMock.updateById.mockResolvedValue(true);
+
+    await service.update({ ownerId: 1, roles: ['vault_admin'], id: 21, input: { coverPosition: '0% 100%' } });
+
+    expect(collectionDaoMock.updateById).toHaveBeenCalledWith(21, { coverPosition: '0% 100%' });
+  });
+
+  it('update 传非法位置归一为空串（回落默认居中）', async () => {
+    collectionDaoMock.findById.mockResolvedValue({
+      id: 22,
+      ownerId: 1,
+      parentId: null,
+      name: '集合',
+      cover: 'https://x.test/keep.png',
+      coverPosition: '10% 20%',
+      depth: 0,
+      sortOrder: 0
+    });
+    collectionDaoMock.updateById.mockResolvedValue(true);
+
+    await service.update({ ownerId: 1, roles: ['vault_admin'], id: 22, input: { coverPosition: 'left top' } });
+
+    expect(collectionDaoMock.updateById).toHaveBeenCalledWith(22, { coverPosition: '' });
+  });
+
+  it('tree() 节点下发 coverPosition，空值回落 "50% 50%"', async () => {
+    collectionDaoMock.listByOwner.mockResolvedValue([
+      {
+        id: 3,
+        ownerId: 1,
+        parentId: null,
+        name: '顶层',
+        description: '',
+        cover: 'https://x.test/a.png',
+        coverPosition: '20% 80%',
+        docMd: '',
+        depth: 0,
+        sortOrder: 0
+      },
+      {
+        id: 4,
+        ownerId: 1,
+        parentId: null,
+        name: '未配置',
+        description: '',
+        cover: 'https://x.test/b.png',
+        coverPosition: '',
+        docMd: '',
+        depth: 0,
+        sortOrder: 1
+      }
+    ]);
+    itemDaoMock.countGroupByCollection.mockResolvedValue([]);
+
+    const tree = await service.tree({ ownerId: 1 });
+    const byName = Object.fromEntries(tree.map(node => [node.name, node]));
+
+    expect(byName['顶层'].coverPosition).toBe('20% 80%');
+    expect(byName['未配置'].coverPosition).toBe('50% 50%');
+  });
+});
+
 describe('集合文档 docMd', () => {
   it('create 把 Markdown 原样写入 DAO（不 trim：保留行首缩进与结尾换行）', async () => {
     const md = '# 标题\n\n- 甲\n- 乙\n```\n  缩进代码块\n```\n';

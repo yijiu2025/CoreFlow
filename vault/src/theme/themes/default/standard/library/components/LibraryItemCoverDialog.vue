@@ -40,21 +40,22 @@ const targets = computed<CoverDialogTarget[]>(() => [
     key: 'cover',
     label: '封面',
     html: String(props.target.html || ''),
-    url: String(props.target.url || '')
+    url: String(props.target.url || ''),
+    position: props.target.position || ''
   }
 ]);
 
 /**
  * 保存：弹窗值 → 封面文件 → 容器替换封面
  *
- * @param payload 弹窗回传的目标与值
+ * @param payload 弹窗回传的目标与值（图片型封面带 `position`）
  * @returns 无
  */
-async function onSave(payload: { key: string; value: string }): Promise<void> {
+async function onSave(payload: { key: string; value: string; position?: string }): Promise<void> {
   const file = coverValueToFile(payload.value, 'cover.html');
   if (!file) return;
   localError.value = '';
-  await props.ctx.replaceCover(props.target.publicId, file);
+  await props.ctx.replaceCover(props.target.publicId, file, payload.position);
   if (!props.ctx.error.value) emit('saved');
   else localError.value = props.ctx.error.value;
 }

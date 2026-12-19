@@ -31,6 +31,8 @@ export interface CoverEditorTarget {
   name: string;
   /** 集合封面现值：URL / HTML 片段 / 空 */
   cover: string;
+  /** 封面显示位置（CSS `object-position`；仅图片型封面生效） */
+  coverPosition: string;
 }
 
 export interface LibraryOverlaysApi {
@@ -49,7 +51,10 @@ export interface LibraryOverlaysApi {
   /** 关闭条目右键菜单 */
   closeItemMenu(): void;
   /** 打开集合右键菜单 */
-  openCollectionMenu(event: MouseEvent, item: { id: number; name: string; docMd: string; cover: string }): void;
+  openCollectionMenu(
+    event: MouseEvent,
+    item: { id: number; name: string; docMd: string; cover: string; coverPosition: string }
+  ): void;
   /** 关闭集合右键菜单 */
   closeCollectionMenu(): void;
   /** 点「查看详情」→ 关菜单并打开条目详情 */
@@ -148,7 +153,8 @@ export function useLibraryOverlays(ctx: LibraryViewContext): LibraryOverlaysApi 
         publicId: current.publicId,
         title: current.title,
         html: source.html,
-        url: source.url
+        url: source.url,
+        position: source.position
       };
     } catch (err) {
       // 读不到现值也照样打开弹窗（空值），用户可以直接设新封面
@@ -157,7 +163,8 @@ export function useLibraryOverlays(ctx: LibraryViewContext): LibraryOverlaysApi 
         publicId: current.publicId,
         title: current.title,
         html: '',
-        url: ''
+        url: '',
+        position: '50% 50%'
       };
     }
   }
@@ -175,13 +182,14 @@ export function useLibraryOverlays(ctx: LibraryViewContext): LibraryOverlaysApi 
    */
   function openCollectionMenu(
     event: MouseEvent,
-    item: { id: number; name: string; docMd: string; cover: string }
+    item: { id: number; name: string; docMd: string; cover: string; coverPosition: string }
   ): void {
     collectionMenu.value = {
       id: item.id,
       name: item.name,
       docMd: item.docMd,
       cover: item.cover,
+      coverPosition: item.coverPosition || '',
       x: Math.max(8, Math.min(event.clientX, window.innerWidth - 196)),
       y: Math.max(8, Math.min(event.clientY, window.innerHeight - 96))
     };
@@ -225,7 +233,12 @@ export function useLibraryOverlays(ctx: LibraryViewContext): LibraryOverlaysApi 
     if (!target) return;
     editingCollection.value = null;
     itemCoverEditing.value = null;
-    coverEditing.value = { id: target.id, name: target.name, cover: target.cover };
+    coverEditing.value = {
+      id: target.id,
+      name: target.name,
+      cover: target.cover,
+      coverPosition: target.coverPosition || ''
+    };
   }
 
   /** 关闭编辑集合弹窗 */

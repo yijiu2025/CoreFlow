@@ -45,10 +45,18 @@ const parentOptions = computed(() => [
 function initialDraft(): CollectionDraft {
   const row = props.row;
   if (props.mode === 'doc' && row) {
-    return { name: row.name, parentId: row.id, cover: row.cover, docMd: row.docMd };
+    return {
+      name: row.name,
+      parentId: row.id,
+      cover: row.cover,
+      coverPosition: row.coverPosition || '',
+      docMd: row.docMd
+    };
   }
-  if (props.mode === 'child' && row) return { name: '', parentId: row.id, cover: '', docMd: '' };
-  return { name: '', parentId: null, cover: '', docMd: '' };
+  if (props.mode === 'child' && row) {
+    return { name: '', parentId: row.id, cover: '', coverPosition: '', docMd: '' };
+  }
+  return { name: '', parentId: null, cover: '', coverPosition: '', docMd: '' };
 }
 
 const draft = ref<CollectionDraft>(initialDraft());
@@ -78,16 +86,18 @@ const submitLabel = computed(() => {
 });
 
 /** 封面值 → 弹窗目标（HTML 落代码页、URL 落 URL 页） */
-function targetOf(rawValue: string): CoverDialogTarget[] {
+function targetOf(rawValue: string, position = ''): CoverDialogTarget[] {
   const raw = String(rawValue || '').trim();
   const isHtml = raw.startsWith('<');
-  return [{ key: 'cover', label: '封面', html: isHtml ? raw : '', url: isHtml ? '' : raw }];
+  return [{ key: 'cover', label: '封面', html: isHtml ? raw : '', url: isHtml ? '' : raw, position }];
 }
 
-/** 改封面模式：弹窗直接编辑该行封面 */
-const rowTargets = computed<CoverDialogTarget[]>(() => targetOf(props.row?.cover ?? ''));
-/** 新建 / 子集模式：弹窗编辑草稿封面 */
-const draftTargets = computed<CoverDialogTarget[]>(() => targetOf(draft.value.cover));
+/** 改封面模式：弹窗直接编辑该行封面（含显示位置） */
+const rowTargets = computed<CoverDialogTarget[]>(() =>
+  targetOf(props.row?.cover ?? '', props.row?.coverPosition ?? '')
+);
+/** 新建 / 子集模式：弹窗编辑草稿封面（含显示位置） */
+const draftTargets = computed<CoverDialogTarget[]>(() => targetOf(draft.value.cover, draft.value.coverPosition));
 
 /** 封面现值摘要 */
 function summaryOf(rawValue: string): string {
@@ -108,16 +118,37 @@ function close(): void {
 }
 
 /**
- * 改封面模式：保存 / 清除封面
+ * 改封面模式：保存 / 清除封面（图片型封面一并保存显示位置）
  *
- * @param payload 弹窗回传的封面值
+ * @param payload 弹窗回传的封面值（图片型封面带 `position`）
  * @returns 无
  */
-async function saveRowCover(payload: { key: string; value: string }): Promise<void> {
+async function saveRowCover(payload: { key: string; value: string; position?: string }): Promise<void> {
   if (!props.row) return;
   formError.value = '';
-  const ok = await props.ctx.updateCollection(props.row.id, { cover: payload.value });
+  const value = String(payload.value || '').trim();
+  const patch: { cover: string; coverPosition?: string } = { cover: value };
+  // 清除封面时位置一并归零；HTML 等自包含封面不传 position → 保留原位置
+  if (!value) patch.coverPosition = '';
+  else if (payload.position !== undefined) patch.coverPosition = payload.position;
+  const ok = await props.ctx.updateCollection(props.row.id, patch);
   if (ok) emit('close');
+}
+
+/** 草稿封面弹窗保存：回写 cover，图片型封面一并回写显示位置 */
+function onDraftSave(payload: { key: string; value: string; position?: string }): void {
+  draft.value = {
+    ...draft.value,
+    cover: payload.value,
+    coverPosition: payload.position !== undefined ? payload.position : draft.value.coverPosition
+  };
+  coverOpen.value = false;
+}
+
+/** 草稿封面弹窗清除：清空 cover 并把显示位置归零 */
+function onDraftClear(): void {
+  draft.value = { ...draft.value, cover: '', coverPosition: '' };
+  coverOpen.value = false;
 }
 
 /** 提交新建 / 改说明 */
@@ -138,6 +169,7 @@ async function submit(): Promise<void> {
     name,
     parentId: draft.value.parentId,
     cover: draft.value.cover.trim(),
+    coverPosition: draft.value.coverPosition,
     docMd: draft.value.docMd
   });
   if (ok) emit('close');
@@ -250,14 +282,8 @@ async function submit(): Promise<void> {
     title="设置封面"
     :targets="draftTargets"
     @close="coverOpen = false"
-    @save="
-      draft = { ...draft, cover: $event.value };
-      coverOpen = false;
-    "
-    @clear="
-      draft = { ...draft, cover: '' };
-      coverOpen = false;
-    "
+    @save="onDraftSave"
+    @clear="onDraftClear"
   />
 </template>
 

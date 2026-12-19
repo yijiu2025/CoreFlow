@@ -27,7 +27,15 @@ const open = ref(false);
 const targets = computed<CoverDialogTarget[]>(() => {
   const raw = String(props.ctx.dirCover.value || '').trim();
   const isHtml = raw.startsWith('<');
-  return [{ key: 'cover', label: '目录封面', html: isHtml ? raw : '', url: isHtml ? '' : raw }];
+  return [
+    {
+      key: 'cover',
+      label: '目录封面',
+      html: isHtml ? raw : '',
+      url: isHtml ? '' : raw,
+      position: props.ctx.dirCoverPosition.value || ''
+    }
+  ];
 });
 
 /** 封面现值摘要 */
@@ -37,15 +45,17 @@ const coverSummary = computed(() => {
   return raw.startsWith('<') ? '自包含 HTML' : '图片 URL';
 });
 
-/** 弹窗保存：回写目录封面 */
-function onSave(payload: { key: string; value: string }): void {
+/** 弹窗保存：回写目录封面与显示位置（仅图片型封面带 position） */
+function onSave(payload: { key: string; value: string; position?: string }): void {
   props.ctx.dirCover.value = payload.value;
+  if (payload.position !== undefined) props.ctx.dirCoverPosition.value = payload.position;
   open.value = false;
 }
 
-/** 弹窗清除：清空目录封面 */
+/** 弹窗清除：清空目录封面并归零显示位置 */
 function onClear(): void {
   props.ctx.dirCover.value = '';
+  props.ctx.dirCoverPosition.value = '';
   open.value = false;
 }
 </script>
