@@ -332,7 +332,7 @@ function toPreviewItem(item: VaultItemSummary, collectionName: string): PreviewI
     summary: item.summary,
     collectionName,
     // 预览卡版式只有 <img>，HTML 封面没有图片可渲染 → 交给占位块，别把 HTML 当图片 src
-    coverUrl: cover && !cover.isHtml ? fileUrl(item.publicId, cover.role, 0) : null
+    coverUrl: cover && !cover.isHtml ? cover.url || fileUrl(item.publicId, cover.role, 0) : null
   };
 }
 

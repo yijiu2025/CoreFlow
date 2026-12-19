@@ -13,8 +13,8 @@
  *   ① **筛选状态是唯一真相**：template / collection / q 都在这里，URL 只读一次
  *      （从集合管理页跳进来带 `?collection=`），之后不再回写 —— 回写会让"分享一条
  *      带筛选的链接"变成隐性 API，而 AI 走的是 `/search` 而不是页面地址；
- *   ② **封面优先级**由服务端 `/search` 算好（`item.cover`: `{ role, isHtml }`，
- *      优先级 cover → preview → thumb），这里只把 role 拼成文件 URL；
+ *   ② **封面优先级**由服务端 `/search` 算好（`item.cover`: `{ role, isHtml, url }`，
+ *      优先级 cover → preview → thumb）；外链图片 URL 直接用 `<img>`，HTML 封面走 iframe；
  *   ③ 请求带 epoch：连点筛选时后到的旧响应必须丢弃，否则列表会"闪回上一组结果"。
  *
  * @author yijiu2025
@@ -25,7 +25,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ThemeView } from 'skinsuite/vue';
 import { fileUrl, liveCoverUrl, updateCollection as patchCollection } from '@/api/vault';
 import { clearItemCoverFiles, getCoverVersion, replaceItemCover, resolveItemCoverSource } from '@/utils/cover';
-import type { VaultCatalog, VaultCollection, VaultItemSummary, VaultSearchParams } from '@/api/types';
+import type { VaultCatalog, VaultCollection, VaultItemCover, VaultItemSummary, VaultSearchParams } from '@/api/types';
 import { useTemplateStore } from '@/stores/templates';
 import { useCollectionsStore } from '@/stores/collections';
 import { useLibraryStore } from '@/stores/library';
@@ -307,6 +307,16 @@ function templateNameOf(item: VaultItemSummary): string {
   return templateStore.byId(item.templateId)?.name || '';
 }
 
+/**
+ * 条目卡片封面地址：有 `cover.url` 用 `cover.url`（外链原样、同源文件补版本戳），
+ * 旧服务端未下发 `url` 时回退按 role 拼同源文件地址。
+ */
+function cardCoverUrl(publicId: string, cover: VaultItemCover, version: number): string {
+  const raw = cover.url || fileUrl(publicId, cover.role, 0);
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return raw.includes('?') ? `${raw}&v=${version}` : version > 0 ? `${raw}?v=${version}` : raw;
+}
+
 /** 卡片：封面角色与是否 HTML 由服务端 `item.cover` 直接给出 */
 const cards = computed<LibraryCard[]>(() =>
   items.value.map(item => {
@@ -325,7 +335,10 @@ const cards = computed<LibraryCard[]>(() =>
       // 不再显示历史 kind 闭集名。
       kindName: templateNameOf(item),
       tags: item.tags ?? [],
-      coverUrl: cover && !coverIsHtml ? fileUrl(item.publicId, cover.role, 0, cv) : null,
+      // [!] 封面地址优先用服务端算好的 `cover.url`：
+      //    · 外链图片 URL（text/uri-list）→ 原样用（外链不能拼同源版本戳）
+      //    · 普通图片文件 → 同源文件地址 + `cv` 版本戳（换封面后浏览器必然重取）
+      coverUrl: cover && !coverIsHtml ? cardCoverUrl(item.publicId, cover, cv) : null,
       // 旧契约的 meta.cardBg / meta.cardRatio 已随 meta 删除，卡片背景与比例固定默认值
       cardBg: '',
       cardRatio: '',

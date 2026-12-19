@@ -43,6 +43,7 @@ import itemDao from '../dao/item.dao.js';
 import fileDao from '../dao/file.dao.js';
 import collectionDao from '../dao/collection.dao.js';
 import storageService from './storage.service.js';
+import { describeCoverFile } from './cover-source.js';
 import catalogSnapshot from './catalog-snapshot.service.js';
 import { validateOther, flattenSearchText } from '../utils/field-schema.js';
 import blockCatalog from './block-catalog.js';
@@ -467,15 +468,18 @@ function toSearchItemView(row, viewerId) {
 const COVER_ROLE_PRIORITY = ['cover', 'preview', 'thumb'];
 
 /**
- * 给检索摘要批量补 `cover`（列表卡片封面：`{ role, isHtml } | null`）
+ * 给检索摘要批量补 `cover`（列表卡片封面：`{ role, isHtml, url } | null`）
  *
  * 文件行与条目是 1:N，单次 `fileDao.findByItemIds` 批量取回后按 itemId 分组，
  * 避免每条目各查一次。按 `cover > preview > thumb` 选第一个有文件的 role，
- * 并以该 role 的**第 0 张**（id 最小，即卡片实际渲染的那张）判定是否 HTML。
+ * 并以该 role 的**第 0 张**（id 最小，即卡片实际渲染的那张）判定封面形态：
+ *   · 普通图片 → `url` 为同源文件地址（前端直接 `<img>`）；
+ *   · `.url` / 历史包装 HTML → 读出外链 URL，`isHtml:false`（前端直接 `<img>`）；
+ *   · 真实自包含 HTML → `isHtml:true`，`url:null`（前端 iframe inline）。
  *
  * 只用于 `/search`；`/manifest` 需要完整 `roles` 列表供 AI 拼文件地址，仍走 attachFileFlags。
  *
- * @param {object[]} rows 条目行（需含 id）
+ * @param {object[]} rows 条目行（需含 id / publicId）
  * @param {object[]} views 已组装好的检索摘要（与 rows 一一对应）
  * @returns {Promise<object[]>} 带 cover 的视图
  */
@@ -491,22 +495,21 @@ async function attachCovers(rows, views) {
     if (role && !byRole.has(role)) byRole.set(role, file);
     grouped.set(key, byRole);
   }
-  return views.map((view, index) => {
-    const byRole = grouped.get(Number(rows[index].id));
-    let cover = null;
-    if (byRole) {
-      for (const role of COVER_ROLE_PRIORITY) {
-        const first = byRole.get(role);
-        if (!first) continue;
-        cover = {
-          role,
-          isHtml: first.mime === 'text/html' || /\.html?$/i.test(String(first.name || ''))
-        };
-        break;
+  return Promise.all(
+    views.map(async (view, index) => {
+      const byRole = grouped.get(Number(rows[index].id));
+      let cover = null;
+      if (byRole) {
+        for (const role of COVER_ROLE_PRIORITY) {
+          const first = byRole.get(role);
+          if (!first) continue;
+          cover = await describeCoverFile(first, rows[index].publicId);
+          break;
+        }
       }
-    }
-    return { ...view, cover };
-  });
+      return { ...view, cover };
+    })
+  );
 }
 
 /**

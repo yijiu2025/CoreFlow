@@ -11,8 +11,8 @@
  */
 import { computed, ref, watch, type Ref } from 'vue';
 import type { VaultFile, VaultItem } from '@/api/types';
-import { getFileVersion, replaceItemCover, touchFileVersion } from '@/utils/cover';
-import { deleteItem, deleteItemFile, fetchItem, fileUrl, updateItem, uploadItemFile, publishItem } from '@/api/vault';
+import { replaceItemCover, resolveRoleFileSource, touchFileVersion } from '@/utils/cover';
+import { deleteItem, deleteItemFile, fetchItem, updateItem, uploadItemFile, publishItem } from '@/api/vault';
 import type { Router } from 'vue-router';
 
 export interface ItemFileActionsState {
@@ -108,18 +108,7 @@ export function useItemFileActions(s: ItemFileActionsState) {
       target.value = { html: '', url: '' };
       return;
     }
-    const url = fileUrl(s.publicId.value, role, 0, getFileVersion(s.publicId.value, role));
-    const isHtml = file.mime === 'text/html' || /\.html?$/i.test(String(file.name || ''));
-    if (!isHtml) {
-      target.value = { html: '', url };
-      return;
-    }
-    try {
-      const text = await fetch(url, { credentials: 'include' }).then(res => res.text());
-      target.value = { html: text, url: '' };
-    } catch {
-      target.value = { html: '', url: '' };
-    }
+    target.value = await resolveRoleFileSource(s.publicId.value, role, file);
   }
 
   watch(

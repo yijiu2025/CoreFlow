@@ -383,7 +383,11 @@ HTTP 状态码与 `code` 一致；`message` 携带便于调用方决策的前缀
 `/search` 走 `reply.result.paginated`，分页数据在信封的 `pagination` 字段（见 §1.2）。
 
 `/search` 的 `data[]` 是**列表摘要**，只含卡片渲染字段：`publicId / templateId / title / summary / collectionId / tags / visibility / fileCount / updatedAt / mine / cover`。
-- `cover`：服务端算好的列表卡片封面 `{ role, isHtml } | null`，按 `cover > preview > thumb` 选第一个有文件的 role，并用该 role 第 0 张（id 最小）判定是否 HTML（`isHtml=true` → 前端 iframe inline 跑动效，否则 `<img>`）。无可用封面时为 `null`。
+- `cover`：服务端算好的列表卡片封面 `{ role, isHtml, url } | null`，按 `cover > preview > thumb` 选第一个有文件的 role，并用该 role 第 0 张（id 最小）判定形态：
+  - `isHtml=true`（自包含 HTML）→ 前端 iframe inline 跑动效，`url=null`；
+  - 外链图片 URL（`text/uri-list` / `.url`；历史被包成 HTML 的 URL 也还原为此形态，`isHtml=false`）→ `url` 为原始 http(s) 地址，前端直接 `<img src>`；
+  - 普通图片（image/*）→ `url` 为同源文件地址 `/api/vault/v1/items/{publicId}/files/{role}`。
+  无可用封面时为 `null`。
 - `creatorId / accessCount / totalBytes / createdAt` 不随摘要下发，属详情口径（`GET /items/:publicId`）。
 - `/manifest` 仍下发 `roles[]`（文件角色去重列表，AI 据此拼 `/files/{role}`），与摘要的 `cover` 分工不同。
 

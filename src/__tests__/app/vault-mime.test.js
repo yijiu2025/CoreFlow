@@ -50,3 +50,26 @@ describe('sniffMime · 自包含 HTML 片段', () => {
     expect(assertMimeForRole('cover', 'text/html', ['*']).ok).toBe(true);
   });
 });
+
+describe('sniffMime · 图片 URL 封面（text/uri-list）', () => {
+  it('整段就是一个 http(s) 图片地址 → text/uri-list，扩展名 .url', () => {
+    const url = 'https://wx4.sinaimg.cn/mw690/73f7ce81ly1i89d4y8q3wj20kg10c0vu.jpg';
+    expect(sniffMime(buf(url))).toBe('text/uri-list');
+    expect(extForMime('text/uri-list')).toBe('.url');
+  });
+
+  it('前后带空白/换行的单个 URL 仍按 URL 识别', () => {
+    expect(sniffMime(buf('  https://x.test/a.png\n'))).toBe('text/uri-list');
+  });
+
+  it('URL 再被包成 HTML（历史保存链路）仍判 text/html —— 兼容识别交给 cover-source', () => {
+    const wrapped =
+      '<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b1020}img{width:100%;height:100%;object-fit:cover;display:block}</style><img src="https://x.test/a.png" alt="">';
+    expect(sniffMime(buf(wrapped))).toBe('text/html');
+  });
+
+  it('含空白/多行的文本不是 URL 文件；javascript: 地址也不认', () => {
+    expect(sniffMime(buf('https://x.test/a.png and more text'))).toBe('text/plain');
+    expect(sniffMime(buf('javascript:alert(1)'))).toBe('text/plain');
+  });
+});

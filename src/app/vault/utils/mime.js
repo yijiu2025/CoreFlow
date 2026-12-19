@@ -47,6 +47,7 @@ const EXT_BY_MIME = {
   'application/json': '.json',
   'model/gltf-binary': '.glb',
   'text/html': '.html',
+  'text/uri-list': '.url',
   'text/plain': '.txt',
   'application/octet-stream': '.bin'
 };
@@ -173,6 +174,13 @@ function sniffTextMime(buffer) {
   }
   if (head.startsWith('<svg')) return 'image/svg+xml';
   if (head.startsWith('<?xml') && head.includes('<svg')) return 'image/svg+xml';
+  /*
+   * 图片 URL 封面：保存时 URL 必须原样保持 URL 语义（存 `text/uri-list`，落 `.url`），
+   * 绝不能包成 HTML —— 包了之后回填会进「代码」页、卡片走 iframe，就是用户报的
+   * 「图片 URL 保存后破图 + 再次打开到代码页」。只认整段就是一个 http(s) 地址。
+   */
+  const trimmed = text.trim();
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(trimmed)) return 'text/uri-list';
   if (head.startsWith('<!doctype html') || head.startsWith('<html')) return 'text/html';
   /*
    * 自包含 HTML 片段：封面预设 / `coverImageHtml()` 产出以 `<style>`、`<div>`、`<img>` 开头，

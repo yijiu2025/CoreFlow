@@ -27,6 +27,7 @@
 import { reactive } from 'vue';
 import { deleteItemFile, fetchItem, fileUrl, uploadItemFile } from '@/api/vault';
 import type { VaultFile } from '@/api/types';
+import { unwrapCoverImageHtml } from '@/utils/cover-editor';
 
 /**
  * 文件版本戳（按「条目 + role」隔离）
@@ -98,12 +99,58 @@ export async function replaceItemCover(publicId: string, file: File): Promise<vo
   touchFileVersion(publicId, 'cover');
 }
 
+/** 是否为「图片 URL」封面文件（新链路：保存为 `text/uri-list` / `.url`） */
+export function isUrlCoverFile(file: Pick<VaultFile, 'mime' | 'name'>): boolean {
+  return file.mime === 'text/uri-list' || /\.url$/i.test(String(file.name || ''));
+}
+
+/** 是否为 HTML 封面文件行（MIME 或扩展名任一命中即可） */
+export function isHtmlCoverFile(file: Pick<VaultFile, 'mime' | 'name'>): boolean {
+  return file.mime === 'text/html' || /\.html?$/i.test(String(file.name || ''));
+}
+
+/**
+ * 按文件行类型解析封面/展示图源
+ *
+ *   · `.url` / text/uri-list → 读文本得到外链 URL，放 `url`；
+ *   · 自包含 HTML → 读源码放 `html`；历史「URL 被包成 HTML」则还原成外链 `url`；
+ *   · 普通图片 → 同源 `fileUrl`（带版本戳）放 `url`。
+ *
+ * @param publicId 条目对外标识
+ * @param role 文件角色
+ * @param file 文件行
+ * @returns `{ html, url }`；读取失败时返回两个空串
+ */
+export async function resolveRoleFileSource(
+  publicId: string,
+  role: string,
+  file: VaultFile
+): Promise<{ html: string; url: string }> {
+  const url = fileUrl(publicId, role, 0, getFileVersion(publicId, role));
+  if (isUrlCoverFile(file)) {
+    try {
+      const text = (await fetch(url, { credentials: 'include' }).then(res => res.text())).trim();
+      return /^https?:\/\/\S+$/i.test(text) ? { html: '', url: text } : { html: '', url: '' };
+    } catch {
+      return { html: '', url: '' };
+    }
+  }
+  if (!isHtmlCoverFile(file)) return { html: '', url };
+  try {
+    const text = await fetch(url, { credentials: 'include' }).then(res => res.text());
+    const inner = unwrapCoverImageHtml(text);
+    return inner ? { html: '', url: inner } : { html: text, url: '' };
+  } catch {
+    return { html: '', url: '' };
+  }
+}
+
 /**
  * 条目当前封面内容（供库页「更换封面」弹窗回填）
  *
  * 从条目详情的 `files` 里找 `cover` role 第 0 张：
- *   · 自包含 HTML → 取文本源码放 `html`；
- *   · 图片 → 同源 `fileUrl`（带封面版本戳）放 `url`；
+ *   · 自包含 HTML → 取文本源码放 `html`（历史包装被包成 HTML 的 URL 则还原成 `url`）；
+ *   · 图片 URL（.url）/ 图片 → `url`（URL 文本取外链原文；普通图片取同源 `fileUrl`）；
  *   · 还没有封面 → 两者皆空串。
  *
  * @param publicId 条目对外标识
@@ -113,15 +160,7 @@ export async function resolveItemCoverSource(publicId: string): Promise<{ html: 
   const detail = await fetchItem(publicId);
   const file = (detail.files ?? []).find(row => row.role === 'cover' && (row.index ?? 0) === 0);
   if (!file) return { html: '', url: '' };
-  const url = fileUrl(publicId, 'cover', 0, getCoverVersion(publicId));
-  const isHtml = file.mime === 'text/html' || /\.html?$/i.test(String(file.name || ''));
-  if (!isHtml) return { html: '', url };
-  try {
-    const text = await fetch(url, { credentials: 'include' }).then(res => res.text());
-    return { html: text, url: '' };
-  } catch {
-    return { html: '', url: '' };
-  }
+  return resolveRoleFileSource(publicId, 'cover', file);
 }
 
 /**
@@ -139,9 +178,4 @@ export async function clearItemCoverFiles(publicId: string): Promise<void> {
     await deleteItemFile(publicId, 'cover', 0);
   }
   touchFileVersion(publicId, 'cover');
-}
-
-/** 是否为 HTML 封面文件行（MIME 或扩展名任一命中即可） */
-export function isHtmlCoverFile(file: Pick<VaultFile, 'mime' | 'name'>): boolean {
-  return file.mime === 'text/html' || /\.html?$/i.test(String(file.name || ''));
 }

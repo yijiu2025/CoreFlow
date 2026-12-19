@@ -114,23 +114,49 @@ function compressImage(file: File): Promise<string> {
   );
 }
 
-/** 图片 URL / HTML → 自包含 HTML（URL 页包一层 img，与自包含 HTML 同一通道） */
+/** 图片 URL → 自包含 HTML（仅用于旧数据兼容识别，不再用于保存） */
 export function coverImageHtml(url: string): string {
   return `<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b1020}img{width:100%;height:100%;object-fit:cover;display:block}</style><img src="${url.replace(/"/g, '&quot;')}" alt="">`;
 }
 
 /**
- * 封面弹窗保存值 → File（HTML 原样；图片 URL 包成 `<img>` HTML）
+ * 识别「被包成 HTML 的图片 URL」（coverImageHtml 产物）并还原 URL
+ *
+ * 历史保存链路把 URL 包成 `<style>…</style><img src="url" alt="">` 落库成 HTML；
+ * 回填 / 卡片渲染时如果照 HTML 走 iframe，用户看到的就是代码页与破图。
+ * 只认这层固定包装（整段精确结构），普通自包含 HTML 不受影响。
+ *
+ * @param html HTML 文本
+ * @returns 还原出的 URL；不是包装产物返回空串
+ */
+export function unwrapCoverImageHtml(html: string): string {
+  const text = String(html || '');
+  // 只认 coverImageHtml 那一层固定前缀；必须整段只有 style + img，避免误伤真实 HTML 封面
+  const m = text.match(
+    /^<style>html,body\{margin:0;height:100%;overflow:hidden;background:#0b1020\}img\{width:100%;height:100%;object-fit:cover;display:block\}<\/style><img src="([^"]+)" alt="">$/
+  );
+  return m ? m[1].replace(/&quot;/g, '"') : '';
+}
+
+/**
+ * 封面弹窗保存值 → File（URL 存 text/uri-list，HTML 存 text/html，不再包装）
+ *
+ * [!] URL 必须保持「URL」语义：包成 HTML 落库会让回填进代码页、卡片走 iframe，
+ *    历史上用户报的「图片 URL 保存后破图 + 再次打开到代码页」就是这个包装导致的。
+ *    现在 URL 原样落 `text/uri-list`（后端嗅探为 text/uri-list，扩展名 .url），
+ *    HTML 片段原样落 `text/html`，两条路各走各的。
  *
  * @param value 弹窗回传的封面值（HTML 片段或 http(s) URL）
  * @param name  文件名（cover.html / source.html）
- * @returns 空串返回 null；否则自包含 HTML 的 File
+ * @returns 空串返回 null；否则对应类型的 File
  */
 export function coverValueToFile(value: string, name = 'cover.html'): File | null {
   const raw = String(value || '').trim();
   if (!raw) return null;
-  const html = /^https?:\/\//i.test(raw) ? coverImageHtml(raw) : raw;
-  return new File([html], name, { type: 'text/html' });
+  if (/^https?:\/\//i.test(raw)) {
+    return new File([raw], 'cover.url', { type: 'text/uri-list' });
+  }
+  return new File([raw], name, { type: 'text/html' });
 }
 
 /** 把图片 data URL 包成自包含 HTML（iframe srcdoc 用） */

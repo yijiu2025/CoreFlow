@@ -56,6 +56,14 @@ export interface VaultItemCover {
   role: string;
   /** 该封面是否为自包含 HTML：true → 卡片走 iframe inline，false → `<img>` */
   isHtml: boolean;
+  /**
+   * 图片形态封面的地址：
+   *   · 外链图片 URL（`text/uri-list` / `.url`）→ 原始 http(s) 地址（前端直接 `<img src>`）；
+   *   · 普通图片文件 → 同源文件流地址（`/api/vault/v1/items/…/files/{role}`）；
+   *   · HTML 封面（`isHtml=true`）或无效 URL → `null`。
+   * 旧服务端未下发该字段时按 `null` 处理，前端回退 `fileUrl(publicId, role)`。
+   */
+  url: string | null;
 }
 
 /**
