@@ -3,13 +3,14 @@
  * 条目详情 · 编辑资料弹窗
  *
  * 从 `standard/item/index.vue` 挂载：编辑态交互、Teleport 弹窗与分区卡片外壳。
- * 01 基础信息 + 02 封面（公用封面弹窗）+ 03 积木内容（按模板引用积木动态渲染，
- * 与新建页同一套 `shared/BlockEditors` / `shared/MetaFieldsForm`）+ API 数据。
- * 入库说明只在新建页显示，这里不再出现。
+ * 基础信息 + 封面（公用封面弹窗）+ 积木内容（按模板引用积木动态渲染，没绑积木整块
+ * 不渲染，与新建页同一套 `shared/BlockEditors` / `shared/MetaFieldsForm`）+ API 数据。
+ * 分区序号按可见区块动态计算（隐藏区块不占号）。入库说明只在新建页显示，这里不再出现。
  *
  * @author yijiu2025
  * @since 2026-12-12
  */
+import { computed } from 'vue';
 import BlockIcon from '@/components/BlockIcon.vue';
 import type { ItemViewContext } from '@/theme/views/item';
 import BlockEditors from '../shared/BlockEditors.vue';
@@ -24,6 +25,13 @@ const props = defineProps<{ ctx: ItemViewContext }>();
 
 const { kindName, visibilityOptions, editing, draft, saving, editError, collectionOptions, cancelEdit, saveEdit } =
   props.ctx;
+
+/** 有可编辑积木区块（区块由模板派生，空态不出壳） */
+const hasBlockEditors = computed(() => props.ctx.blockGroups.value.length > 0);
+
+/** 分区序号随可见区块动态计算，隐藏区块不占号 */
+const indexBlocks = computed(() => (hasBlockEditors.value ? 3 : null));
+const indexMeta = computed(() => (props.ctx.metaFields.value.length ? (hasBlockEditors.value ? 4 : 3) : null));
 </script>
 
 <template>
@@ -120,23 +128,22 @@ const { kindName, visibilityOptions, editing, draft, saving, editError, collecti
               </div>
             </section>
 
-            <!-- 03 积木内容（按模板引用积木动态增减） -->
-            <section class="eds__sec">
+            <!-- 积木内容（按模板引用积木动态增减；没绑积木时整块不渲染） -->
+            <section v-if="hasBlockEditors" class="eds__sec">
               <div class="eds__sec-head">
-                <span class="eds__sec-index">03</span>
+                <span class="eds__sec-index">{{ String(indexBlocks).padStart(2, '0') }}</span>
                 <span class="eds__sec-title">积木内容</span>
                 <span class="eds__sec-sub">模板绑定哪些积木就显示哪些编辑区，与新建页同源</span>
               </div>
               <div class="eds__sec-body">
                 <BlockEditors :ctx="ctx.blockEditCtx" :groups="ctx.blockGroups.value" />
-                <p v-if="!ctx.blockGroups.value.length" class="eds__empty">当前模板还没有绑定带编辑界面的积木</p>
               </div>
             </section>
 
-            <!-- 04 积木字段（按模板绑定积木 fieldSchema 动态生成） -->
-            <section v-if="ctx.metaFields.value.length" class="eds__sec">
+            <!-- 积木字段（按模板绑定积木 fieldSchema 动态生成；无字段时不渲染） -->
+            <section v-if="indexMeta" class="eds__sec">
               <div class="eds__sec-head">
-                <span class="eds__sec-index">04</span>
+                <span class="eds__sec-index">{{ String(indexMeta).padStart(2, '0') }}</span>
                 <span class="eds__sec-title">积木字段</span>
                 <span class="eds__sec-sub">字段由模板绑定积木的 fieldSchema 生成，保存时按积木归入 blocks[]</span>
               </div>

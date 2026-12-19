@@ -1,31 +1,42 @@
 <script setup lang="ts">
 /**
- * 新建入库 · ④ 积木字段与 AI 提示词
+ * 新建入库 · 积木动态字段与 AI 提示词
  *
  * 动态字段走公用 `shared/MetaFieldsForm.vue`（模板绑定积木 `fieldSchema` 派生）；
- * 下面列模板声明的槽位与 AI 提示词（公用 `shared/PromptBox.vue`：查看 / 复制 / 编辑，
- * 编辑只覆盖本次会话草稿，不回写模板）。
+ * 模板声明了文件槽位时列出槽位说明与 AI 提示词（公用 `shared/PromptBox.vue`：
+ * 查看 / 复制 / 编辑，编辑只覆盖本次会话草稿，不回写模板）。
+ *
+ * 模板既无动态字段又无槽位（AI 提示词无附着对象）时整个面板不渲染。
  *
  * @author yijiu2025
  * @since 2026-12-17
  */
+import { computed } from 'vue';
 import type { CreateViewContext } from '@/theme/views/new';
 import MetaFieldsForm from '../../shared/MetaFieldsForm.vue';
 import PromptBox from '../../shared/PromptBox.vue';
 
-defineProps<{ ctx: CreateViewContext }>();
+const props = defineProps<{ ctx: CreateViewContext }>();
+
+/** 有动态字段或有槽位（AI 提示词有附着对象）才渲染面板 */
+const hasContent = computed(() => props.ctx.metaFields.value.length > 0 || props.ctx.framework.value.slots.length > 0);
 </script>
 
 <template>
-  <section class="panel make__section">
+  <section v-if="hasContent" class="panel make__section">
     <div class="make__section-head">
-      <strong>⑥ 积木字段与 AI 提示词</strong>
+      <strong>积木字段与 AI 提示词</strong>
       <span class="hint">字段由模板绑定积木的 fieldSchema 生成，提交时按积木归入 blocks[]</span>
     </div>
 
-    <MetaFieldsForm :fields="ctx.metaFields.value" :values="ctx.metaFieldValues.value" :update="ctx.updateMetaField" />
+    <MetaFieldsForm
+      v-if="ctx.metaFields.value.length"
+      :fields="ctx.metaFields.value"
+      :values="ctx.metaFieldValues.value"
+      :update="ctx.updateMetaField"
+    />
 
-    <div class="field">
+    <div v-if="ctx.framework.value.slots.length" class="field">
       <label>交给其他 AI 生成的内容（{{ ctx.framework.value.name }}）</label>
       <ul class="make__ai-list">
         <li v-for="slot in ctx.framework.value.slots" :key="slot.key">

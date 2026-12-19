@@ -14,7 +14,7 @@
  */
 import { computed, ref } from 'vue';
 import type { CreateViewContext } from '@/theme/views/new';
-import { coverPositionCss } from '@/utils/cover-editor';
+import { coverImageStyle, type CoverSavePayload } from '@/utils/cover-editor';
 import CoverDialog from '../../shared/CoverDialog.vue';
 import type { CoverDialogTarget } from '../../shared/cover-dialog';
 
@@ -49,9 +49,20 @@ const coverSummary = computed(() => {
   return coverIsHtml.value ? '自包含 HTML' : '图片 URL';
 });
 
-/** 弹窗保存：回写封面暂存值与显示位置（仅图片型封面带 position） */
-function onSave(payload: { key: string; value: string; position?: string }): void {
-  props.ctx.itemCover.value = payload.value;
+/**
+ * 弹窗保存：按显式类型回写封面暂存值与显示位置（类型随提交一路传到后端 `cover_type`）
+ *
+ * `image` 类型不能转字符串暂存（会退回 dataUrl 绕路），把原始 File 挂到暂存上下文，
+ * 提交时直接二进制上传。
+ */
+function onSave(payload: CoverSavePayload): void {
+  if (payload.type === 'image' && payload.value instanceof File) {
+    props.ctx.itemCoverFile.value = payload.value;
+    props.ctx.itemCover.value = '';
+  } else {
+    props.ctx.itemCoverFile.value = null;
+    props.ctx.itemCover.value = payload.type === 'url' || payload.type === 'html' ? String(payload.value) : '';
+  }
   if (payload.position !== undefined) props.ctx.itemCoverPosition.value = payload.position;
   open.value = false;
 }
@@ -59,6 +70,7 @@ function onSave(payload: { key: string; value: string; position?: string }): voi
 /** 弹窗清除：清空封面暂存值并把显示位置归零 */
 function onClear(): void {
   props.ctx.itemCover.value = '';
+  props.ctx.itemCoverFile.value = null;
   props.ctx.itemCoverPosition.value = '';
   open.value = false;
 }
@@ -67,7 +79,7 @@ function onClear(): void {
 <template>
   <section class="panel make__section">
     <div class="make__section-head">
-      <strong>③ 封面</strong>
+      <strong>封面</strong>
       <span class="hint">库页入口卡片上显示的封面，和库页设置封面同一个弹窗</span>
     </div>
 
@@ -91,7 +103,7 @@ function onClear(): void {
         <img
           v-else-if="rawCover"
           class="make__cover-fill"
-          :style="{ objectPosition: coverPositionCss(ctx.itemCoverPosition.value) }"
+          :style="coverImageStyle(ctx.itemCoverPosition.value)"
           :src="rawCover"
           alt="封面预览"
         />

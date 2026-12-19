@@ -2,14 +2,14 @@
 /**
  * 新建入库 · 版式（桌面端）· 装配页
  *
- * 版面结构：
- *    ① 存放路径（框架区，两种模式共用）      → NewPathPanel + useNewPath
- *    ② 基础信息（标题 / 简介 / 标签 / 可见性）→ NewBasicsPanel
- *    ③ 封面（库页入口卡片，role = cover）      → NewCoverPanel
- *    ④ 内容模板选择（模板决定绑定积木与字段）  → NewTemplatePanel
- *    ⑤ 积木内容（按积木渲染各自编辑 / 上传）   → NewBlockEditorsPanel
- *    ⑥ 积木动态字段与 AI 提示词               → NewMetaPanel
- *    ⑦ 统一提交条（备齐后一次创建并上传）     → NewSubmitBar
+ * 版面结构（顺序即编号；⑤⑥ 由模板绑定派生，没绑积木时整块不渲染，不写死）：
+ *    存放路径（框架区，两种模式共用）        → NewPathPanel + useNewPath
+ *    基础信息（标题 / 简介 / 标签 / 可见性）  → NewBasicsPanel
+ *    封面（库页入口卡片，role = cover）       → NewCoverPanel
+ *    内容模板选择（模板决定绑定积木与字段）   → NewTemplatePanel
+ *    积木内容（按积木渲染各自编辑 / 上传）    → NewBlockEditorsPanel（按需）
+ *    积木动态字段与 AI 提示词                → NewMetaPanel（按需）
+ *    统一提交条（备齐后一次创建并上传）       → NewSubmitBar
  *
  * 本文件只做装配：从 `ctx` 解出模式与派生值，把各子组件的事件接回上下文动作。
  * 所有槽位 / 文件 / 表单 / 上传状态都在容器（`ctx`）里，本页不请求、不判断业务口径。

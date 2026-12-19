@@ -30,7 +30,7 @@ function commitTag(): void {
 <template>
   <section class="panel make__section">
     <div class="make__section-head">
-      <strong>① 基础信息</strong>
+      <strong>基础信息</strong>
       <span class="hint">标题、简介、标签、可见性</span>
     </div>
     <div class="make__base-grid">
