@@ -402,7 +402,7 @@ export interface VaultTemplateSlot {
   allowCustomRoles?: boolean;
 }
 
-export type VaultMetaFieldType = 'string' | 'number' | 'boolean' | 'color' | 'enum' | 'array' | 'object';
+export type VaultMetaFieldType = 'string' | 'text' | 'number' | 'boolean' | 'color' | 'enum' | 'array' | 'object';
 
 export interface VaultTemplateMetaField {
   key: string;

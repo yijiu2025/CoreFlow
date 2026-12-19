@@ -29,9 +29,10 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
       code: 'file-block',
       name: '文件积木',
       source: 'builtin',
-      fieldSchema: [],
-      specPrompt: ''
+      fieldSchema: []
     });
+    // specPrompt 是 AI 消费链（/items/:id/ai-prompt）的积木说明来源，非空
+    expect(String(fileBlock.specPrompt || '')).toContain('文件积木承载条目的全部附件');
     expect(fileBlock.fileSlots).toEqual([
       {
         slot: 'files',
@@ -64,6 +65,20 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
         tags: ['示例标签', '视觉设计', '角色设定']
       }
     });
+
+    const promptBlock = blocks.find(item => item.code === 'prompt-block');
+    expect(promptBlock).toMatchObject({
+      code: 'prompt-block',
+      name: '提示词积木',
+      groupId: 'other',
+      source: 'builtin',
+      fileSlots: []
+    });
+    expect(promptBlock.fieldSchema).toEqual([
+      expect.objectContaining({ key: 'title', type: 'string', required: false }),
+      expect.objectContaining({ key: 'prompt', type: 'text', required: true }),
+      expect.objectContaining({ key: 'hint', type: 'string', required: false })
+    ]);
   });
 
   it('模板校验接受 file-block、拒绝未安装的积木编码', () => {

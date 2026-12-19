@@ -29,11 +29,21 @@ import type {
   VaultTemplateSlot
 } from '@/api/types';
 
-/** fieldSchema.type → 版式动态字段 type（版式只认 7 种，json/markdown 收敛到 object/string） */
+/** fieldSchema.type → 版式动态字段 type（json/file 收敛到 object；text 保留多行语义） */
 function fieldType(type: string): VaultTemplateMetaField['type'] {
   if (type === 'json' || type === 'file') return 'object';
-  if (type === 'markdown' || type === 'text') return 'string';
-  const allowed: VaultTemplateMetaField['type'][] = ['string', 'number', 'boolean', 'color', 'enum', 'array', 'object'];
+  if (type === 'markdown') return 'string';
+  if (type === 'text') return 'text';
+  const allowed: VaultTemplateMetaField['type'][] = [
+    'string',
+    'text',
+    'number',
+    'boolean',
+    'color',
+    'enum',
+    'array',
+    'object'
+  ];
   return allowed.includes(type as VaultTemplateMetaField['type']) ? (type as VaultTemplateMetaField['type']) : 'string';
 }
 

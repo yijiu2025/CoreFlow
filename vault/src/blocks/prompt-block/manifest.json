@@ -1,0 +1,42 @@
+{
+  "code": "prompt-block",
+  "name": "提示词积木",
+  "description": "展示一段给使用者复制走的提示词：详情页可见、可复制；AI 消费时直接采用 prompt 原文。",
+  "groupId": "other",
+  "version": 1,
+  "protocol": 1,
+  "sortOrder": 100,
+  "enabled": true,
+  "dataContract": {
+    "fieldSchema": [
+      {
+        "key": "title",
+        "label": "提示词标题",
+        "type": "string",
+        "required": false,
+        "placeholder": "缺省显示「提示词」"
+      },
+      {
+        "key": "prompt",
+        "label": "提示词内容",
+        "type": "text",
+        "required": true,
+        "placeholder": "要展示 / 让 AI 复用的提示词原文"
+      },
+      {
+        "key": "hint",
+        "label": "使用说明",
+        "type": "string",
+        "required": false,
+        "placeholder": "一句话说明这段提示词的使用场景"
+      }
+    ],
+    "fileSlots": [],
+    "specPrompt": "提示词积木存放一段给使用者复制走的文本（prompt 字段，多行原文）。AI 使用该资源时直接采用 prompt 原文即可，hint 是使用场景说明，title 是展示名。本积木没有文件，不需要下载任何附件。",
+    "sampleValues": {
+      "title": "绘图提示词",
+      "prompt": "赛博朋克风格城市夜景，霓虹灯反射在湿润路面，广角镜头，电影感构图，8K 细节",
+      "hint": "粘贴到任意文生图工具即可复现封面效果"
+    }
+  }
+}

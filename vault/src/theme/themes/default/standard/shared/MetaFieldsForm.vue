@@ -156,6 +156,15 @@ function onObjectFieldInput(key: string, raw: string): void {
         @input="onArrayFieldInput(field.key, ($event.target as HTMLInputElement).value)"
       />
       <textarea
+        v-else-if="field.type === 'text'"
+        :id="`vault-dyn-${field.key}`"
+        class="textarea"
+        rows="6"
+        :value="String(vals[field.key] ?? '')"
+        :placeholder="field.placeholder || ''"
+        @input="update(field.key, ($event.target as HTMLTextAreaElement).value)"
+      ></textarea>
+      <textarea
         v-else
         :id="`vault-dyn-${field.key}`"
         class="textarea"
