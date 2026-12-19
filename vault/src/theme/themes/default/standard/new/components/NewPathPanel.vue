@@ -83,6 +83,12 @@ async function onCreateSubmit(draft: CollectionDraft, coverFile: File | null): P
       }
     }
     createOpen.value = false;
+    // 集合树强刷：其他层级的下拉 / 路径立刻出现新目录（失败不影响「进入新目录」）
+    try {
+      await props.ctx.refreshCollections();
+    } catch {
+      /* loadCollections 内部已兜底 collectionError */
+    }
     // 建好直接进入新目录（内容归属跟着走）
     emit('select', { id: created.id, name: created.name, depth: created.depth, parentId: created.parentId ?? null });
   } catch (err) {

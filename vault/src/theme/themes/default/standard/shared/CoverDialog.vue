@@ -491,6 +491,13 @@ function pickPreset(preset: (typeof COVER_PRESETS)[number]): void {
 /** 当前代码内容命中哪个预设（高亮用；手改过就不亮） */
 const activePresetId = computed(() => COVER_PRESETS.find(preset => preset.html === tabs.value.code)?.id ?? '');
 
+/**
+ * 代码页布局自适应：预选态（点了预设还没开始编辑）输入框一行小尺寸；
+ * 编辑态（聚焦 / 手改过 / 已有历史代码）预览缩小、输入框放大，编辑优先
+ */
+const codeFocused = ref(false);
+const codeEditing = computed(() => codeFocused.value || (tabs.value.code.trim() !== '' && !activePresetId.value));
+
 async function applyFile(file: File): Promise<void> {
   reading.value = true;
   internalError.value = '';
@@ -747,8 +754,8 @@ const hasContent = computed(() => {
             <p class="cvdlg-hint">填了就以这里的图片为准，会盖过预设 / 上传里的封面。</p>
           </div>
 
-          <!-- 代码（预设并入：点预设即预填代码） -->
-          <div v-if="tab === 'code'" class="cvdlg-code">
+          <!-- 代码（预设并入：点预设即预填代码）；预选态输入框一行小尺寸，编辑态输入框放大、预览缩小 -->
+          <div v-if="tab === 'code'" class="cvdlg-code" :class="{ 'is-editing': codeEditing }">
             <!-- 预设快捷项：点选填入下方 textarea，再点一次清空 -->
             <div class="cvdlg-presets" role="group" aria-label="预设封面">
               <button
@@ -772,9 +779,11 @@ const hasContent = computed(() => {
             <textarea
               v-model="tabs.code"
               class="input cvdlg-area"
-              rows="7"
+              :rows="codeEditing ? 14 : 1"
               spellcheck="false"
               placeholder="<style>…</style><div>…</div>（自包含 HTML，内联 CSS/JS）"
+              @focus="codeFocused = true"
+              @blur="codeFocused = false"
             ></textarea>
             <p class="cvdlg-hint">在 sandbox iframe 里渲染：脚本能跑，但拿不到页面 cookie/DOM。上限 400KB。</p>
 
@@ -864,8 +873,8 @@ const hasContent = computed(() => {
             </section>
           </div>
 
-          <!-- 预览：上传页已在上面展示同一份预览，避免重复 -->
-          <div v-if="tab !== 'upload'" class="cvdlg-preview">
+          <!-- 预览：上传页已在上面展示同一份预览，避免重复；代码页编辑态缩小腾出空间给输入框 -->
+          <div v-if="tab !== 'upload'" class="cvdlg-preview" :class="{ 'is-mini': tab === 'code' && codeEditing }">
             <iframe
               v-if="currentHtml"
               class="cvdlg-preview-frame"

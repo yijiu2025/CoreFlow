@@ -46,6 +46,8 @@ export interface CreateViewContext extends BlockEditContext {
   collectionOptions: ComputedRef<CollectionOption[]>;
   /** 集合树没读到的原因（空串 = 正常） */
   collectionError: Ref<string>;
+  /** 强制重取集合树（新建目录后调用，让下拉 / 路径立刻出现新目录） */
+  refreshCollections: () => Promise<void>;
 
   /* ── 内容模板：决定槽位、动态字段与默认预填 ───────────────────────── */
   templatesLoading: Ref<boolean>;

@@ -272,6 +272,24 @@
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   line-height: 1.6;
+  /* 预选（rows=1）↔ 编辑（rows=14）高度平滑过渡 */
+  transition: min-height 0.2s ease;
+}
+
+/* 编辑态（聚焦 / 手改过 / 已有代码）：输入框放大、预览缩小，编辑优先 */
+.cvdlg-code.is-editing .cvdlg-area {
+  min-height: 320px;
+}
+
+/* 编辑态时预览压成小条：保留比例示意，不再占半屏
+   （previewBoxStyle 的 width 是内联样式，只能用 max-width 压；aspect-ratio 会跟着缩） */
+.cvdlg-preview.is-mini {
+  min-height: 0;
+  padding: 8px;
+}
+
+.cvdlg-preview.is-mini .cvdlg-preview-frame {
+  max-width: 120px;
 }
 
 .cvdlg-hint {

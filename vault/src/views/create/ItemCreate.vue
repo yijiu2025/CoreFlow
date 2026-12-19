@@ -692,6 +692,7 @@ const ctx: CreateViewContext = {
   dirDone,
   collectionOptions,
   collectionError,
+  refreshCollections: () => loadCollections(true),
   templatesLoading,
   frameworkTemplates,
   selectedTemplateCode,
