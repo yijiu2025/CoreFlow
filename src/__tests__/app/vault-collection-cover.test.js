@@ -256,3 +256,91 @@ describe('集合文档 docMd', () => {
     expect(payload.docMd).toHaveLength(service.DOC_MD_MAX);
   });
 });
+
+describe('封面修改权限（仅作者与管理员）', () => {
+  const rowOf = (id, createdBy) => ({
+    id,
+    ownerId: 1,
+    parentId: null,
+    name: '集合',
+    cover: 'https://x.test/old.png',
+    coverPosition: '',
+    depth: 0,
+    sortOrder: 0,
+    createdBy
+  });
+
+  it('持集合写码的非作者创作者改封面 → 拒绝（封面不归树写码管）', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(30, 777));
+    collectionDaoMock.updateById.mockResolvedValue(true);
+    collectionDaoMock.updateById.mockClear();
+
+    await expect(
+      service.update({
+        ownerId: 42,
+        roles: [],
+        permissions: { allows: ['vault:collection:write'] },
+        id: 30,
+        input: { cover: 'https://x.test/new.png' }
+      })
+    ).rejects.toThrow('FORBIDDEN:封面只有作者和管理员可以修改');
+    expect(collectionDaoMock.updateById).not.toHaveBeenCalled();
+  });
+
+  it('作者本人改封面 → 放行', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(31, 42));
+    collectionDaoMock.updateById.mockResolvedValue(true);
+
+    await service.update({
+      ownerId: 42,
+      roles: [],
+      permissions: { allows: ['vault:item:write'] },
+      id: 31,
+      input: { cover: 'https://x.test/new.png' }
+    });
+
+    expect(collectionDaoMock.updateById).toHaveBeenCalledWith(
+      31,
+      expect.objectContaining({ cover: 'https://x.test/new.png' })
+    );
+  });
+
+  it('管理员改封面 → 放行（即使不是作者）', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(32, 999));
+    collectionDaoMock.updateById.mockResolvedValue(true);
+
+    await service.update({ ownerId: 42, roles: ['vault_admin'], id: 32, input: { cover: 'https://x.test/new.png' } });
+
+    expect(collectionDaoMock.updateById).toHaveBeenCalled();
+  });
+
+  it('无归属（createdBy 为空）的集合封面：非管理员一律拒改', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(33, 0));
+
+    await expect(
+      service.update({
+        ownerId: 42,
+        roles: [],
+        permissions: { allows: ['vault:collection:write'] },
+        id: 33,
+        input: { cover: 'https://x.test/new.png' }
+      })
+    ).rejects.toThrow('FORBIDDEN:封面只有作者和管理员可以修改');
+  });
+
+  it('只改名字（不碰封面字段）不受封面判权限制', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(34, 777));
+    collectionDaoMock.listChildren.mockResolvedValue([]);
+    collectionDaoMock.updateById.mockResolvedValue(true);
+
+    await service.update({
+      ownerId: 42,
+      roles: [],
+      permissions: { allows: ['vault:collection:write'] },
+      id: 34,
+      input: { name: '新名字' }
+    });
+
+    expect(collectionDaoMock.updateById).toHaveBeenCalledWith(34, expect.objectContaining({ name: '新名字' }));
+  });
+});
