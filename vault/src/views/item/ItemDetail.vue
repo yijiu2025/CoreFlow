@@ -515,6 +515,9 @@ const blockGroups = computed<BlockGroup[]>(() => {
     const block = blockByCode.value.get(code);
     const mine = tplSlots.filter(slot => (slot.block || '') === code).map(slot => slotView(slot));
     mine.forEach(slot => claimed.add(slot.key));
+    // 该积木自己的动态字段（fieldSchema 原序）；无 edit.vue 的积木在块内渲染这些字段
+    const schema = (entry as unknown as { fieldSchema?: Array<{ key?: string }> }).fieldSchema ?? [];
+    const fields = (itemTemplate.value?.metaFields ?? []).filter(field => schema.some(f => f?.key === field.key));
     groups.push({
       code,
       name: block?.name || entry.name || code,
@@ -523,7 +526,8 @@ const blockGroups = computed<BlockGroup[]>(() => {
       icon: 'puzzle',
       enabled: true,
       order: tbOrder(entry) || idx + 1,
-      slots: mine
+      slots: mine,
+      fields
     });
   });
   const unassigned = tplSlots.filter(slot => !claimed.has(slot.key)).map(slot => slotView(slot));
@@ -537,6 +541,7 @@ const blockGroups = computed<BlockGroup[]>(() => {
       enabled: true,
       order: 9999,
       slots: unassigned,
+      fields: [],
       unassigned: true
     });
   }

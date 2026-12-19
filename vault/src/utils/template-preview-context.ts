@@ -273,7 +273,8 @@ export function buildTemplatePreviewContext(
       icon: 'puzzle',
       enabled: true,
       order: Number(entry.sortOrder ?? entry.order ?? idx + 1) || idx + 1,
-      slots: []
+      slots: [],
+      fields: []
     };
   });
 

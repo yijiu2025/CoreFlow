@@ -351,6 +351,9 @@ const blockGroups = computed<BlockGroup[]>(() => {
       .map(slot => slotViews.value.get(slot.key))
       .filter((slot): slot is BlockEditSlot => Boolean(slot));
     mine.forEach(slot => claimed.add(slot.key));
+    // 该积木自己的动态字段（fieldSchema 原序）；无 edit.vue 的积木在块内渲染这些字段
+    const schema = (entry as unknown as { fieldSchema?: Array<{ key?: string }> }).fieldSchema ?? [];
+    const fields = (framework.value.metaFields ?? []).filter(field => schema.some(f => f?.key === field.key));
     groups.push({
       code,
       name: block?.name || entry.name || code,
@@ -359,7 +362,8 @@ const blockGroups = computed<BlockGroup[]>(() => {
       icon: 'puzzle',
       enabled: true,
       order: Number(entry.sortOrder ?? entry.order ?? idx + 1) || idx + 1,
-      slots: mine
+      slots: mine,
+      fields
     });
   });
   const unassigned = (framework.value.slots ?? [])
@@ -376,6 +380,7 @@ const blockGroups = computed<BlockGroup[]>(() => {
       enabled: true,
       order: 9999,
       slots: unassigned,
+      fields: [],
       unassigned: true
     });
   }

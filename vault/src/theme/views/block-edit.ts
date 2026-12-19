@@ -10,6 +10,7 @@
  * @since 2026-12-18
  */
 import type { ComputedRef, Ref } from 'vue';
+import type { VaultTemplateMetaField } from '@/api/types';
 
 /** 文件在编辑区里的状态：待上传（暂存）→ 上传中 → 已上传 / 失败 */
 export type BlockEditFileStatus = 'ready' | 'uploading' | 'done' | 'error';
@@ -49,7 +50,7 @@ export interface BlockEditSlot {
   files: BlockEditFile[];
 }
 
-/** 模板积木分组：按模板 blocks 编排，把该积木负责的槽位归在一起 */
+/** 模板积木分组：按模板 blocks 编排，把该积木负责的槽位与动态字段归在一起 */
 export interface BlockGroup {
   /** 积木编码（模板绑定的任意积木） */
   code: string;
@@ -64,6 +65,8 @@ export interface BlockGroup {
   order: number;
   /** 该积木负责的槽位（按槽位 block 归属） */
   slots: BlockEditSlot[];
+  /** 该积木的动态字段（fieldSchema 派生；无 edit.vue 的积木在块内渲染字段表单） */
+  fields: VaultTemplateMetaField[];
   /** 其它积木没认领的槽位（挂在概览组，避免丢数据） */
   unassigned?: boolean;
 }

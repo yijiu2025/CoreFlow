@@ -4,7 +4,8 @@
  *
  * 从 `standard/item/index.vue` 挂载：编辑态交互、Teleport 弹窗与分区卡片外壳。
  * 基础信息 + 封面（公用封面弹窗）+ 积木内容（按模板引用积木动态渲染，没绑积木整块
- * 不渲染，与新建页同一套 `shared/BlockEditors` / `shared/MetaFieldsForm`）+ API 数据。
+ * 不渲染，与新建页同一套 `shared/BlockEditors`；积木是编辑的唯一单位——有 edit.vue
+ * 用 edit.vue，没有的在块内渲染自己的 fieldSchema 表单）+ API 数据。
  * 分区序号按可见区块动态计算（隐藏区块不占号）。入库说明只在新建页显示，这里不再出现。
  *
  * @author yijiu2025
@@ -14,7 +15,6 @@ import { computed } from 'vue';
 import BlockIcon from '@/components/BlockIcon.vue';
 import type { ItemViewContext } from '@/theme/views/item';
 import BlockEditors from '../shared/BlockEditors.vue';
-import MetaFieldsForm from '../shared/MetaFieldsForm.vue';
 import ItemApiGuide from './components/ItemApiGuide.vue';
 import ItemCoverEditor from './components/ItemCoverEditor.vue';
 import ItemTagEditor from './components/ItemTagEditor.vue';
@@ -31,7 +31,6 @@ const hasBlockEditors = computed(() => props.ctx.blockGroups.value.length > 0);
 
 /** 分区序号随可见区块动态计算，隐藏区块不占号 */
 const indexBlocks = computed(() => (hasBlockEditors.value ? 3 : null));
-const indexMeta = computed(() => (props.ctx.metaFields.value.length ? (hasBlockEditors.value ? 4 : 3) : null));
 </script>
 
 <template>
@@ -136,20 +135,9 @@ const indexMeta = computed(() => (props.ctx.metaFields.value.length ? (hasBlockE
                 <span class="eds__sec-sub">模板绑定哪些积木就显示哪些编辑区，与新建页同源</span>
               </div>
               <div class="eds__sec-body">
-                <BlockEditors :ctx="ctx.blockEditCtx" :groups="ctx.blockGroups.value" />
-              </div>
-            </section>
-
-            <!-- 积木字段（按模板绑定积木 fieldSchema 动态生成；无字段时不渲染） -->
-            <section v-if="indexMeta" class="eds__sec">
-              <div class="eds__sec-head">
-                <span class="eds__sec-index">{{ String(indexMeta).padStart(2, '0') }}</span>
-                <span class="eds__sec-title">积木字段</span>
-                <span class="eds__sec-sub">字段由模板绑定积木的 fieldSchema 生成，保存时按积木归入 blocks[]</span>
-              </div>
-              <div class="eds__sec-body">
-                <MetaFieldsForm
-                  :fields="ctx.metaFields.value"
+                <BlockEditors
+                  :ctx="ctx.blockEditCtx"
+                  :groups="ctx.blockGroups.value"
                   :values="ctx.metaFieldValues.value"
                   :update="ctx.updateMetaField"
                 />
