@@ -51,15 +51,23 @@ const PERM_TTL = 60;
  *
  * @param {number|string} userId 用户内部 ID
  * @param {string} appId 应用标识
+ * @param {boolean} [scoped=false] 受限凭证（权限集剔除了 GLOBAL 通配，需单独一份缓存）
+ * @param {string[]|null} [permissionFilter=null] 令牌权限白名单（再单独一份缓存）
  * @returns {string} 形如 `a1b2c3d4e5f6a7b8` 的 16 位 hex
  */
-function buildPermKey(userId, appId, scoped = false) {
+function buildPermKey(userId, appId, scoped = false, permissionFilter = null) {
   /*
    * 🔴 受限凭证（token）必须**单独一份缓存**：它的权限集里剔除了 GLOBAL 的通配授权，
    *    与同 appId 的会话快照不是同一份数据。共用键会让会话把带 `*` 的快照塞给 token
    *    （或反过来把残缺集塞给会话）。
+   *    令牌权限白名单不同的两份结果也不能共键：用过滤列表的摘要再分一层。
    */
-  const material = scoped ? `${userId}\u0000${appId}\u0000scoped` : `${userId}\u0000${appId}`;
+  let material = scoped ? `${userId}\u0000${appId}\u0000scoped` : `${userId}\u0000${appId}`;
+  if (Array.isArray(permissionFilter)) {
+    const canonical = JSON.stringify([...new Set(permissionFilter.map(String))].sort());
+    const digest = crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 16);
+    material += `\u0000filter:${digest}`;
+  }
   return crypto.createHash('sha256').update(material).digest('hex').slice(0, 16);
 }
 
@@ -118,10 +126,11 @@ async function computePermFingerprint(userId, appId) {
   const InlinePolicy = getModel('InlinePolicy');
 
   const apps = appId === 'GLOBAL' ? [appId] : [appId, 'GLOBAL'];
+  const appWhere = { app_id: { [Op.in]: apps } };
 
   // 只取 id / updatedAt / deletedAt（paranoid 软删行也要反映进指纹）
   const userRoles = await UserRole.findAll({
-    where: { user_id: userId, app_id: { [Op.in]: apps } },
+    where: { user_id: userId, ...appWhere },
     attributes: ['id', 'updatedAt', 'deletedAt', 'role_id', 'expire_at'],
     paranoid: false
   });
@@ -137,7 +146,7 @@ async function computePermFingerprint(userId, appId) {
     : [];
 
   const inlinePolicies = await InlinePolicy.findAll({
-    where: { user_id: userId, app_id: { [Op.in]: apps } },
+    where: { user_id: userId, ...appWhere },
     attributes: ['id', 'updatedAt', 'deletedAt'],
     paranoid: false
   });
@@ -220,17 +229,20 @@ function warnIfNotNumericUserId(userId, caller) {
  * @param {boolean} [opts.fresh=false] **强制回源**：跳过缓存直接查库（敏感操作用，第 4 层）
  * @param {boolean} [opts.scopedCredential=false] 受限凭证（Bearer token）：
  *   剔除 GLOBAL 角色的通配授权，见 `permission-loader.js` 的 `collectRolePermissions`
+ * @param {string[]|null} [opts.permissionFilter=null] 令牌权限白名单：
+ *   与账号当前权限取交集并按生效权限过滤角色码（个人令牌通道用）
  * @returns {Promise<{roles: string[], permissions: {allows: string[], denies: string[]}}>}
  */
 async function getPermissions(userId, appId, opts = {}) {
   warnIfNotNumericUserId(userId, 'getPermissions');
-  const { fresh = false, scopedCredential = false } = opts;
+  const { fresh = false, scopedCredential = false, permissionFilter = null } = opts;
   const store = permStore();
-  const key = buildPermKey(userId, appId, scopedCredential);
+  const key = buildPermKey(userId, appId, scopedCredential, permissionFilter);
+  const loadOpts = { scopedCredential, permissionFilter };
 
   if (fresh) {
     log.debug('🔐 强制回源加载权限: userId=%s, appId=%s', userId, appId);
-    const loaded = await loadUserPermissions(userId, appId, { scopedCredential });
+    const loaded = await loadUserPermissions(userId, appId, loadOpts);
     // 回源结果顺手刷新缓存（下次可命中），写失败不影响本次返回
     try {
       const fingerprint = await computePermFingerprint(userId, appId);
@@ -262,7 +274,7 @@ async function getPermissions(userId, appId, opts = {}) {
     }
   }
 
-  const loaded = await loadUserPermissions(userId, appId, { scopedCredential });
+  const loaded = await loadUserPermissions(userId, appId, loadOpts);
   try {
     const fingerprint = await computePermFingerprint(userId, appId);
     await store.set(key, { fingerprint, ...loaded }, PERM_TTL);
@@ -288,15 +300,18 @@ async function invalidatePermCache(userId, appId = null) {
   warnIfNotNumericUserId(userId, 'invalidatePermCache');
   const store = permStore();
   const apps = appId ? [appId] : ['GLOBAL'];
-  let removed = 0;
+  const keys = new Set();
   for (const a of apps) {
-    for (const scoped of [false, true]) {
-      try {
-        await store.delete(buildPermKey(userId, a, scoped));
-        removed += 1;
-      } catch (err) {
-        log.warn('[Auth] 权限缓存失效失败: userId=%s, appId=%s, scoped=%s', userId, a, scoped, err);
-      }
+    for (const scoped of [false, true]) keys.add(buildPermKey(userId, a, scoped, null));
+  }
+  // 令牌权限白名单维度的键带过滤摘要、无法枚举；它们由指纹校验兜底自愈（TTL 60s）
+  let removed = 0;
+  for (const key of keys) {
+    try {
+      await store.delete(key);
+      removed += 1;
+    } catch (err) {
+      log.warn('[Auth] 权限缓存失效失败: userId=%s, key=%s', userId, key, err);
     }
   }
   return removed;

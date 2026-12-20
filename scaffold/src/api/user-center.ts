@@ -19,6 +19,11 @@ export interface ApiTokenRow {
   name: string;
   /** 明文前 12 字符，仅用于识别 */
   prefix: string;
+  /** 令牌作用域（应用 / 权限命名空间，如 admin、vault） */
+  appId: string;
+  /** 具体权限白名单；null 表示继承账号在该应用下的权限 */
+  permissions: string[] | null;
+  /** OIDC 数据范围（不参与接口鉴权） */
   scopes: string[];
   lastUsedAt: string | null;
   expiresAt: string | null;
@@ -27,7 +32,7 @@ export interface ApiTokenRow {
   expired: boolean;
 }
 
-/** 作用域候选（来自后端 oauth21 scope 注册表） */
+/** 数据范围候选（来自后端 oauth21 scope 注册表） */
 export interface TokenScopeOption {
   id: string;
   label: string;
@@ -35,11 +40,29 @@ export interface TokenScopeOption {
   required: boolean;
 }
 
+/** 应用作用域候选 */
+export interface TokenAppOption {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** 具体权限候选（当前账号在该应用下可授予的权限） */
+export interface TokenPermissionOption {
+  code: string;
+  label: string;
+  type: string;
+}
+
 /** 令牌列表响应 */
 export interface ApiTokenList {
   tokens: ApiTokenRow[];
   availableScopes: TokenScopeOption[];
+  availableApps: TokenAppOption[];
+  selectedAppId: string;
+  availablePermissions: TokenPermissionOption[];
   maxTokens: number;
+  defaultExpiresDays: number;
 }
 
 /** 新建令牌响应：`token` 是唯一一次明文 */
@@ -49,14 +72,16 @@ export interface ApiTokenCreated extends ApiTokenRow {
   warning: string;
 }
 
-/** 我的令牌列表 */
-export function listMyTokens(): Promise<ApiTokenList> {
-  return get(`${BASE}/tokens`);
+/** 我的令牌列表（可选 appId 指定权限候选所属应用） */
+export function listMyTokens(appId?: string): Promise<ApiTokenList> {
+  return get(`${BASE}/tokens`, appId ? { appId } : undefined);
 }
 
 /** 新建令牌（明文只在这一条响应里出现） */
 export function createMyToken(body: {
   name: string;
+  appId?: string;
+  permissions?: string[];
   scopes?: string[];
   expiresInDays?: number;
 }): Promise<ApiTokenCreated> {

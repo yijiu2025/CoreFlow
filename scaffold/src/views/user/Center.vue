@@ -49,6 +49,8 @@ import type {
   ApiTokenRow,
   BoundIdentityRow,
   IdentityProviderOption,
+  TokenAppOption,
+  TokenPermissionOption,
   TokenScopeOption
 } from '@/api/user-center';
 import { changePassword, sendResetLink } from '@/api/session';
@@ -89,6 +91,9 @@ function selectTab(next: Tab): void {
 
 const tokens = ref<ApiTokenRow[]>([]);
 const scopeOptions = ref<TokenScopeOption[]>([]);
+const appOptions = ref<TokenAppOption[]>([]);
+const permissionOptions = ref<TokenPermissionOption[]>([]);
+const selectedAppId = ref('admin');
 const maxTokens = ref(20);
 const tokensLoading = ref(false);
 const tokensError = ref('');
@@ -98,14 +103,21 @@ const revokingId = ref<number | null>(null);
 /** 已用 / 上限（页头读数） */
 const tokenCountLabel = computed(() => `${tokens.value.length} / ${maxTokens.value}`);
 
-/** 拉我的令牌 */
-async function loadTokens(): Promise<void> {
+/**
+ * 拉我的令牌
+ *
+ * @param appId 用于计算权限候选的应用作用域（缺省由服务端回落 admin）
+ */
+async function loadTokens(appId?: string): Promise<void> {
   tokensLoading.value = true;
   tokensError.value = '';
   try {
-    const data = await listMyTokens();
+    const data = await listMyTokens(appId);
     tokens.value = data.tokens;
     scopeOptions.value = data.availableScopes;
+    appOptions.value = data.availableApps || [];
+    permissionOptions.value = data.availablePermissions || [];
+    selectedAppId.value = data.selectedAppId || 'admin';
     maxTokens.value = data.maxTokens;
   } catch (err) {
     tokensError.value = err instanceof Error ? err.message : t('令牌列表加载失败');
@@ -117,13 +129,15 @@ async function loadTokens(): Promise<void> {
 /** 新建弹窗 */
 const createOpen = ref(false);
 const formName = ref('');
+const formAppId = ref('admin');
+const formPermissions = ref<string[]>([]);
 const formScopes = ref<string[]>(['profile']);
 const formExpiresDays = ref<number | null>(90);
 const creating = ref(false);
 const formError = ref('');
 
 /**
- * 默认作用域
+ * 默认数据范围
  *
  * `profile` 是最小可用的公开资料 scope；注册表里没有时退回第一个候选项，
  * 不硬编码一个当前版本可能不存在的 id。
@@ -140,10 +154,20 @@ function defaultScopes(): string[] {
 function openCreate(): void {
   if (tokens.value.length >= maxTokens.value) return;
   formName.value = '';
+  formAppId.value = selectedAppId.value || 'admin';
+  formPermissions.value = permissionOptions.value.map(item => item.code);
   formScopes.value = defaultScopes();
   formExpiresDays.value = 90;
   formError.value = '';
   createOpen.value = true;
+}
+
+/**
+ * 切换应用作用域：重新拉该应用下账号可授予的权限候选
+ */
+async function onAppChange(): Promise<void> {
+  await loadTokens(formAppId.value);
+  formPermissions.value = permissionOptions.value.map(item => item.code);
 }
 
 /** 展示明文的一次性弹窗（关闭即清空） */
@@ -168,6 +192,8 @@ async function submitCreate(): Promise<void> {
   try {
     const row = await createMyToken({
       name,
+      appId: formAppId.value,
+      permissions: formPermissions.value.length ? formPermissions.value : undefined,
       scopes: formScopes.value,
       expiresInDays: formExpiresDays.value ?? undefined
     });
@@ -653,17 +679,40 @@ function when(iso: string | null): string {
 }
 
 /**
- * 作用域摘要（表格单元格）
+ * 作用域 / 权限摘要（表格单元格）
  *
  * @param row 令牌行
- * @returns 空格分隔的 scope 串
+ * @returns 应用 + 权限摘要
  */
-function scopeSummary(row: ApiTokenRow): string {
-  return row.scopes.length ? row.scopes.join(' · ') : '—';
+function permissionSummary(row: ApiTokenRow): string {
+  const appId = row.appId || 'admin';
+  if (!row.permissions) return `${appId} · 继承账号权限`;
+  if (!row.permissions.length) return `${appId} · 无权限`;
+  const shown = row.permissions.slice(0, 2).join('、');
+  return row.permissions.length > 2
+    ? `${appId} · ${shown} 等 ${row.permissions.length} 项`
+    : `${appId} · ${shown}`;
 }
 
 /**
- * 作用域完整说明（title 提示）
+ * 权限完整说明（title 提示）
+ *
+ * @param row 令牌行
+ * @returns 应用 / 权限 / 数据范围的多行说明
+ */
+function permissionTitle(row: ApiTokenRow): string {
+  const permissions = row.permissions
+    ? row.permissions.length
+      ? row.permissions.join('\n')
+      : '（无）'
+    : '继承账号在该应用下的权限';
+  return [`应用：${row.appId || 'admin'}`, `权限：`, permissions, `数据范围：${row.scopes.join(' · ') || '—'}`].join(
+    '\n'
+  );
+}
+
+/**
+ * 数据范围完整说明（title 提示）
  *
  * @param row 令牌行
  * @returns 每个 scope 的「id：描述」
@@ -742,7 +791,7 @@ onMounted(loadTokens);
               <tr>
                 <th>{{ t('名称') }}</th>
                 <th>{{ t('令牌前缀') }}</th>
-                <th>{{ t('作用域') }}</th>
+                <th>{{ t('作用域 / 权限') }}</th>
                 <th>{{ t('最近使用') }}</th>
                 <th>{{ t('到期') }}</th>
                 <th>{{ t('操作') }}</th>
@@ -752,7 +801,7 @@ onMounted(loadTokens);
               <tr v-for="row in tokens" :key="row.id">
                 <td :title="row.name">{{ row.name }}</td>
                 <td class="mono" :title="`只展示前 12 个字符，完整令牌无法再次查看`">{{ row.prefix }}…</td>
-                <td :title="scopeTitle(row)">{{ scopeSummary(row) }}</td>
+                <td :title="permissionTitle(row)">{{ permissionSummary(row) }}</td>
                 <td class="mono">{{ when(row.lastUsedAt) }}</td>
                 <td>
                   <span v-if="!row.expiresAt" class="tag">{{ t('永不过期') }}</span>
@@ -1130,8 +1179,33 @@ onMounted(loadTokens);
             />
           </label>
 
+          <label class="field">
+            <span class="field__label">应用作用域</span>
+            <select v-model="formAppId" class="select" @change="onAppChange">
+              <option v-for="item in appOptions" :key="item.id" :value="item.id">
+                {{ item.name }}（{{ item.id }}）
+              </option>
+            </select>
+            <span class="field__hint">令牌只能访问该应用下的接口；共享账号接口不受限制</span>
+          </label>
+
           <div class="field">
-            <span class="field__label">作用域</span>
+            <span class="field__label">具体权限</span>
+            <div class="scope-list scope-list--perm">
+              <label v-for="item in permissionOptions" :key="item.code" class="scope">
+                <input v-model="formPermissions" type="checkbox" :value="item.code" />
+                <span class="scope__body">
+                  <span class="scope__name mono">{{ item.code }}</span>
+                  <span class="scope__desc">{{ item.label }}</span>
+                </span>
+              </label>
+              <p v-if="!permissionOptions.length" class="field__hint">当前账号在该应用下没有可授予的权限</p>
+            </div>
+            <span class="field__hint">不勾选则继承账号在该应用下的全部权限；勾选后令牌只能使用被选中的权限</span>
+          </div>
+
+          <div class="field">
+            <span class="field__label">数据范围（OIDC）</span>
             <div class="scope-list">
               <label v-for="item in scopeOptions" :key="item.id" class="scope">
                 <input v-model="formScopes" type="checkbox" :value="item.id" />
@@ -1141,7 +1215,7 @@ onMounted(loadTokens);
                 </span>
               </label>
             </div>
-
+            <span class="field__hint">仅决定可读取的用户资料字段范围，不参与接口鉴权</span>
           </div>
 
           <label class="field">
@@ -1190,7 +1264,7 @@ onMounted(loadTokens);
             </div>
             <span v-if="copyState === 'failed'" class="field__error">复制失败，请手动选择上面的文本复制。</span>
             <span v-else class="field__hint">
-              名称：{{ created.name }} · 前缀：{{ created.prefix }} · 到期：{{
+              名称：{{ created.name }} · 前缀：{{ created.prefix }} · 应用：{{ created.appId }} · 到期：{{
                 created.expiresAt ? when(created.expiresAt) : '永不过期'
               }}
             </span>
@@ -1464,7 +1538,7 @@ onMounted(loadTokens);
   white-space: nowrap;
 }
 
-/* ── 新建令牌：作用域多选 ─────────────────────────────────── */
+/* ── 新建令牌：权限/数据范围多选 ─────────────────────────── */
 .scope-list {
   display: flex;
   flex-direction: column;
@@ -1475,6 +1549,10 @@ onMounted(loadTokens);
   border: 1px solid var(--mauth-border);
   border-radius: var(--mauth-radius-sm);
   background: var(--mauth-surface);
+}
+
+.scope-list--perm {
+  max-height: 180px;
 }
 
 .scope {

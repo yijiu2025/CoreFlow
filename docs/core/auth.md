@@ -216,6 +216,22 @@ window.addEventListener('message', event => {
 完整的 iframe 握手（父窗口 ↔ 登录页的消息往来、兜底超时）见
 [docs/standards/auth-integration.md](../standards/auth-integration.md)。
 
+## 个人 API 令牌（PAT）
+
+`/api/user/v1/tokens` 管理个人访问令牌（`Authorization: Bearer <令牌>`），给脚本 / CLI / AI 入库等非浏览器场景使用。
+
+- **管理入口只允许交互式会话**：`api_token` / `bearer` / `client_token` 调用令牌管理一律 403，避免泄露的长期令牌自己铸造新令牌；签发与吊销写 `API_TOKEN_CREATED` / `API_TOKEN_REVOKED` 审计事件。
+- **作用域 `appId`**：令牌绑定一个应用（权限命名空间，默认 `admin`），认证时只加载该应用 + GLOBAL 的角色与权限；只能访问该作用域应用的接口（共享系统如 `/api/user`、`/api/auth` 不受限），跨应用调用 403 `TOKEN_APP_SCOPE_MISMATCH`。
+- **具体权限 `permissions`**：可选权限白名单（如 `vault:item:read`），签发时必须 ⊆ 账号在该应用下的当前有效权限且未被 deny；认证时与账号当前权限实时取交集，并按生效权限过滤角色码（`superadmin` 等不会绕过权限收窄）。留空（`null`）表示继承账号在该应用下的权限。
+- **数据范围 `scopes`**：OIDC 数据范围（`profile` / `email` 等），不参与接口鉴权。
+- **有效期**：默认 90 天，最长 3650 天；过期令牌不展示、不占 20 个有效配额，校验直接失败。
+
+```http
+GET    /api/user/v1/tokens?appId=vault    # 令牌列表 + 可选应用 + 该应用下账号可授予的权限候选
+POST   /api/user/v1/tokens                # { name, appId?, permissions?, scopes?, expiresInDays? }，明文只返回一次
+DELETE /api/user/v1/tokens/:id            # 软吊销（只能吊销自己的）
+```
+
 ## 获取当前用户
 
 ```js

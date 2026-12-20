@@ -23,27 +23,44 @@ function model() {
 }
 
 /**
- * 某用户所有未吊销的令牌（新→旧）
+ * 有效令牌条件：未吊销且未过期
+ *
+ * 过期但未吊销的行不再出现在列表里、也不再占 20 个上限配额（历史遗漏：只看 revoked_at，
+ * 导致过期令牌永久占位）。
+ *
+ * @param {number} userId 用户 ID
+ * @returns {object} Sequelize where
+ */
+function activeWhere(userId) {
+  return {
+    user_id: userId,
+    revoked_at: { [Op.is]: null },
+    [Op.or]: [{ expires_at: { [Op.is]: null } }, { expires_at: { [Op.gt]: new Date() } }]
+  };
+}
+
+/**
+ * 某用户所有有效（未吊销且未过期）的令牌（新→旧）
  *
  * @param {number} userId 用户 ID
  * @returns {Promise<object[]>} 记录
  */
 function listActiveByUser(userId) {
   return model().findAll({
-    where: { user_id: userId, revoked_at: { [Op.is]: null } },
+    where: activeWhere(userId),
     order: [['id', 'DESC']]
   });
 }
 
 /**
- * 某用户未吊销令牌的数量（用于上限判定）
+ * 某用户有效令牌的数量（用于上限判定）
  *
  * @param {number} userId 用户 ID
  * @returns {Promise<number>} 数量
  */
 function countActiveByUser(userId) {
   return model().count({
-    where: { user_id: userId, revoked_at: { [Op.is]: null } }
+    where: activeWhere(userId)
   });
 }
 

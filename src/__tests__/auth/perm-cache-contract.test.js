@@ -63,6 +63,13 @@ describe('权限缓存命名空间契约（第 2 层）', () => {
     expect(key).toMatch(/^[0-9a-f]{16}$/);
     // 相邻 userId 的键必须无关联（不可递推）
     expect(buildPermKey(2, 'oauth21')).not.toBe(buildPermKey(1, 'oauth21'));
+    // 令牌权限白名单维度必须与会话/同 app 快照分开，不能串缓存
+    expect(buildPermKey(1, 'vault', true, ['vault:item:read'])).not.toBe(buildPermKey(1, 'vault', true, null));
+    expect(buildPermKey(1, 'vault', true, ['vault:item:read'])).not.toBe(
+      buildPermKey(1, 'vault', true, ['vault:item:write'])
+    );
+    // 同一权限集合（顺序不同）必须落到同一个键
+    expect(buildPermKey(1, 'vault', true, ['a', 'b'])).toBe(buildPermKey(1, 'vault', true, ['b', 'a']));
   });
 
   test('PERM_TTL 必须是秒级短 TTL（长 TTL 会掩盖权限变更）', () => {

@@ -64,7 +64,7 @@ function mockFastify() {
 // 辅助：创建 mock reply
 // =============================================================================
 function mockReply() {
-  const reply = { sent: false, statusCode: 200 };
+  const reply = { sent: false, statusCode: 200, body: null };
   reply.result = {
     success: () => {
       reply.sent = true;
@@ -83,7 +83,8 @@ function mockReply() {
     reply.statusCode = code;
     return reply;
   };
-  reply.send = () => {
+  reply.send = body => {
+    reply.body = body;
     reply.sent = true;
     return reply;
   };
@@ -308,6 +309,49 @@ describe('createGuard (三级级联校验)', () => {
     const reply = mockReply();
     await guard(req, reply);
     expect(reply.sent).toBe(false);
+  });
+
+  it('个人令牌作用域与请求应用不一致 → 403 TOKEN_APP_SCOPE_MISMATCH', async () => {
+    const guard = createGuard('non-existent', 'group', 'api');
+    const req = mockRequest({
+      state: {
+        requestAppId: 'vault',
+        user: { sub: 'u1', appId: 'admin', tokenType: 'api_token' }
+      }
+    });
+    const reply = mockReply();
+    await guard(req, reply);
+    expect(reply.sent).toBe(true);
+    expect(reply.statusCode).toBe(403);
+    expect(reply.body?.data?.reason).toBe('TOKEN_APP_SCOPE_MISMATCH');
+  });
+
+  it('个人令牌作用域与请求应用一致 / 访问共享系统 → 放行', async () => {
+    const guard = createGuard('non-existent', 'group', 'api');
+
+    const matched = mockReply();
+    await guard(
+      mockRequest({
+        state: {
+          requestAppId: 'vault',
+          user: { sub: 'u1', appId: 'vault', tokenType: 'api_token' }
+        }
+      }),
+      matched
+    );
+    expect(matched.sent).toBe(false);
+
+    const shared = mockReply();
+    await guard(
+      mockRequest({
+        state: {
+          requestAppId: null,
+          user: { sub: 'u1', appId: 'vault', tokenType: 'api_token' }
+        }
+      }),
+      shared
+    );
+    expect(shared.sent).toBe(false);
   });
 });
 

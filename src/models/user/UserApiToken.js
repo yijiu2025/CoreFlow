@@ -42,11 +42,22 @@ const defineUserApiToken = (sequelize, DataTypes) => {
         allowNull: false,
         comment: 'sha256(明文) 十六进制；明文绝不落库'
       },
+      app_id: {
+        type: DataTypes.STRING(64),
+        allowNull: false,
+        defaultValue: 'admin',
+        comment: '令牌作用域（应用/权限命名空间，如 admin、vault）'
+      },
+      permissions: {
+        type: DataTypes.JSON,
+        allowNull: true,
+        comment: '令牌允许的具体权限模式列表；NULL=继承账号在该应用下的权限'
+      },
       scopes: {
         type: DataTypes.JSON,
         allowNull: false,
         defaultValue: [],
-        comment: '令牌作用域（来自 oauth21 scope 注册表的 id 列表）'
+        comment: 'OIDC 数据范围（来自 oauth21 scope 注册表的 id 列表，不参与接口鉴权）'
       },
       last_used_at: {
         type: DataTypes.DATE,

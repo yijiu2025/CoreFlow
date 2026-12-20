@@ -360,10 +360,15 @@ async function applyGuardLogic(opts = {}, request, reply) {
        *    （用户中心签发）。只认前者的表现是"个人令牌能调普通接口、一碰敏感操作就
        *    403"，而且只在超管账号上复现 —— 因为普通账号本来就没有 `*` 可被读回来。
        */
-      fresh = await getPermissions(user.userId, permAppId, {
+      const freshOpts = {
         fresh: true,
         scopedCredential: user.tokenType === 'bearer' || user.tokenType === 'api_token'
-      });
+      };
+      // 个人令牌回源必须沿用令牌的权限白名单，否则会把账号在该应用下的全部权限读回来
+      if (user.tokenType === 'api_token' && Array.isArray(user.tokenPermissions)) {
+        freshOpts.permissionFilter = user.tokenPermissions;
+      }
+      fresh = await getPermissions(user.userId, permAppId, freshOpts);
     } catch (err) {
       // 回源失败 → **拒绝**（fail-closed）。这与"权限读取失败降级放行"不同：
       // 敏感操作的默认答案必须是"不执行"。
@@ -463,25 +468,25 @@ function createGuard(systemKey, groupKey, apiKey = null) {
      * 于是不参与校验。`user.appId` 是凭据里的登录应用：会话取 `session.appId`，
      * JWT 取 aud —— 两边同一个空间才比得准。
      *
-     * 🔴 个人 API Token（`tokenType === 'api_token'`）**不参与**这个校验。
-     *    它的 `appId` 不是「受众」，是**权限命名空间**（`api-token-auth.js:33` 钉死
-     *    `admin`，因为令牌在控制台签发）。拿命名空间去比路由归属是量纲错误：
-     *    一旦某个应用（如 vault）声明了自己的 `app_id`，用户自己签的令牌就会被
-     *    自己名下的应用判成"不属于本应用"，AI 通道整体 401。
-     *
-     *    这也**不构成安全边界**：cookie 是**环境凭证**（浏览器自动附带，才有串用风险，
-     *    这正是本节要挡的）；Bearer 令牌是**显式凭证**，调用方主动塞进请求头，
-     *    不存在"被别的应用带走"。令牌持有者本来就是用户本人，能调什么仍由
-     *    PBAC 按系统逐个判定（`applyGuardLogic` 的三级校验照旧）。
-     *    OAuth 的 JWT 不走这个例外：它的 `aud` 是真正的受众限制，比得准也该比。
+     * 🔴 个人 API Token（`tokenType === 'api_token'`）同样参与校验：它的 `appId` 是
+     *    令牌作用域（`user_api_tokens.app_id`，见 api-token-auth.js），只允许访问该
+     *    作用域应用的接口。共享系统（requestAppId=null）照旧放行。不匹配返回 403
+     *    （令牌是显式凭证，不存在"被别的应用带走"，语义是作用域不够而非请重新登录）。
      */
     const requestAppId = request.state?.requestAppId;
     const credentialAppId = request.state?.user?.appId;
     const credentialIsApiToken = request.state?.user?.tokenType === 'api_token';
-    if (!credentialIsApiToken && isSessionAppMismatch(requestAppId, credentialAppId)) {
+    if (isSessionAppMismatch(requestAppId, credentialAppId)) {
       log.warn(
-        `🔀 [Guard] 会话不属于本应用: requestApp=${requestAppId}, credentialApp=${credentialAppId}, uid=${request.state?.user?.uid}`
+        `🔀 [Guard] 凭据不属于本应用: requestApp=${requestAppId}, credentialApp=${credentialAppId}, uid=${request.state?.user?.uid}, tokenType=${request.state?.user?.tokenType || 'session'}`
       );
+      if (credentialIsApiToken) {
+        return reply.code(403).send({
+          code: 403,
+          message: `当前令牌作用域（${credentialAppId}）不能访问应用 ${requestAppId} 的接口`,
+          data: { reason: 'TOKEN_APP_SCOPE_MISMATCH', appId: requestAppId }
+        });
+      }
       /*
        * 401 而不是 403：语义是"这份凭证不能用来访问本应用"，前端应该走登录，
        * 而不是弹"权限不足"。`reason` 供前端区分（SESSION_APP_MISMATCH）。

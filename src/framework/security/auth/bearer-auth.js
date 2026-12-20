@@ -199,7 +199,8 @@ async function authenticateByJwt(cookies, headers) {
   const authHeader = headers.authorization;
   if (authHeader?.startsWith('Bearer ')) {
     const token = authHeader.slice(7);
-    log.debug('🔑 检测到 Bearer Token: %s...', token.slice(0, 20));
+    // 只打前 12 位（与库里 prefix / 界面展示的识别段一致），避免日志泄漏更多明文
+    log.debug('🔑 检测到 Bearer Token: %s...', token.slice(0, 12));
 
     if (jwtEnabled) {
       const tokenUser = await getUserFromToken(token);

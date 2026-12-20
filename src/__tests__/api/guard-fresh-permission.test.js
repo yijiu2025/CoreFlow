@@ -112,6 +112,43 @@ describe('敏感操作回源校验（第 4 层）', () => {
     expect(calls[0].opts).toEqual({ fresh: true, scopedCredential: true });
   });
 
+  test('个人令牌（api_token）→ 回源沿用令牌作用域与权限白名单', async () => {
+    const req = makeRequest({
+      sub: 'uid-uuid-string',
+      userId: 7,
+      appId: 'vault',
+      roles: ['vault_member'],
+      permissions: { allows: ['vault:item:read'], denies: [] },
+      tokenType: 'api_token',
+      tokenPermissions: ['vault:item:read']
+    });
+    const reply = makeReply();
+    await __test__applyGuardLogic({ enabled: true, freshPermission: true }, req, reply);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].appId).toBe('vault');
+    expect(calls[0].opts).toEqual({
+      fresh: true,
+      scopedCredential: true,
+      permissionFilter: ['vault:item:read']
+    });
+  });
+
+  test('个人令牌未设权限白名单（继承账号权限）→ 回源不带 permissionFilter', async () => {
+    const req = makeRequest({
+      sub: 'uid-uuid-string',
+      userId: 7,
+      appId: 'admin',
+      roles: ['admin_viewer'],
+      permissions: { allows: ['admin:user:read'], denies: [] },
+      tokenType: 'api_token',
+      tokenPermissions: null
+    });
+    const reply = makeReply();
+    await __test__applyGuardLogic({ enabled: true, freshPermission: true }, req, reply);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].opts).toEqual({ fresh: true, scopedCredential: true });
+  });
+
   test('client_token（无数字主键）→ 403 拒绝，不发起回源', async () => {
     const req = makeRequest({
       sub: 'client-id',

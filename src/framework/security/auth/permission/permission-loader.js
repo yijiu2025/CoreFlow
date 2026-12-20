@@ -16,6 +16,7 @@
 import { Op } from 'sequelize';
 import { getModel } from '../../../persistence/db/index.js';
 import { createLogger } from '../../../support/log/index.js';
+import { isWildcardMatch } from './wildcard-match.js';
 
 const log = createLogger('framework.auth.permission-loader');
 
@@ -79,11 +80,12 @@ function extractPermissions(policy, allows, denies) {
  *    `posecraft:work:read` 之类）原样保留，否则普通用户拿 token 连自己的接口都调不了。
  *
  * @param {Array<{role: {code: string, app_id: string, policy: unknown}}>} userRoles 用户角色行
- * @param {{scopedCredential?: boolean, appId?: string}} [opts] 选项
- * @returns {{roles: string[], allows: string[], denies: string[]}} 角色码与合并后的权限
+ * @param {{scopedCredential?: boolean, appId?: string, withDetails?: boolean}} [opts] 选项
+ * @returns {{roles: string[], allows: string[], denies: string[], details?: Array<{code: string, allows: string[]}>}}
+ *   角色码与合并后的权限；withDetails=true 时附带每个角色收窄后的授权明细（供权限过滤使用）
  */
 function collectRolePermissions(userRoles, opts = {}) {
-  const { scopedCredential = false, appId = 'GLOBAL' } = opts;
+  const { scopedCredential = false, appId = 'GLOBAL', withDetails = false } = opts;
   /** 受限凭证下，租户级通配只能覆盖凭证自己的应用 */
   const scopeWildcard = action => {
     if (!scopedCredential || action !== '*') return action;
@@ -92,6 +94,7 @@ function collectRolePermissions(userRoles, opts = {}) {
   const roles = [];
   const allows = [];
   const denies = [];
+  const details = [];
 
   for (const ur of userRoles) {
     const role = ur.role || {};
@@ -107,28 +110,97 @@ function collectRolePermissions(userRoles, opts = {}) {
     roles.push(role.code);
     allows.push(...effectiveAllows);
     denies.push(...roleDenies);
+    if (withDetails) details.push({ code: role.code, allows: effectiveAllows });
   }
 
-  return { roles, allows, denies };
+  const result = { roles, allows, denies };
+  if (withDetails) result.details = details;
+  return result;
+}
+
+/**
+ * 归一化令牌权限过滤列表
+ *
+ * `null` / 非数组表示不过滤（继承账号在该应用下的全部权限）；数组（含空数组）表示
+ * 令牌显式声明的权限白名单，空数组等于不授予任何权限。
+ *
+ * @param {unknown} raw 原始过滤列表
+ * @returns {string[]|null} 去空白去重后的列表，或 null（不过滤）
+ */
+function normalizePermissionFilter(raw) {
+  if (!Array.isArray(raw)) return null;
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const pattern = item.trim();
+    if (pattern && !out.includes(pattern)) out.push(pattern);
+  }
+  return out;
+}
+
+/**
+ * 把令牌声明的权限与账号当前权限取交集
+ *
+ * 令牌模式必须**被账号当前某条 allow 覆盖**且**不被任何 deny 命中**才保留：
+ *   - 账号权限被撤销后，令牌的对应权限自动失效（实时求交，不是签发时快照）；
+ *   - 令牌只能收窄账号权限，不能凭自己写更宽的通配提权。
+ *
+ * @param {string[]} baseAllows 账号当前 allows
+ * @param {string[]} baseDenies 账号当前 denies
+ * @param {string[]} filter 令牌声明的权限模式
+ * @returns {string[]} 实际生效的 allows
+ */
+function filterAllowsByPermissionFilter(baseAllows, baseDenies, filter) {
+  return filter.filter(
+    pattern =>
+      !baseDenies.some(deny => isWildcardMatch(deny, pattern)) &&
+      baseAllows.some(allow => isWildcardMatch(allow, pattern))
+  );
+}
+
+/**
+ * 按生效权限过滤角色码
+ *
+ * 只有角色策略里的每一条授权都被令牌生效权限覆盖时才保留该角色 —— 防止
+ * `superadmin` / `*_admin` 这类角色码在应用层（如 vault 的 isAdmin）绕过权限收窄。
+ * 无授权动作的角色（如只含 Deny 的受限角色）原样保留，它只会收紧不会放大。
+ *
+ * @param {Array<{code: string, allows: string[]}>} details 角色授权明细
+ * @param {string[]} effectiveAllows 令牌生效 allows
+ * @returns {string[]} 过滤后的角色码
+ */
+function filterRolesByPermissionFilter(details, effectiveAllows) {
+  return details
+    .filter(detail =>
+      (detail.allows || []).every(action => effectiveAllows.some(pattern => isWildcardMatch(pattern, action)))
+    )
+    .map(detail => detail.code);
 }
 
 /**
  * 加载用户在指定应用的角色和权限
+ *
  * @param {number} userId 用户内部 ID
- * @param {string} appId 应用标识
+ * @param {string} appId 应用标识（权限命名空间）
+ * @param {object} [opts={}] 选项
+ * @param {boolean} [opts.scopedCredential=false] 受限凭证：GLOBAL `*` 收窄为 `${appId}:*`
+ * @param {string[]|null} [opts.permissionFilter=null] 令牌权限白名单：
+ *   与账号当前权限实时取交集，并按生效权限过滤角色码（防角色码绕过权限限制）
  * @returns {{ roles: string[], permissions: { allows: string[], denies: string[] } }}
  */
 async function loadUserPermissions(userId, appId, opts = {}) {
-  const { scopedCredential = false } = opts;
+  const { scopedCredential = false, permissionFilter = null } = opts;
+  const filter = normalizePermissionFilter(permissionFilter);
   const Role = getModel('Role');
   const UserRole = getModel('UserRole');
   const InlinePolicy = getModel('InlinePolicy');
+  const appFilter = { app_id: { [Op.in]: [appId, 'GLOBAL'] } };
 
   // 1. 加载角色 (当前应用 + 全局角色，排除其他应用的角色)
   const userRoles = await UserRole.findAll({
     where: {
       user_id: userId,
-      app_id: { [Op.in]: [appId, 'GLOBAL'] },
+      ...appFilter,
       delete_version: 0,
       [Op.or]: [{ expire_at: null }, { expire_at: { [Op.gt]: new Date() } }]
     },
@@ -138,7 +210,7 @@ async function loadUserPermissions(userId, appId, opts = {}) {
         as: 'role',
         where: {
           delete_version: 0,
-          app_id: { [Op.in]: [appId, 'GLOBAL'] }
+          ...appFilter
         },
         required: true
       }
@@ -146,7 +218,11 @@ async function loadUserPermissions(userId, appId, opts = {}) {
   });
 
   // 2. 合并角色策略（受限凭证的 GLOBAL 通配剔除规则见 collectRolePermissions）
-  const merged = collectRolePermissions(userRoles, { scopedCredential, appId });
+  const merged = collectRolePermissions(userRoles, {
+    scopedCredential,
+    appId,
+    withDetails: filter !== null
+  });
   const roles = merged.roles;
   const allows = merged.allows;
   const denies = merged.denies;
@@ -165,7 +241,10 @@ async function loadUserPermissions(userId, appId, opts = {}) {
         where: { code: appAdminRole, app_id: appId, delete_version: 0 }
       });
       if (adminRole?.policy) {
-        extractPermissions(adminRole.policy, allows, denies);
+        const adminAllows = [];
+        extractPermissions(adminRole.policy, adminAllows, denies);
+        allows.push(...adminAllows);
+        if (merged.details) merged.details.push({ code: appAdminRole, allows: adminAllows });
       }
     }
   }
@@ -174,12 +253,21 @@ async function loadUserPermissions(userId, appId, opts = {}) {
   const inlinePolicies = await InlinePolicy.findAll({
     where: {
       user_id: userId,
-      app_id: { [Op.in]: [appId, 'GLOBAL'] }
+      ...appFilter
     }
   });
 
   for (const ip of inlinePolicies) {
     extractPermissions(ip.policy, allows, denies);
+  }
+
+  if (filter !== null) {
+    const effectiveAllows = filterAllowsByPermissionFilter(allows, denies, filter);
+    const effectiveRoles = filterRolesByPermissionFilter(merged.details || [], effectiveAllows);
+    return {
+      roles: effectiveRoles,
+      permissions: { allows: effectiveAllows, denies }
+    };
   }
 
   return {

@@ -137,6 +137,76 @@ describe('loadUserPermissions：查询条件（过期角色必须在 SQL 层排�
     expect(db.inlineQuery.where.user_id).toBe(7);
     expect(db.inlineQuery.where.app_id[Op.in]).toEqual(['app1', 'GLOBAL']);
   });
+
+  it('permissionFilter：令牌权限与账号当前权限取交集，并按生效权限过滤角色码', async () => {
+    db.userRoles = [
+      { role: { code: 'vault_admin', app_id: 'vault', policy: { allows: ['vault:item:read', 'vault:item:write'] } } },
+      { role: { code: 'superadmin', app_id: 'GLOBAL', policy: { Statement: [{ Effect: 'Allow', Action: ['*'] }] } } }
+    ];
+
+    const { roles, permissions } = await loadUserPermissions(7, 'vault', {
+      scopedCredential: true,
+      permissionFilter: ['vault:item:read']
+    });
+
+    // 只保留被账号当前权限覆盖的令牌模式（GLOBAL 的 * 收窄成 vault:*）
+    expect(permissions.allows).toEqual(['vault:item:read']);
+    // vault_admin 的策略含 write、superadmin 收窄后的 vault:* 都比令牌权限宽 → 角色码被过滤
+    expect(roles).toEqual([]);
+  });
+
+  it('permissionFilter：账号权限被撤销后对应令牌权限实时失效（不能靠通配提权）', async () => {
+    db.userRoles = [{ role: { code: 'vault_member', app_id: 'vault', policy: { allows: ['vault:item:read'] } } }];
+
+    const { permissions } = await loadUserPermissions(7, 'vault', {
+      scopedCredential: true,
+      permissionFilter: ['vault:item:read', 'vault:item:write']
+    });
+
+    expect(permissions.allows).toEqual(['vault:item:read']);
+  });
+
+  it('permissionFilter：角色策略被令牌权限完全覆盖时保留角色码（如会员等级）', async () => {
+    db.userRoles = [
+      { role: { code: 'vault_vip', app_id: 'vault', policy: { allows: ['vault:item:read', 'vault:template:read'] } } }
+    ];
+
+    const { roles, permissions } = await loadUserPermissions(7, 'vault', {
+      scopedCredential: true,
+      permissionFilter: ['vault:item:read', 'vault:template:read']
+    });
+
+    expect(roles).toEqual(['vault_vip']);
+    expect(permissions.allows).toEqual(['vault:item:read', 'vault:template:read']);
+  });
+
+  it('permissionFilter：被 deny 命中的令牌权限被剔除', async () => {
+    db.userRoles = [
+      {
+        role: {
+          code: 'vault_member',
+          app_id: 'vault',
+          policy: { allows: ['vault:item:read'], denies: ['vault:item:read'] }
+        }
+      }
+    ];
+
+    const { permissions } = await loadUserPermissions(7, 'vault', {
+      scopedCredential: true,
+      permissionFilter: ['vault:item:read']
+    });
+
+    expect(permissions.allows).toEqual([]);
+  });
+
+  it('不传 permissionFilter（历史令牌）→ 继承账号在该应用作用域下的权限', async () => {
+    db.userRoles = [{ role: { code: 'vault_member', app_id: 'vault', policy: { allows: ['vault:item:read'] } } }];
+
+    const { roles, permissions } = await loadUserPermissions(7, 'vault', { scopedCredential: true });
+
+    expect(roles).toEqual(['vault_member']);
+    expect(permissions.allows).toEqual(['vault:item:read']);
+  });
 });
 
 describe('loadUserPermissions：GLOBAL superadmin 扩展', () => {
