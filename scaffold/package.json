@@ -46,7 +46,7 @@
     "sass": "^1.83.0",
     "typescript": "~5.7.2",
     "vite": "^6.0.7",
-    "vitest": "^2.1.9",
+    "vitest": "^4.1.11",
     "vue-tsc": "^2.2.0"
   },
   "license": "GPL-3.0-only"
