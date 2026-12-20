@@ -115,6 +115,11 @@ export default defineConfig(({ mode }) => {
          */
         '/admin/u': { target: apiTarget, changeOrigin: true },
         /*
+         * 用户详情页展示的是全局账号头像（`user_user.avatar` → `/user/avatars/<file>`），
+         * 与顶栏的后台专属头像（`/admin/u/...`）是两份数据。同样必须代理，否则详情页头像裂图。
+         */
+        '/user/avatars': { target: apiTarget, changeOrigin: true },
+        /*
          * 🔴 应用控制台的挂载前缀必须代理 —— 与上一条同一个坑，但后果更难看。
          *
          * 控制台地址形如 `/<应用>-console/`（应用自己声明的 `web.console.prefix`），

@@ -164,6 +164,8 @@ const errorMessage = ref('');
 /** 失败状态码（403 / 404 的文案与动作不同，需要保留它） */
 const errorStatus = ref(0);
 const data = ref<UserProfile | null>(null);
+/** 头像加载失败：退回首字母/默认图标，不把裂图直接摆在页头 */
+const avatarBroken = ref(false);
 
 /* ── 设备会话 ───────────────────────────────────────────────
  * 懒加载：只有真正切到「设备」页才请求。进来就预取等于让"看一眼是谁"
@@ -191,6 +193,7 @@ const kickNotice = ref('');
 async function fetchProfile(id: number, reset: boolean): Promise<void> {
   errorMessage.value = '';
   errorStatus.value = 0;
+  avatarBroken.value = false;
   if (reset) {
     data.value = null;
     // 换人必须清掉上一个人的设备：留着会让人以为"这个人也在这台机器上登录过"
@@ -1009,7 +1012,12 @@ watch(
         <div v-else-if="data" class="profile-hero">
           <div class="profile-hero__id">
             <span class="profile-avatar" aria-hidden="true">
-              <img v-if="data.user.avatar" :src="data.user.avatar" alt="" />
+              <img
+                v-if="data.user.avatar && !avatarBroken"
+                :src="data.user.avatar"
+                alt=""
+                @error="avatarBroken = true"
+              />
               <span v-else-if="initial">{{ initial }}</span>
               <UserRound v-else :size="26" />
             </span>

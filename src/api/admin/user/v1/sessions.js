@@ -31,7 +31,8 @@ import {
   currentTokenHash,
   listDeviceRows,
   // 「已过期」用精确存活集合判，而不是按 30 天 TTL 猜（见 session-liveness 头注）
-  listLiveTokenHashes,
+  listLiveSessions,
+  mergeLiveSessionRows,
   mergeSameDeviceRows,
   resolveStale
 } from '../../../../framework/security/auth/index.js';
@@ -101,15 +102,21 @@ async function registerSessionsRoutes(fastify) {
        * 精确存活集合：Redis 里还存在的会话才有对应的 token 哈希。
        * 不取它就只能按"最后活跃 + 30 天 TTL"推断 —— 短会话过期后要挂一个月才显示「已过期」，
        * 期间「下线」按钮点下去只会得到 `kicked = 0`。
+       *
+       * 同时把「Redis 里活着但 DB 行缺失」的会话补成合成行：历史脏数据或清理后
+       * session_tokens 可能没有对应当前会话的记录，只读 DB 会显示「设备（0）」，
+       * 而账号其实仍在线；补行后至少能在设备页看到并踢掉它（按 device_id 踢走 Redis 会话）。
        */
-      const liveTokens = await listLiveTokenHashes(numericUserId);
+      const liveSessions = await listLiveSessions(numericUserId);
+      const liveTokens = liveSessions ? new Set(liveSessions.map(item => item.token)) : null;
+      const mergedRows = mergeLiveSessionRows(rows, numericUserId, liveSessions);
 
       /*
        * 同一 (app_id, device_id) 的历史重复行先合并成一条再投影，否则「设备管理」里
        * 同一台设备会出现两条一模一样的记录（console → admin 的存量迁移所致）。
        * 代表行的选取与 stale 口径都在 framework 的 session-view 里，与自助端共用。
        */
-      const merged = mergeSameDeviceRows(rows, {
+      const merged = mergeSameDeviceRows(mergedRows, {
         isCurrent: row => Boolean(currentHash) && row.token === currentHash
       });
 
