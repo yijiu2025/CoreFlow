@@ -250,7 +250,7 @@ onMounted(() => {
           </table>
         </div>
 
-        <footer class="pager">
+        <footer v-if="total > pageSize" class="pager">
           <span class="pager__info">{{ t('第') }}{{ pageNum }} / {{ pageCount }}{{ t('页') }}</span>
           <button class="btn btn--sm" type="button" :disabled="loading || pageNum <= 1" @click="turn(-1)">
             {{ t('上一页') }}
@@ -278,7 +278,7 @@ onMounted(() => {
   color: var(--mauth-text-faint);
 }
 
-/* 筛选条：搜索框吃掉剩余宽度，两个控件保持自然宽度，窄屏自动折行 */
+/* 筛选条：搜索框吃剩余宽度但有上限，其余控件保持自然宽度，窄屏自动折行 */
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -297,6 +297,7 @@ onMounted(() => {
 .filters .select {
   flex: none;
   width: auto;
+  min-width: 110px;
 }
 
 .filters > .btn {
@@ -305,8 +306,9 @@ onMounted(() => {
 
 .filters__search {
   position: relative;
-  flex: 1 1 180px;
+  flex: 1 1 240px;
   min-width: 160px;
+  max-width: 440px;
 }
 
 .filters__ico {
@@ -357,5 +359,39 @@ onMounted(() => {
   margin-right: auto;
   font-size: 12px;
   color: var(--mauth-text-faint);
+}
+
+.log-table {
+  min-width: 1040px;
+}
+
+/* ── 空态（与用户详情页 / 账号与安全页同一套结构与类名） ─────── */
+.table-empty-cell {
+  padding: 0 !important;
+  background: color-mix(in srgb, var(--mauth-surface-2) 42%, var(--mauth-surface));
+}
+
+.table-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 32px 16px;
+  color: var(--mauth-text-faint);
+  text-align: center;
+}
+
+.table-empty__title {
+  margin: 6px 0 0;
+  color: var(--mauth-text-mid);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.table-empty__sub {
+  max-width: 46ch;
+  color: var(--mauth-text-soft);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 </style>
