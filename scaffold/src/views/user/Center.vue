@@ -1429,22 +1429,30 @@ onMounted(loadTokens);
   margin: 12px 0 0;
 }
 
-/* 表格列宽：定宽布局下由表头决定，内容再长也不推动别的列 */
+/* 令牌表格：按内容长度分配列宽（名称与作用域/权限占大头），窄屏保底横向滚动 */
+.token-table {
+  min-width: 1040px;
+}
+
+.token-table th:nth-child(1) {
+  width: 22%;
+}
+
 .token-table th:nth-child(2) {
-  width: 150px;
+  width: 14%;
 }
 
 .token-table th:nth-child(3) {
-  width: 190px;
+  width: 28%;
 }
 
 .token-table th:nth-child(4),
 .token-table th:nth-child(5) {
-  width: 156px;
+  width: 13%;
 }
 
 .token-table th:nth-child(6) {
-  width: 96px;
+  width: 10%;
 }
 
 .identity-table th:last-child {
