@@ -70,7 +70,8 @@ const APP_LABEL: Record<string, string> = {
   firewall: '防火墙',
   posecraft: 'Posecraft',
   retroweb: 'RetroWeb',
-  notice: '通知'
+  notice: '通知',
+  vault: '藏宝阁'
 };
 
 /**
@@ -469,6 +470,13 @@ export function summarizeOperEvent(row: OperSummaryInput): string {
     case 'LOGIN_SUCCESS':
     case 'LOGIN':
       return '登录成功（该事件属登录日志，不应出现在这里）';
+
+    /* ── 应用会话换签：从 A 应用的会话换签出 B 应用的 sid_<app> 会话 ── */
+    case 'APP_CONSOLE_SESSION_GRANTED': {
+      const from = pick(details, ['fromAppId']);
+      const to = pick(details, ['toAppId']);
+      return `切换应用会话：${from ? appText(from) : '未知应用'} → ${to ? appText(to) : '未知应用'}`;
+    }
 
     /* ── 登录失败：原因在 details.reason 里，那才是排查要看的东西 ── */
     case 'LOGIN_FAILED': {
