@@ -1,3 +1,9 @@
 [submodule "packages/theme-core"]
 	path = packages/theme-core
 	url = https://github.com/yijiu2025/theme.git
+[submodule "packages/shared-device"]
+	path = packages/shared-device
+	url = https://github.com/yijiu2025/deviceid.git
+[submodule "packages/challenge-client"]
+	path = packages/challenge-client
+	url = https://github.com/yijiu2025/challenge-client.git
