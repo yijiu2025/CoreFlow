@@ -248,6 +248,49 @@ function canDelete(ctx = {}, item = null) {
 }
 
 /**
+ * 归一权限上下文：兼容旧调用（直接传 roles 数组）与完整会话对象
+ *
+ * service 内部可只传 `{ roles, permissions, viewerId }`；路由可直传 `request.state.user`
+ * （含 userId / roles / permissions）。viewerId 取 viewerId / userId / actorId 任一个。
+ *
+ * @param {string[]|object} input roles 数组或会话对象
+ * @returns {{roles: string[], permissions: object, viewerId: number}}
+ */
+function toAccessCtx(input = {}) {
+  if (Array.isArray(input)) return { roles: input.filter(r => typeof r === 'string'), permissions: {}, viewerId: 0 };
+  if (!input || typeof input !== 'object') return { roles: [], permissions: {}, viewerId: 0 };
+  const viewerId = Number(input.viewerId ?? input.userId ?? input.actorId ?? 0);
+  return {
+    roles: Array.isArray(input.roles) ? input.roles.filter(r => typeof r === 'string') : [],
+    permissions: input.permissions && typeof input.permissions === 'object' ? input.permissions : {},
+    viewerId: Number.isInteger(viewerId) && viewerId > 0 ? viewerId : 0
+  };
+}
+
+/**
+ * 管理面资源写权限判据（模板 / 积木 / 集合共用）
+ *
+ * 放行：管理员（vault_admin/superadmin）· 对应管理写码 · 创作者（vault:item:write）且资源归属本人。
+ * 新建（row 省略）时创作者可建自己的数据；已有资源无归属（createdBy 为空，平台/内置/历史）
+ * 仅管理员或持管理写码者可管。
+ *
+ * @param {string[]|{roles?: string[], permissions?: object, viewerId?: number}} ctx 权限上下文或 roles 数组
+ * @param {string} manageCode 管理权限码（如 vault:template:write）
+ * @param {object|null} [row] 目标资源行（取 createdBy）；新建传 null
+ * @returns {boolean}
+ */
+function canManage(ctx = {}, manageCode, row = null) {
+  const viewer = toAccessCtx(ctx);
+  if (isAdmin(viewer)) return true;
+  if (hasCode(viewer, manageCode)) return true;
+  if (!hasCode(viewer, 'vault:item:write')) return false;
+  if (!row) return true;
+  const creator = Number(row.createdBy || 0);
+  if (!creator) return false;
+  return creator === Number(viewer.viewerId || 0);
+}
+
+/**
  * 会话权限快照（供 /permissions 下发前端）
  *
  * 🔴 下发的是**有效权限集**，不是原始 allows 字符串：
@@ -294,6 +337,8 @@ export {
   canRead,
   canWrite,
   canDelete,
+  canManage,
+  toAccessCtx,
   loadAccess,
   isAdmin,
   hasCode,

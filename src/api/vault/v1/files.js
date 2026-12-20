@@ -48,6 +48,24 @@ function resolveRole(request, file) {
   return String(value || '').trim();
 }
 
+/**
+ * 从 multipart 请求里取显式封面类型（仅 role=cover 有意义）
+ *
+ * 与 role 同款顺序策略：优先 `?coverType=`，其次表单字段。闭集校验在
+ * `file.service.upload` 里做（`normalizeCoverType`），这里只透传。
+ *
+ * @param {import('fastify').FastifyRequest} request 请求
+ * @param {object} file multipart 文件对象
+ * @returns {string} coverType（image / url / html / ''）
+ */
+function resolveCoverType(request, file) {
+  const fromQuery = String(request.query?.coverType || '').trim();
+  if (fromQuery) return fromQuery;
+  const field = file?.fields?.coverType;
+  const value = Array.isArray(field) ? field[0]?.value : field?.value;
+  return String(value || '').trim();
+}
+
 async function registerFileRoutes(fastify) {
   registerGroupMetadata({
     name: 'vaultFiles',
@@ -67,7 +85,14 @@ async function registerFileRoutes(fastify) {
     requireLogin: true,
     schema: {
       params: { type: 'object', required: ['publicId'], properties: { publicId: PUBLIC_ID_SCHEMA } },
-      querystring: { type: 'object', properties: { role: ROLE_SCHEMA } }
+      querystring: {
+        type: 'object',
+        properties: {
+          role: ROLE_SCHEMA,
+          /** 显式封面类型（仅 role=cover 用；image / url / html），闭集校验在 service */
+          coverType: { type: 'string', enum: ['image', 'url', 'html'] }
+        }
+      }
     },
     handler: async (request, reply) => {
       try {
@@ -84,6 +109,7 @@ async function registerFileRoutes(fastify) {
         if (!file) return reply.result.fail('没有收到文件（multipart 字段名应为 file）');
 
         const role = resolveRole(request, file);
+        const coverType = resolveCoverType(request, file);
         // role 合法性（是否由该条目模板的积木声明）与 MIME 白名单均在 file.service.upload 内解析，
         // 这里不做闭集校验 —— role 定义权在 DB 的积木 file_slots。
 
@@ -93,7 +119,8 @@ async function registerFileRoutes(fastify) {
           role,
           buffer,
           filename: file.filename,
-          clientMime: file.mimetype
+          clientMime: file.mimetype,
+          coverType
         });
         return reply.result.success('已上传', { file: view });
       } catch (err) {

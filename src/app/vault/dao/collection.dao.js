@@ -9,6 +9,7 @@
  * @since 2026-12-10
  */
 import { getModel } from '../../../framework/persistence/db/index.js';
+import { Op } from 'sequelize';
 
 /** 取模型 */
 function model() {
@@ -114,6 +115,23 @@ class CollectionDao {
    */
   async countChildren(_ownerId, parentId) {
     return Number(await model().count({ where: { parentId: Number(parentId) } }));
+  }
+
+  /**
+   * 统计 cover 列引用某个存储路径的集合行数（排除指定行）
+   *
+   * 引用计数判据：内容寻址命名下同内容的图共享一份盘文件，删旧文件前必须确认
+   * 没有其他集合行还指着它（防「在别的地方正在使用然后被删除」）。
+   * cover 列是 `vaultfile:<storagePath>` 形态，这里按后缀 LIKE 匹配。
+   *
+   * @param {string} storagePath 相对仓库根的存储路径
+   * @param {number|string} [excludeId] 排除的集合主键（自身）
+   * @returns {Promise<number>} 引用行数
+   */
+  async countCoverRef(storagePath, excludeId = 0) {
+    const where = { cover: { [Op.like]: `%${storagePath}` } };
+    if (Number(excludeId) > 0) where.id = { [Op.ne]: Number(excludeId) };
+    return Number(await model().count({ where }));
   }
 }
 

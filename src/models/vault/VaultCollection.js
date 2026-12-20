@@ -29,6 +29,12 @@ const defineVaultCollection = (sequelize, DataTypes) => {
         comment:
           '资产归属：平台超管 id（运行时取 superadmin）。分类树全局唯一一棵，所有用户共享只读；仅服务商管理员/授权创作者可维护'
       },
+      createdBy: {
+        type: DataTypes.BIGINT.UNSIGNED,
+        allowNull: true,
+        field: 'created_by',
+        comment: '创建人 user.id（创作者归属；null=平台/历史数据，仅管理员或集合写码可管理）'
+      },
       parentId: {
         type: DataTypes.BIGINT.UNSIGNED,
         allowNull: true,
@@ -56,7 +62,14 @@ const defineVaultCollection = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: '',
         field: 'cover_position',
-        comment: '封面显示位置（CSS object-position，如 "50% 50%"；空 = 居中）'
+        comment: '封面显示位置与缩放（"X% Y%" 或 "X% Y% Z%"，空 = 居中无缩放）'
+      },
+      coverType: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: '',
+        field: 'cover_type',
+        comment: '封面类型（image=图片文件 / url=图片外链 / html=自包含 HTML；空=未设置）'
       },
       docMd: {
         type: DataTypes.TEXT('medium'),

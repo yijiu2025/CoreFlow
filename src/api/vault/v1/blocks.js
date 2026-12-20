@@ -88,7 +88,7 @@ async function registerBlockRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const includeDisabled = request.query?.includeDisabled === '1' || request.query?.includeDisabled === 'true';
-        const blocks = await blockService.listBlocks({ includeDisabled });
+        const blocks = await blockService.listBlocks({ includeDisabled, viewer: request.state?.user || {} });
         return reply.result.success('获取成功', {
           blocks,
           canManage: blockService.canManageBlocks(request.state?.user || {})

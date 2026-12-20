@@ -18,19 +18,19 @@ describe('describeCoverFile', () => {
     const cover = await describeCoverFile({ role: 'cover', mime: 'image/png', name: 'cover.png' }, 'AbC123xyz');
     expect(cover).toEqual({
       role: 'cover',
-      isHtml: false,
+      type: 'image',
       url: '/api/vault/v1/items/AbC123xyz/files/cover'
     });
   });
 
-  it('.url / text/uri-list → 读出外链 URL，isHtml=false', async () => {
+  it('.url / text/uri-list → 读出外链 URL，type 为 url', async () => {
     const url = 'https://x.test/a.jpg';
     const cover = await describeCoverFile(
       { role: 'cover', mime: 'text/uri-list', name: 'cover.url' },
       'AbC123xyz',
       async () => `${url}\n`
     );
-    expect(cover).toEqual({ role: 'cover', isHtml: false, url });
+    expect(cover).toEqual({ role: 'cover', type: 'url', url });
   });
 
   it('.url 内容不是合法 http(s) 地址 → url 为 null', async () => {
@@ -39,7 +39,7 @@ describe('describeCoverFile', () => {
       'AbC123xyz',
       async () => 'javascript:alert(1)'
     );
-    expect(cover).toEqual({ role: 'cover', isHtml: false, url: null });
+    expect(cover).toEqual({ role: 'cover', type: 'url', url: null });
   });
 
   it('历史「URL 包成 HTML」→ 还原为外链 URL，不再当 HTML', async () => {
@@ -49,18 +49,18 @@ describe('describeCoverFile', () => {
       'AbC123xyz',
       async () => `${WRAPPER_STYLE}<img src="${url}" alt="">`
     );
-    expect(cover).toEqual({ role: 'cover', isHtml: false, url });
+    expect(cover).toEqual({ role: 'cover', type: 'url', url });
     expect(unwrapCoverImageHtml(`${WRAPPER_STYLE}<img src="${url}" alt="">`)).toBe(url);
   });
 
-  it('真实自包含 HTML → isHtml=true，url=null', async () => {
+  it('真实自包含 HTML → type 为 html，url=null', async () => {
     const html = '<style>.x{color:red}</style><div class="x">hi</div>';
     const cover = await describeCoverFile(
       { role: 'cover', mime: 'text/html', name: 'cover.html' },
       'AbC123xyz',
       async () => html
     );
-    expect(cover).toEqual({ role: 'cover', isHtml: true, url: null });
+    expect(cover).toEqual({ role: 'cover', type: 'html', url: null });
     expect(unwrapCoverImageHtml(html)).toBe('');
   });
 
@@ -70,6 +70,6 @@ describe('describeCoverFile', () => {
       'AbC123xyz',
       async () => null
     );
-    expect(cover).toEqual({ role: 'cover', isHtml: true, url: null });
+    expect(cover).toEqual({ role: 'cover', type: 'html', url: null });
   });
 });

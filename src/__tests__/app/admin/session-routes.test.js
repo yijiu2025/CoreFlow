@@ -65,8 +65,10 @@ jest.unstable_mockModule('../../../app/admin/services/button-grant.service.js', 
 }));
 
 const logAuditEvent = jest.fn(async () => undefined);
+const destroySession = jest.fn(async () => undefined);
 jest.unstable_mockModule('../../../framework/security/auth/index.js', () => ({
   clearAuthCookies: jest.fn(async () => undefined),
+  destroySession,
   hashPassword: jest.fn(async () => 'hashed:new'),
   verifyPassword: jest.fn(async () => true),
   validatePasswordStrength: () => ({ valid: true, errors: [] }),

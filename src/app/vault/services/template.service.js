@@ -24,12 +24,14 @@ import templateDao from '../dao/template.dao.js';
 import blockDao from '../dao/block.dao.js';
 import templateBlockDao from '../dao/template-block.dao.js';
 import blockCatalog from './block-catalog.js';
+import { canManage, toAccessCtx, isAdmin, hasCode } from './access.service.js';
 
 const log = createLogger('app.vault.template');
 
 const CODE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/;
 const MAX_TEMPLATE_BLOCKS = 24;
 const VISIBILITIES = ['public', 'vip_only', 'admin_only'];
+const TEMPLATE_WRITE_CODE = 'vault:template:write';
 
 /**
  * 归一模板可见性（与条目同口径三档）
@@ -46,11 +48,31 @@ function normalizeTemplateVisibility(value) {
   return 'admin_only';
 }
 
-/** 断言模板管理写权限（vault_admin） */
-function assertTemplateAdmin(roles = []) {
-  if (!Array.isArray(roles) || !roles.includes('vault_admin')) {
-    throw new Error('FORBIDDEN:需要藏宝阁管理员（vault_admin）身份才能管理模板');
+/**
+ * 断言模板管理写权限
+ *
+ * 放行：管理员（vault_admin / superadmin）· 持 `vault:template:write` 码 · 创作者
+ * （`vault:item:write`）且模板归属本人（row.createdBy === actorId）；新建时 row 省略。
+ * 无归属（createdBy 为空：平台/历史模板）仅管理员或持模板写码者可管。
+ *
+ * @param {string[]|{roles?: string[], permissions?: object, viewerId?: number}} ctx 权限上下文或 roles 数组
+ * @param {object|null} [row] 目标模板行（取 createdBy）；新建传 null
+ * @throws {Error} `FORBIDDEN:`
+ */
+function assertTemplateManage(ctx = [], row = null) {
+  if (!canManage(toAccessCtx(ctx), TEMPLATE_WRITE_CODE, row)) {
+    throw new Error('FORBIDDEN:需要模板管理权限（vault:template:write）或只能管理自己创建的模板');
   }
+}
+
+/**
+ * 模板管理入口判据（GET 列表下发 canManage 用）
+ * @param {string[]|object} ctx 会话用户或 roles 数组
+ * @returns {boolean}
+ */
+function canManageTemplates(ctx = []) {
+  const access = toAccessCtx(ctx);
+  return isAdmin(access) || hasCode(access, TEMPLATE_WRITE_CODE) || hasCode(access, 'vault:item:write');
 }
 
 function isPlainObject(value) {
@@ -207,11 +229,15 @@ function toTemplateView(row, blocksByCode, tbRows) {
 
 /**
  * 列出全部模板（纯 DB）
- * @param {{includeDisabled?: boolean}} [options={}]
+ *
+ * 传 `viewer`（会话用户）时每项挂 `owned`（当前会话是否可管理该模板）；
+ * owned 随会话变化，不参与 rev 指纹（templatesRev 会剥掉它）。
+ *
+ * @param {{includeDisabled?: boolean, keyword?: string, viewer?: object}} [options={}]
  * @returns {Promise<object[]>} 模板清单
  */
 async function listTemplates(options = {}) {
-  const { includeDisabled = false, keyword = '' } = options;
+  const { includeDisabled = false, keyword = '', viewer = null } = options;
   let rows;
   try {
     rows = await templateDao.listAll();
@@ -238,7 +264,8 @@ async function listTemplates(options = {}) {
         tbRows = [];
       }
     }
-    out.push(toTemplateView(row, blocksByCode, tbRows));
+    const view = toTemplateView(row, blocksByCode, tbRows);
+    out.push(viewer ? { ...view, owned: canManage(toAccessCtx(viewer), TEMPLATE_WRITE_CODE, row) } : view);
   }
   out.sort((a, b) => a.sortOrder - b.sortOrder || String(a.code).localeCompare(String(b.code)));
   return out;
@@ -274,8 +301,10 @@ function stableValue(value) {
  * @returns {string} 版本 id
  */
 function templatesRev(templates) {
+  // owned 随会话变化（per-viewer 字段），剥掉再算指纹：rev 只反映模板内容本身
+  const content = templates.map(({ owned, ...rest }) => rest);
   return createHash('sha256')
-    .update(JSON.stringify(stableValue(templates)))
+    .update(JSON.stringify(stableValue(content)))
     .digest('hex')
     .slice(0, 16);
 }
@@ -360,11 +389,11 @@ async function writeTemplateBlocks(templateId, blocks, actorId) {
 
 /**
  * 新建模板
- * @param {{actorId: number, roles?: string[], input: object}} params
+ * @param {{actorId: number, roles?: string[], permissions?: object, input: object}} params
  * @returns {Promise<object>} 模板视图
  */
-async function createTemplate({ actorId, roles = [], input }) {
-  assertTemplateAdmin(roles);
+async function createTemplate({ actorId, roles = [], permissions, input }) {
+  assertTemplateManage({ roles, permissions, viewerId: actorId }, null);
   const allowed = new Set((await loadBlocksByCode()).keys());
   const spec = validateTemplateSpec(input, { allowedCodes: allowed });
   const existing = await templateDao.findByCode(spec.code);
@@ -382,12 +411,16 @@ async function createTemplate({ actorId, roles = [], input }) {
 
 /**
  * 更新模板（局部语义：未传字段沿用当前值）
- * @param {{actorId: number, roles?: string[], code: string, input: object}} params
+ * @param {{actorId: number, roles?: string[], permissions?: object, code: string, input: object}} params
  * @returns {Promise<object>} 模板视图
  */
-async function updateTemplate({ actorId, roles = [], code, input }) {
-  assertTemplateAdmin(roles);
+async function updateTemplate({ actorId, roles = [], permissions, code, input }) {
   const targetCode = String(code || '').trim();
+  const ctx = { roles, permissions, viewerId: actorId };
+  assertTemplateManage(ctx, null);
+  const row = await templateDao.findByCode(targetCode);
+  if (!row || row.deletedAt) throw new Error(`NOT_FOUND:模板 "${targetCode}" 不存在`);
+  assertTemplateManage(ctx, row);
   const current = await getTemplate(targetCode);
   const allowed = new Set((await loadBlocksByCode()).keys());
   const merged = {
@@ -406,38 +439,45 @@ async function updateTemplate({ actorId, roles = [], code, input }) {
   const spec = validateTemplateSpec(merged, { forcedCode: targetCode, allowedCodes: allowed });
   const { blocks, ...rowPayload } = spec;
   await templateDao.updateByCode(targetCode, { ...rowPayload, updatedBy: actorId || null });
-  const row = await templateDao.findByCode(targetCode);
-  if (row?.id) await writeTemplateBlocks(row.id, blocks, actorId);
+  const updated = await templateDao.findByCode(targetCode);
+  if (updated?.id) await writeTemplateBlocks(updated.id, blocks, actorId);
   log.info(`📐 [Vault] 更新模板 ${targetCode} by user=${actorId}`);
   return getTemplate(targetCode);
 }
 
 /**
  * 导入模板 JSON（新建或按 allowOverwrite 覆盖同名模板）
- * @param {{actorId: number, roles?: string[], input: unknown, allowOverwrite?: boolean}} params
+ * @param {{actorId: number, roles?: string[], permissions?: object, input: unknown, allowOverwrite?: boolean}} params
  * @returns {Promise<{template: object, action: 'created'|'updated'}>} 结果
  */
-async function importTemplateSpec({ actorId, roles = [], input, allowOverwrite = false }) {
-  assertTemplateAdmin(roles);
+async function importTemplateSpec({ actorId, roles = [], permissions, input, allowOverwrite = false }) {
+  assertTemplateManage({ roles, permissions, viewerId: actorId }, null);
   const raw = isPlainObject(input) && isPlainObject(input.template) ? input.template : input;
   const allowed = new Set((await loadBlocksByCode()).keys());
   const spec = validateTemplateSpec(raw, { allowedCodes: allowed });
   const exists = await templateDao.findByCode(spec.code);
   if (exists && !exists.deletedAt) {
     if (!allowOverwrite) throw new Error(`CONFLICT:模板编码 "${spec.code}" 已存在（如需覆盖请勾选「覆盖同名模板」）`);
-    return { template: await updateTemplate({ actorId, roles, code: spec.code, input: spec }), action: 'updated' };
+    return {
+      template: await updateTemplate({ actorId, roles, permissions, code: spec.code, input: spec }),
+      action: 'updated'
+    };
   }
-  return { template: await createTemplate({ actorId, roles, input: spec }), action: 'created' };
+  return { template: await createTemplate({ actorId, roles, permissions, input: spec }), action: 'created' };
 }
 
 /**
  * 删除模板（DB 行软删 + 积木位软删）
- * @param {{actorId: number, roles?: string[], code: string}} params
+ * @param {{actorId: number, roles?: string[], permissions?: object, code: string}} params
  * @returns {Promise<{action: 'deleted', code: string}>} 结果
  */
-async function deleteTemplate({ actorId, roles = [], code }) {
-  assertTemplateAdmin(roles);
+async function deleteTemplate({ actorId, roles = [], permissions, code }) {
+  const ctx = { roles, permissions, viewerId: actorId };
+  assertTemplateManage(ctx, null);
   const targetCode = String(code || '').trim();
+  const row = await templateDao.findByCode(targetCode);
+  if (!row || row.deletedAt) throw new Error(`NOT_FOUND:模板 "${targetCode}" 不存在`);
+  assertTemplateManage(ctx, row);
   const current = await getTemplate(targetCode);
   // 有条目绑定的模板禁止删除（items.template_id FK），交给数据库约束 + 这里提示
   try {
@@ -462,7 +502,7 @@ async function deleteTemplate({ actorId, roles = [], code }) {
 
 const templateService = {
   MAX_TEMPLATE_BLOCKS,
-  canManageTemplates: roles => Array.isArray(roles) && roles.includes('vault_admin'),
+  canManageTemplates,
   validateTemplateSpec,
   listTemplates,
   listTemplatesWithRevision,
@@ -476,6 +516,7 @@ const templateService = {
 
 export {
   MAX_TEMPLATE_BLOCKS,
+  canManageTemplates,
   validateTemplateSpec,
   listTemplates,
   listTemplatesWithRevision,

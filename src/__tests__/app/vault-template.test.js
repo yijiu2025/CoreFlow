@@ -367,6 +367,97 @@ describe('Vault 内容模板（新 DB 契约）', () => {
     await expect(templateService.getTemplate('landing')).rejects.toThrow('NOT_FOUND:');
   });
 
+  describe('创作者模板权限（vault:item:write + createdBy 归属）', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    const creatorPerms = { allows: ['vault:item:write'], denies: [] };
+
+    it('创作者可新建模板（createdBy 记本人），可改/删自己的模板', async () => {
+      const state = installMocks({ blocks: [CUSTOM_BLOCK_ROW] });
+
+      const created = await templateService.createTemplate({
+        actorId: 20,
+        roles: [],
+        permissions: creatorPerms,
+        input: { code: 'creator-tpl', category: '创作者', name: '创作者模板' }
+      });
+      expect(created).toMatchObject({ code: 'creator-tpl' });
+      expect(state.templates.get('creator-tpl')).toMatchObject({ createdBy: 20, updatedBy: 20 });
+
+      const updated = await templateService.updateTemplate({
+        actorId: 20,
+        roles: [],
+        permissions: creatorPerms,
+        code: 'creator-tpl',
+        input: { name: '创作者模板 v2' }
+      });
+      expect(updated.name).toBe('创作者模板 v2');
+
+      const deleted = await templateService.deleteTemplate({
+        actorId: 20,
+        roles: [],
+        permissions: creatorPerms,
+        code: 'creator-tpl'
+      });
+      expect(deleted).toEqual({ action: 'deleted', code: 'creator-tpl' });
+      expect(state.templates.has('creator-tpl')).toBe(false);
+    });
+
+    it('创作者改/删他人模板 → FORBIDDEN', async () => {
+      const state = installMocks();
+      state.templates.set('admin-tpl', {
+        id: 1,
+        code: 'admin-tpl',
+        category: 'c',
+        name: '管理员模板',
+        createdBy: 999,
+        deletedAt: null
+      });
+
+      await expect(
+        templateService.updateTemplate({
+          actorId: 20,
+          roles: [],
+          permissions: creatorPerms,
+          code: 'admin-tpl',
+          input: { name: 'x' }
+        })
+      ).rejects.toThrow('FORBIDDEN:');
+
+      await expect(
+        templateService.deleteTemplate({ actorId: 20, roles: [], permissions: creatorPerms, code: 'admin-tpl' })
+      ).rejects.toThrow('FORBIDDEN:');
+    });
+
+    it('创作者改/删无归属（createdBy 为空）模板 → FORBIDDEN', async () => {
+      const state = installMocks();
+      state.templates.set('legacy-tpl', {
+        id: 2,
+        code: 'legacy-tpl',
+        category: 'c',
+        name: '历史模板',
+        createdBy: null,
+        deletedAt: null
+      });
+
+      await expect(
+        templateService.updateTemplate({
+          actorId: 20,
+          roles: [],
+          permissions: creatorPerms,
+          code: 'legacy-tpl',
+          input: { name: 'x' }
+        })
+      ).rejects.toThrow('FORBIDDEN:');
+
+      await expect(
+        templateService.deleteTemplate({ actorId: 20, roles: [], permissions: creatorPerms, code: 'legacy-tpl' })
+      ).rejects.toThrow('FORBIDDEN:');
+    });
+  });
+
   describe('Fastify 路由契约 /api/vault/v1/templates', () => {
     let app;
     let currentUser = null;
@@ -441,6 +532,43 @@ describe('Vault 内容模板（新 DB 契约）', () => {
       expect(tpl.blocks.map(b => b.blockCode)).toEqual(['custom-meta']);
       expect(tpl.blocks[0].fieldSchema.map(f => f.key)).toEqual(['tone', 'readme']);
       expect(tpl.blocks[0].fileSlots[0].slot).toBe('attachments');
+    });
+
+    it('创作者（item:write）路由新建 200 且 canManage=true；改无归属模板 service 403', async () => {
+      const state = installMocks({ blocks: [CUSTOM_BLOCK_ROW] });
+      currentUser = { userId: 20, sub: 'u-20', roles: [], permissions: { allows: ['vault:item:write'], denies: [] } };
+
+      const createRes = await app.inject({
+        method: 'POST',
+        url: '/api/vault/v1/templates',
+        payload: { code: 'creator-route', category: '创作者', name: '创作者路由模板' }
+      });
+      expect(createRes.statusCode).toBe(200);
+      expect(createRes.json().data.template.code).toBe('creator-route');
+      expect(state.templates.get('creator-route')).toMatchObject({ createdBy: 20 });
+
+      const listRes = await app.inject({ method: 'GET', url: '/api/vault/v1/templates' });
+      expect(listRes.json().data.canManage).toBe(true);
+
+      // 无归属历史模板：路由放行（持 item:write），service 按 createdBy 归属拒绝 → 403
+      state.templates.set('legacy', {
+        id: 5,
+        code: 'legacy',
+        category: 'c',
+        name: '历史模板',
+        createdBy: null,
+        deletedAt: null
+      });
+      const patchRes = await app.inject({
+        method: 'PATCH',
+        url: '/api/vault/v1/templates/legacy',
+        payload: { name: 'x' }
+      });
+      expect(patchRes.statusCode).toBe(403);
+
+      // 删自己的模板 → 200
+      const deleteRes = await app.inject({ method: 'DELETE', url: '/api/vault/v1/templates/creator-route' });
+      expect(deleteRes.statusCode).toBe(200);
     });
   });
 });

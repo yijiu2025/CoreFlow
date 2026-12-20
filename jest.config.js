@@ -29,6 +29,10 @@ export default {
   //    以 SIGABRT 崩掉整轮 `npm test`，表象却像代码坏了。实测 2026-12-03。
   testPathIgnorePatterns: ['/node_modules/', '/\\.tmp-probe/', '/\\.tmp/'],
   modulePathIgnorePatterns: ['/\\.tmp-probe/', '/\\.tmp/'],
+  // vault 前端拆成了独立仓（github.com/yijiu2025/vault），本地目录留着开发：它自带
+  // packages/log（wb-logkit），与主库 packages/log 同名 → jest-haste-map「模块重名」
+  // 让 28 个测试套件集体挂掉（表象像代码坏了，2026-12-20 实测）。整目录排除。
+  modulePathIgnorePatterns: ['/\\.tmp-probe/', '/\\.tmp/', '<rootDir>/vault/'],
   // 覆盖范围按**当前目录结构**收集。
   // 旧配置写的是 src/auth、src/firewall/engine、src/redis、src/log —— 这四个目录
   // 在 2026-09 的 framework 重整里已经搬到 src/framework/* 与 src/app/firewall/engine，

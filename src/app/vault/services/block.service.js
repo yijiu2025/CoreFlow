@@ -16,7 +16,9 @@
  *     · accept = 仅前端 <input accept> 展示用，不参与安全判定
  *     · allowCustomRoles = true 时上传可自填命名合法的 role（如「左视图」），仍按槽位 mimes 校验
  *
- * 判据边界：只有 `vault_admin` 能管理积木；读操作所有登录用户可用。
+ * 判据边界：管理员（vault_admin / superadmin）或持 `vault:template:write` 码者可管全部积木；
+ * 创作者（`vault:item:write`）只能管理自己创建的自定义积木（createdBy = 本人），
+ * 内置/无归属（createdBy 为空）积木仅管理员或持模板写码者可管；读操作所有登录用户可用。
  *
  * @author yijiu2025
  * @since 2026-12-11（重构 2026-12-13）
@@ -24,11 +26,14 @@
 import { createLogger } from '../../../framework/support/log/index.js';
 import blockDao from '../dao/block.dao.js';
 import blockCatalog from './block-catalog.js';
+import { canManage, toAccessCtx, isAdmin, hasCode } from './access.service.js';
 
 const log = createLogger('app.vault.block');
 
 /** 当前沙箱通信协议版本 */
 const BLOCK_PROTOCOL_VERSION = 1;
+
+const BLOCK_WRITE_CODE = 'vault:template:write';
 
 const CODE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/;
 const GROUP_PATTERN = /^[a-z0-9_-]{1,32}$/;
@@ -46,10 +51,31 @@ const FIELD_TYPES = [
   'file'
 ];
 
-function assertBlockAdmin(roles = []) {
-  if (!Array.isArray(roles) || !roles.includes('vault_admin')) {
-    throw new Error('FORBIDDEN:只有藏宝阁管理员可以管理积木');
+/**
+ * 断言积木管理写权限
+ *
+ * 放行：管理员（vault_admin / superadmin）· 持 `vault:template:write` 码 · 创作者
+ * （`vault:item:write`）且积木归属本人（row.createdBy === actorId）；新建时 row 省略。
+ * 内置积木与无归属积木（createdBy 为空）仅管理员或持模板写码者可管。
+ *
+ * @param {string[]|{roles?: string[], permissions?: object, viewerId?: number}} ctx 权限上下文或 roles 数组
+ * @param {object|null} [row] 目标积木行（取 createdBy）；新建传 null
+ * @throws {Error} `FORBIDDEN:`
+ */
+function assertBlockManage(ctx = [], row = null) {
+  if (!canManage(toAccessCtx(ctx), BLOCK_WRITE_CODE, row)) {
+    throw new Error('FORBIDDEN:需要模板管理权限（vault:template:write）或只能管理自己创建的积木');
   }
+}
+
+/**
+ * 积木管理入口判据（GET 列表下发 canManage 用）
+ * @param {string[]|object} ctx 会话用户或 roles 数组
+ * @returns {boolean}
+ */
+function canManageBlocks(ctx = []) {
+  const access = toAccessCtx(ctx);
+  return isAdmin(access) || hasCode(access, BLOCK_WRITE_CODE) || hasCode(access, 'vault:item:write');
 }
 
 function isPlainObject(value) {
@@ -229,10 +255,14 @@ function toView(row) {
 
 /**
  * 积木列表：只读 DB（内置积木启动时已同步入库）
- * @param {{includeDisabled?: boolean}} options 选项
+ *
+ * 传 `viewer`（会话用户）时每项挂 `owned`（当前会话是否可管理该积木：
+ * 管理员/模板写码恒 true；创作者仅 createdBy 为本人的自定义积木 true）。
+ *
+ * @param {{includeDisabled?: boolean, viewer?: object}} [options={}]
  * @returns {Promise<object[]>} 积木视图数组
  */
-async function listBlocks({ includeDisabled = false } = {}) {
+async function listBlocks({ includeDisabled = false, viewer = null } = {}) {
   const rows = await blockDao.listAll();
   const visible = rows.filter(row => {
     const deleted = row.deletedAt != null;
@@ -241,7 +271,10 @@ async function listBlocks({ includeDisabled = false } = {}) {
     if (!includeDisabled) return !deleted && row.enabled !== false;
     return true;
   });
-  const out = visible.map(toView);
+  const out = visible.map(row => {
+    const view = toView(row);
+    return viewer ? { ...view, owned: canManage(toAccessCtx(viewer), BLOCK_WRITE_CODE, row) } : view;
+  });
   out.sort(
     (a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0) || String(a.code).localeCompare(String(b.code))
   );
@@ -268,11 +301,11 @@ function getBuiltinBlocks() {
 
 /**
  * 新建自定义积木
- * @param {{actorId:number, roles?:string[], input:object}} params 参数
+ * @param {{actorId:number, roles?:string[], permissions?:object, input:object}} params 参数
  * @returns {Promise<object>} 积木视图
  */
-async function createBlock({ actorId, roles = [], input }) {
-  assertBlockAdmin(roles);
+async function createBlock({ actorId, roles = [], permissions, input }) {
+  assertBlockManage({ roles, permissions, viewerId: actorId }, null);
   const data = validateBlockInput(input, true);
   if (await blockDao.findByCode(data.code)) {
     throw new Error(`CONFLICT:积木编码 "${data.code}" 已存在`);
@@ -293,14 +326,16 @@ async function createBlock({ actorId, roles = [], input }) {
 
 /**
  * 更新积木
- * @param {{actorId:number, roles?:string[], code:string, input:object}} params 参数
+ * @param {{actorId:number, roles?:string[], permissions?:object, code:string, input:object}} params 参数
  * @returns {Promise<object>} 更新后的积木视图
  */
-async function updateBlock({ actorId, roles = [], code, input }) {
-  assertBlockAdmin(roles);
+async function updateBlock({ actorId, roles = [], permissions, code, input }) {
+  const ctx = { roles, permissions, viewerId: actorId };
+  assertBlockManage(ctx, null);
   const key = String(code || '').trim();
   const current = await blockDao.findByCode(key);
   if (!current) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
+  assertBlockManage(ctx, current);
   const patch = validateBlockInput(input, false);
   delete patch.code;
   await blockDao.updateByCode(key, { ...patch, updatedBy: actorId });
@@ -316,11 +351,13 @@ async function updateBlock({ actorId, roles = [], code, input }) {
  * @param {{actorId:number, roles?:string[], code:string}} params 参数
  * @returns {Promise<object>} 积木视图
  */
-async function installBuiltin({ actorId, roles = [], code }) {
-  assertBlockAdmin(roles);
+async function installBuiltin({ actorId, roles = [], permissions, code }) {
+  const ctx = { roles, permissions, viewerId: actorId };
+  assertBlockManage(ctx, null);
   const key = String(code || '').trim();
   const current = await blockDao.findByCode(key);
   if (current) {
+    assertBlockManage(ctx, current);
     if (current.deletedAt == null && current.enabled !== false) return toView(current);
     const restored = await blockDao.updateByCode(key, {
       deletedAt: null,
@@ -357,14 +394,16 @@ async function installBuiltin({ actorId, roles = [], code }) {
 
 /**
  * 软删积木（内置积木软删后下次启动种子同步会恢复；自定义积木软删即移除）
- * @param {{actorId:number, roles?:string[], code:string}} params 参数
+ * @param {{actorId:number, roles?:string[], permissions?:object, code:string}} params 参数
  * @returns {Promise<object>} 删除结果
  */
-async function deleteBlock({ actorId, roles = [], code }) {
-  assertBlockAdmin(roles);
+async function deleteBlock({ actorId, roles = [], permissions, code }) {
+  const ctx = { roles, permissions, viewerId: actorId };
+  assertBlockManage(ctx, null);
   const key = String(code || '').trim();
   const current = await blockDao.findByCode(key);
   if (!current) throw new Error(`NOT_FOUND:积木 "${key}" 不存在`);
+  assertBlockManage(ctx, current);
   await blockDao.updateByCode(key, {
     enabled: false,
     deletedAt: new Date(),
@@ -377,7 +416,7 @@ async function deleteBlock({ actorId, roles = [], code }) {
 
 const blockService = {
   getBuiltinBlocks,
-  canManageBlocks: roles => Array.isArray(roles) && roles.includes('vault_admin'),
+  canManageBlocks,
   listBlocks,
   getBlock,
   createBlock,
@@ -386,5 +425,14 @@ const blockService = {
   deleteBlock
 };
 
-export { getBuiltinBlocks, listBlocks, getBlock, createBlock, updateBlock, installBuiltin, deleteBlock };
+export {
+  getBuiltinBlocks,
+  canManageBlocks,
+  listBlocks,
+  getBlock,
+  createBlock,
+  updateBlock,
+  installBuiltin,
+  deleteBlock
+};
 export default blockService;

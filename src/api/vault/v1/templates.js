@@ -3,12 +3,13 @@
  *
  *   GET    /api/vault/v1/templates          模板列表（所有登录用户可读；带 ?includeDisabled=1 看停用项）
  *   GET    /api/vault/v1/templates/:code    单模板详情
- *   POST   /api/vault/v1/templates          新建模板（需 vault_admin）
- *   POST   /api/vault/v1/templates/import   导入单个 .template.json 模板文件（需 vault_admin）
- *   PATCH  /api/vault/v1/templates/:code    更新 / 启停模板（需 vault_admin）
- *   DELETE /api/vault/v1/templates/:code    删除自定义模板（需 vault_admin）
+ *   POST   /api/vault/v1/templates          新建模板（需 vault:template:write 或 vault:item:write）
+ *   POST   /api/vault/v1/templates/import   导入单个 .template.json 模板文件（同上）
+ *   PATCH  /api/vault/v1/templates/:code    更新 / 启停模板（同上；创作者仅能改自己创建的模板）
+ *   DELETE /api/vault/v1/templates/:code    删除自定义模板（同上；创作者仅能删自己创建的模板）
  *
- * 权限判据完全在 `templateService` 内部（`vault_admin`），路由只做参数校验、提取会话与错误翻译。
+ * 权限判据：路由层 `requirePermission` 先过一道，归属与权限码复核在 `templateService` 内部
+ * （管理员 / 持 vault:template:write / 创作者 vault:item:write 且模板 createdBy 为本人）。
  *
  * @author yijiu2025
  * @since 2026-12-11
@@ -17,6 +18,19 @@ import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import templateService from '../../../app/vault/services/template.service.js';
 import itemService from '../../../app/vault/services/item.service.js';
 import { VAULT_PERMISSIONS } from '../../../app/vault/permission/index.js';
+
+/** 模板写路由权限：模板写码（管理员/授权）或创作者写码（仅能写自己创建的模板） */
+const WRITE_PERMISSION = {
+  any: [VAULT_PERMISSIONS.TEMPLATE.WRITE, VAULT_PERMISSIONS.ITEM.WRITE]
+};
+
+/** 写接口透传给 service 的权限上下文 */
+function writerCtx(request) {
+  return {
+    roles: request.state?.user?.roles || [],
+    permissions: request.state?.user?.permissions || {}
+  };
+}
 
 const CODE_PARAM_SCHEMA = {
   type: 'object',
@@ -74,7 +88,6 @@ async function registerTemplateRoutes(fastify) {
     },
     handler: async (request, reply) => {
       try {
-        const roles = request.state?.user?.roles || [];
         const includeDisabled = request.query?.includeDisabled === '1' || request.query?.includeDisabled === 'true';
         const rev = typeof request.query?.rev === 'string' ? request.query.rev : undefined;
         const page = Number.isInteger(request.query?.page) && request.query.page >= 1 ? request.query.page : 1;
@@ -83,7 +96,12 @@ async function registerTemplateRoutes(fastify) {
             ? Math.min(request.query.pageSize, 200)
             : 20;
         const keyword = typeof request.query?.keyword === 'string' ? request.query.keyword : '';
-        const result = await templateService.listTemplatesWithRevision({ includeDisabled, rev, keyword });
+        const result = await templateService.listTemplatesWithRevision({
+          includeDisabled,
+          rev,
+          keyword,
+          viewer: request.state?.user || {}
+        });
         /*
          * [!] 分页与增量的兼容：rev 代表「整包模板的指纹」，只有请求第 1 页时才有意义——
          *     客户端用第 1 页的响应建立缓存；翻到第 2/3 页时若仍带 rev，服务端不能回
@@ -99,7 +117,7 @@ async function registerTemplateRoutes(fastify) {
           rev: result.rev,
           unchanged,
           templates: paged,
-          canManage: templateService.canManageTemplates(roles),
+          canManage: templateService.canManageTemplates(request.state?.user || {}),
           pagination: { total, page, pageSize, totalPages: Math.ceil(total / pageSize) }
         });
       } catch (err) {
@@ -131,7 +149,7 @@ async function registerTemplateRoutes(fastify) {
     method: 'POST',
     url: '/templates',
     requireLogin: true,
-    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: WRITE_PERMISSION,
     schema: {
       body: {
         type: 'object',
@@ -143,8 +161,11 @@ async function registerTemplateRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const actorId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
-        const template = await templateService.createTemplate({ actorId, roles, input: request.body || {} });
+        const template = await templateService.createTemplate({
+          actorId,
+          ...writerCtx(request),
+          input: request.body || {}
+        });
         return reply.result.success('模板已创建', { template });
       } catch (err) {
         return itemService.mapServiceError(reply, err, '新建模板失败');
@@ -158,7 +179,7 @@ async function registerTemplateRoutes(fastify) {
     method: 'POST',
     url: '/templates/import',
     requireLogin: true,
-    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: WRITE_PERMISSION,
     schema: {
       body: {
         type: 'object',
@@ -172,11 +193,10 @@ async function registerTemplateRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const actorId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
         const body = request.body || {};
         const result = await templateService.importTemplateSpec({
           actorId,
-          roles,
+          ...writerCtx(request),
           input: body.template,
           allowOverwrite: Boolean(body.allowOverwrite)
         });
@@ -193,7 +213,7 @@ async function registerTemplateRoutes(fastify) {
     method: 'PATCH',
     url: '/templates/:code',
     requireLogin: true,
-    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: WRITE_PERMISSION,
     schema: {
       params: CODE_PARAM_SCHEMA,
       body: {
@@ -205,10 +225,9 @@ async function registerTemplateRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const actorId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
         const template = await templateService.updateTemplate({
           actorId,
-          roles,
+          ...writerCtx(request),
           code: request.params.code,
           input: request.body || {}
         });
@@ -225,13 +244,16 @@ async function registerTemplateRoutes(fastify) {
     method: 'DELETE',
     url: '/templates/:code',
     requireLogin: true,
-    requirePermission: VAULT_PERMISSIONS.TEMPLATE.WRITE,
+    requirePermission: WRITE_PERMISSION,
     schema: { params: CODE_PARAM_SCHEMA },
     handler: async (request, reply) => {
       try {
         const actorId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
-        const result = await templateService.deleteTemplate({ actorId, roles, code: request.params.code });
+        const result = await templateService.deleteTemplate({
+          actorId,
+          ...writerCtx(request),
+          code: request.params.code
+        });
         return reply.result.success('模板已删除', result);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '删除模板失败');

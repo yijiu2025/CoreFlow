@@ -110,7 +110,14 @@ const defineVaultItem = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: '',
         field: 'cover_position',
-        comment: '封面显示位置（CSS object-position，如 "50% 50%"；空 = 居中）'
+        comment: '封面显示位置与缩放（"X% Y%" 或 "X% Y% Z%"，空 = 居中无缩放）'
+      },
+      coverType: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: '',
+        field: 'cover_type',
+        comment: '封面类型（image=图片文件 / url=图片外链 / html=自包含 HTML；空=未设置）'
       },
       visibility: {
         type: DataTypes.ENUM('public', 'vip_only', 'admin_only'),

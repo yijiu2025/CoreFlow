@@ -9,7 +9,7 @@
  * @author yijiu2025
  * @since 2026-12-11
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 /** DAO mock 必须先声明，再 mockModule，最后动态 import 被测 service（ESM 静态提升） */
 const collectionDaoMock = {
@@ -30,6 +30,7 @@ jest.unstable_mockModule('../../app/vault/dao/collection.dao.js', () => ({ defau
 jest.unstable_mockModule('../../app/vault/dao/item.dao.js', () => ({ default: itemDaoMock }));
 
 const service = await import('../../app/vault/services/collection.service.js');
+const storageService = await import('../../app/vault/services/storage.service.js');
 
 describe('集合封面 cover', () => {
   it('create 把 HTML 片段原样写入 cover（不被 URL 校验丢弃）', async () => {
@@ -342,5 +343,107 @@ describe('封面修改权限（仅作者与管理员）', () => {
     });
 
     expect(collectionDaoMock.updateById).toHaveBeenCalledWith(34, expect.objectContaining({ name: '新名字' }));
+  });
+});
+
+describe('创作者集合树写权限（vault:item:write + created_by 归属）', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const creatorPerms = { allows: ['vault:item:write'], denies: [] };
+  const rowOf = (id, createdBy) => ({
+    id,
+    ownerId: 1,
+    parentId: null,
+    name: '集合',
+    cover: 'https://x.test/old.png',
+    coverPosition: '',
+    depth: 0,
+    sortOrder: 0,
+    createdBy
+  });
+
+  it('创作者可新建集合，created_by 记为操作人', async () => {
+    collectionDaoMock.create.mockImplementation(async payload => ({ id: 41, ...payload }));
+    collectionDaoMock.listChildren.mockResolvedValue([]);
+
+    const row = await service.create({
+      ownerId: 42,
+      roles: [],
+      permissions: creatorPerms,
+      input: { name: '创作者集合' }
+    });
+
+    expect(row.name).toBe('创作者集合');
+    expect(collectionDaoMock.create.mock.calls.at(-1)[0]).toMatchObject({ createdBy: 42 });
+  });
+
+  it('创作者可改自己创建的集合', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(43, 42));
+    collectionDaoMock.updateById.mockResolvedValue(true);
+
+    await service.update({
+      ownerId: 42,
+      roles: [],
+      permissions: creatorPerms,
+      id: 43,
+      input: { name: '改自己的' }
+    });
+
+    expect(collectionDaoMock.updateById).toHaveBeenCalledWith(43, expect.objectContaining({ name: '改自己的' }));
+  });
+
+  it('创作者改他人集合 → FORBIDDEN', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(44, 777));
+    collectionDaoMock.updateById.mockClear();
+
+    await expect(
+      service.update({
+        ownerId: 42,
+        roles: [],
+        permissions: creatorPerms,
+        id: 44,
+        input: { name: 'x' }
+      })
+    ).rejects.toThrow('只能修改自己创建的集合');
+    expect(collectionDaoMock.updateById).not.toHaveBeenCalled();
+  });
+
+  it('创作者改无归属（created_by 为空）集合 → FORBIDDEN', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(45, 0));
+
+    await expect(
+      service.update({
+        ownerId: 42,
+        roles: [],
+        permissions: creatorPerms,
+        id: 45,
+        input: { name: 'x' }
+      })
+    ).rejects.toThrow('只能修改自己创建的集合');
+  });
+
+  it('创作者可删自己创建的集合', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(46, 42));
+    collectionDaoMock.countChildren.mockResolvedValue(0);
+    itemDaoMock.count.mockResolvedValue(0);
+    collectionDaoMock.removeById.mockResolvedValue(true);
+    jest.spyOn(storageService.default, 'removeItemDir').mockResolvedValue(undefined);
+
+    const result = await service.remove({ ownerId: 42, roles: [], permissions: creatorPerms, id: 46 });
+
+    expect(result).toEqual({ id: 46, removed: true });
+    expect(collectionDaoMock.removeById).toHaveBeenCalledWith(46);
+  });
+
+  it('创作者删他人集合 → FORBIDDEN', async () => {
+    collectionDaoMock.findById.mockResolvedValue(rowOf(47, 777));
+    collectionDaoMock.removeById.mockClear();
+
+    await expect(service.remove({ ownerId: 42, roles: [], permissions: creatorPerms, id: 47 })).rejects.toThrow(
+      '只能删除自己创建的集合'
+    );
+    expect(collectionDaoMock.removeById).not.toHaveBeenCalled();
   });
 });

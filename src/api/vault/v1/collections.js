@@ -57,8 +57,12 @@ async function registerCollectionRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const ownerId = itemService.requireUserId(request.state?.user);
-        const roles = request.state?.user?.roles || [];
-        const tree = await collectionService.tree({ ownerId, roles });
+        // permissions 一并透传：tree 节点要按会话算 owned（按行显隐编辑/删除/拖拽）
+        const tree = await collectionService.tree({
+          ownerId,
+          roles: request.state?.user?.roles || [],
+          permissions: request.state?.user?.permissions || {}
+        });
         return reply.result.success('获取成功', { tree });
       } catch (err) {
         return itemService.mapServiceError(reply, err, '获取集合失败');

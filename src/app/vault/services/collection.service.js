@@ -379,12 +379,16 @@ async function resolveParent(ownerId, parentId) {
  * 按 `visibility` 经 `canRead(visibility, roles)` 过滤 —— 与 `/catalog` 快照 totals
  * 同一口径：公开/未登录用户不会把仅 VIP/管理员可见的条目算进去。
  *
- * @param {{ownerId: number, roles?: string[]}} params 参数
+ * 每节点 `owned` = 当前会话是否可管理该节点（管理员/集合写码恒 true；
+ * 创作者仅 created_by 为本人的节点 true）—— 前端按行显隐编辑/删除/拖拽。
+ *
+ * @param {{ownerId: number, roles?: string[], permissions?: object}} params 参数
  * @returns {Promise<object[]>} 根节点数组（children 递归）
  */
-async function tree({ ownerId, roles = [] }) {
+async function tree({ ownerId, roles = [], permissions = {} }) {
   const owner = Number(ownerId);
   const rows = await collectionDao.listByOwner(owner);
+  const ctx = { roles, permissions, viewerId: owner };
 
   /*
    * 🔴 计数一律实时从 vault_items 聚合，不读集合行的 item_count 冗余列。
@@ -418,6 +422,7 @@ async function tree({ ownerId, roles = [] }) {
       depth: Number(row.depth || 0),
       sortOrder: Number(row.sortOrder || 0),
       itemCount: ownCount.get(Number(row.id)) ?? 0,
+      owned: canManage(toAccessCtx(ctx), COLLECTION_WRITE_CODE, row),
       children: []
     });
   }
