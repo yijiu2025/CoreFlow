@@ -207,6 +207,49 @@ describe('loadUserPermissions：查询条件（过期角色必须在 SQL 层排�
     expect(roles).toEqual(['vault_member']);
     expect(permissions.allows).toEqual(['vault:item:read']);
   });
+
+  it('受限凭证：应用级角色策略里的 * 也收窄到本应用，不能跨命名空间授权', async () => {
+    db.userRoles = [{ role: { code: 'vault_super', app_id: 'vault', policy: { allows: ['*'] } } }];
+
+    const { permissions } = await loadUserPermissions(7, 'vault', { scopedCredential: true });
+
+    expect(permissions.allows).toEqual(['vault:*']);
+    expect(permissions.allows).not.toContain('*');
+  });
+
+  it('permissionFilter：与 deny 有交集的宽通配（vault:item:* vs deny vault:item:write）被剔除', async () => {
+    db.userRoles = [
+      {
+        role: {
+          code: 'vault_admin',
+          app_id: 'vault',
+          policy: { allows: ['vault:*'], denies: ['vault:item:write'] }
+        }
+      }
+    ];
+
+    const { permissions } = await loadUserPermissions(7, 'vault', {
+      scopedCredential: true,
+      permissionFilter: ['vault:item:*']
+    });
+
+    expect(permissions.allows).toEqual([]);
+  });
+
+  it('permissionFilter：无授权动作的角色（空策略 / 纯 Deny 标记角色）不保留', async () => {
+    db.userRoles = [
+      { role: { code: 'marker_admin', app_id: 'vault', policy: { allows: [] } } },
+      { role: { code: 'user_banned', app_id: 'GLOBAL', policy: { denies: ['vault:item:read'] } } }
+    ];
+
+    const { roles, permissions } = await loadUserPermissions(7, 'vault', {
+      scopedCredential: true,
+      permissionFilter: ['vault:item:read']
+    });
+
+    expect(roles).toEqual([]);
+    expect(permissions.denies).toEqual(['vault:item:read']);
+  });
 });
 
 describe('loadUserPermissions：GLOBAL superadmin 扩展', () => {

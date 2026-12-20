@@ -86,7 +86,7 @@ function extractPermissions(policy, allows, denies) {
  */
 function collectRolePermissions(userRoles, opts = {}) {
   const { scopedCredential = false, appId = 'GLOBAL', withDetails = false } = opts;
-  /** 受限凭证下，租户级通配只能覆盖凭证自己的应用 */
+  /** 受限凭证下，通配 `*` 只能覆盖凭证自己的应用（所有角色来源一致收窄） */
   const scopeWildcard = action => {
     if (!scopedCredential || action !== '*') return action;
     return appId && appId !== 'GLOBAL' ? `${appId}:*` : action;
@@ -98,14 +98,13 @@ function collectRolePermissions(userRoles, opts = {}) {
 
   for (const ur of userRoles) {
     const role = ur.role || {};
-    const isGlobal = String(role.app_id || '') === 'GLOBAL';
 
     const roleAllows = [];
     const roleDenies = [];
     extractPermissions(role.policy, roleAllows, roleDenies);
 
-    /* 受限凭证：只把 GLOBAL 角色的 `*` 收窄到本应用，其余动作原样保留 */
-    const effectiveAllows = isGlobal ? roleAllows.map(scopeWildcard) : roleAllows;
+    /* 受限凭证：把 `*` 收窄到本应用，其余动作原样保留 */
+    const effectiveAllows = roleAllows.map(scopeWildcard);
 
     roles.push(role.code);
     allows.push(...effectiveAllows);
@@ -153,7 +152,7 @@ function normalizePermissionFilter(raw) {
 function filterAllowsByPermissionFilter(baseAllows, baseDenies, filter) {
   return filter.filter(
     pattern =>
-      !baseDenies.some(deny => isWildcardMatch(deny, pattern)) &&
+      !baseDenies.some(deny => isWildcardMatch(deny, pattern) || isWildcardMatch(pattern, deny)) &&
       baseAllows.some(allow => isWildcardMatch(allow, pattern))
   );
 }
@@ -163,7 +162,8 @@ function filterAllowsByPermissionFilter(baseAllows, baseDenies, filter) {
  *
  * 只有角色策略里的每一条授权都被令牌生效权限覆盖时才保留该角色 —— 防止
  * `superadmin` / `*_admin` 这类角色码在应用层（如 vault 的 isAdmin）绕过权限收窄。
- * 无授权动作的角色（如只含 Deny 的受限角色）原样保留，它只会收紧不会放大。
+ * 无授权动作的角色（如只含 Deny 或空策略的标记角色）一律剔除：角色码本身可能被
+ * 应用层当作开关（如 isAdmin），保留它等于留下旁路；Deny 已合并进 denies 不受影响。
  *
  * @param {Array<{code: string, allows: string[]}>} details 角色授权明细
  * @param {string[]} effectiveAllows 令牌生效 allows
@@ -171,9 +171,11 @@ function filterAllowsByPermissionFilter(baseAllows, baseDenies, filter) {
  */
 function filterRolesByPermissionFilter(details, effectiveAllows) {
   return details
-    .filter(detail =>
-      (detail.allows || []).every(action => effectiveAllows.some(pattern => isWildcardMatch(pattern, action)))
-    )
+    .filter(detail => {
+      const allows = detail.allows || [];
+      if (!allows.length) return false;
+      return allows.every(action => effectiveAllows.some(pattern => isWildcardMatch(pattern, action)));
+    })
     .map(detail => detail.code);
 }
 

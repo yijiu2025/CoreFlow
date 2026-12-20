@@ -122,6 +122,31 @@ describe('token.service 签发与默认有效期', () => {
     ).rejects.toThrow('无权授予权限');
   });
 
+  it('不能把具体权限扩大成通配（vault:item:read → vault:item:*）', async () => {
+    db.accountPermissions = { allows: ['vault:item:read'], denies: [] };
+    await expect(
+      tokenService.create({ userId: 7, name: 'AI', appId: 'vault', permissions: ['vault:item:*'] })
+    ).rejects.toThrow('无权授予权限');
+  });
+
+  it('请求通配与 deny 有交集（vault:item:* vs deny vault:item:write）→ 拒绝签发', async () => {
+    db.accountPermissions = { allows: ['vault:*'], denies: ['vault:item:write'] };
+    await expect(
+      tokenService.create({ userId: 7, name: 'AI', appId: 'vault', permissions: ['vault:item:*'] })
+    ).rejects.toThrow('无权授予权限');
+    // 未被 deny 覆盖的具体权限仍可授予
+    await expect(
+      tokenService.create({ userId: 7, name: 'AI', appId: 'vault', permissions: ['vault:item:read'] })
+    ).resolves.toMatchObject({ permissions: ['vault:item:read'] });
+  });
+
+  it('不能跨命名空间授权（vault 作用域令牌不能授 admin 权限）', async () => {
+    db.accountPermissions = { allows: ['vault:*'], denies: [] };
+    await expect(
+      tokenService.create({ userId: 7, name: 'AI', appId: 'vault', permissions: ['admin:user:read'] })
+    ).rejects.toThrow('无权授予权限');
+  });
+
   it('显式空权限数组 / 全量通配 * / GLOBAL 作用域 → 拒绝', async () => {
     await expect(tokenService.create({ userId: 7, name: 'x', permissions: [] })).rejects.toThrow('至少选择一个权限');
     await expect(tokenService.create({ userId: 7, name: 'x', permissions: ['*'] })).rejects.toThrow('全量通配');

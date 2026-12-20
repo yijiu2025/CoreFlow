@@ -300,9 +300,23 @@ async function loadAccountPermissions(userId, appId) {
 }
 
 /**
+ * 权限模式是否与某条 deny 存在交集
+ *
+ * 两个方向都要判：deny 更宽（`vault:*` vs `vault:item:read`）或请求模式更宽
+ * （`vault:item:*` vs `vault:item:write`）都意味着请求范围包含被拒绝的权限。
+ *
+ * @param {string[]} denies 账号当前 denies
+ * @param {string} pattern 待授予权限模式
+ * @returns {boolean} 是否存在冲突
+ */
+function overlapsDeny(denies, pattern) {
+  return denies.some(deny => isWildcardMatch(deny, pattern) || isWildcardMatch(pattern, deny));
+}
+
+/**
  * 校验请求的权限确实在账号当前权限内
  *
- * 令牌只能收窄、不能提权：每个模式都必须被账号当前某条 allow 覆盖，且不被 deny 命中。
+ * 令牌只能收窄、不能提权：每个模式都必须被账号当前某条 allow 覆盖，且不与任何 deny 冲突。
  *
  * @param {number} userId 用户 ID
  * @param {string} appId 应用作用域
@@ -314,7 +328,7 @@ async function assertPermissionsGrantable(userId, appId, permissions) {
   if (!Array.isArray(permissions)) return;
   const { allows, denies } = await loadAccountPermissions(userId, appId);
   for (const pattern of permissions) {
-    if (denies.some(deny => isWildcardMatch(deny, pattern))) {
+    if (overlapsDeny(denies, pattern)) {
       throw new TokenServiceError(`无权授予权限：${pattern}（当前账号被显式拒绝该权限）`);
     }
     if (!allows.some(allow => isWildcardMatch(allow, pattern))) {
@@ -327,7 +341,8 @@ async function assertPermissionsGrantable(userId, appId, permissions) {
  * 某应用作用域下，账号可授予的具体权限候选
  *
  * 以权限字典（actionMetaRegistry）里的具体动作码为准，按账号当前有效权限过滤；
- * 注册表里没有覆盖到的 allow 模式也会原样列出，避免"权限有但选不到"。
+ * 注册表里没有覆盖到的 allow 模式也会原样列出，避免"权限有但选不到"，
+ * 但与 deny 有交集的宽通配不会作为候选项（选了也覆盖不了被拒绝的子集）。
  *
  * @param {number} userId 用户 ID
  * @param {string} appId 应用作用域
@@ -353,7 +368,7 @@ async function listGrantablePermissions(userId, appId) {
   }
   for (const allow of allows) {
     if (allow === '*' || options.has(allow)) continue;
-    if (!canUse(allow)) continue;
+    if (overlapsDeny(denies, allow) || !canUse(allow)) continue;
     options.set(allow, { code: allow, label: allow, type: 'permission' });
   }
   return [...options.values()].sort((a, b) => a.code.localeCompare(b.code));
