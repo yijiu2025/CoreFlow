@@ -2227,6 +2227,146 @@
       "source": "builtin"
     },
     {
+      "code": "skill-catalog",
+      "name": "AI 技能清单",
+      "description": "AI 编程 Skill 榜单卡片：编号 / Skill 名称 / 方向 / 简介 / 亮点标签 / 热度 / 来源仓库 / 安装命令一键复制，支持搜索",
+      "groupId": "dev",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "标题",
+          "hint": "如：12 个游戏开发 Skill（可留空）",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "subtitle",
+          "type": "string",
+          "label": "副标题",
+          "maxLength": 200
+        },
+        {
+          "key": "items",
+          "type": "array",
+          "itemType": "object",
+          "label": "Skill 条目",
+          "hint": "每项：序号 / 名称 / 方向 / 简介 / 亮点 / 热度 / 来源仓库 / 安装命令",
+          "required": true,
+          "searchable": true,
+          "maxItems": 60,
+          "fields": [
+            {
+              "key": "no",
+              "label": "序号",
+              "type": "string",
+              "maxLength": 8
+            },
+            {
+              "key": "name",
+              "label": "Skill 名称",
+              "type": "string",
+              "maxLength": 80,
+              "searchable": true
+            },
+            {
+              "key": "category",
+              "label": "方向 / 分类",
+              "type": "string",
+              "maxLength": 40,
+              "searchable": true
+            },
+            {
+              "key": "description",
+              "label": "项目简介",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 500,
+              "searchable": true
+            },
+            {
+              "key": "highlights",
+              "type": "string",
+              "label": "项目亮点",
+              "hint": "用 / 分隔，如：快速产出玩法原型 / 补全规则与交互 / 适合 demo 验证",
+              "searchable": true,
+              "maxLength": 500
+            },
+            {
+              "key": "heat",
+              "label": "热度（视频画面数值）",
+              "type": "string",
+              "maxLength": 24,
+              "searchable": true
+            },
+            {
+              "key": "source",
+              "label": "来源仓库",
+              "hint": "owner/repo（skills.sh 检索结果）",
+              "type": "string",
+              "maxLength": 120,
+              "searchable": true
+            },
+            {
+              "key": "sourceUrl",
+              "label": "来源地址",
+              "hint": "https://github.com/owner/repo",
+              "type": "string",
+              "maxLength": 500,
+              "searchable": true
+            },
+            {
+              "key": "install",
+              "label": "安装命令",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 500,
+              "searchable": true
+            },
+            {
+              "key": "note",
+              "label": "备注",
+              "type": "string",
+              "maxLength": 300,
+              "searchable": true
+            }
+          ]
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "补充说明",
+          "maxLength": 1000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "AI 技能清单积木用 items 保存一组 AI 编程 Skill：no（榜单序号）、name（Skill 名称 / slug）、category（方向）、description（项目简介）、highlights（亮点字符串，用 / 分隔）、heat（视频 / 榜单热度）、source（来源仓库 owner/repo）、sourceUrl（http/https 地址）、install（可直接复制的安装命令）、note（来源核对备注）；按榜单顺序排列，适合游戏开发 Skill、AI 工具 Skill 合集。",
+      "sampleValues": {
+        "title": "12 个游戏开发 Skill",
+        "subtitle": "从玩法生成到联机、UI、手感与关卡设计",
+        "items": [
+          {
+            "no": "01",
+            "name": "higgsfield-game-generation",
+            "category": "AI 游戏生成 / 玩法逻辑",
+            "description": "面向 AI 驱动小游戏生成的 prompt / 玩法工作流合集",
+            "highlights": "快速产出玩法原型 / 补全规则与交互 / 适合 demo 验证",
+            "heat": "26.1k",
+            "source": "higgsfield-ai/skills",
+            "sourceUrl": "https://github.com/higgsfield-ai/skills",
+            "install": "npx skills add https://github.com/higgsfield-ai/skills --skill higgsfield-game-generation",
+            "note": ""
+          }
+        ],
+        "note": "热度数值来自视频画面；来源仓库与安装命令按 skills.sh 检索结果核对。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 63,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
       "code": "steps-block",
       "name": "步骤说明",
       "description": "编号步骤展示：标题、说明、命令复制与提示，适合教程与接入指引",
