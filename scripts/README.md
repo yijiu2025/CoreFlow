@@ -23,6 +23,7 @@
 | `dev/`        | 本地联调辅助：手工造防火墙拦截态（CHALLENGE / 封禁 / 429）；用真实浏览器自动过一次人机挑战                                                                                                                | `node scripts/dev/firewall-challenge.mjs arm` · `node scripts/dev/auto-challenge.mjs --url ...` |
 | `jest/shims/` | jest 专用 CJS 镜像：`cookie.cjs` 是**生成物**（勿手改），`build-cookie-shim.mjs` 是生成器                                                                                                                 | 见 `jest.config.js` 的 `moduleNameMapper` 注释                                                  |
 | `storage/`    | 一次性：旧上传目录搬迁（`/uploads/**` → 现行布局）+ 改写 DB 里的旧 URL                                                                                                                                    | 默认预演，`--apply` 真跑                                                                        |
+| `vault/`      | 藏宝阁内容种子与静态资源：按主题幂等写入模板、集合、条目，并上传真实截图 / HTML 封面 / 交互速览页（如 `seed-video-creation.mjs`、`seed-ui-libraries.mjs`、`seed-modern-web-guidance.mjs`）                | `node --env-file=.env scripts/vault/seed-<主题>.mjs`（各脚本头部有说明）                        |
 
 ## 根级入口（日常会用到的）
 
