@@ -98,6 +98,7 @@ const logAuditEvent = jest.fn(async () => undefined);
 jest.unstable_mockModule('../../framework/security/auth/index.js', () => ({
   logAuditEvent,
   getSession: jest.fn(async () => null),
+  checkAppAccess: jest.fn(async () => ({ allowed: true })),
   // 控制台换签：本套件只测生命周期，走到这里说明用例本身跑偏了
   grantAppSession: jest.fn(async () => ({
     ok: false,

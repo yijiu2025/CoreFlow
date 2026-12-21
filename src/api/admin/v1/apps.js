@@ -57,8 +57,6 @@ import {
   requestAppRestart
 } from '../../../app/admin/services/app-lifecycle.service.js';
 import { listAppStates, isRestartRequested } from '../../../framework/config/app-lifecycle.js';
-/* 前端挂载表（前缀唯一真相）：换签端点用它判「这个应用有没有前端页面」 */
-import { listWebMounts } from '../../../framework/ingress/http/web-apps.js';
 import {
   listAppSystems,
   toggleAppNode,
@@ -415,57 +413,6 @@ async function registerAppRoutes(fastify) {
         appId,
         mode: detail.console.mode,
         url: detail.console.url
-      });
-    })
-  });
-
-  registerSecureRoute(fastify, {
-    name: 'adminAppWebSession',
-    alias: '进入应用前端（换签）',
-    method: 'POST',
-    url: '/apps/:appId/web/session',
-    requireLogin: true,
-    /*
-     * 🔴 这里**不能**声明 requirePermission，也**不能**用 `getAppDetail` 判存在：
-     *    调用者是应用自己的前端（普通登录用户），不是管理员。用管理码收口的话
-     *    非管理员进自己的应用会被判 404，整个应用打不开。
-     *
-     *    判据换成「这个应用有没有对外的前端挂载点」：没有挂载点就没有页面，
-     *    也就不该有人替它换签（否则任何登录用户都能给自己发一张 API-only 应用的
-     *    `sid_<app>`，虽然后面 `checkAppAccess` 还会再判一次准入，但没必要开这个口）。
-     *
-     * 🔴 为什么需要这条端点（而不是让应用直接读 `sid_admin`）：
-     *    `session.cookieScopedByApp` 已开 ⇒ cookie 名是 `sid_<appId>`，
-     *    **同源也不共享会话**。应用要想有自己的 cookie，只能换签 —— 这就是
-     *    `grantAppSession` 的用途，与「进入控制台」那条端点同一个实现，
-     *    区别只是准入判据从「能管这个应用」放宽到「这个应用有前端页面」。
-     *    换签不扩权：`createSession` 会按目标 appId 重新加载角色与权限。
-     */
-    config: { rateLimit: { max: 30, timeWindow: '1 minute', groupId: 'app-web-session' } },
-    schema: { params: appIdParams },
-    handler: withFail(async (request, reply) => {
-      const appId = String(request.params.appId || '');
-      const mount = listWebMounts().find(item => item.console !== true && item.appId === appId) || null;
-      if (!mount) {
-        return reply.code(404).send({
-          code: 404,
-          message: '该应用没有前端入口',
-          data: { reason: 'NO_WEB_ENTRY', appId }
-        });
-      }
-      const granted = await grantAppSession({
-        appId,
-        actor: request.state.user,
-        request,
-        reply
-      });
-      if (!granted.ok) {
-        return reply.code(granted.statusCode).send(granted.body);
-      }
-      return reply.result.success('已获得应用会话', {
-        appId,
-        prefix: mount.prefix,
-        url: `${mount.prefix}/`
       });
     })
   });
