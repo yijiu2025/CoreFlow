@@ -34,6 +34,16 @@ const log = createLogger('app.vault.file');
 const NAME_MAX = 255;
 
 /**
+ * media-block 的三种媒体角色 → 展示名（严格三选一：同一积木实例只能存在其中一种）
+ * 需要同时展示截图与 HTML 时，截图走 gallery-block 的 gallery-image 角色。
+ */
+const MEDIA_ROLE_LABELS = {
+  'media-image': '图片',
+  'media-video': '视频',
+  'media-html': 'HTML'
+};
+
+/**
  * 归一原文件名：只保留 basename 与可打印字符
  *
  * 名字不参与盘上路径（路径由 role + sha 生成），但要回填 `Content-Disposition`，
@@ -110,13 +120,25 @@ function probeImageSize(buffer, mime) {
  * @param {string} [params.clientMime] 客户端声明的 MIME（仅日志）
  * @param {string} [params.coverType] 显式封面类型（仅 role=cover；image / url / html）
  * @returns {Promise<object>} 文件视图（含该 role 内的位置 `index`）
- * @throws {Error} `INVALID_ROLE:` / `MIME_NOT_ALLOWED:` / `FILE_TOO_LARGE:`
+ * @throws {Error} `INVALID_ROLE:` / `MIME_NOT_ALLOWED:` / `FILE_TOO_LARGE:` / `INVALID_PARAM:`（媒体角色混用）
  */
 async function upload({ item, role, buffer, filename, clientMime, coverType }) {
   const roleName = String(role || '').trim();
   // role 由积木定义：从条目模板绑定的积木槽位解析该 role 的 MIME 白名单；
   // role 未被任何积木声明时当场 INVALID_ROLE，连嗅探都不必做。
   const rule = await resolveRoleRule(item, roleName);
+
+  // 严格三选一：media-block 的三个媒体角色互斥，已有其它媒体类型时拒绝混传
+  if (Object.prototype.hasOwnProperty.call(MEDIA_ROLE_LABELS, roleName)) {
+    const existingFiles = await fileDao.findByItemId(item.id);
+    const conflict = existingFiles.find(row => MEDIA_ROLE_LABELS[row.role] && row.role !== roleName);
+    if (conflict) {
+      throw new Error(
+        `INVALID_PARAM:媒体展示积木只能选择一种媒体类型（当前已有「${MEDIA_ROLE_LABELS[conflict.role]}」），` +
+          `请先删除该类型文件，或改用图集积木 gallery-block 展示截图`
+      );
+    }
+  }
 
   // 同 role 已有行：既用于去重判断，也用于算新行的位置（追加在末尾）
   const siblings = await fileDao.listByItemRole(item.id, roleName);

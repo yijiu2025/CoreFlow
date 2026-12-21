@@ -5,7 +5,7 @@
  *   1. 模板 `motion-glossary`「网页动效图鉴」（12 个积木，含 motion-glossary 动效词典）；
  *   2. 集合「前端开发 / 组件 / 动效 / 动效图鉴」；
  *   3. 条目（admin_only / pending，进入审核）；
- *   4. 真实截图（media-image）+ 自包含 HTML 交互速览页（media-html）+ HTML 封面（role=cover）。
+ *   4. 真实截图（gallery-image）+ 自包含 HTML 交互速览页（media-html）+ HTML 封面（role=cover）。
  *
  * 用法：由 seed-motion-*.mjs 调用 seedMotionEntry()。
  *
@@ -28,6 +28,7 @@ const TEMPLATE_CODE = 'motion-glossary';
 const TEMPLATE_BLOCKS = [
   'content-head',
   'media-block',
+  'gallery-block',
   'file-block',
   'motion-glossary',
   'workflow-block',
@@ -236,7 +237,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 }
 
 /**
- * 确保媒体截图为最新集合（media-image）：sha 集合一致则跳过；否则清空旧图后按顺序上传
+ * 确保媒体截图为最新集合（gallery-image）：sha 集合一致则跳过；否则清空旧图后按顺序上传
  * @param {number} actorId 操作者
  * @param {string} publicId 条目对外标识
  * @param {Array<{file:string, uploadName:string, name:string, buffer?:Buffer}>} shots 截图列表
@@ -245,7 +246,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 async function ensureImages(actorId, publicId, shots) {
   const row = await itemDao.findByPublicId(publicId);
   if (!row) throw new Error(`条目行不存在：${publicId}`);
-  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'media-image');
+  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'gallery-image');
   const incoming = shots.map(shot => {
     const buffer = shot.buffer;
     return { shot, buffer, sha: crypto.createHash('sha256').update(buffer).digest('hex') };
@@ -253,7 +254,7 @@ async function ensureImages(actorId, publicId, shots) {
   const same =
     existing.length === incoming.length && incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
   if (same) {
-    logStdout('♻️  media-image 截图已是最新');
+    logStdout('♻️  gallery-image 截图已是最新');
     return;
   }
   let remaining = existing.length;
@@ -263,7 +264,7 @@ async function ensureImages(actorId, publicId, shots) {
       roles: ['superadmin'],
       permissions: {},
       publicId,
-      role: 'media-image',
+      role: 'gallery-image',
       index: 0
     });
     remaining -= 1;
@@ -271,7 +272,7 @@ async function ensureImages(actorId, publicId, shots) {
   for (const item of incoming) {
     const view = await fileService.upload({
       item: row,
-      role: 'media-image',
+      role: 'gallery-image',
       buffer: item.buffer,
       filename: item.shot.uploadName,
       clientMime: 'image/jpeg'

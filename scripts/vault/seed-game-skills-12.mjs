@@ -8,7 +8,7 @@
  *   1. 模板 `skill-catalog`「AI 编程技能清单」（13 个积木，含 skill-catalog 技能清单）；
  *   2. 集合「开源项目 / AI 编程技能」；
  *   3. 条目「AI 开发小游戏：12 款游戏开发 Skill 清单」，visibility=admin_only（进入审核）；
- *   4. 7 张原帖图卡（media-image）+ 自包含 HTML 交互速览（media-html）+ 拼贴图卡封面（role=cover）。
+ *   4. 7 张原帖图卡（gallery-image）+ 自包含 HTML 交互速览（media-html）+ 拼贴图卡封面（role=cover）。
  *
  * 来源仓库与安装命令按 skills.sh 检索结果（2026-12-21）核对；第 11、12 项未检索到同名条目。
  * 用法：node --env-file=.env scripts/vault/seed-game-skills-12.mjs
@@ -30,6 +30,7 @@ const TEMPLATE_CODE = 'skill-catalog';
 const TEMPLATE_BLOCKS = [
   'content-head',
   'media-block',
+  'gallery-block',
   'file-block',
   'skill-catalog',
   'workflow-block',
@@ -739,7 +740,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 async function ensureImages(actorId, publicId) {
   const row = await itemDao.findByPublicId(publicId);
   if (!row) throw new Error(`条目行不存在：${publicId}`);
-  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'media-image');
+  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'gallery-image');
   const incoming = SHOTS.map(shot => ({
     shot,
     buffer: shot.buffer,
@@ -748,7 +749,7 @@ async function ensureImages(actorId, publicId) {
   const same =
     existing.length === incoming.length && incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
   if (same) {
-    logStdout('♻️  media-image 截图已是最新');
+    logStdout('♻️  gallery-image 截图已是最新');
     return;
   }
   let remaining = existing.length;
@@ -758,7 +759,7 @@ async function ensureImages(actorId, publicId) {
       roles: ['superadmin'],
       permissions: {},
       publicId,
-      role: 'media-image',
+      role: 'gallery-image',
       index: 0
     });
     remaining -= 1;
@@ -766,7 +767,7 @@ async function ensureImages(actorId, publicId) {
   for (const item of incoming) {
     const view = await fileService.upload({
       item: row,
-      role: 'media-image',
+      role: 'gallery-image',
       buffer: item.buffer,
       filename: item.shot.uploadName,
       clientMime: 'image/jpeg'

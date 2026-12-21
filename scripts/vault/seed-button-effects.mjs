@@ -32,6 +32,7 @@ const TEMPLATE_CODE = 'button-effect';
 const TEMPLATE_BLOCKS = [
   'content-head',
   'media-block',
+  'gallery-block',
   'file-block',
   'motion-block',
   'compare-block',
@@ -261,7 +262,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 async function ensureImages(actorId, publicId, shots) {
   const row = await itemDao.findByPublicId(publicId);
   if (!row) throw new Error(`条目行不存在：${publicId}`);
-  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'media-image');
+  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'gallery-image');
   const incoming = shots.map(shot => ({
     shot,
     buffer: shot.buffer,
@@ -270,7 +271,7 @@ async function ensureImages(actorId, publicId, shots) {
   const same =
     existing.length === incoming.length && incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
   if (same) {
-    logStdout('♻️  media-image 截图已是最新');
+    logStdout('♻️  gallery-image 截图已是最新');
     return;
   }
   let remaining = existing.length;
@@ -280,7 +281,7 @@ async function ensureImages(actorId, publicId, shots) {
       roles: ['superadmin'],
       permissions: {},
       publicId,
-      role: 'media-image',
+      role: 'gallery-image',
       index: 0
     });
     remaining -= 1;
@@ -288,7 +289,7 @@ async function ensureImages(actorId, publicId, shots) {
   for (const item of incoming) {
     const view = await fileService.upload({
       item: row,
-      role: 'media-image',
+      role: 'gallery-image',
       buffer: item.buffer,
       filename: item.shot.uploadName,
       clientMime: 'image/jpeg'

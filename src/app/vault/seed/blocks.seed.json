@@ -995,6 +995,61 @@
       "source": "builtin"
     },
     {
+      "code": "gallery-block",
+      "name": "图集展示",
+      "description": "展示条目内的截图 / 图片集：响应式网格排布，点击放大预览。与媒体展示积木分离，适合同时展示截图与 HTML / 视频演示。",
+      "groupId": "media",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "images",
+          "role": "gallery-image",
+          "label": "截图 / 图片",
+          "mimes": [
+            "image/*"
+          ],
+          "accept": "image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml",
+          "multiple": true,
+          "required": false,
+          "allowCustomRoles": false
+        }
+      ],
+      "specPrompt": "图集展示积木只展示 role=gallery-image 的图片（按 index 排序），以响应式网格呈现，点击图片放大预览；适合放演示截图、关键帧、参考图集。它与 media-block 的 media-image 互不相通（专属 role 防止误传）：需要同时展示截图与 HTML / 视频时，HTML / 视频放 media-block（严格三选一），截图放本积木。文件地址用 files[].url（服务端生成的相对路径；浏览器内带登录 Cookie 直接取，脚本 / 第三方调用需拼上 API 源地址并带 Authorization 请求头）。",
+      "sampleValues": {
+        "files": [
+          {
+            "role": "gallery-image",
+            "index": 0,
+            "name": "界面截图-01.png",
+            "mime": "image/png",
+            "size": 524288,
+            "updatedAt": "2026-12-22T09:00:00"
+          },
+          {
+            "role": "gallery-image",
+            "index": 1,
+            "name": "界面截图-02.png",
+            "mime": "image/png",
+            "size": 512000,
+            "updatedAt": "2026-12-22T09:02:00"
+          },
+          {
+            "role": "gallery-image",
+            "index": 2,
+            "name": "界面截图-03.png",
+            "mime": "image/png",
+            "size": 498000,
+            "updatedAt": "2026-12-22T09:04:00"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 25,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
       "code": "github-project",
       "name": "GitHub 项目卡",
       "description": "GitHub 开源项目档案：项目地址 / 官网 / 下载地址一键复制与打开、功能亮点网格、项目描述与版本 / 平台 / 协议徽章",
@@ -1519,7 +1574,7 @@
     {
       "code": "media-block",
       "name": "媒体展示",
-      "description": "展示图片、视频、动图与 HTML 片段：编辑时按类型分槽上传，图片多时以 3D 封面流呈现，单图/少图走网格，点击图片放大预览。",
+      "description": "展示图片、视频或 HTML 片段（严格三选一）：编辑时先选模式再上传，一个积木实例只能放一种媒体类型；需要同时展示截图与 HTML 演示时，请另用「图集展示」积木。",
       "groupId": "media",
       "fieldSchema": [],
       "fileSlots": [
@@ -1560,7 +1615,7 @@
           "allowCustomRoles": false
         }
       ],
-      "specPrompt": "媒体展示积木按文件类型分区呈现：role=media-image 的图片/动图按 index 排序展示（多图版式由模板配置决定，支持封面流 / 网格 / 横排 / 叠放）；role=media-video 的视频用内嵌播放器；role=media-html 的 HTML 片段以沙箱 iframe 渲染。文件地址用 files[].url（服务端生成的相对路径；浏览器内带登录 Cookie 直接取，脚本/第三方调用需拼上 API 源地址并带 Authorization 请求头），同名 role 多张按 index 排序（0 是主文件）。",
+      "specPrompt": "媒体展示积木严格三选一：一个积木实例只能使用 media-image（图片/动图）、media-video（视频）、media-html（HTML 片段）中的一种 role，不能在同一积木内混用；服务端上传时会拒绝混用。role=media-image 的图片按 index 排序展示（多图版式由模板配置 config.flow 决定，支持封面流 / 网格 / 横排 / 叠放）；role=media-video 用内嵌播放器；role=media-html 以沙箱 iframe 渲染。文件地址用 files[].url（服务端生成的相对路径；浏览器内带登录 Cookie 直接取，脚本/第三方调用需拼上 API 源地址并带 Authorization 请求头），同名 role 多张按 index 排序（0 是主文件）。如需同时展示截图与 HTML 演示，请使用独立的图集积木 gallery-block（role=gallery-image）与 media-block 组合。",
       "sampleValues": {
         "files": [
           {
@@ -1600,7 +1655,7 @@
           }
         ]
       },
-      "version": 1,
+      "version": 2,
       "protocol": 1,
       "sortOrder": 20,
       "enabled": true,
@@ -1817,7 +1872,7 @@
       },
       "version": 1,
       "protocol": 1,
-      "sortOrder": 55,
+      "sortOrder": 44,
       "enabled": true,
       "source": "builtin"
     },

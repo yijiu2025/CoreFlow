@@ -28,6 +28,7 @@ const TEMPLATE_CODE = 'ui-library-guide';
 const TEMPLATE_BLOCKS = [
   'content-head',
   'media-block',
+  'gallery-block',
   'file-block',
   'workflow-block',
   'principles-block',
@@ -598,7 +599,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 }
 
 /**
- * 确保媒体截图文件为最新集合（media-image）：sha 集合一致则跳过；否则先清空旧图再按顺序上传
+ * 确保媒体截图文件为最新集合（gallery-image）：sha 集合一致则跳过；否则先清空旧图再按顺序上传
  * @param {number} actorId 操作者
  * @param {string} publicId 条目对外标识
  * @returns {Promise<void>}
@@ -606,7 +607,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 async function ensureImages(actorId, publicId) {
   const row = await itemDao.findByPublicId(publicId);
   if (!row) throw new Error(`条目行不存在：${publicId}`);
-  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'media-image');
+  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'gallery-image');
   const incoming = SCREENSHOTS.map(shot => {
     const buffer = readShot(shot);
     return { shot, buffer, sha: crypto.createHash('sha256').update(buffer).digest('hex') };
@@ -614,7 +615,7 @@ async function ensureImages(actorId, publicId) {
   const same =
     existing.length === incoming.length && incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
   if (same) {
-    logStdout('♻️  media-image 截图已是最新');
+    logStdout('♻️  gallery-image 截图已是最新');
     return;
   }
   let remaining = existing.length;
@@ -624,7 +625,7 @@ async function ensureImages(actorId, publicId) {
       roles: ['superadmin'],
       permissions: {},
       publicId,
-      role: 'media-image',
+      role: 'gallery-image',
       index: 0
     });
     remaining -= 1;
@@ -632,7 +633,7 @@ async function ensureImages(actorId, publicId) {
   for (const item of incoming) {
     const view = await fileService.upload({
       item: row,
-      role: 'media-image',
+      role: 'gallery-image',
       buffer: item.buffer,
       filename: item.shot.uploadName,
       clientMime: 'image/jpeg'

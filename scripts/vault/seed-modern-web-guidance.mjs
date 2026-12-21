@@ -7,7 +7,7 @@
  *   1. 模板 `modern-web-guide`「现代 Web 开发指南」（13 个积木，含 file-block 以支持 cover role）；
  *   2. 集合「前端开发 / 现代 Web 开发」；
  *   3. 完整条目「Modern Web Guidance：给 AI 编程代理的现代 Web 指南」，visibility=admin_only（进入审核）；
- *   4. 媒体槽位上传 4 张真实页面截图（media-image）+ 自包含 HTML 交互速览页（media-html）+ HTML 封面（role=cover）。
+ *   4. 媒体槽位上传 4 张真实页面截图（gallery-image）+ 自包含 HTML 交互速览页（media-html）+ HTML 封面（role=cover）。
  *
  * 来源视频：https://www.douyin.com/jingxuan?modal_id=7708688585750236451
  * 参考仓库：https://github.com/GoogleChrome/modern-web-guidance
@@ -31,6 +31,7 @@ const TEMPLATE_CODE = 'modern-web-guide';
 const TEMPLATE_BLOCKS = [
   'content-head',
   'media-block',
+  'gallery-block',
   'file-block',
   'workflow-block',
   'principles-block',
@@ -914,7 +915,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 }
 
 /**
- * 确保媒体截图为最新集合（media-image）：sha 集合一致则跳过；否则清空旧图后按顺序上传
+ * 确保媒体截图为最新集合（gallery-image）：sha 集合一致则跳过；否则清空旧图后按顺序上传
  * @param {number} actorId 操作者
  * @param {string} publicId 条目对外标识
  * @returns {Promise<void>}
@@ -922,7 +923,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 async function ensureImages(actorId, publicId) {
   const row = await itemDao.findByPublicId(publicId);
   if (!row) throw new Error(`条目行不存在：${publicId}`);
-  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'media-image');
+  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'gallery-image');
   const incoming = SCREENSHOTS.map(shot => {
     const buffer = readShot(shot);
     return { shot, buffer, sha: crypto.createHash('sha256').update(buffer).digest('hex') };
@@ -930,7 +931,7 @@ async function ensureImages(actorId, publicId) {
   const same =
     existing.length === incoming.length && incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
   if (same) {
-    logStdout('♻️  media-image 截图已是最新');
+    logStdout('♻️  gallery-image 截图已是最新');
     return;
   }
   let remaining = existing.length;
@@ -940,7 +941,7 @@ async function ensureImages(actorId, publicId) {
       roles: ['superadmin'],
       permissions: {},
       publicId,
-      role: 'media-image',
+      role: 'gallery-image',
       index: 0
     });
     remaining -= 1;
@@ -948,7 +949,7 @@ async function ensureImages(actorId, publicId) {
   for (const item of incoming) {
     const view = await fileService.upload({
       item: row,
-      role: 'media-image',
+      role: 'gallery-image',
       buffer: item.buffer,
       filename: item.shot.uploadName,
       clientMime: 'image/jpeg'

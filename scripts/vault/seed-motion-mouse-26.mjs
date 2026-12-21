@@ -5,7 +5,7 @@
  * 落库内容（幂等，可重复执行）：
  *   1. 模板 `motion-glossary`「网页动效图鉴」与集合「动效图鉴」（由 common 负责）；
  *   2. 条目「鼠标交互 26 个网页动效名字」，visibility=admin_only（进入审核）；
- *   3. 5 张关键帧截图（media-image）+ 自包含 HTML 交互预览（页面试玩 + 速查）+ HTML 封面。
+ *   3. 5 张关键帧截图（gallery-image）+ 自包含 HTML 交互预览（页面试玩 + 速查）+ HTML 封面。
  *
  * 来源视频：https://www.douyin.com/jingxuan?modal_id=7709126118539873587
  * 用法：node --env-file=.env scripts/vault/seed-motion-mouse-26.mjs

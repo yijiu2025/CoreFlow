@@ -4,7 +4,7 @@
  * 落库内容（幂等，可重复执行）：
  *   1. 模板 `motion-glossary`「网页动效图鉴」与集合「前端开发 / 组件 / 动效 / 动效图鉴」（由 common 负责）；
  *   2. 条目「加载那 3 秒：扫光骨架屏 / 平滑进度条 / 模糊到清晰」，visibility=admin_only（进入审核）；
- *   3. 4 张关键帧截图（media-image）+ 自包含 HTML 交互速览页（media-html）+ HTML 封面（role=cover）。
+ *   3. 4 张关键帧截图（gallery-image）+ 自包含 HTML 交互速览页（media-html）+ HTML 封面（role=cover）。
  *
  * 来源视频：https://www.douyin.com/jingxuan?modal_id=7704635591618514227
  * 用法：node --env-file=.env scripts/vault/seed-motion-loading.mjs

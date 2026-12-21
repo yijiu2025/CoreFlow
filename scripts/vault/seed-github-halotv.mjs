@@ -9,7 +9,7 @@
  *   1. 模板 `github-favorite`「GitHub 项目收藏」（13 个积木，含 github-project 项目卡）；
  *   2. 集合「开源项目 / GitHub 收藏」；
  *   3. 条目「HaloTV：开源无广告电视桌面（基于 Aerial）」，visibility=admin_only（进入审核）；
- *   4. 5 张视频关键帧截图（media-image）+ 自包含 HTML 交互预览（media-html）+ 截图满版封面（role=cover）。
+ *   4. 5 张视频关键帧截图（gallery-image）+ 自包含 HTML 交互预览（media-html）+ 截图满版封面（role=cover）。
  *
  * 用法：node --env-file=.env scripts/vault/seed-github-halotv.mjs
  */
@@ -30,6 +30,7 @@ const TEMPLATE_CODE = 'github-favorite';
 const TEMPLATE_BLOCKS = [
   'content-head',
   'media-block',
+  'gallery-block',
   'file-block',
   'github-project',
   'workflow-block',
@@ -707,7 +708,7 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
 async function ensureImages(actorId, publicId) {
   const row = await itemDao.findByPublicId(publicId);
   if (!row) throw new Error(`条目行不存在：${publicId}`);
-  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'media-image');
+  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'gallery-image');
   const incoming = SHOTS.map(shot => ({
     shot,
     buffer: shot.buffer,
@@ -716,7 +717,7 @@ async function ensureImages(actorId, publicId) {
   const same =
     existing.length === incoming.length && incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
   if (same) {
-    logStdout('♻️  media-image 截图已是最新');
+    logStdout('♻️  gallery-image 截图已是最新');
     return;
   }
   let remaining = existing.length;
@@ -726,7 +727,7 @@ async function ensureImages(actorId, publicId) {
       roles: ['superadmin'],
       permissions: {},
       publicId,
-      role: 'media-image',
+      role: 'gallery-image',
       index: 0
     });
     remaining -= 1;
@@ -734,7 +735,7 @@ async function ensureImages(actorId, publicId) {
   for (const item of incoming) {
     const view = await fileService.upload({
       item: row,
-      role: 'media-image',
+      role: 'gallery-image',
       buffer: item.buffer,
       filename: item.shot.uploadName,
       clientMime: 'image/jpeg'
