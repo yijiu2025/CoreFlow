@@ -11,6 +11,23 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /**
+ * 小尺寸缩略图（库浏览 132px 方格等）的紧凑样式：
+ * 收起 kicker / 副标题 / 标签 / 页脚，把标题放大到可读，背景压暗保留氛围。
+ * 通过 iframe 视口宽度（≈130px）触发，不影响 16:9 大图封面。
+ */
+const COMPACT_COVER_CSS = `
+@media (max-width: 220px), (max-height: 220px) {
+  .bg { opacity: .42; transform: scale(1.08); filter: saturate(1.15); }
+  .shade { background: linear-gradient(160deg, rgba(7,10,22,.93) 0%, rgba(9,13,30,.78) 55%, rgba(9,13,30,.9) 100%); }
+  .wrap { box-sizing: border-box; height: 100%; align-items: flex-end; padding: 10px 10px 11px; }
+  .card { width: 100%; gap: 0; }
+  .kicker { display: none; }
+  h1 { font-size: clamp(15px, 11.8vw, 24px); line-height: 1.16; letter-spacing: -.035em; text-shadow: 0 2px 12px rgba(0,0,0,.55); text-wrap: balance; overflow-wrap: anywhere; }
+  .sub, .tags, .foot { display: none; }
+}
+`;
+
+/**
  * 构建截图为背景的自包含封面 HTML
  * @param {object} options 封面参数
  * @param {string} options.imagePath 背景图片路径
@@ -63,7 +80,8 @@ h1 em{font-style:normal;color:${accent}}
 .tags span{font-size:1.35vmin;padding:.55vmin 1.05vmin;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(7,14,28,.58);color:#e2eaff;backdrop-filter:blur(4px)}
 .tags b{color:${accent};font-weight:600;margin-right:.4vmin}
 .foot{position:absolute;left:7%;right:7%;bottom:4.2%;display:flex;justify-content:space-between;gap:2vmin;font-family:ui-monospace,Consolas,monospace;font-size:1.22vmin;color:#93a6c8;letter-spacing:.04em}
+${COMPACT_COVER_CSS}
 </style></head><body><div class="bg"></div><div class="shade"></div><div class="wrap"><div class="card"><div class="kicker">${kicker}</div><h1>${titleHtml}</h1>${subtitle ? `<p class="sub">${subtitle}</p>` : ''}${tagsHtml ? `<div class="tags">${tagsHtml}</div>` : ''}</div></div><div class="foot"><span>${footerLeft}</span><span>${footerRight}</span></div></body></html>`;
 }
 
-export { buildScreenshotCover };
+export { COMPACT_COVER_CSS, buildScreenshotCover };
