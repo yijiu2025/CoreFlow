@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildScreenshotCover } from './cover-builder.mjs';
 
 const ASSET_DIR = fileURLToPath(new URL('./assets/motion-atlas/', import.meta.url));
 
@@ -399,31 +400,21 @@ function buildHtmlDemo() {
 }
 
 /** 自包含 HTML 封面 */
-const COVER_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>
-html,body{margin:0;height:100%;overflow:hidden;background:#f2f1ec;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#101216}
-.wrap{height:100%;display:grid;place-items:center;padding:5%}
-.card{position:relative;width:min(92%,620px);height:min(84%,460px);border-radius:28px;border:1px solid #dcd8ce;background:linear-gradient(145deg,#fbfaf6,#ece9e0);box-shadow:0 26px 70px -35px rgba(20,18,12,.4);padding:6% 6.5%;display:flex;flex-direction:column;justify-content:center;gap:2.4vmin;overflow:hidden}
-.card::before{content:"LOADING";position:absolute;right:-2vmin;top:2vmin;font-size:16vmin;font-weight:900;letter-spacing:-.06em;color:rgba(16,18,22,.045);pointer-events:none}
-.kicker{font-family:ui-monospace,Consolas,monospace;font-size:1.5vmin;letter-spacing:.12em;color:#8a867c;font-weight:700}
-h1{margin:0;font-size:6.2vmin;line-height:1.06;letter-spacing:-.035em}
-h1 em{font-style:normal;color:#ff5a1f}
-.sub{margin:0;font-size:2vmin;line-height:1.5;color:#5b574f}
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:1.4vmin;margin-top:.6vmin}
-.tile{padding:1.6vmin 1.5vmin;border-radius:1.6vmin;border:1px solid #dcd8ce;background:#fff;display:flex;flex-direction:column;gap:.8vmin}
-.tile b{font-size:1.55vmin;display:flex;justify-content:space-between;align-items:center}
-.tile b i{font-style:normal;font-family:ui-monospace,Consolas,monospace;font-size:1.3vmin;color:#8a867c}
-.tile .art{height:6.2vmin;border-radius:1vmin;position:relative;overflow:hidden}
-.t1 .art{background:#e8e5dd}
-.t1 .art::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.95) 42%,transparent 62%);background-size:220% 100%;animation:shimmer 1.5s linear infinite}
-.t2 .art{background:#eeeae1;display:flex;align-items:center;padding:1.4vmin}
-.t2 .art::after{content:"";height:1.1vmin;border-radius:999px;background:linear-gradient(90deg,#9be000,#7ac400);width:68%;animation:fill 2.4s cubic-bezier(.16,1,.3,1) infinite}
-.t3 .art{background:linear-gradient(180deg,#f6c78f,#fde2b8 45%,#5fb7c9 46%,#2f8fa8)}
-.t3 .art::after{content:"";position:absolute;inset:0;backdrop-filter:blur(8px);animation:clear 2.4s cubic-bezier(.16,1,.3,1) infinite}
-.foot{display:flex;align-items:center;justify-content:space-between;font-size:1.5vmin;color:#7b776e;font-family:ui-monospace,Consolas,monospace}
-@keyframes shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
-@keyframes fill{0%{width:8%}55%{width:72%}100%{width:100%}}
-@keyframes clear{0%,15%{opacity:1;filter:blur(8px)}55%,100%{opacity:0;filter:blur(0)}}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
-</style></head><body><div class="wrap"><div class="card"><div class="kicker">DONGLANG · MOTION ATLAS · 01</div><h1>加载那 3 秒<br><em>别只给一个转圈</em></h1><p class="sub">扫光骨架屏 / 平滑进度条 / 模糊到清晰——3 个能直接跟 AI 说的加载动效名字</p><div class="tiles"><div class="tile t1"><b>骨架屏<i>01</i></b><div class="art"></div></div><div class="tile t2"><b>进度条<i>02</i></b><div class="art"></div></div><div class="tile t3"><b>模糊到清晰<i>03</i></b><div class="art"></div></div></div><div class="foot"><span>1500ms / 600ms / 700ms</span><span>LOADING &amp; STATE</span></div></div></div></body></html>`;
+const COVER_HTML = buildScreenshotCover({
+  imagePath: new URL('./assets/motion-atlas/loading-skeleton.jpg', import.meta.url),
+  imagePosition: 'center 42%',
+  kicker: 'DONGLANG · MOTION ATLAS · 01',
+  titleHtml: '加载那 3 秒<br><em>别只给一个转圈</em>',
+  subtitle: '扫光骨架屏 / 平滑进度条 / 模糊到清晰——3 个能直接跟 AI 说的加载动效名字',
+  tags: [
+    { label: '01', value: '扫光骨架屏 1500ms' },
+    { label: '02', value: '平滑进度条 600ms' },
+    { label: '03', value: '模糊到清晰 700ms' }
+  ],
+  accent: '#ff7a1a',
+  shade: 'rgba(7,10,16,.96)',
+  footerLeft: 'LOADING & STATE · 3 NAMES',
+  footerRight: '北煜《动廊集合》第 1 集'
+});
 
 export { SCREENSHOTS, SHOTS, readShot, buildHtmlDemo, COVER_HTML };

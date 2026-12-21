@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildScreenshotCover } from './cover-builder.mjs';
 
 const ASSET_DIR = fileURLToPath(new URL('./assets/motion-atlas/', import.meta.url));
 
@@ -1215,29 +1216,20 @@ function buildHtmlDemo() {
 }
 
 /** 自包含 HTML 封面 */
-const COVER_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>
-html,body{margin:0;height:100%;overflow:hidden;background:#0d0d0c;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#f2f0ea}
-.bg{position:fixed;inset:0;background:radial-gradient(circle at 18% 24%,rgba(215,255,63,.16),transparent 42%),radial-gradient(circle at 82% 78%,rgba(58,91,255,.2),transparent 44%)}
-.wrap{position:relative;height:100%;display:grid;place-items:center;padding:5%}
-.card{width:min(92%,640px);height:min(84%,470px);border-radius:26px;border:1px solid #2f2e2a;background:linear-gradient(150deg,#1c1c19,#0b0b0a);box-shadow:0 30px 70px -30px rgba(0,0,0,.9);padding:5.8% 6.4%;display:flex;flex-direction:column;justify-content:center;gap:2vmin;position:relative;overflow:hidden}
-.card::before{content:"";position:absolute;left:-10%;right:-10%;top:38%;height:26vmin;background:linear-gradient(90deg,transparent,rgba(215,255,63,.06),transparent);transform:rotate(-8deg);pointer-events:none}
-.kicker{font-family:ui-monospace,Consolas,monospace;font-size:1.45vmin;letter-spacing:.14em;color:#8d8b82;font-weight:700}
-h1{margin:0;font-size:6vmin;line-height:1.05;letter-spacing:-.04em}
-h1 em{font-style:normal;color:#d7ff3f}
-.sub{margin:0;font-size:1.95vmin;line-height:1.5;color:#b3b0a6}
-.groups{display:flex;flex-wrap:wrap;gap:1vmin;margin-top:.6vmin}
-.groups span{font-size:1.35vmin;padding:.5vmin 1vmin;border:1px solid #35342f;border-radius:999px;background:#1c1c19;color:#c9c6bc}
-.groups b{color:#d7ff3f;font-weight:600;margin-right:.4vmin}
-.demo-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2vmin;margin-top:.8vmin}
-.demo{height:8vmin;border-radius:1.4vmin;border:1px solid #34332e;background:#181816;display:grid;place-items:center;position:relative;overflow:hidden;font-size:1.35vmin;color:#c9c6bc}
-.demo i{position:absolute;width:2.2vmin;height:2.2vmin;border-radius:50%;border:1px solid #d7ff3f;animation:ring 2.2s ease-out infinite}
-.demo.c2 i{width:1vmin;height:1vmin;background:#3a5bff;border:0;animation:ripple 1.6s ease-out infinite}
-.demo.c3 i{border-radius:4px;width:2.8vmin;height:2.8vmin;border:0;background:#d7ff3f;animation:drop 2s cubic-bezier(.34,1.56,.64,1) infinite}
-.foot{display:flex;justify-content:space-between;font-family:ui-monospace,Consolas,monospace;font-size:1.25vmin;color:#7d7a71}
-@keyframes ring{0%{transform:scale(.4);opacity:1}100%{transform:scale(2.2);opacity:0}}
-@keyframes ripple{0%{transform:scale(.3);opacity:.9}100%{transform:scale(5);opacity:0}}
-@keyframes drop{0%,100%{transform:translateY(-1.4vmin)}50%{transform:translateY(1.4vmin)}}
-@media (prefers-reduced-motion:reduce){.demo i{animation:none}}
-</style></head><body><div class="bg"></div><div class="wrap"><div class="card"><div class="kicker">MOTION ATLAS · 03 · POINTER &amp; CLICK</div><h1>鼠标一碰一按，<br><em>26 个</em> 网页动效名字</h1><p class="sub">看完能叫出网页上鼠标一碰、手一点就有反应的 26 个动效名字，跟 AI 说一句就能做出来。</p><div class="groups"><span><b>01</b>鼠标一碰</span><span><b>02</b>指针</span><span><b>03</b>卖点卡片</span><span><b>04</b>挑版本</span><span><b>05</b>看详情</span><span><b>06</b>加购物袋</span><span><b>07</b>页尾和结账</span></div><div class="demo-strip"><div class="demo c1"><i></i>光标 / 涟漪</div><div class="demo c2"><i></i>指针响应</div><div class="demo c3"><i></i>弹簧反馈</div></div><div class="foot"><span>26 NAMES · 7 GROUPS</span><span>泊舟的AI思考 · 第 10 集</span></div></div></div></body></html>`;
+const COVER_HTML = buildScreenshotCover({
+  imagePath: new URL('./assets/motion-atlas/motion-26-card.jpg', import.meta.url),
+  imagePosition: 'center',
+  kicker: 'MOTION ATLAS · 03 · POINTER & CLICK',
+  titleHtml: '鼠标一碰一按<br><em>26 个</em> 网页动效名字',
+  subtitle: '从鼠标一碰到点击完成：悬停、光标、卡片、共享元素转场、加购反馈、抽屉与页面转场',
+  tags: [
+    { label: '7 组', value: '分类' },
+    { label: '26 个', value: '中英文名字' },
+    { label: '页面试玩', value: '交互演示' }
+  ],
+  accent: '#8fb0ff',
+  footerLeft: '26 NAMES · 7 GROUPS',
+  footerRight: '泊舟的AI思考 · 第 10 集'
+});
 
 export { SCREENSHOTS, SHOTS, GLOSSARY_ITEMS, readShot, buildHtmlDemo, COVER_HTML };

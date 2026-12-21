@@ -25,6 +25,7 @@ import fileService from '../../src/app/vault/services/file.service.js';
 import itemDao from '../../src/app/vault/dao/item.dao.js';
 import fileDao from '../../src/app/vault/dao/file.dao.js';
 import { SCREENSHOTS, readShot, buildHtmlDemo } from './modern-web-guidance-demo.mjs';
+import { buildScreenshotCover } from './cover-builder.mjs';
 
 const TEMPLATE_CODE = 'modern-web-guide';
 const TEMPLATE_BLOCKS = [
@@ -712,27 +713,22 @@ const linksOther = {
 
 const HTML_DEMO = buildHtmlDemo();
 
-const COVER_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>
-html,body{margin:0;height:100%;overflow:hidden;background:#070c18;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
-.bg{position:fixed;inset:0;background:radial-gradient(circle at 14% 18%,rgba(66,133,244,.38),transparent 46%),radial-gradient(circle at 84% 76%,rgba(52,168,83,.28),transparent 44%),radial-gradient(circle at 72% 20%,rgba(251,188,5,.18),transparent 42%),radial-gradient(circle at 22% 86%,rgba(234,67,53,.16),transparent 44%);animation:drift 11s ease-in-out infinite alternate}
-.wrap{position:relative;width:100%;height:100%;display:grid;place-items:center;padding:5%}
-.card{position:relative;width:min(92%,640px);height:min(84%,470px);border-radius:5.5%;border:1px solid rgba(255,255,255,.16);background:linear-gradient(155deg,rgba(255,255,255,.1),rgba(7,12,24,.86));box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 24px 60px rgba(0,0,0,.6);overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:2.4vmin;padding:5.6% 6.5%}
-.card::before{content:"";position:absolute;inset:-30%;background:linear-gradient(118deg,rgba(255,255,255,.11),transparent 42%,rgba(66,133,244,.12) 72%,transparent);pointer-events:none}
-.brand{display:flex;align-items:center;gap:1.4vmin}
-.logo{width:5.2vmin;height:5.2vmin;border-radius:1.6vmin;background:conic-gradient(#ea4335 0 25%,#fbbc05 0 50%,#34a853 0 75%,#4285f4 0);box-shadow:0 0 0 .55vmin rgba(255,255,255,.08),0 0 3vmin rgba(66,133,244,.35);flex:none}
-.kicker{font-size:1.55vmin;letter-spacing:.14em;color:#93c5fd;font-weight:700}
-h1{margin:0;font-size:5.6vmin;line-height:1.1;color:#fff;letter-spacing:-.025em}
-h1 em{font-style:normal;background:linear-gradient(90deg,#60a5fa,#34d399 55%,#fbbf24);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{margin:0;font-size:2vmin;line-height:1.55;color:#cbd5e1}
-.cmd{display:flex;align-items:center;gap:1.2vmin;padding:1.4vmin 1.8vmin;border-radius:1.5vmin;border:1px solid rgba(96,165,250,.36);background:rgba(5,11,22,.72);font-family:ui-monospace,Consolas,monospace;font-size:1.75vmin;color:#bfdbfe;width:fit-content;max-width:100%}
-.cmd b{color:#34d399;font-weight:700}
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2vmin;margin-top:.5vmin}
-.tile{padding:1.25vmin 1.4vmin;border-radius:1.4vmin;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05)}
-.tile strong{display:block;font-size:2.5vmin;color:#fff;line-height:1.1;letter-spacing:-.01em}
-.tile span{display:block;margin-top:.4vmin;font-size:1.25vmin;color:#9fb0c7;line-height:1.4}
-@keyframes drift{from{transform:scale(1) translate3d(0,0,0)}to{transform:scale(1.07) translate3d(1.2%,-1.2%,0)}}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
-</style></head><body><div class="bg"></div><div class="wrap"><div class="card"><div class="brand"><span class="logo"></span><span class="kicker">GOOGLECHROME · OPEN SOURCE SKILL</span></div><h1>Modern Web<br><em>Guidance</em></h1><p class="sub">给 AI 编程代理注入 284 项现代 Web 特性与 212 个真实开发用例，让 Claude Code、Codex、Copilot 不再写出停留在 2019 年的前端代码。</p><div class="cmd"><b>$</b> npx modern-web-guidance@latest install</div><div class="tiles"><div class="tile"><strong>284</strong><span>现代 Web 特性</span></div><div class="tile"><strong>+35–43pp</strong><span>评测通过率提升</span></div><div class="tile"><strong>48h</strong><span>登顶 GitHub 趋势榜</span></div></div></div></div></body></html>`;
+const COVER_HTML = buildScreenshotCover({
+  imagePath: new URL('./assets/modern-web-guidance/github.jpg', import.meta.url),
+  imagePosition: 'center',
+  kicker: 'GOOGLECHROME · OPEN SOURCE SKILL',
+  titleHtml: 'Modern Web<br><em>Guidance</em>',
+  subtitle: '给 AI 编程代理注入 284 项现代 Web 特性与 212 个真实开发用例',
+  tags: [
+    { label: '284', value: '现代 Web 特性' },
+    { label: '212', value: '真实开发用例' },
+    { label: '+35–43pp', value: '评测通过率提升' },
+    { label: 'npx', value: 'modern-web-guidance@latest install' }
+  ],
+  accent: '#7fa0ff',
+  footerLeft: '284 FEATURES · 212 USE CASES',
+  footerRight: 'github.com/GoogleChrome/modern-web-guidance'
+});
 
 /* ── 执行 ─────────────────────────────────────────────────────────────── */
 

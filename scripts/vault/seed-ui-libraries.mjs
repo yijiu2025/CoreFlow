@@ -22,6 +22,7 @@ import fileService from '../../src/app/vault/services/file.service.js';
 import itemDao from '../../src/app/vault/dao/item.dao.js';
 import fileDao from '../../src/app/vault/dao/file.dao.js';
 import { SCREENSHOTS, readShot, buildHtmlDemo } from './ui-libraries-demo.mjs';
+import { buildScreenshotCover } from './cover-builder.mjs';
 
 const TEMPLATE_CODE = 'ui-library-guide';
 const TEMPLATE_BLOCKS = [
@@ -82,7 +83,8 @@ const workflowOther = {
       no: '02',
       name: '看真实交互',
       tool: 'Bencho / HeroUI Pro 官网',
-      description: '直接打开官网体验按钮、菜单、滑块、拖拽、加载态与主题切换；视频强调「能直接在网页上体验和调整」的细节最值得参考。',
+      description:
+        '直接打开官网体验按钮、菜单、滑块、拖拽、加载态与主题切换；视频强调「能直接在网页上体验和调整」的细节最值得参考。',
       output: '交互质感与状态清单',
       hint: '只看静态截图会漏掉 hover / 按压 / 过渡 / 焦点管理'
     },
@@ -108,7 +110,8 @@ const workflowOther = {
       no: '05',
       name: '验收与沉淀',
       tool: 'checklist-block + 自己的 prompt',
-      description: '按交付前检查清单逐项检查组件状态、信息层级与动效；把可复用的 tokens、组件写法和提示词沉淀下来，下次直接复用。',
+      description:
+        '按交付前检查清单逐项检查组件状态、信息层级与动效；把可复用的 tokens、组件写法和提示词沉淀下来，下次直接复用。',
       output: '可复用的 UI 规范与提示词',
       hint: '每做完一个页面，把验证过的 tokens 固化，而不是每页重写'
     }
@@ -166,19 +169,22 @@ const stepsOther = {
     },
     {
       title: '写风格约束',
-      description: '把主色、中性色、字体层级、圆角、阴影、间距节奏与动效时长写成简短规范，参考 HeroUI Pro 的 tokens 思路。',
+      description:
+        '把主色、中性色、字体层级、圆角、阴影、间距节奏与动效时长写成简短规范，参考 HeroUI Pro 的 tokens 思路。',
       command: '',
       note: '先写 tokens 再写页面，AI 输出会稳定很多'
     },
     {
       title: '给 AI 明确场景',
-      description: '告诉 AI 页面类型（后台 / 看板 / 落地页 / AI 对话）、参考库风格、必须包含的组件状态，以及不要使用的元素。',
+      description:
+        '告诉 AI 页面类型（后台 / 看板 / 落地页 / AI 对话）、参考库风格、必须包含的组件状态，以及不要使用的元素。',
       command: '',
       note: '可复制「提示词」积木里的模板直接使用'
     },
     {
       title: '小步生成并对照',
-      description: '先生成一个核心页面，对照官网参考检查字体、间距、圆角、色彩与交互状态；发现问题先改 tokens，不要逐页打补丁。',
+      description:
+        '先生成一个核心页面，对照官网参考检查字体、间距、圆角、色彩与交互状态；发现问题先改 tokens，不要逐页打补丁。',
       command: '',
       note: '每次只改一类问题，避免同时调整颜色和布局'
     },
@@ -240,8 +246,7 @@ const checklistOther = {
     },
     {
       title: '交付与复用',
-      items:
-        '[ ] 已整理可复用的 tokens / 提示词\n[ ] 已对照官网或参考图检查细节\n[ ] 没有把多个库的样式无规则混在一起'
+      items: '[ ] 已整理可复用的 tokens / 提示词\n[ ] 已对照官网或参考图检查细节\n[ ] 没有把多个库的样式无规则混在一起'
     }
   ]
 };
@@ -396,29 +401,21 @@ const linksOther = {
 
 const HTML_DEMO = buildHtmlDemo();
 
-const COVER_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>
-html,body{margin:0;height:100%;overflow:hidden;background:#080d1c;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
-.bg{position:fixed;inset:0;background:radial-gradient(circle at 18% 20%,rgba(99,102,241,.3),transparent 48%),radial-gradient(circle at 82% 78%,rgba(34,197,94,.22),transparent 46%),radial-gradient(circle at 55% 30%,rgba(249,115,22,.15),transparent 52%);animation:drift 11s ease-in-out infinite alternate}
-.wrap{position:relative;width:100%;height:100%;display:grid;place-items:center;padding:5%}
-.card{position:relative;width:min(90%,560px);height:min(80%,420px);border-radius:6%;border:1px solid rgba(255,255,255,.16);background:linear-gradient(155deg,rgba(255,255,255,.1),rgba(8,13,28,.82));box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 24px 60px rgba(0,0,0,.55);overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:2.8vmin;padding:6% 7%}
-.card::before{content:"";position:absolute;inset:-30%;background:linear-gradient(118deg,rgba(255,255,255,.11),transparent 42%,rgba(34,197,94,.1) 78%,transparent);pointer-events:none}
-.kicker{font-size:1.65vmin;letter-spacing:.16em;color:#86efac;font-weight:700}
-h1{margin:0;font-size:5.9vmin;line-height:1.12;color:#fff;letter-spacing:-.02em}
-h1 em{font-style:normal;background:linear-gradient(90deg,#86efac,#93c5fd 55%,#c4b5fd);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{margin:0;font-size:2.05vmin;line-height:1.5;color:#cbd5e1}
-.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:1.3vmin;margin-top:.6vmin}
-.tiles span{height:7.6vmin;border-radius:1.7vmin;border:1px solid rgba(255,255,255,.16);display:grid;place-items:center;font-size:1.35vmin;font-weight:700;color:#fff;letter-spacing:.02em;white-space:nowrap;overflow:hidden}
-.t1{background:linear-gradient(145deg,#ffffff,#dbe4f0);color:#0f172a!important}
-.t2{background:linear-gradient(145deg,#f4f5f7,#d8dce4);color:#111827!important}
-.t3{background:linear-gradient(145deg,#6d28d9,#a78bfa)}
-.t4{background:linear-gradient(145deg,#fb923c,#8b5cf6)}
-.t5{background:linear-gradient(145deg,#0b1020,#4c1d95);box-shadow:inset 0 0 2vmin rgba(168,85,247,.6)}
-.t6{background:linear-gradient(145deg,#dcfce7,#22c55e);color:#052e16!important}
-.chips{display:flex;flex-wrap:wrap;gap:1.1vmin;margin-top:.4vmin}
-.chips b{font-size:1.4vmin;font-weight:600;color:#bfdbfe;background:rgba(99,102,241,.14);border:1px solid rgba(99,102,241,.3);padding:.45vmin 1.05vmin;border-radius:999px}
-@keyframes drift{from{transform:scale(1) translate3d(0,0,0)}to{transform:scale(1.07) translate3d(1.2%,-1.2%,0)}}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
-</style></head><body><div class="bg"></div><div class="wrap"><div class="card"><div class="kicker">VIBECODING · UI COMPONENT LIBRARIES</div><h1>6 个宝藏<br><em>UI 组件库</em></h1><p class="sub">按风格找参考 · 苹果系 / 交互 / 设计感 / 未来感 / 多方向</p><div class="tiles"><span class="t1">BoardUI</span><span class="t2">Bencho</span><span class="t3">HeroUI Pro</span><span class="t4">beUI Pro</span><span class="t5">Libraries</span><span class="t6">Watermelon</span></div><div class="chips"><b>后台看板</b><b>微交互</b><b>品牌设计</b><b>AI 状态</b><b>开源参考</b></div></div></div></body></html>`;
+const COVER_HTML = buildScreenshotCover({
+  imagePath: new URL('./assets/covers/ui-libraries-cover.jpg', import.meta.url),
+  imagePosition: 'center',
+  kicker: 'UI COMPONENT LIBRARIES · 6 PICKS',
+  titleHtml: '6 个宝藏<br><em>UI 组件库</em>',
+  subtitle: 'Vibecoding 界面美化：按风格找参考——从干净克制的苹果系到未来感 AI 界面',
+  tags: [
+    { label: '来源', value: '派大鑫《免费ui组件库》' },
+    { label: '真实截图', value: '6 个官网' },
+    { label: '风格', value: '苹果系 / 交互 / 设计感 / 未来感' }
+  ],
+  accent: '#ffb36b',
+  footerLeft: '6 LIBRARIES · REAL SCREENSHOTS',
+  footerRight: '2026-11-04'
+});
 
 /* ── 执行 ─────────────────────────────────────────────────────────────── */
 
@@ -615,8 +612,7 @@ async function ensureImages(actorId, publicId) {
     return { shot, buffer, sha: crypto.createHash('sha256').update(buffer).digest('hex') };
   });
   const same =
-    existing.length === incoming.length &&
-    incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
+    existing.length === incoming.length && incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
   if (same) {
     logStdout('♻️  media-image 截图已是最新');
     return;
@@ -665,7 +661,9 @@ async function main() {
     coverType: 'html'
   });
   logStdout(`\n🎉 完成：${ITEM_TITLE}`);
-  logStdout(`   publicId=${item.publicId}  visibility=${item.visibility || 'admin_only'}  reviewStatus=${item.reviewStatus || 'pending'}`);
+  logStdout(
+    `   publicId=${item.publicId}  visibility=${item.visibility || 'admin_only'}  reviewStatus=${item.reviewStatus || 'pending'}`
+  );
   process.exit(0);
 }
 

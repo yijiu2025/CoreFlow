@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildScreenshotCover } from './cover-builder.mjs';
 
 const ASSET_DIR = fileURLToPath(new URL('./assets/motion-atlas/', import.meta.url));
 
@@ -821,24 +822,21 @@ function buildHtmlDemo() {
 }
 
 /** 自包含 HTML 封面 */
-const COVER_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>
-html,body{margin:0;height:100%;overflow:hidden;background:#101010;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#f2f0ea}
-.bg{position:fixed;inset:0;background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);background-size:5vmin 5vmin;mask-image:radial-gradient(circle at 50% 45%,#000 30%,transparent 80%)}
-.wrap{position:relative;height:100%;display:grid;place-items:center;padding:5%}
-.card{width:min(92%,640px);height:min(84%,470px);border-radius:26px;border:1px solid #2e2d29;background:linear-gradient(150deg,#1b1b18,#0c0c0b);box-shadow:0 30px 70px -30px rgba(0,0,0,.9);padding:5.8% 6.4%;display:flex;flex-direction:column;justify-content:center;gap:2vmin;position:relative;overflow:hidden}
-.card::before{content:"21";position:absolute;right:3vmin;top:-2vmin;font-size:18vmin;font-weight:900;letter-spacing:-.08em;color:rgba(215,255,63,.08)}
-.kicker{font-family:ui-monospace,Consolas,monospace;font-size:1.45vmin;letter-spacing:.14em;color:#8d8b82;font-weight:700}
-h1{margin:0;font-size:6.2vmin;line-height:1.05;letter-spacing:-.04em}
-h1 em{font-style:normal;color:#ff7a1a}
-.sub{margin:0;font-size:1.95vmin;line-height:1.5;color:#b3b0a6}
-.groups{display:flex;flex-wrap:wrap;gap:1vmin;margin-top:.6vmin}
-.groups span{font-size:1.35vmin;padding:.5vmin 1vmin;border:1px solid #35342f;border-radius:999px;background:#1c1c19;color:#c9c6bc}
-.groups b{color:#d7ff3f;font-weight:600;margin-right:.4vmin}
-.ticker{margin-top:1vmin;overflow:hidden;border-top:1px solid #2c2b27;border-bottom:1px solid #2c2b27;padding:.8vmin 0;font-family:ui-monospace,Consolas,monospace;font-size:1.3vmin;color:#a6a39a;white-space:nowrap}
-.ticker span{display:inline-block;padding-left:3vmin;animation:run 12s linear infinite}
-.foot{display:flex;justify-content:space-between;font-family:ui-monospace,Consolas,monospace;font-size:1.25vmin;color:#7d7a71}
-@keyframes run{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-@media (prefers-reduced-motion:reduce){.ticker span{animation:none}}
-</style></head><body><div class="bg"></div><div class="wrap"><div class="card"><div class="kicker">MOTION ATLAS · 02 · HERO &amp; SCROLL</div><h1>这期的 <em>21 个</em><br>网页动效名字</h1><p class="sub">看完能叫出网页首屏和滚动时的 21 个动效名字，跟 AI 说一句就能做出来。</p><div class="groups"><span><b>01</b>手感</span><span><b>02</b>首屏入场</span><span><b>03</b>首屏文字</span><span><b>04</b>开始滚动</span><span><b>05</b>做工</span><span><b>06</b>横向与浏览</span></div><div class="ticker"><span>缓动 · 弹簧 · 按行显现 · 交错出现 · 模糊显现 · 揭示 · 流光文字 · 按字符显现 · 乱码解码 · 文字变形 · 打字机 · 平滑滚动 · 视差 · 滚动叙事 · 滚动缩放 · 图片序列 · 横向滚动 · 滚动吸附 · 跑马灯 · 缓动 · 弹簧 · 按行显现 · 交错出现 · 模糊显现 · 揭示 · 流光文字 · 按字符显现 · 乱码解码 · 文字变形 · 打字机 · 平滑滚动 · 视差 · 滚动叙事 · 滚动缩放 · 图片序列 · 横向滚动 · 滚动吸附 · 跑马灯</span></div><div class="foot"><span>21 NAMES · 6 GROUPS</span><span>泊舟的AI思考 · 第 9 集</span></div></div></div></body></html>`;
+const COVER_HTML = buildScreenshotCover({
+  imagePath: new URL('./assets/motion-atlas/motion-21-hero.jpg', import.meta.url),
+  imagePosition: 'center',
+  kicker: 'MOTION ATLAS · 02 · HERO & SCROLL',
+  titleHtml: '这期的 <em>21 个</em><br>网页动效名字',
+  subtitle: '首屏与滚动：手感 / 首屏入场 / 首屏文字 / 开始滚动 / 做工 / 横向与浏览',
+  tags: [
+    { label: '01', value: '手感 2' },
+    { label: '02', value: '首屏入场 6' },
+    { label: '03', value: '首屏文字 4' },
+    { label: '04–06', value: '滚动与横向 9' }
+  ],
+  accent: '#d7ff3f',
+  footerLeft: '21 NAMES · 6 GROUPS',
+  footerRight: '泊舟的AI思考 · 第 9 集'
+});
 
 export { SCREENSHOTS, SHOTS, GLOSSARY_ITEMS, readShot, buildHtmlDemo, COVER_HTML };

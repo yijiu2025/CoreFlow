@@ -995,6 +995,165 @@
       "source": "builtin"
     },
     {
+      "code": "github-project",
+      "name": "GitHub 项目卡",
+      "description": "GitHub 开源项目档案：项目地址 / 官网 / 下载地址一键复制与打开、功能亮点网格、项目描述与版本 / 平台 / 协议徽章",
+      "groupId": "dev",
+      "fieldSchema": [
+        {
+          "key": "tagline",
+          "type": "string",
+          "label": "一句话介绍",
+          "hint": "如：基于 Aerial 二次开发的开源电视桌面",
+          "maxLength": 160,
+          "searchable": true
+        },
+        {
+          "key": "description",
+          "type": "text",
+          "label": "项目描述",
+          "hint": "这个项目是什么、解决什么问题、适合谁用",
+          "multiline": true,
+          "maxLength": 2000,
+          "searchable": true
+        },
+        {
+          "key": "features",
+          "type": "array",
+          "itemType": "object",
+          "label": "功能亮点",
+          "hint": "每项：功能标题 / 说明",
+          "maxItems": 12,
+          "searchable": true,
+          "fields": [
+            {
+              "key": "title",
+              "label": "功能",
+              "type": "string",
+              "maxLength": 60,
+              "searchable": true
+            },
+            {
+              "key": "desc",
+              "label": "说明",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 500,
+              "searchable": true
+            }
+          ]
+        },
+        {
+          "key": "repo",
+          "type": "string",
+          "label": "仓库名",
+          "hint": "如 Null9797/halo-tv",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "repoUrl",
+          "type": "string",
+          "label": "GitHub 地址",
+          "hint": "https://github.com/owner/repo",
+          "maxLength": 500,
+          "searchable": true
+        },
+        {
+          "key": "homepageUrl",
+          "type": "string",
+          "label": "官网 / 演示地址",
+          "maxLength": 500,
+          "searchable": true
+        },
+        {
+          "key": "downloadUrl",
+          "type": "string",
+          "label": "下载地址",
+          "hint": "Releases / 官网下载页 / 安装包地址",
+          "maxLength": 500,
+          "searchable": true
+        },
+        {
+          "key": "version",
+          "type": "string",
+          "label": "版本",
+          "maxLength": 40,
+          "searchable": true
+        },
+        {
+          "key": "platform",
+          "type": "string",
+          "label": "平台 / 设备",
+          "maxLength": 80,
+          "searchable": true
+        },
+        {
+          "key": "language",
+          "type": "string",
+          "label": "语言 / 技术栈",
+          "maxLength": 80,
+          "searchable": true
+        },
+        {
+          "key": "license",
+          "type": "string",
+          "label": "开源协议",
+          "maxLength": 100,
+          "searchable": true
+        },
+        {
+          "key": "stars",
+          "type": "string",
+          "label": "Star 数（观察值）",
+          "hint": "如 1.8k（记录时间：2026-12）",
+          "maxLength": 40,
+          "searchable": true
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "补充说明",
+          "maxLength": 1000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "GitHub 项目卡积木保存一个开源项目的结构化档案：tagline（一句话介绍）、description（项目描述）、features（功能亮点数组，每项 { title, desc }）、repo（owner/repo）、repoUrl / homepageUrl / downloadUrl（只填 http/https 地址）、version / platform / language / license / stars（顶部徽章）、note（补充说明）；适合 GitHub 项目收藏、开源工具推荐、个人作品集项目卡。",
+      "sampleValues": {
+        "tagline": "基于 Aerial 二次开发的开源电视桌面",
+        "description": "把电视桌面做得干净、无广告、可自定义：首页、玻璃质感 Dock、动态壁纸、时钟天气、儿童模式与长辈模式。",
+        "features": [
+          {
+            "title": "干净无广告首页",
+            "desc": "打开电视直接进入桌面，没有推荐流和广告位。"
+          },
+          {
+            "title": "玻璃质感 Dock",
+            "desc": "底栏应用可自定义，长方形 / 正方形 / 圆形图标自由切换。"
+          },
+          {
+            "title": "时钟天气自由布局",
+            "desc": "时间、日期、天气可放在左侧、居中、右侧或状态栏。"
+          }
+        ],
+        "repo": "Null9797/halo-tv",
+        "repoUrl": "https://github.com/Null9797/halo-tv",
+        "homepageUrl": "https://halo-tv.pages.dev/",
+        "downloadUrl": "https://github.com/Null9797/halo-tv/releases",
+        "version": "5.2",
+        "platform": "Android 5.0+（轻量版 Android 4.0+）",
+        "language": "HTML / Android",
+        "license": "HaloTV + MIT",
+        "stars": "约 1.8k",
+        "note": "个人与家庭免费使用；二次开发与分发规则见仓库 LICENSE-SCOPE.md。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 62,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
       "code": "layout-structure",
       "name": "结构图",
       "description": "响应式版式结构：按屏幕宽窄展示多套动态排布（ASCII Grid Areas），支持宽度滑杆预览、断点切换与区域说明",
