@@ -121,7 +121,7 @@
     "@babel/core": "^7.29.6",
     "uuid": "$uuid",
     "minimatch": "^11.0.3",
-    "glob": "^14.0.3"
+    "glob": "^14.0.9"
   },
   "engines": {
     "node": ">=24.9.0"
