@@ -21,6 +21,7 @@ import itemService from '../../src/app/vault/services/item.service.js';
 import fileService from '../../src/app/vault/services/file.service.js';
 import itemDao from '../../src/app/vault/dao/item.dao.js';
 import fileDao from '../../src/app/vault/dao/file.dao.js';
+import { SCREENSHOTS, readShot, buildHtmlDemo } from './ui-libraries-demo.mjs';
 
 const TEMPLATE_CODE = 'ui-library-guide';
 const TEMPLATE_BLOCKS = [
@@ -38,7 +39,7 @@ const TEMPLATE_BLOCKS = [
 
 const ITEM_TITLE = 'Vibecoding 界面美化：6 个宝藏 UI 组件库推荐';
 const ITEM_SUMMARY =
-  '基于派大鑫《免费ui组件库》视频（01:31）整理：BoardUI、Bencho、HeroUI Pro、beUI Pro、Libraries.dev、Watermelon UI。按苹果系、交互细腻、精致成熟、设计感、未来感与多设计方向给出选型建议，附官网链接、HTML 交互速览与可直接复制的 Vibecoding 提示词。';
+  '基于派大鑫《免费ui组件库》视频（01:31）整理：BoardUI、Bencho、HeroUI Pro、beUI Pro、Libraries.dev、Watermelon UI。按苹果系、交互细腻、精致成熟、设计感、未来感与多设计方向给出选型建议，附 6 个官网真实界面截图、HTML 交互速览、官网链接与可直接复制的 Vibecoding 提示词。';
 const ITEM_TAGS = ['UI 组件库', 'Vibecoding', 'React', '设计系统', '前端资源', '网页设计'];
 const SOURCE_URL = 'https://www.douyin.com/jingxuan?modal_id=7704266431650993763';
 
@@ -393,89 +394,7 @@ const linksOther = {
   ]
 };
 
-const HTML_DEMO = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>6 个宝藏 UI 组件库 · 风格速览</title>
-<style>
-  *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:#0b1020;color:#f8fafc;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
-  .wrap{height:100%;display:flex;flex-direction:column;gap:10px;padding:14px 16px}
-  .head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
-  h1{margin:0;font-size:clamp(16px,2.2vw,22px);letter-spacing:-.01em}
-  .head span{font-size:11px;color:#94a3b8}
-  .grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:9px}
-  .card{position:relative;display:flex;flex-direction:column;gap:7px;padding:10px 11px;border:1px solid rgba(255,255,255,.12);border-radius:13px;background:rgba(255,255,255,.05);cursor:pointer;overflow:hidden;transition:border-color .2s,transform .2s,background .2s}
-  .card:hover,.card.on{border-color:rgba(251,146,60,.65);background:rgba(255,255,255,.085);transform:translateY(-2px)}
-  .card h2{margin:0;font-size:clamp(12px,1.5vw,15px)}
-  .card .tag{font-size:10px;color:#fdba74;font-weight:700;letter-spacing:.06em}
-  .card p{margin:0;font-size:clamp(9.5px,1.05vw,11px);line-height:1.5;color:#cbd5e1}
-  .mock{flex:1;min-height:34px;border-radius:9px;position:relative;overflow:hidden;display:grid;place-items:center}
-  .m-board{background:linear-gradient(145deg,#fff,#eef2f7);color:#0f172a}
-  .m-board .ring{width:34px;height:34px;border-radius:50%;background:conic-gradient(#f472b6 0 35%,#84cc16 0 65%,#22d3ee 0 88%,#e2e8f0 0);-webkit-mask:radial-gradient(circle,transparent 45%,#000 47%);mask:radial-gradient(circle,transparent 45%,#000 47%)}
-  .m-bencho{background:#f4f5f7}
-  .m-bencho .pill{width:62%;height:13px;border-radius:999px;background:#111827;position:relative}
-  .m-bencho .pill::after{content:"";position:absolute;right:2px;top:2px;width:9px;height:9px;border-radius:50%;background:#fff;animation:slide 2.2s ease-in-out infinite}
-  .m-hero{background:linear-gradient(135deg,#ede9fe,#f5f3ff)}
-  .m-hero .sw{display:flex;gap:4px}
-  .m-hero .sw i{width:14px;height:14px;border-radius:4px;display:block}
-  .m-beui{background:linear-gradient(135deg,#fb923c,#8b5cf6 70%,#22d3ee)}
-  .m-beui .bar{width:70%;height:8px;border-radius:999px;background:rgba(255,255,255,.85)}
-  .m-lib{background:#05070f}
-  .m-lib .orb{width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#c084fc 35%,#6366f1 65%,transparent 72%);box-shadow:0 0 18px rgba(168,85,247,.8);animation:pulse 2.6s ease-in-out infinite}
-  .m-lib .vr{position:absolute;width:34px;height:34px;border-radius:50%;border:2px solid transparent;border-top-color:#67e8f9;border-right-color:#c084fc;animation:spin 3s linear infinite}
-  .m-wm{background:#f0fdf4}
-  .m-wm .bars{display:flex;align-items:flex-end;gap:3px;height:26px}
-  .m-wm .bars i{width:6px;border-radius:3px 3px 0 0;background:#22c55e;display:block;animation:grow 2.4s ease-in-out infinite alternate}
-  .m-wm .bars i:nth-child(2){height:70%;animation-delay:.2s}.m-wm .bars i:nth-child(3){height:100%;animation-delay:.4s}.m-wm .bars i:nth-child(4){height:55%;animation-delay:.6s}
-  @keyframes slide{0%,100%{transform:translateX(0)}50%{transform:translateX(-36px)}}
-  @keyframes pulse{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.12);opacity:1}}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  @keyframes grow{from{transform:scaleY(.6)}to{transform:scaleY(1)}}
-  .detail{font-size:11px;color:#cbd5e1;line-height:1.5;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)}
-  .detail b{color:#fdba74}
-  @media (max-width:640px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}}
-  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="head"><h1>6 个宝藏 UI 组件库</h1><span>按风格找参考 · 点卡片看速览</span></div>
-  <div class="grid" id="grid"></div>
-  <div class="detail" id="detail"></div>
-</div>
-<script>
-  const libs = [
-    { name: 'BoardUI', tag: '苹果系 · 后台 / 数据看板', mock: 'm-board', html: '<div class="ring"></div>', detail: '<b>BoardUI</b>：干净克制的苹果系，柔和配色、圆润卡片、清晰信息层级；信息很多也能排得有条理。适合后台与数据看板。' },
-    { name: 'Bencho', tag: '交互细腻 · 微交互', mock: 'm-bencho', html: '<div class="pill"></div>', detail: '<b>Bencho</b>：交互细腻、细节精致；磁吸选择、滑动确认、卡片拖拽都能直接在网页上体验和调整，适合打磨按钮、菜单、滑块。' },
-    { name: 'HeroUI Pro', tag: '精致成熟 · 产品后台 / 个人工具', mock: 'm-hero', html: '<div class="sw"><i style="background:#6d28d9"></i><i style="background:#a78bfa"></i><i style="background:#ddd6fe"></i><i style="background:#f97316"></i></div>', detail: '<b>HeroUI Pro</b>：精致成熟的产品感，字体、间距、圆角、颜色搭配讲究；支持品牌设计系统映射、主题切换与 AI 工具链。' },
-    { name: 'beUI Pro', tag: '设计感 · 品牌 / 落地页', mock: 'm-beui', html: '<div class="bar"></div>', detail: '<b>beUI Pro</b>：更有设计感、更抓眼球的高级感；渐变、光影、插画与多种版式，适合有品牌辨识度的产品与展示页面。' },
-    { name: 'Libraries.dev', tag: '未来感 · AI 状态', mock: 'm-lib', html: '<div class="vr"></div><div class="orb"></div>', detail: '<b>Libraries.dev</b>：动态光球、声音光环、液态金属；特别适合表现 AI 正在思考、聆听或生成的状态。' },
-    { name: 'Watermelon UI', tag: '多设计方向 · 免费开源', mock: 'm-wm', html: '<div class="bars"><i style="height:45%"></i><i></i><i></i><i></i></div>', detail: '<b>Watermelon UI</b>：风格丰富，从简洁工具界面到更有表现力的展示页面都有；免费开源，适合没想好视觉方向时先找一套布局参考。' }
-  ];
-  const grid = document.getElementById('grid');
-  const detail = document.getElementById('detail');
-  let active = 0;
-  function render() {
-    grid.innerHTML = '';
-    libs.forEach((lib, i) => {
-      const card = document.createElement('div');
-      card.className = 'card' + (i === active ? ' on' : '');
-      const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = lib.tag;
-      const h2 = document.createElement('h2'); h2.textContent = lib.name;
-      const mock = document.createElement('div'); mock.className = 'mock ' + lib.mock; mock.innerHTML = lib.html;
-      card.appendChild(tag); card.appendChild(h2); card.appendChild(mock);
-      card.addEventListener('click', () => { active = i; render(); });
-      grid.appendChild(card);
-    });
-    detail.innerHTML = libs[active].detail;
-  }
-  render();
-</script>
-</body>
-</html>`;
+const HTML_DEMO = buildHtmlDemo();
 
 const COVER_HTML = `<style>
 html,body{margin:0;height:100%;overflow:hidden;background:#080d1c;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
@@ -655,8 +574,8 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
     logStdout(`♻️  ${role} 已是最新（index 0）`);
     return;
   }
-  // cover 用替换语义：内容变化先删旧行，避免 index 0 仍指向旧封面
-  if (role === 'cover') {
+  // cover / media-html 用替换语义：内容变化先删旧行，避免旧文件残留（cover index 0 指向旧封面）
+  if (role === 'cover' || role === 'media-html') {
     let remaining = existing.length;
     while (remaining > 0) {
       await fileService.removeFile({
@@ -681,6 +600,51 @@ async function ensureFile(actorId, publicId, { role, content, filename, coverTyp
   logStdout(`✅ ${role} 已上传：index=${view.index} mime=${view.mime} name=${view.name}`);
 }
 
+/**
+ * 确保媒体截图文件为最新集合（media-image）：sha 集合一致则跳过；否则先清空旧图再按顺序上传
+ * @param {number} actorId 操作者
+ * @param {string} publicId 条目对外标识
+ * @returns {Promise<void>}
+ */
+async function ensureImages(actorId, publicId) {
+  const row = await itemDao.findByPublicId(publicId);
+  if (!row) throw new Error(`条目行不存在：${publicId}`);
+  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'media-image');
+  const incoming = SCREENSHOTS.map(shot => {
+    const buffer = readShot(shot);
+    return { shot, buffer, sha: crypto.createHash('sha256').update(buffer).digest('hex') };
+  });
+  const same =
+    existing.length === incoming.length &&
+    incoming.every((item, i) => existing[i] && existing[i].sha256 === item.sha);
+  if (same) {
+    logStdout('♻️  media-image 截图已是最新');
+    return;
+  }
+  let remaining = existing.length;
+  while (remaining > 0) {
+    await fileService.removeFile({
+      viewerId: actorId,
+      roles: ['superadmin'],
+      permissions: {},
+      publicId,
+      role: 'media-image',
+      index: 0
+    });
+    remaining -= 1;
+  }
+  for (const item of incoming) {
+    const view = await fileService.upload({
+      item: row,
+      role: 'media-image',
+      buffer: item.buffer,
+      filename: item.shot.uploadName,
+      clientMime: 'image/jpeg'
+    });
+    logStdout(`✅ 截图已上传：${item.shot.name} → ${view.name}（index=${view.index}）`);
+  }
+}
+
 async function main() {
   await loadAllModels();
   const actorId = await resolveActor();
@@ -688,6 +652,7 @@ async function main() {
   await ensureTemplate(actorId);
   const { collectionId } = await ensureCollection(actorId);
   const item = await ensureItem(actorId, collectionId);
+  await ensureImages(actorId, item.publicId);
   await ensureFile(actorId, item.publicId, {
     role: 'media-html',
     content: HTML_DEMO,

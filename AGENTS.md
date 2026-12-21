@@ -600,6 +600,11 @@ npm run test:coverage       # 运行 + 覆盖率门禁（CI 同款；阈值 44/4
   加应用权限码、往 `src/api/admin/v1/` 写业务接口。完整规范见
   [docs/standards/app-console-integration.md](docs/standards/app-console-integration.md) §10
   （范例：`vault/docs/console.md`）。
+- **UI 参考组件库已确认**：后续界面开发可参考 **BoardUI**（<https://www.boardui.com>）——
+  适合后台、数据看板与信息密集型页面（干净克制的苹果系、柔和配色、圆润卡片、清晰信息层级）。
+  本仓 Vue 前端把其设计语言映射到 `--mauth-*` 令牌（不直接引入 React 运行时依赖），
+  且本规范的颜色（单主色 / 无渐变）与 8px 间距规则仍优先；详见
+  [docs/standards/ui-design-standard.md](docs/standards/ui-design-standard.md) §7.1。
 
 ### 导出位置（强制）
 
