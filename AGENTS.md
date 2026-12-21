@@ -2,6 +2,26 @@
 
 本文件为 Codex 提供项目指引，确保代码修改符合项目规范。
 
+> **项目一句话**：CoreFlow 是 Fastify v5 + Sequelize v6 的自托管后端框架（认证 / PBAC 权限 / 五层防火墙 / OAuth 2.1 / 应用与文件管理），并承载藏宝阁（vault）后端与 `scaffold/` 管理后台。
+
+## 项目地基（开工前必读）
+
+按「AI 项目规划」落地的 10 个开工文件：根目录 [AGENTS.md](AGENTS.md) / [项目索引.md](项目索引.md) / [项目记忆.md](项目记忆.md) / [README.md](README.md) / [.gitignore](.gitignore)，`docs/` 下 [PRD.md](docs/PRD.md) / [UI设计.md](docs/UI设计.md) / [模块地图.md](docs/模块地图.md) / [里程碑.md](docs/里程碑.md) / [错误台账.md](docs/错误台账.md)。
+
+**开工顺序**
+
+1. 读本文件（协作规则与硬约束）→ 按任务在 [项目索引.md](项目索引.md) 找到唯一阅读路径，不要一次读完所有文档；
+2. 改代码前查 [docs/模块地图.md](docs/模块地图.md)，列出本次影响的模块与关联功能；
+3. 需求与验收看 [docs/PRD.md](docs/PRD.md)，界面规范看 [docs/UI设计.md](docs/UI设计.md)，阶段目标看 [docs/里程碑.md](docs/里程碑.md)；
+4. 新会话接续先看 [项目记忆.md](项目记忆.md)；踩过的坑查 / 记 [docs/错误台账.md](docs/错误台账.md)。
+
+**协作硬规则（三步实施：明确需求 → 写功能 → 审计 Bug）**
+
+- 每次只改一个模块；写入前先说明改动计划，不凭空新增未确认的功能。
+- 改前查模块地图（含关联功能），改后回归「当前功能 + 关联功能」；完成前提供验证证据（测试结果 / 浏览器验证 / 复现步骤）。
+- 反复交代的规则写进本文件或 `项目记忆.md`；新踩的坑写进 `docs/错误台账.md`；新文档同步登记 [docs/README.md](docs/README.md)。
+- 现有硬约束不变：`src/` 末尾导出、全仓 LF、工具函数走 `src/utils/index.js`、数据库查询走 Sequelize 模型、Redis 走 `framework/persistence/redis/`、测试必须真实 import 被测代码。
+
 ## 常用命令
 
 ```bash
