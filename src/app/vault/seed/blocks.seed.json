@@ -1531,6 +1531,138 @@
       "source": "builtin"
     },
     {
+      "code": "motion-glossary",
+      "name": "动效词典",
+      "description": "动效名称词典：按分类展示中文名 / 英文术语 / 画面描述 / 跟 AI 怎么说 / 典型参数，支持分组切换、搜索与一键复制提示语",
+      "groupId": "layout",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "标题",
+          "hint": "如：这期的 21 个网页动效（可留空）",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "subtitle",
+          "type": "string",
+          "label": "副标题",
+          "maxLength": 200
+        },
+        {
+          "key": "items",
+          "type": "array",
+          "itemType": "object",
+          "label": "动效条目",
+          "hint": "每项：分组 / 中文名 / 英文术语 / 画面描述 / 跟 AI 怎么说 / 典型参数 / 关键词",
+          "required": true,
+          "searchable": true,
+          "maxItems": 80,
+          "fields": [
+            {
+              "key": "group",
+              "label": "分组",
+              "type": "string",
+              "maxLength": 40,
+              "searchable": true
+            },
+            {
+              "key": "name",
+              "label": "中文名",
+              "type": "string",
+              "maxLength": 40,
+              "searchable": true
+            },
+            {
+              "key": "en",
+              "label": "英文术语",
+              "type": "string",
+              "maxLength": 80,
+              "searchable": true
+            },
+            {
+              "key": "desc",
+              "label": "画面描述",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "say",
+              "label": "跟 AI 怎么说",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "params",
+              "label": "典型参数",
+              "type": "string",
+              "maxLength": 160,
+              "searchable": true
+            },
+            {
+              "key": "keywords",
+              "label": "关键词",
+              "type": "string",
+              "maxLength": 160,
+              "searchable": true
+            }
+          ]
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "补充说明",
+          "maxLength": 1000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "动效词典积木用 items 保存一组动效名称：group（分组，如 01 手感 / 02 首屏入场）、name（中文名）、en（英文术语）、desc（画面描述：看起来是什么样）、say（可以直接对 AI 说的一句话，描述要生成的效果）、params（典型时长 / 缓动 / 延迟等参数）、keywords（CSS/JS 关键词或常见叫法）；按分类顺序排列，适合网页动效图鉴、AI 编程术语表、交互设计词典。",
+      "sampleValues": {
+        "title": "3 个加载动效的名字",
+        "subtitle": "下次让 AI 改加载时，直接说出名字",
+        "items": [
+          {
+            "group": "01 加载与状态",
+            "name": "扫光骨架屏",
+            "en": "Shimmer Skeleton",
+            "desc": "内容未加载时先展示和真实内容同形的灰色块，再让一道高光从左往右扫过；加载完成后骨架替换成真实内容。",
+            "say": "把页面的加载状态换成扫光骨架屏：先按真实内容排版画灰色占位块（头像、标题、图片、列表行对应好），再加一道从左到右的柔光扫过，1.5 秒一次。",
+            "params": "1.2–1.6s 循环 · ease-in-out",
+            "keywords": "skeleton / shimmer / linear-gradient / background-position"
+          },
+          {
+            "group": "01 加载与状态",
+            "name": "平滑进度条",
+            "en": "Smooth Progress Bar",
+            "desc": "上传 / 发布等有真实进度的操作，进度条只反映真实进度；每次进度变化用过渡补平，不伪造匀速动画。",
+            "say": "把上传进度条改成平滑进度条：不要匀速假进度，只跟随真实上传进度，每次进度更新用 300ms ease-out 过渡把填充平滑挪到新位置。",
+            "params": "200–400ms / 步 · ease-out",
+            "keywords": "progress / transition: width / upload"
+          },
+          {
+            "group": "01 加载与状态",
+            "name": "模糊到清晰",
+            "en": "Blur to Clear",
+            "desc": "图片或卡片出现时，从模糊加透明开始，模糊程度和透明度一起回到正常，比单纯淡入更柔和。",
+            "say": "图片加载完成时用模糊到清晰：从 filter: blur(14px) 和 opacity 0 开始，700ms 内缓动到 blur(0) 和 opacity 1。",
+            "params": "600–800ms · ease-out · blur(14px) → 0",
+            "keywords": "filter: blur() / opacity / image reveal"
+          }
+        ],
+        "note": "名字说对了，AI 才做得对；参数只是起点，按页面节奏再调。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 55,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
       "code": "principles-block",
       "name": "原则铁律",
       "description": "编号原则卡：标题、规则、原因、正例与反例，适合写作铁律、创作原则与方法论",
