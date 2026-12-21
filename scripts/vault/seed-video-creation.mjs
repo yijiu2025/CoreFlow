@@ -712,7 +712,7 @@ const HTML_DEMO = `<!doctype html>
 </body>
 </html>`;
 
-const COVER_HTML = `<style>
+const COVER_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>
 html,body{margin:0;height:100%;overflow:hidden;background:#070b18;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
 .bg{position:fixed;inset:0;background:radial-gradient(circle at 18% 16%,rgba(249,115,22,.28),transparent 46%),radial-gradient(circle at 82% 78%,rgba(139,92,246,.3),transparent 50%),radial-gradient(circle at 58% 32%,rgba(34,211,238,.14),transparent 52%);animation:drift 10s ease-in-out infinite alternate}
 .wrap{position:relative;width:100%;height:100%;display:grid;place-items:center;padding:5%}
@@ -733,7 +733,7 @@ h1 em{font-style:normal;background:linear-gradient(90deg,#fdba74,#c4b5fd 65%,#67
 @keyframes drift{from{transform:scale(1) translate3d(0,0,0)}to{transform:scale(1.07) translate3d(1.2%,-1.2%,0)}}
 @keyframes pulse{0%,100%{transform:scale(1);box-shadow:0 8px 24px rgba(139,92,246,.45)}50%{transform:scale(1.06);box-shadow:0 12px 32px rgba(249,115,22,.5)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
-</style><div class="bg"></div><div class="wrap"><div class="card"><div class="kicker">OPUS 5.5 · 8 章 · 03:12</div><h1>爆款视频<br><em>是怎么做的？</em></h1><p class="sub">一句话出成片 · 前 5 秒钩子 · 首尾闭环</p><div class="flow"><span>选题</span><i></i><span>旁白</span><i></i><span>分镜</span><i></i><span>代码</span><i></i><span>录制</span><i></i><span>配音</span><i></i><span>合成</span></div><div class="foot"><div class="tags"><b>先小样</b><b>再高清</b><b>AI 剧组</b></div><div class="play"></div></div></div></div>`;
+</style></head><body><div class="bg"></div><div class="wrap"><div class="card"><div class="kicker">OPUS 5.5 · 8 章 · 03:12</div><h1>爆款视频<br><em>是怎么做的？</em></h1><p class="sub">一句话出成片 · 前 5 秒钩子 · 首尾闭环</p><div class="flow"><span>选题</span><i></i><span>旁白</span><i></i><span>分镜</span><i></i><span>代码</span><i></i><span>录制</span><i></i><span>配音</span><i></i><span>合成</span></div><div class="foot"><div class="tags"><b>先小样</b><b>再高清</b><b>AI 剧组</b></div><div class="play"></div></div></div></div></body></html>`;
 
 /* ── 执行 ─────────────────────────────────────────────────────────────── */
 

@@ -18,6 +18,7 @@ import path from 'node:path';
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import itemService from '../../../app/vault/services/item.service.js';
 import shareService from '../../../app/vault/services/share.service.js';
+import { contentTypeOf } from '../../../app/vault/utils/mime.js';
 
 const TOKEN_SCHEMA = { type: 'string', minLength: 20, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' };
 const ROLE_SCHEMA = { type: 'string', minLength: 1, maxLength: 32, pattern: '^[\\u4e00-\\u9fa5A-Za-z0-9_-]+$' };
@@ -140,7 +141,7 @@ async function registerPublicShareRoutes(fastify) {
           'Content-Disposition',
           `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(filename)}`
         );
-        return reply.type(file.mime).send(stream);
+        return reply.type(contentTypeOf(file.mime)).send(stream);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '读取分享文件失败');
       }

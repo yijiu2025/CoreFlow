@@ -396,7 +396,7 @@ const linksOther = {
 
 const HTML_DEMO = buildHtmlDemo();
 
-const COVER_HTML = `<style>
+const COVER_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style>
 html,body{margin:0;height:100%;overflow:hidden;background:#080d1c;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
 .bg{position:fixed;inset:0;background:radial-gradient(circle at 18% 20%,rgba(99,102,241,.3),transparent 48%),radial-gradient(circle at 82% 78%,rgba(34,197,94,.22),transparent 46%),radial-gradient(circle at 55% 30%,rgba(249,115,22,.15),transparent 52%);animation:drift 11s ease-in-out infinite alternate}
 .wrap{position:relative;width:100%;height:100%;display:grid;place-items:center;padding:5%}
@@ -418,7 +418,7 @@ h1 em{font-style:normal;background:linear-gradient(90deg,#86efac,#93c5fd 55%,#c4
 .chips b{font-size:1.4vmin;font-weight:600;color:#bfdbfe;background:rgba(99,102,241,.14);border:1px solid rgba(99,102,241,.3);padding:.45vmin 1.05vmin;border-radius:999px}
 @keyframes drift{from{transform:scale(1) translate3d(0,0,0)}to{transform:scale(1.07) translate3d(1.2%,-1.2%,0)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
-</style><div class="bg"></div><div class="wrap"><div class="card"><div class="kicker">VIBECODING · UI COMPONENT LIBRARIES</div><h1>6 个宝藏<br><em>UI 组件库</em></h1><p class="sub">按风格找参考 · 苹果系 / 交互 / 设计感 / 未来感 / 多方向</p><div class="tiles"><span class="t1">BoardUI</span><span class="t2">Bencho</span><span class="t3">HeroUI Pro</span><span class="t4">beUI Pro</span><span class="t5">Libraries</span><span class="t6">Watermelon</span></div><div class="chips"><b>后台看板</b><b>微交互</b><b>品牌设计</b><b>AI 状态</b><b>开源参考</b></div></div></div>`;
+</style></head><body><div class="bg"></div><div class="wrap"><div class="card"><div class="kicker">VIBECODING · UI COMPONENT LIBRARIES</div><h1>6 个宝藏<br><em>UI 组件库</em></h1><p class="sub">按风格找参考 · 苹果系 / 交互 / 设计感 / 未来感 / 多方向</p><div class="tiles"><span class="t1">BoardUI</span><span class="t2">Bencho</span><span class="t3">HeroUI Pro</span><span class="t4">beUI Pro</span><span class="t5">Libraries</span><span class="t6">Watermelon</span></div><div class="chips"><b>后台看板</b><b>微交互</b><b>品牌设计</b><b>AI 状态</b><b>开源参考</b></div></div></div></body></html>`;
 
 /* ── 执行 ─────────────────────────────────────────────────────────────── */
 

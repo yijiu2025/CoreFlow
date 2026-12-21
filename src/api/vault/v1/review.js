@@ -22,6 +22,7 @@ import { VAULT_PERMISSIONS } from '../../../app/vault/permission/index.js';
 import { logAuditEvent } from '../../../framework/security/auth/index.js';
 import itemService from '../../../app/vault/services/item.service.js';
 import reviewService from '../../../app/vault/services/review.service.js';
+import { contentTypeOf } from '../../../app/vault/utils/mime.js';
 
 const PUBLIC_ID_SCHEMA = { type: 'string', minLength: 6, maxLength: 32, pattern: '^[A-Za-z0-9_-]+$' };
 const ROLE_SCHEMA = { type: 'string', minLength: 1, maxLength: 32, pattern: '^[\\u4e00-\\u9fa5A-Za-z0-9_-]+$' };
@@ -182,7 +183,7 @@ async function registerVaultReviewRoutes(fastify) {
           'Content-Disposition',
           `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(filename)}`
         );
-        return reply.type(file.mime).send(stream);
+        return reply.type(contentTypeOf(file.mime)).send(stream);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '读取审核文件失败');
       }

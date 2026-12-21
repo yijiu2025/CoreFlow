@@ -19,6 +19,7 @@ import path from 'node:path';
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import itemService from '../../../app/vault/services/item.service.js';
 import fileService from '../../../app/vault/services/file.service.js';
+import { contentTypeOf } from '../../../app/vault/utils/mime.js';
 
 /** publicId 路径参数 */
 const PUBLIC_ID_SCHEMA = { type: 'string', minLength: 6, maxLength: 32, pattern: '^[A-Za-z0-9_-]+$' };
@@ -219,7 +220,7 @@ async function registerFileRoutes(fastify) {
           'Content-Disposition',
           `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(filename)}`
         );
-        return reply.type(file.mime).send(stream);
+        return reply.type(contentTypeOf(file.mime)).send(stream);
       } catch (err) {
         return itemService.mapServiceError(reply, err, '获取文件失败');
       }

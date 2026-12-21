@@ -303,4 +303,21 @@ function extForMime(mime) {
   return EXT_BY_MIME[normalizeMime(mime)] || '.bin';
 }
 
-export { ANY_MIME, EXT_BY_MIME, sniffMime, assertMimeForRole, extForMime };
+/**
+ * 文件流响应的 Content-Type：文本类补 `charset=utf-8`
+ *
+ * 嗅探结果只给 `text/html` / `text/plain` 等裸 MIME；HTML 封面是自包含片段且可能不含
+ * `<meta charset>`，浏览器会按本地默认编码（中文 Windows 常为 GBK）解码 UTF-8 字节，
+ * 中文变成乱码。下载/内联文本统一补 charset，图片/视频等二进制保持原样。
+ *
+ * @param {unknown} mime 嗅探结果或已带参数的 MIME
+ * @returns {string} 响应头 Content-Type 值
+ */
+function contentTypeOf(mime) {
+  const normalized = normalizeMime(mime);
+  if (!normalized) return 'application/octet-stream';
+  if (normalized.startsWith('text/')) return `${normalized}; charset=utf-8`;
+  return normalized;
+}
+
+export { ANY_MIME, EXT_BY_MIME, sniffMime, assertMimeForRole, extForMime, contentTypeOf };
