@@ -75,6 +75,8 @@ oauth21/*.tar.gz
 
 # 临时探针 / 一次性脚本的落地目录（跑真库验证时生成，切勿入库）
 .tmp-probe/
+.tmp/
+tmp/
 
 # 流量探针的输出明细（.tmp-probe/measure-load-budget.mjs 写在 cwd，也就是仓库根）
 _budget-*.json

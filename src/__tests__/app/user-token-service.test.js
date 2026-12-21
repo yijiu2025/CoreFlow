@@ -206,6 +206,37 @@ describe('token.service 校验与吊销', () => {
     await expect(tokenService.verify(created.token)).resolves.toBeNull();
   });
 
+  it('DB 读回的 permissions / scopes 是 JSON 字符串（MySQL LONGTEXT）时仍正确解析', async () => {
+    const created = await tokenService.create({
+      userId: 7,
+      name: 'AI',
+      appId: 'vault',
+      permissions: ['vault:item:read']
+    });
+    // 模拟 Sequelize 从 LONGTEXT 读回：数组变成了 JSON 字符串
+    db.rows[0].permissions = JSON.stringify(['vault:item:read']);
+    db.rows[0].scopes = JSON.stringify(['profile', 'email']);
+
+    const hit = await tokenService.verify(created.token);
+    expect(hit.permissions).toEqual(['vault:item:read']);
+    expect(hit.scopes).toEqual(['profile', 'email']);
+
+    const listed = await tokenService.list(7, 'vault');
+    expect(listed.tokens[0].permissions).toEqual(['vault:item:read']);
+    expect(listed.tokens[0].scopes).toEqual(['profile', 'email']);
+  });
+
+  it('permissions 非空但 JSON 损坏 → fail-closed 拒绝令牌（不退化成继承全部权限）', async () => {
+    const created = await tokenService.create({
+      userId: 7,
+      name: 'AI',
+      appId: 'vault',
+      permissions: ['vault:item:read']
+    });
+    db.rows[0].permissions = '{broken';
+    await expect(tokenService.verify(created.token)).resolves.toBeNull();
+  });
+
   it('吊销别人的令牌：按 404 拒绝', async () => {
     const created = await tokenService.create({ userId: 7, name: '脚本' });
     await expect(tokenService.revoke({ userId: 8, id: created.id })).rejects.toThrow('令牌不存在或已删除');

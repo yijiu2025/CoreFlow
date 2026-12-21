@@ -27,7 +27,8 @@ const VAULT_PERMISSIONS = createPermissionRegistry('vault', '藏宝阁', {
   ITEM: {
     READ: { code: 'vault:item:read', label: '查看条目', type: 'read' },
     WRITE: { code: 'vault:item:write', label: '管理条目', type: 'write' },
-    DELETE: { code: 'vault:item:delete', label: '删除条目', type: 'write' }
+    DELETE: { code: 'vault:item:delete', label: '删除条目', type: 'write' },
+    REVIEW: { code: 'vault:item:review', label: '审核条目（通过公开 / 驳回）', type: 'write' }
   },
   TEMPLATE: {
     READ: { code: 'vault:template:read', label: '查看模板与积木定义', type: 'read' },

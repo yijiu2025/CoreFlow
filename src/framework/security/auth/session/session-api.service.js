@@ -558,6 +558,21 @@ async function removeSavedAccount(request, reply, accountKey) {
   reply.clearCookie(COOKIE_SID_R, { ...COOKIE_OPTIONS.SID_R });
 }
 
+/**
+ * 是否为交互式登录会话凭证（非个人令牌 / OAuth Bearer / M2M client_token）
+ *
+ * 账号安全类接口（会话管理、注销申请、第三方账号绑定、令牌管理）只允许浏览器登录
+ * 会话调用：这些动作影响账号本身，不能由某个应用作用域下的长期令牌代办
+ * （令牌作用域只能约束到应用接口，共享系统 requestAppId=null 不会被 guard 拦截）。
+ *
+ * @param {object|null} user request.state.user
+ * @returns {boolean} 会话凭证返回 true
+ */
+function isInteractiveSessionUser(user) {
+  const tokenType = user?.tokenType;
+  return !tokenType || !['api_token', 'bearer', 'client_token'].includes(String(tokenType));
+}
+
 export {
   bindTokenToCookie,
   bindSessionToCookie,
@@ -565,5 +580,6 @@ export {
   clearAuthCookies,
   updateRememberMeCookies,
   switchAccount,
-  removeSavedAccount
+  removeSavedAccount,
+  isInteractiveSessionUser
 };

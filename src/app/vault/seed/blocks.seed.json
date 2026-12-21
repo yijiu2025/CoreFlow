@@ -4,10 +4,363 @@
   "note": "内置积木数据契约种子（由 vault/src/blocks/*/manifest.json 生成；不要手改，改 manifest 后跑 npm run blocks:sync）。每个积木对应前端 vault/src/blocks/<code>/ 下的组件包；组件包可提供 index.vue（展示）与 edit.vue（新建页编辑）。",
   "blocks": [
     {
+      "code": "changelog-block",
+      "name": "更新日志",
+      "description": "版本更新记录时间线：版本号、日期、变更类型徽标与多条变更说明",
+      "groupId": "doc",
+      "fieldSchema": [
+        {
+          "key": "entries",
+          "type": "array",
+          "itemType": "object",
+          "label": "版本记录",
+          "hint": "每条：版本号 / 日期 / 类型（feat/fix/perf/refactor/docs/breaking）/ 变更说明（每行一条）/ 备注",
+          "required": true,
+          "searchable": true,
+          "maxItems": 60,
+          "fields": [
+            {
+              "key": "version",
+              "label": "版本号",
+              "type": "string",
+              "maxLength": 40,
+              "searchable": true
+            },
+            {
+              "key": "date",
+              "label": "日期",
+              "type": "string",
+              "maxLength": 40
+            },
+            {
+              "key": "type",
+              "label": "类型",
+              "type": "string",
+              "maxLength": 20
+            },
+            {
+              "key": "changes",
+              "label": "变更说明（每行一条）",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 4000,
+              "searchable": true
+            },
+            {
+              "key": "note",
+              "label": "备注",
+              "type": "string",
+              "maxLength": 300
+            }
+          ]
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "更新日志积木用 entries 按版本保存变更记录（version / date / type / changes / note）；type 使用 feat 新增、fix 修复、perf 性能、refactor 重构、docs 文档、breaking 破坏性变更 之一；changes 每行写一条，不要写序号；版本按从新到旧排列。",
+      "sampleValues": {
+        "entries": [
+          {
+            "version": "2.1.0",
+            "date": "2026-12-21",
+            "type": "feat",
+            "changes": "新增多文档切换与 .md 上传导入\n支持全屏编辑、分栏预览与目录\n上传的 .md 原文件同步保存为文件积木附件",
+            "note": "建议升级到 Node.js 24"
+          },
+          {
+            "version": "2.0.1",
+            "date": "2026-12-18",
+            "type": "fix",
+            "changes": "修复空内容时提示词积木整块消失的问题\n修复 Markdown 表格横向滚动容器缺失",
+            "note": ""
+          },
+          {
+            "version": "2.0.0",
+            "date": "2026-12-10",
+            "type": "breaking",
+            "changes": "模板与积木契约升级为 fieldSchema + dataContract\n旧版固定槽位字段不再兼容",
+            "note": "升级前请阅读迁移说明"
+          },
+          {
+            "version": "1.9.0",
+            "date": "2026-11-28",
+            "type": "perf",
+            "changes": "首次打开库浏览减少 3 次重复请求\n图片封面按需懒加载",
+            "note": ""
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 52,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "checklist-block",
+      "name": "验收清单",
+      "description": "分组验收 / 检查清单：复选框解析、整体进度条与分组完成度",
+      "groupId": "dev",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "清单标题",
+          "hint": "如：上线前验收清单（可留空）",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "groups",
+          "type": "array",
+          "itemType": "object",
+          "label": "分组",
+          "hint": "每组：分组名 / 条目（每行一条，[x] 已完成、[ ] 待办、无前缀也按待办）",
+          "required": true,
+          "searchable": true,
+          "maxItems": 20,
+          "fields": [
+            {
+              "key": "title",
+              "label": "分组名",
+              "type": "string",
+              "maxLength": 80,
+              "searchable": true
+            },
+            {
+              "key": "items",
+              "label": "条目（每行 [x] / [ ]）",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 4000,
+              "searchable": true
+            }
+          ]
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "验收清单积木用 title 写总标题、groups 分组（title / items）；items 每行一条，已完成写 `[x] 条目`、待办写 `[ ] 条目`（或直接写条目视为待办）；适合上线检查、组件验收、交付自检。",
+      "sampleValues": {
+        "title": "组件上线前验收清单",
+        "groups": [
+          {
+            "title": "功能与交互",
+            "items": "[x] 默认态 / 禁用态 / 加载态均正常\n[x] 移动端与桌面端交互一致\n[ ] 键盘 Tab 可以遍历全部控件\n[ ] 空数据与错误状态有兜底文案"
+          },
+          {
+            "title": "无障碍与性能",
+            "items": "[x] 表单控件有关联的 label 或 aria-label\n[x] 装饰性图标标记 aria-hidden\n[ ] 图片与动效不会造成明显布局抖动\n[ ] 已适配 prefers-reduced-motion"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 56,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "code-block",
+      "name": "代码片段",
+      "description": "多文件代码片段展示：文件标签切换、语言高亮、行号、复制与说明；与媒体演示积木搭配构成「预览 + 源码」",
+      "groupId": "dev",
+      "fieldSchema": [
+        {
+          "key": "files",
+          "type": "array",
+          "itemType": "object",
+          "label": "代码文件",
+          "hint": "每个文件一项：文件名 / 语言 / 代码 / 说明；多文件按标签切换",
+          "required": true,
+          "searchable": true,
+          "maxItems": 12,
+          "fields": [
+            {
+              "key": "name",
+              "label": "文件名",
+              "type": "string",
+              "maxLength": 80
+            },
+            {
+              "key": "language",
+              "label": "语言",
+              "type": "string",
+              "maxLength": 24
+            },
+            {
+              "key": "code",
+              "label": "代码",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 8000
+            },
+            {
+              "key": "note",
+              "label": "说明",
+              "type": "string",
+              "maxLength": 200,
+              "searchable": true
+            }
+          ]
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "代码片段积木用 files 保存多份源码文件（name / language / code / note）；每项只放一个文件，不要把多个文件混在一段 code 里；language 使用简短标识（js/ts/html/css/json/bash/python/sql/yaml/vue 等）用于高亮；适合保存组件源码、交互脚本、样式片段。",
+      "sampleValues": {
+        "files": [
+          {
+            "name": "index.html",
+            "language": "html",
+            "code": "<div class=\"demo-card\">\n  <span class=\"demo-dot\"></span>\n  <strong>Hello Vault</strong>\n</div>",
+            "note": "页面结构"
+          },
+          {
+            "name": "style.css",
+            "language": "css",
+            "code": ".demo-card {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 16px;\n  border-radius: 12px;\n  background: #fff;\n}\n.demo-dot {\n  width: 10px;\n  height: 10px;\n  border-radius: 50%;\n  background: #4f46e5;\n}",
+            "note": "卡片样式"
+          },
+          {
+            "name": "main.js",
+            "language": "js",
+            "code": "const card = document.querySelector('.demo-card');\ncard?.addEventListener('click', () => {\n  card.classList.toggle('is-active');\n});",
+            "note": "点击交互"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 45,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "compare-block",
+      "name": "方案对比",
+      "description": "多方案对比表：2–3 列方案标题、逐行对比与结论说明，适合选型 / 优缺点对比",
+      "groupId": "dev",
+      "fieldSchema": [
+        {
+          "key": "columns",
+          "type": "array",
+          "itemType": "object",
+          "label": "对比列（2–3 列）",
+          "hint": "每列：方案标题 / 补充说明",
+          "maxItems": 3,
+          "fields": [
+            {
+              "key": "title",
+              "label": "方案标题",
+              "type": "string",
+              "maxLength": 80
+            },
+            {
+              "key": "note",
+              "label": "补充说明",
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        {
+          "key": "rows",
+          "type": "array",
+          "itemType": "object",
+          "label": "对比行",
+          "hint": "每行：维度名称 + 对应各列内容（cell1/cell2/cell3）",
+          "searchable": true,
+          "maxItems": 50,
+          "fields": [
+            {
+              "key": "label",
+              "label": "对比维度",
+              "type": "string",
+              "maxLength": 80,
+              "searchable": true
+            },
+            {
+              "key": "cell1",
+              "label": "第 1 列",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "cell2",
+              "label": "第 2 列",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "cell3",
+              "label": "第 3 列（可空）",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            }
+          ]
+        },
+        {
+          "key": "summary",
+          "type": "text",
+          "label": "结论 / 建议",
+          "hint": "选型建议或总结（可留空）",
+          "maxLength": 2000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "方案对比积木用 columns 描述 2–3 个方案（title / note）、rows 逐维度对比（label / cell1 / cell2 / cell3）、summary 写结论建议；第 N 列对应 cellN，未使用的列留空；适合不同实现方案、控件选型、性能/成本对比。",
+      "sampleValues": {
+        "columns": [
+          {
+            "title": "原生 CSS 动画",
+            "note": "轻量、零依赖"
+          },
+          {
+            "title": "Web Animations API",
+            "note": "可编程控制"
+          },
+          {
+            "title": "动画库",
+            "note": "功能全、体积大"
+          }
+        ],
+        "rows": [
+          {
+            "label": "体积成本",
+            "cell1": "0 KB",
+            "cell2": "浏览器原生，0 KB",
+            "cell3": "通常 10–40 KB"
+          },
+          {
+            "label": "控制能力",
+            "cell1": "适合声明式、简单状态切换",
+            "cell2": "可用 JS 暂停、回放、读取进度",
+            "cell3": "时间线、编排能力强"
+          },
+          {
+            "label": "适用场景",
+            "cell1": "hover / 开关 / 进度条",
+            "cell2": "需要动态参数或交互控制",
+            "cell3": "复杂序列、滚动编排"
+          }
+        ],
+        "summary": "优先 CSS 过渡；需要 JS 控制时用 Web Animations API；只有复杂时间线才引入动画库。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 53,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
       "code": "content-head",
       "name": "内容头",
       "description": "展示条目头部信息：名称、简介、publicId 与标签。数据全部来自条目本身（新建/编辑资料时填写），无需额外配置字段或上传文件。",
-      "groupId": "other",
+      "groupId": "content",
       "fieldSchema": [],
       "fileSlots": [],
       "specPrompt": "内容头数据全部来自条目本身：title（是什么）+ summary（长什么样、什么场景用、有什么限制）+ tags。无需积木字段；AI 使用资源时先读 title 判断像不像、再读 summary 决定要不要用。",
@@ -30,10 +383,556 @@
       "source": "builtin"
     },
     {
+      "code": "crew-block",
+      "name": "AI 剧组",
+      "description": "多角色分工卡：导演 / 编剧 / 角色 / 视频 / 配乐等 AI 角色与职责、强项和使用建议",
+      "groupId": "video",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "剧组标题",
+          "hint": "如：组一个 AI 剧组（可留空）",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "intro",
+          "type": "text",
+          "label": "引言",
+          "hint": "一句话说明这套分工的总体思路",
+          "maxLength": 1000
+        },
+        {
+          "key": "roles",
+          "type": "array",
+          "itemType": "object",
+          "label": "角色分工",
+          "hint": "每个角色一项：职位 / 对应模型或工具 / 负责什么 / 强项 / 使用建议",
+          "required": true,
+          "searchable": true,
+          "maxItems": 12,
+          "fields": [
+            {
+              "key": "role",
+              "label": "职位",
+              "type": "string",
+              "maxLength": 40,
+              "searchable": true
+            },
+            {
+              "key": "agent",
+              "label": "模型 / 工具",
+              "type": "string",
+              "maxLength": 80,
+              "searchable": true
+            },
+            {
+              "key": "responsibility",
+              "label": "负责什么",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "strength",
+              "label": "强项",
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "key": "tip",
+              "label": "使用建议",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 500
+            }
+          ]
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "补充说明",
+          "maxLength": 1000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "AI 剧组积木用 roles 描述团队分工：role（职位）/ agent（模型或工具）/ responsibility（负责什么）/ strength（强项）/ tip（使用建议）；适合说明多模型协作方案、内容生产团队配置或工作流角色分配。",
+      "sampleValues": {
+        "title": "组一个 AI 剧组",
+        "intro": "把专业视频团队拆成岗位，再让最擅长的模型各司其职。人负责判断与审美，模型负责执行。",
+        "roles": [
+          {
+            "role": "导演",
+            "agent": "Opus 5.5",
+            "responsibility": "统筹全片节奏与风格，决定选题、分镜与最终取舍，编写画面代码并盯合成。",
+            "strength": "长上下文、审美与代码执行",
+            "tip": "导演必须由同一个模型贯穿到底，避免风格分裂"
+          },
+          {
+            "role": "编剧",
+            "agent": "Gemini",
+            "responsibility": "写旁白与文案，用费曼式大白话把复杂概念讲清楚。",
+            "strength": "写作流畅、语感自然",
+            "tip": "先给受众画像和最终目标，再让它动笔"
+          },
+          {
+            "role": "角色设计",
+            "agent": "ChatGPT",
+            "responsibility": "设计角色设定、台词口吻与互动细节，保证人物前后一致。",
+            "strength": "角色塑造与对话感",
+            "tip": "把角色小传固定下来，后续镜头沿用同一份设定"
+          },
+          {
+            "role": "视频片段",
+            "agent": "Seedance",
+            "responsibility": "生成需要的实拍感视频片段、转场素材与氛围镜头。",
+            "strength": "画面生成质量高",
+            "tip": "只生成关键镜头，其余交给代码动画，控制成本"
+          },
+          {
+            "role": "配乐",
+            "agent": "Suno",
+            "responsibility": "生成背景音乐与情绪转折段落，按时间轴铺进音轨。",
+            "strength": "曲风覆盖广、出歌快",
+            "tip": "先定情绪曲线，再分段生成，不要一首歌从头铺到尾"
+          }
+        ],
+        "note": "剧组里最贵的不是工具，而是「谁来做判断」——导演位不能空着。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 58,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "design-tokens",
+      "name": "设计令牌",
+      "description": "颜色 / 字体 / 间距 / 圆角 / 阴影设计令牌：色块预览、点击复制，适合主题与 UI 资源",
+      "groupId": "layout",
+      "fieldSchema": [
+        {
+          "key": "colors",
+          "type": "array",
+          "itemType": "object",
+          "label": "颜色",
+          "hint": "每项：名称 / 色值（#hex、rgb、hsl）/ 用途 / 备注",
+          "searchable": true,
+          "maxItems": 40,
+          "fields": [
+            {
+              "key": "name",
+              "label": "名称",
+              "type": "string",
+              "maxLength": 60,
+              "searchable": true
+            },
+            {
+              "key": "value",
+              "label": "色值",
+              "type": "string",
+              "maxLength": 40
+            },
+            {
+              "key": "role",
+              "label": "用途",
+              "type": "string",
+              "maxLength": 80
+            },
+            {
+              "key": "note",
+              "label": "备注",
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        {
+          "key": "typography",
+          "type": "array",
+          "itemType": "object",
+          "label": "字体层级",
+          "searchable": true,
+          "maxItems": 20,
+          "fields": [
+            {
+              "key": "name",
+              "label": "名称",
+              "type": "string",
+              "maxLength": 60,
+              "searchable": true
+            },
+            {
+              "key": "size",
+              "label": "字号",
+              "type": "string",
+              "maxLength": 24
+            },
+            {
+              "key": "weight",
+              "label": "字重",
+              "type": "string",
+              "maxLength": 16
+            },
+            {
+              "key": "lineHeight",
+              "label": "行高",
+              "type": "string",
+              "maxLength": 16
+            },
+            {
+              "key": "note",
+              "label": "备注",
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        {
+          "key": "spacing",
+          "type": "array",
+          "itemType": "object",
+          "label": "间距",
+          "maxItems": 20,
+          "fields": [
+            {
+              "key": "name",
+              "label": "名称",
+              "type": "string",
+              "maxLength": 60
+            },
+            {
+              "key": "value",
+              "label": "值",
+              "type": "string",
+              "maxLength": 24
+            },
+            {
+              "key": "note",
+              "label": "用途",
+              "type": "string",
+              "maxLength": 120
+            }
+          ]
+        },
+        {
+          "key": "radii",
+          "type": "array",
+          "itemType": "object",
+          "label": "圆角",
+          "maxItems": 20,
+          "fields": [
+            {
+              "key": "name",
+              "label": "名称",
+              "type": "string",
+              "maxLength": 60
+            },
+            {
+              "key": "value",
+              "label": "值",
+              "type": "string",
+              "maxLength": 24
+            }
+          ]
+        },
+        {
+          "key": "shadows",
+          "type": "array",
+          "itemType": "object",
+          "label": "阴影",
+          "maxItems": 20,
+          "fields": [
+            {
+              "key": "name",
+              "label": "名称",
+              "type": "string",
+              "maxLength": 60
+            },
+            {
+              "key": "value",
+              "label": "box-shadow",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 300
+            }
+          ]
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "设计令牌积木保存可复用的视觉变量：colors（name/value/role/note）、typography（name/size/weight/lineHeight/note）、spacing（name/value/note）、radii（name/value）、shadows（name/value 为 CSS box-shadow 字符串）。色值用 #hex / rgb() / hsl()，不要写外部图片或 url()。适合主题配色、表单样式、组件库规范。",
+      "sampleValues": {
+        "colors": [
+          {
+            "name": "primary",
+            "value": "#4f46e5",
+            "role": "主色 / 强调按钮",
+            "note": "hover 用 color-mix 12%"
+          },
+          {
+            "name": "success",
+            "value": "#16a34a",
+            "role": "成功 / 已完成",
+            "note": ""
+          },
+          {
+            "name": "warning",
+            "value": "#d97706",
+            "role": "警告 / 待确认",
+            "note": ""
+          },
+          {
+            "name": "danger",
+            "value": "#dc2626",
+            "role": "错误 / 删除",
+            "note": ""
+          },
+          {
+            "name": "surface",
+            "value": "#ffffff",
+            "role": "面板底色",
+            "note": ""
+          },
+          {
+            "name": "text-primary",
+            "value": "#17181c",
+            "role": "标题 / 正文",
+            "note": ""
+          }
+        ],
+        "typography": [
+          {
+            "name": "标题 H1",
+            "size": "24px",
+            "weight": "650",
+            "lineHeight": "1.35",
+            "note": "页面主标题"
+          },
+          {
+            "name": "标题 H2",
+            "size": "19px",
+            "weight": "650",
+            "lineHeight": "1.35",
+            "note": "区块标题"
+          },
+          {
+            "name": "正文",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "1.7",
+            "note": "常规阅读"
+          },
+          {
+            "name": "辅助文字",
+            "size": "12px",
+            "weight": "400",
+            "lineHeight": "1.5",
+            "note": "说明 / 元信息"
+          }
+        ],
+        "spacing": [
+          {
+            "name": "xs",
+            "value": "4px",
+            "note": "图标与文字间隙"
+          },
+          {
+            "name": "sm",
+            "value": "8px",
+            "note": "控件内边距"
+          },
+          {
+            "name": "md",
+            "value": "12px",
+            "note": "卡片内边距"
+          },
+          {
+            "name": "lg",
+            "value": "16px",
+            "note": "区块间距"
+          },
+          {
+            "name": "xl",
+            "value": "24px",
+            "note": "大区块分隔"
+          }
+        ],
+        "radii": [
+          {
+            "name": "sm",
+            "value": "6px"
+          },
+          {
+            "name": "md",
+            "value": "9px"
+          },
+          {
+            "name": "lg",
+            "value": "12px"
+          },
+          {
+            "name": "full",
+            "value": "999px"
+          }
+        ],
+        "shadows": [
+          {
+            "name": "card",
+            "value": "0 1px 2px rgba(9, 12, 20, 0.06), 0 8px 24px -18px rgba(9, 12, 20, 0.2)"
+          },
+          {
+            "name": "popover",
+            "value": "0 12px 32px rgba(9, 12, 20, 0.16)"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 47,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "diff-block",
+      "name": "代码对比",
+      "description": "修改前后代码差异对比：统一 diff 行号、增删高亮、复制新版代码与说明",
+      "groupId": "dev",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "标题",
+          "hint": "如：修复表单重复提交",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "language",
+          "type": "string",
+          "label": "语言",
+          "hint": "如 js / ts / css / vue（仅展示标签）",
+          "maxLength": 24
+        },
+        {
+          "key": "beforeLabel",
+          "type": "string",
+          "label": "修改前标签",
+          "hint": "默认「修改前」",
+          "maxLength": 60
+        },
+        {
+          "key": "afterLabel",
+          "type": "string",
+          "label": "修改后标签",
+          "hint": "默认「修改后」",
+          "maxLength": 60
+        },
+        {
+          "key": "before",
+          "type": "text",
+          "label": "修改前代码",
+          "multiline": true,
+          "maxLength": 8000
+        },
+        {
+          "key": "after",
+          "type": "text",
+          "label": "修改后代码",
+          "multiline": true,
+          "maxLength": 8000
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "说明",
+          "hint": "为什么这样改 / 注意点",
+          "multiline": true,
+          "maxLength": 2000,
+          "searchable": true
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "代码对比积木保存一次修改前后的代码差异：title 标题、language 语言、before/after 修改前后完整代码（不要只贴差异片段）、beforeLabel/afterLabel 可选标签、note 说明改动原因；适合避坑、修复、迁移、重构说明。",
+      "sampleValues": {
+        "title": "表单提交增加防重复提交",
+        "language": "js",
+        "beforeLabel": "修改前",
+        "afterLabel": "修改后",
+        "before": "async function submit() {\n  const res = await createItem(values);\n  router.push(`/item/${res.publicId}`);\n}",
+        "after": "let submitting = false;\nasync function submit() {\n  if (submitting) return;\n  submitting = true;\n  try {\n    const res = await createItem(values);\n    router.push(`/item/${res.publicId}`);\n  } finally {\n    submitting = false;\n  }\n}",
+        "note": "按钮禁用态之外再加提交中标记，避免网络较慢时重复创建条目；finally 保证异常后恢复可提交。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 55,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "faq-block",
+      "name": "常见问题",
+      "description": "常见问题手风琴：问题搜索、答案支持 Markdown 安全渲染",
+      "groupId": "doc",
+      "fieldSchema": [
+        {
+          "key": "items",
+          "type": "array",
+          "itemType": "object",
+          "label": "问题列表",
+          "hint": "每项：问题 / 答案（支持 Markdown）",
+          "required": true,
+          "searchable": true,
+          "maxItems": 60,
+          "fields": [
+            {
+              "key": "question",
+              "label": "问题",
+              "type": "string",
+              "maxLength": 200,
+              "searchable": true
+            },
+            {
+              "key": "answer",
+              "label": "答案（Markdown）",
+              "type": "markdown",
+              "multiline": true,
+              "maxLength": 20000,
+              "searchable": true
+            }
+          ]
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "常见问题积木用 items 保存问答（question / answer）；question 一句话描述问题，answer 用 Markdown 写解答（支持代码块、列表、表格，原始 HTML 会被转义）；适合组件避坑、参数用法、性能与兼容性问答。",
+      "sampleValues": {
+        "items": [
+          {
+            "question": "为什么动画在某些设备上会卡顿？",
+            "answer": "优先使用 `transform` 与 `opacity`，避免触发布局重排的属性；同时开启**减少动态效果**降级。\n\n```css\n@media (prefers-reduced-motion: reduce) {\n  * { animation: none !important; }\n}\n```"
+          },
+          {
+            "question": "表单校验错误提示应该放在哪里？",
+            "answer": "放在输入框下方、与控件左对齐，并使用 `aria-describedby` 关联；错误文案说明**如何修正**，不要只说「格式错误」。"
+          },
+          {
+            "question": "Markdown 里可以直接写 HTML 吗？",
+            "answer": "默认**不允许**：原始 HTML 会被转义成文本显示，避免 XSS 风险。需要富交互时请使用媒体积木的 HTML 演示槽位。"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 51,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
       "code": "file-block",
       "name": "文件积木",
       "description": "上传并展示当前条目下的全部文件，提供下载；有写权限者（创作者本人/管理员/超管）可删除，普通用户只能下载。文件名/路径/类型/大小由服务端上传时写入。",
-      "groupId": "other",
+      "groupId": "media",
       "fieldSchema": [],
       "fileSlots": [
         {
@@ -49,7 +948,7 @@
           "allowCustomRoles": true
         }
       ],
-      "specPrompt": "文件积木承载条目的全部附件：详情 files[] 与本积木 files[] 都按 role 区分用途，同名 role 多张按 index 排序（0 是主文件）。常见 role：cover/preview 是展示图，doc 是说明文档，source 是源文件包。下载用 GET /items/{publicId}/files/{role}?i=<index>，或直接用 files[].url。",
+      "specPrompt": "文件积木承载条目的全部附件：详情顶层 item.files[] 与本积木 files[] 都按 role 区分用途；本积木 files[] 只是槽位引用（role/index/name/mime/size/sha256，没有 url），下载一律用 item.files[].url 或 GET /items/{publicId}/files/{role}?i=<index>。同名 role 多张按 index 排序（0 是主文件）。常见 role：cover 是封面（图片或 HTML 片段，看条目 coverType，不是固定展示图）、preview 是预览图、doc 是说明文档、source 是源文件包、media-html 是交互演示 HTML。",
       "sampleValues": {
         "files": [
           {
@@ -96,10 +995,668 @@
       "source": "builtin"
     },
     {
+      "code": "layout-structure",
+      "name": "结构图",
+      "description": "响应式版式结构：按屏幕宽窄展示多套动态排布（ASCII Grid Areas），支持宽度滑杆预览、断点切换与区域说明",
+      "groupId": "layout",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "label": "标题",
+          "type": "string",
+          "maxLength": 80,
+          "hint": "如：响应式三栏概览页"
+        },
+        {
+          "key": "ratio",
+          "label": "画布比例",
+          "type": "string",
+          "maxLength": 16,
+          "hint": "宽:高，如 16:10 / 4:3 / 1:1；手机断点会自动改为竖向预览"
+        },
+        {
+          "key": "breakpoints",
+          "label": "断点布局",
+          "type": "array",
+          "itemType": "object",
+          "required": true,
+          "searchable": true,
+          "maxItems": 8,
+          "hint": "每个断点一项：id / 名称 / 最小宽度 / 最大宽度 / 模拟宽度 / 列数 / areas 网格 / 说明",
+          "fields": [
+            {
+              "key": "id",
+              "label": "标识（desktop / tablet / mobile）",
+              "type": "string",
+              "maxLength": 24
+            },
+            {
+              "key": "label",
+              "label": "断点名称",
+              "type": "string",
+              "maxLength": 40,
+              "searchable": true
+            },
+            {
+              "key": "minWidth",
+              "label": "最小宽度 px（数字）",
+              "type": "string",
+              "maxLength": 8
+            },
+            {
+              "key": "maxWidth",
+              "label": "最大宽度 px（可空）",
+              "type": "string",
+              "maxLength": 8
+            },
+            {
+              "key": "simWidth",
+              "label": "模拟视口宽度 px",
+              "type": "string",
+              "maxLength": 8
+            },
+            {
+              "key": "columns",
+              "label": "列数（可空，按 areas 最长行推断）",
+              "type": "string",
+              "maxLength": 4
+            },
+            {
+              "key": "areas",
+              "label": "布局网格（每行一层，空格分列，. 留空）",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 2000
+            },
+            {
+              "key": "note",
+              "label": "断点说明",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 600,
+              "searchable": true
+            }
+          ]
+        },
+        {
+          "key": "regions",
+          "label": "区域说明",
+          "type": "array",
+          "itemType": "object",
+          "searchable": true,
+          "maxItems": 40,
+          "hint": "id 与 areas 中的名字对应；kind 可选 hero / aside / bar / card / aux",
+          "fields": [
+            {
+              "key": "id",
+              "label": "区域 id",
+              "type": "string",
+              "maxLength": 24
+            },
+            {
+              "key": "label",
+              "label": "区域名称",
+              "type": "string",
+              "maxLength": 60,
+              "searchable": true
+            },
+            {
+              "key": "kind",
+              "label": "类型（hero/aside/bar/card/aux）",
+              "type": "string",
+              "maxLength": 16
+            },
+            {
+              "key": "note",
+              "label": "区域说明",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 300,
+              "searchable": true
+            }
+          ]
+        },
+        {
+          "key": "tech",
+          "label": "技术栈",
+          "type": "array",
+          "itemType": "string",
+          "maxItems": 12,
+          "hint": "逗号分隔，如：CSS Grid, Container Queries, clamp()"
+        },
+        {
+          "key": "useCase",
+          "label": "适用场景",
+          "type": "string",
+          "maxLength": 300,
+          "hint": "何时使用这套版式"
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "结构图积木描述一套可随屏幕宽度变化的响应式版式，全部为结构化字段、不涉及文件。title 写标题；ratio 写画布宽高比（如 16:10）。breakpoints 写各宽度断点，每个断点一项：id（英文标识 desktop/tablet/mobile）、label（中文名）、minWidth/maxWidth（像素数字，maxWidth 可空表示向上无上限）、simWidth（模拟视口宽度，如 1280/820/390）、columns（列数，可空由 areas 推断）、areas（ASCII 布局网格：每行代表一层，空格或 | 分列，名称用英文字母/下划线/短横线，`.` 表示留空；例如桌面端三列写 `top top top` / `main main side` / `main main side` / `bottom bottom bottom`，手机端单列写 `top` / `main` / `side` / `bottom`）、note（该宽度下的排布变化说明）。regions 写区域说明，id 与 areas 中的名字一致，label 写中文名，kind 取 hero（主区）/ aside（侧栏）/ bar（通栏）/ card（卡片）/ aux（辅助），note 写用途。tech 写技术栈，useCase 写适用场景。",
+      "sampleValues": {
+        "title": "响应式三栏概览页",
+        "ratio": "16:10",
+        "breakpoints": [
+          {
+            "id": "desktop",
+            "label": "桌面端",
+            "minWidth": "1024",
+            "maxWidth": "",
+            "simWidth": "1280",
+            "columns": "3",
+            "areas": "top top top\nmain main side\nmain main side\nbottom bottom bottom",
+            "note": "三列布局：顶栏与底栏通栏；主卡占 2/3 宽度并与右侧栏并排，突出核心内容。"
+          },
+          {
+            "id": "tablet",
+            "label": "平板",
+            "minWidth": "640",
+            "maxWidth": "1023",
+            "simWidth": "820",
+            "columns": "2",
+            "areas": "top top\nmain main\nside side\nbottom bottom",
+            "note": "两列纵向：主卡与侧栏各占整行，按主次顺序向下堆叠，保留通栏顶栏与底栏。"
+          },
+          {
+            "id": "mobile",
+            "label": "手机",
+            "minWidth": "0",
+            "maxWidth": "639",
+            "simWidth": "390",
+            "columns": "1",
+            "areas": "top\nmain\nside\nbottom",
+            "note": "单列堆叠：所有区域按重要性纵向排列，减少横向滚动。"
+          }
+        ],
+        "regions": [
+          {
+            "id": "top",
+            "label": "顶栏",
+            "kind": "bar",
+            "note": "品牌、页面标题与全局操作"
+          },
+          {
+            "id": "main",
+            "label": "主卡",
+            "kind": "hero",
+            "note": "核心指标 / 主内容区，桌面端占 2/3 宽"
+          },
+          {
+            "id": "side",
+            "label": "侧栏",
+            "kind": "aside",
+            "note": "辅助信息、筛选项或快捷操作"
+          },
+          {
+            "id": "bottom",
+            "label": "底部栏",
+            "kind": "bar",
+            "note": "通栏信息 / 次要操作"
+          }
+        ],
+        "tech": [
+          "CSS Grid",
+          "Container Queries",
+          "clamp()"
+        ],
+        "useCase": "后台概览、数据看板类页面：桌面强调主内容与侧栏并排，平板与手机按优先级纵向堆叠。"
+      },
+      "version": 2,
+      "protocol": 1,
+      "sortOrder": 30,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "links-block",
+      "name": "相关链接",
+      "description": "相关资源 / 参考文档 / 素材来源链接卡片：标题、说明、标签、外链新窗口与复制",
+      "groupId": "doc",
+      "fieldSchema": [
+        {
+          "key": "links",
+          "type": "array",
+          "itemType": "object",
+          "label": "链接列表",
+          "hint": "每项：标题 / 链接（http/https）/ 说明 / 标签",
+          "required": true,
+          "searchable": true,
+          "maxItems": 60,
+          "fields": [
+            {
+              "key": "title",
+              "label": "标题",
+              "type": "string",
+              "maxLength": 120,
+              "searchable": true
+            },
+            {
+              "key": "url",
+              "label": "链接",
+              "type": "string",
+              "maxLength": 500
+            },
+            {
+              "key": "description",
+              "label": "说明",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "tag",
+              "label": "标签",
+              "type": "string",
+              "maxLength": 40
+            }
+          ]
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "相关链接积木用 links 保存参考资源（title / url / description / tag）；url 只填 http(s) 外链，不填本地路径或脚本协议；tag 用于分类（如 官方文档 / 素材 / 教程）。",
+      "sampleValues": {
+        "links": [
+          {
+            "title": "Vue 3 官方文档",
+            "url": "https://vuejs.org/guide/introduction.html",
+            "description": "组合式 API、组件与模板语法参考。",
+            "tag": "官方文档"
+          },
+          {
+            "title": "MDN Web Docs",
+            "url": "https://developer.mozilla.org/zh-CN/",
+            "description": "Web 标准与 CSS / JavaScript API 查询。",
+            "tag": "参考手册"
+          },
+          {
+            "title": "Can I use",
+            "url": "https://caniuse.com/",
+            "description": "浏览器特性兼容性查询。",
+            "tag": "工具"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 49,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "markdown-block",
+      "name": "Markdown 文档",
+      "description": "安全渲染 Markdown 文档：多文档切换、.md 上传 / 拖拽导入、全屏编辑、目录、代码高亮与复制",
+      "groupId": "doc",
+      "fieldSchema": [
+        {
+          "key": "documents",
+          "type": "array",
+          "itemType": "object",
+          "label": "Markdown 文档",
+          "hint": "支持多篇文档切换、上传 / 拖拽 .md 文件；每篇正文 ≤20000 字",
+          "required": true,
+          "searchable": true,
+          "maxItems": 20,
+          "fields": [
+            {
+              "key": "title",
+              "label": "文档名",
+              "type": "string",
+              "maxLength": 120
+            },
+            {
+              "key": "content",
+              "label": "内容",
+              "type": "markdown",
+              "multiline": true,
+              "maxLength": 20000
+            }
+          ]
+        },
+        {
+          "key": "toc",
+          "type": "boolean",
+          "label": "显示目录",
+          "hint": "自动提取 h2–h4 标题显示目录"
+        }
+      ],
+      "fileSlots": [
+        {
+          "slot": "docs",
+          "role": "markdown-doc",
+          "label": "Markdown 文档",
+          "mimes": [
+            "text/*",
+            "application/json"
+          ],
+          "accept": ".md,.markdown",
+          "multiple": true,
+          "required": false,
+          "allowCustomRoles": false
+        }
+      ],
+      "specPrompt": "Markdown 文档积木在 documents 字段存放多篇文档（每项 { title, content }，content 为 Markdown 原文）；toc 控制是否显示目录。编辑器上传 / 拖拽的 .md 原文件会同时以 role=markdown-doc 存入条目文件（文件积木可展示与下载）。适合说明文档、教程、API 文档、更新日志。使用标准 Markdown 语法：标题、段落、列表（支持嵌套与任务列表）、表格、代码块、引用、链接与图片；不要写原始 HTML（会被转义显示），不要引用本地文件路径。",
+      "sampleValues": {
+        "documents": [
+          {
+            "title": "快速开始",
+            "content": "# 快速开始\n\n这是一段 **Markdown** 文档示例，展示常用语法与排版效果。\n\n## 特性\n\n- 支持多篇文档标签切换\n- 行内 `code`、**粗体**、*斜体* 与 ~~删除线~~\n- 嵌套列表与任务列表\n  - [x] 标题锚点与目录\n  - [ ] 上传 / 拖拽 .md 文件\n\n> 提示：代码块右上角可以切换行号、换行、折叠与复制。\n\n### 链接与引用\n\n访问 [Vue 文档](https://vuejs.org \"Vue\") 了解更多。\n\n[引用式链接][ref]\n\n[ref]: https://example.com \"示例\"\n\n---\n\n外部自动链接：<https://example.com> 与 https://example.org/path?q=1 。"
+          },
+          {
+            "title": "代码与表格",
+            "content": "## 代码块\n\n```js\nfunction hello(name) {\n  const message = `Hello, ${name}!`;\n  return message;\n}\n```\n\n```html\n<div class=\"card\" data-id=\"1\">Hello</div>\n```\n\n## 表格\n\n| 语法 | 说明 | 对齐 |\n| :--- | :---: | ---: |\n| `**粗体**` | 强调文本 | 中 |\n| `[链接](https://example.com)` | 外链新窗口打开 | 右 |\n| `a\\|b` | 转义竖线 | 左 |\n\n```\n未知语言只做安全转义，不猜测着色。\n```"
+          }
+        ],
+        "toc": true
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 40,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "media-block",
+      "name": "媒体展示",
+      "description": "展示图片、视频、动图与 HTML 片段：编辑时按类型分槽上传，图片多时以 3D 封面流呈现，单图/少图走网格，点击图片放大预览。",
+      "groupId": "media",
+      "fieldSchema": [],
+      "fileSlots": [
+        {
+          "slot": "images",
+          "role": "media-image",
+          "label": "图片 / 动图",
+          "mimes": [
+            "image/*"
+          ],
+          "accept": "image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml",
+          "multiple": true,
+          "required": false,
+          "allowCustomRoles": false
+        },
+        {
+          "slot": "videos",
+          "role": "media-video",
+          "label": "视频",
+          "mimes": [
+            "video/*"
+          ],
+          "accept": "video/mp4,video/webm,video/ogg",
+          "multiple": true,
+          "required": false,
+          "allowCustomRoles": false
+        },
+        {
+          "slot": "html",
+          "role": "media-html",
+          "label": "HTML 片段",
+          "mimes": [
+            "text/html"
+          ],
+          "accept": "text/html,.html",
+          "multiple": true,
+          "required": false,
+          "allowCustomRoles": false
+        }
+      ],
+      "specPrompt": "媒体展示积木按文件类型分区呈现：role=media-image 的图片/动图按 index 排序展示（多图版式由模板配置决定，支持封面流 / 网格 / 横排 / 叠放）；role=media-video 的视频用内嵌播放器；role=media-html 的 HTML 片段以沙箱 iframe 渲染。文件地址用 files[].url（服务端生成的相对路径；浏览器内带登录 Cookie 直接取，脚本/第三方调用需拼上 API 源地址并带 Authorization 请求头），同名 role 多张按 index 排序（0 是主文件）。",
+      "sampleValues": {
+        "files": [
+          {
+            "role": "media-image",
+            "name": "场景概念图-01.png",
+            "mime": "image/png",
+            "size": 524288,
+            "updatedAt": "2026-12-18T09:00:00"
+          },
+          {
+            "role": "media-image",
+            "name": "场景概念图-02.png",
+            "mime": "image/png",
+            "size": 512000,
+            "updatedAt": "2026-12-18T09:02:00"
+          },
+          {
+            "role": "media-image",
+            "name": "角色动图.gif",
+            "mime": "image/gif",
+            "size": 1843200,
+            "updatedAt": "2026-12-18T09:05:00"
+          },
+          {
+            "role": "media-video",
+            "name": "演示视频.mp4",
+            "mime": "video/mp4",
+            "size": 12582912,
+            "updatedAt": "2026-12-18T10:12:00"
+          },
+          {
+            "role": "media-html",
+            "name": "交互演示.html",
+            "mime": "text/html",
+            "size": 8192,
+            "updatedAt": "2026-12-18T10:30:00"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 20,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "motion-block",
+      "name": "动效参数",
+      "description": "动效参数卡片：时长 / 延迟 / 缓动曲线预览、触发与变化属性说明，支持一键重播与复制 CSS",
+      "groupId": "layout",
+      "fieldSchema": [
+        {
+          "key": "name",
+          "type": "string",
+          "label": "动效名称",
+          "hint": "如：卡片淡入上浮",
+          "maxLength": 80
+        },
+        {
+          "key": "duration",
+          "type": "string",
+          "label": "时长",
+          "hint": "如 300ms / 0.3s",
+          "maxLength": 20
+        },
+        {
+          "key": "delay",
+          "type": "string",
+          "label": "延迟",
+          "hint": "如 0ms / 80ms",
+          "maxLength": 20
+        },
+        {
+          "key": "easing",
+          "type": "string",
+          "label": "缓动",
+          "hint": "cubic-bezier(0.22, 1, 0.36, 1) 或 ease-out 等",
+          "maxLength": 120
+        },
+        {
+          "key": "trigger",
+          "type": "string",
+          "label": "触发方式",
+          "hint": "如 hover / 进入视口 / 点击",
+          "maxLength": 120
+        },
+        {
+          "key": "transform",
+          "type": "string",
+          "label": "变化属性",
+          "hint": "如 translateY(16px) opacity 0.2 → 1",
+          "maxLength": 200
+        },
+        {
+          "key": "reducedMotion",
+          "type": "text",
+          "label": "减少动态效果降级",
+          "hint": "prefers-reduced-motion 时的处理（可留空）",
+          "multiline": true,
+          "maxLength": 1000
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "补充说明",
+          "hint": "使用场景 / 注意事项（可留空）",
+          "multiline": true,
+          "maxLength": 2000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "动效参数积木描述一个可复用的动画/过渡：name 名称、duration 时长（ms/s）、delay 延迟、easing 缓动（cubic-bezier 或关键字）、trigger 触发方式、transform 变化属性描述、reducedMotion 减少动态效果降级方案、note 使用说明；适合动效科普、组件交互参数、微交互规范。",
+      "sampleValues": {
+        "name": "卡片淡入上浮",
+        "duration": "360ms",
+        "delay": "0ms",
+        "easing": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "trigger": "进入视口 / 首次播放",
+        "transform": "translateY(16px) scale(0.96) opacity 0.2 → 1",
+        "reducedMotion": "prefers-reduced-motion: reduce 时直接显示终态，省略位移与缩放，仅保留透明度切换。",
+        "note": "同一个列表/卡片墙里的元素应使用相同时长与缓动，避免各自为政；短暂停留后可缓慢回落。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 54,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "principles-block",
+      "name": "原则铁律",
+      "description": "编号原则卡：标题、规则、原因、正例与反例，适合写作铁律、创作原则与方法论",
+      "groupId": "video",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "标题",
+          "hint": "如：写稿三铁律（可留空）",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "subtitle",
+          "type": "string",
+          "label": "副标题",
+          "maxLength": 200
+        },
+        {
+          "key": "principles",
+          "type": "array",
+          "itemType": "object",
+          "label": "原则列表",
+          "hint": "每条原则：编号 / 标题 / 规则 / 为什么 / 正例 / 反例",
+          "required": true,
+          "searchable": true,
+          "maxItems": 20,
+          "fields": [
+            {
+              "key": "no",
+              "label": "编号",
+              "type": "string",
+              "maxLength": 12
+            },
+            {
+              "key": "title",
+              "label": "原则标题",
+              "type": "string",
+              "maxLength": 60,
+              "searchable": true
+            },
+            {
+              "key": "rule",
+              "label": "规则",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "why",
+              "label": "为什么",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "example",
+              "label": "正例",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "antiPattern",
+              "label": "反例",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000
+            }
+          ]
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "补充说明",
+          "maxLength": 1000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "原则铁律积木用 principles 保存一组编号原则：no（编号）/ title（原则标题）/ rule（规则本身）/ why（为什么成立）/ example（正例）/ antiPattern（反例）；适合写作铁律、创作原则、方法论、避坑清单。",
+      "sampleValues": {
+        "title": "写稿三铁律",
+        "subtitle": "高度、深度、广度，缺一条稿子就立不住",
+        "principles": [
+          {
+            "no": "01",
+            "title": "高度：写最终目标，不写下一步",
+            "rule": "先回答「观众看完能达成什么」，而不是把操作步骤罗列一遍。",
+            "why": "下一步只是路径，最终目标才是观众愿意花时间看下去的理由。",
+            "example": "「3 分钟学会用 AI 做出一条能直接发布的成片」——先给结果，再拆步骤。",
+            "antiPattern": "「第一步打开软件，第二步点击新建……」——只有动作，没有目的地。"
+          },
+          {
+            "no": "02",
+            "title": "深度：写专家怎么用，不写专家怎么说话",
+            "rule": "找一手论文、官方文档、数据库和一线工具的真实用法，学动作而不是学腔调。",
+            "why": "二手总结往往只剩结论；真正的深度来自专家在什么场景下用了什么工具、怎么权衡。",
+            "example": "引用官方文档里的参数限制，并说明为什么在这个场景选它。",
+            "antiPattern": "模仿专家的语气词和专业术语，却说不清工具的实际用法。"
+          },
+          {
+            "no": "03",
+            "title": "广度：请多个专家视角，而不是一个声音",
+            "rule": "同一个选题让编剧、调查记者、心理学家分别给视角，再合并成稿。",
+            "why": "单一视角容易漏掉反例与真实读者关心的问题；多视角能互相校验。",
+            "example": "编剧给结构，调查记者给事实核查清单，心理学家给观众情绪曲线。",
+            "antiPattern": "只让一个模型一口气写完，再用另一个模型润色措辞。"
+          }
+        ],
+        "note": "铁律不是限制创意，而是保证内容「有人看、看得懂、记得住」。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 61,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
       "code": "prompt-block",
       "name": "提示词积木",
       "description": "展示一组给使用者复制走的提示词：详情页可见、可复制；AI 消费时直接采用 prompt 原文。统一走 items 列表，一条也是列表的一项。",
-      "groupId": "other",
+      "groupId": "content",
       "fieldSchema": [
         {
           "key": "items",
@@ -146,6 +1703,604 @@
       "version": 3,
       "protocol": 1,
       "sortOrder": 100,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "props-table",
+      "name": "属性规格表",
+      "description": "属性 / 事件 / 插槽 / CSS 变量规格表：按分组展示、筛选、复制名称与说明",
+      "groupId": "dev",
+      "fieldSchema": [
+        {
+          "key": "rows",
+          "type": "array",
+          "itemType": "object",
+          "label": "规格行",
+          "hint": "每行一项：分组 / 名称 / 类型 / 默认值 / 必填 / 说明；分组可用 props、events、slots、cssVar、method",
+          "required": true,
+          "searchable": true,
+          "maxItems": 100,
+          "fields": [
+            {
+              "key": "group",
+              "label": "分组",
+              "type": "string",
+              "maxLength": 40
+            },
+            {
+              "key": "name",
+              "label": "名称",
+              "type": "string",
+              "maxLength": 80,
+              "searchable": true
+            },
+            {
+              "key": "type",
+              "label": "类型",
+              "type": "string",
+              "maxLength": 80
+            },
+            {
+              "key": "default",
+              "label": "默认值",
+              "type": "string",
+              "maxLength": 120
+            },
+            {
+              "key": "required",
+              "label": "必填（是/否）",
+              "type": "string",
+              "maxLength": 8
+            },
+            {
+              "key": "description",
+              "label": "说明",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 800,
+              "searchable": true
+            }
+          ]
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "属性规格表积木用 rows 保存组件或接口的结构化规格（group / name / type / default / required / description）；group 用来区分 props / events / slots / cssVar / method；required 写「是」或「否」；适合组件属性、事件表、插槽表、API 参数、CSS 变量说明。",
+      "sampleValues": {
+        "rows": [
+          {
+            "group": "props",
+            "name": "modelValue",
+            "type": "string | number",
+            "default": "''",
+            "required": "是",
+            "description": "输入框内容（v-model）"
+          },
+          {
+            "group": "props",
+            "name": "placeholder",
+            "type": "string",
+            "default": "''",
+            "required": "否",
+            "description": "未输入时的占位文案"
+          },
+          {
+            "group": "props",
+            "name": "disabled",
+            "type": "boolean",
+            "default": "false",
+            "required": "否",
+            "description": "禁用状态"
+          },
+          {
+            "group": "events",
+            "name": "update:modelValue",
+            "type": "(value: string) => void",
+            "default": "—",
+            "required": "否",
+            "description": "内容变化时触发"
+          },
+          {
+            "group": "slots",
+            "name": "prefix",
+            "type": "slot",
+            "default": "—",
+            "required": "否",
+            "description": "输入框前置内容"
+          },
+          {
+            "group": "cssVar",
+            "name": "--field-height",
+            "type": "length",
+            "default": "36px",
+            "required": "否",
+            "description": "控件高度"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 46,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "scorecard-block",
+      "name": "评审打分卡",
+      "description": "多维度评审打分：分数 / 满分 / 权重、进度条与总评，适合成片小样评审与方案打分",
+      "groupId": "video",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "评分卡标题",
+          "hint": "如：720P 小样评审打分（可留空）",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "verdict",
+          "type": "string",
+          "label": "结论",
+          "hint": "如：通过 / 打回重做",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "items",
+          "type": "array",
+          "itemType": "object",
+          "label": "评分维度",
+          "hint": "每项：维度 / 得分 / 满分 / 权重 / 评语",
+          "required": true,
+          "searchable": true,
+          "maxItems": 20,
+          "fields": [
+            {
+              "key": "dimension",
+              "label": "维度",
+              "type": "string",
+              "maxLength": 60,
+              "searchable": true
+            },
+            {
+              "key": "score",
+              "label": "得分",
+              "type": "string",
+              "maxLength": 20
+            },
+            {
+              "key": "fullScore",
+              "label": "满分",
+              "type": "string",
+              "maxLength": 20
+            },
+            {
+              "key": "weight",
+              "label": "权重",
+              "type": "string",
+              "maxLength": 20
+            },
+            {
+              "key": "comment",
+              "label": "评语",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            }
+          ]
+        },
+        {
+          "key": "summary",
+          "type": "text",
+          "label": "总评 / 下一步",
+          "hint": "总体判断与修改动作（可留空）",
+          "maxLength": 2000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "评审打分积木用 items 记录各维度得分：dimension（维度）/ score（得分）/ fullScore（满分）/ weight（权重）/ comment（评语），verdict 写结论，summary 写总评与下一步动作；适合成片小样评审、方案打分、上线前检查评分。",
+      "sampleValues": {
+        "title": "720P 小样评审打分",
+        "verdict": "打回重做：先修音轨再进高清",
+        "items": [
+          {
+            "dimension": "脚本",
+            "score": "8.6",
+            "fullScore": "10",
+            "weight": "40%",
+            "comment": "开头钩子够强，问题与答案首尾闭环；中段有一处信息密度偏高，可以再拆一个镜头。"
+          },
+          {
+            "dimension": "画面",
+            "score": "6.2",
+            "fullScore": "10",
+            "weight": "35%",
+            "comment": "整体配色统一，但第 4 镜转场略生硬，字幕与画面主体有遮挡。"
+          },
+          {
+            "dimension": "音频",
+            "score": "4.1",
+            "fullScore": "10",
+            "weight": "25%",
+            "comment": "背景音乐盖过人声，旁白停顿不自然；需要重新铺音轨并补转场音效。"
+          }
+        ],
+        "summary": "先按分项评语改完脚本与音频，再在全新窗口重新评分；通过后再录 1080P/4K。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 60,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "steps-block",
+      "name": "步骤说明",
+      "description": "编号步骤展示：标题、说明、命令复制与提示，适合教程与接入指引",
+      "groupId": "doc",
+      "fieldSchema": [
+        {
+          "key": "steps",
+          "type": "array",
+          "itemType": "object",
+          "label": "步骤",
+          "hint": "每步一项：标题 / 说明 / 命令 / 提示；命令可留空",
+          "required": true,
+          "searchable": true,
+          "maxItems": 40,
+          "fields": [
+            {
+              "key": "title",
+              "label": "标题",
+              "type": "string",
+              "maxLength": 100,
+              "searchable": true
+            },
+            {
+              "key": "description",
+              "label": "说明",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 2000,
+              "searchable": true
+            },
+            {
+              "key": "command",
+              "label": "命令",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 2000
+            },
+            {
+              "key": "note",
+              "label": "提示",
+              "type": "string",
+              "maxLength": 300
+            }
+          ]
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "步骤说明积木用 steps 保存有序步骤（title / description / command / note）；每步只做一件事，command 填可直接复制执行的终端命令（没有就留空）；适合安装接入、使用教程、迁移步骤。",
+      "sampleValues": {
+        "steps": [
+          {
+            "title": "安装依赖",
+            "description": "在项目根目录安装基础依赖包。",
+            "command": "npm install",
+            "note": "需要 Node.js 18 及以上版本"
+          },
+          {
+            "title": "引入组件",
+            "description": "在入口文件中注册组件。",
+            "command": "import DemoCard from './components/DemoCard.vue';",
+            "note": ""
+          },
+          {
+            "title": "运行项目",
+            "description": "启动开发服务器并打开浏览器预览。",
+            "command": "npm run dev",
+            "note": "默认端口 5173"
+          }
+        ]
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 48,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "storyboard-block",
+      "name": "分镜脚本",
+      "description": "逐镜分镜表：时间、场景、画面、旁白、字幕与备注，适合视频分镜与镜头脚本",
+      "groupId": "video",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "分镜标题",
+          "hint": "如：开场 15 秒分镜（可留空）",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "duration",
+          "type": "string",
+          "label": "总时长",
+          "hint": "如：3 分 12 秒 / 00:15",
+          "maxLength": 40
+        },
+        {
+          "key": "ratio",
+          "type": "string",
+          "label": "画幅",
+          "hint": "如：16:9 / 9:16",
+          "maxLength": 20
+        },
+        {
+          "key": "shots",
+          "type": "array",
+          "itemType": "object",
+          "label": "镜头列表",
+          "hint": "每个镜头一项：镜号 / 时间 / 场景 / 画面 / 旁白 / 字幕 / 备注",
+          "required": true,
+          "searchable": true,
+          "maxItems": 30,
+          "fields": [
+            {
+              "key": "no",
+              "label": "镜号",
+              "type": "string",
+              "maxLength": 12
+            },
+            {
+              "key": "time",
+              "label": "时间",
+              "type": "string",
+              "maxLength": 30
+            },
+            {
+              "key": "scene",
+              "label": "场景",
+              "type": "string",
+              "maxLength": 60,
+              "searchable": true
+            },
+            {
+              "key": "visual",
+              "label": "画面",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 2000,
+              "searchable": true
+            },
+            {
+              "key": "narration",
+              "label": "旁白",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 2000,
+              "searchable": true
+            },
+            {
+              "key": "onscreen",
+              "label": "字幕 / 花字",
+              "type": "string",
+              "maxLength": 200,
+              "searchable": true
+            },
+            {
+              "key": "note",
+              "label": "备注",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 500
+            }
+          ]
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "补充说明",
+          "maxLength": 1000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "分镜脚本积木用 shots 保存逐镜脚本：no（镜号）/ time（时间或时间段）/ scene（场景）/ visual（画面描述，可写动画与构图）/ narration（旁白）/ onscreen（屏幕字幕或花字）/ note（备注）；适合视频分镜、开场钩子设计、镜头节奏规划。",
+      "sampleValues": {
+        "title": "开场 5 秒钩子分镜",
+        "duration": "00:15",
+        "ratio": "16:9",
+        "shots": [
+          {
+            "no": "01",
+            "time": "00:00–00:05",
+            "scene": "黑底亮字",
+            "visual": "纯黑背景，白色大字逐字弹出「爆款视频是怎么做的？」，背景有一条由代码绘制的橙色时间线快速推进。",
+            "narration": "为什么别人用同一个模型，做出来的视频却能条条爆？",
+            "onscreen": "爆款视频是怎么做的？",
+            "note": "前 5 秒必须给最强视觉冲击或反转，先留住人"
+          },
+          {
+            "no": "02",
+            "time": "00:05–00:10",
+            "scene": "网页代码界面",
+            "visual": "浏览器窗口分屏：左侧是代码编辑器，右侧实时渲染出画面，镜头缓慢推近。",
+            "narration": "答案可能和你想的不一样：他们的视频，每一帧都是代码。",
+            "onscreen": "每一帧，都是代码",
+            "note": "抛出反常识结论，承接开头的疑问"
+          },
+          {
+            "no": "03",
+            "time": "00:10–00:15",
+            "scene": "流程全景",
+            "visual": "七张卡片依次亮起，组成一条从选题到成片的流水线，最后收束成播放按钮。",
+            "narration": "今天把这条从选题到成片的全流程，一次讲清楚。",
+            "onscreen": "7 步全流程",
+            "note": "给出本期承诺，结尾问题要在这里闭环"
+          }
+        ],
+        "note": "每个镜头只承担一个信息点；画面、旁白、字幕说的是同一件事。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 59,
+      "enabled": true,
+      "source": "builtin"
+    },
+    {
+      "code": "workflow-block",
+      "name": "生产流程",
+      "description": "端到端生产流水线：按阶段展示工具、动作、产出与要点，适合 AI 视频/内容制作流程",
+      "groupId": "video",
+      "fieldSchema": [
+        {
+          "key": "title",
+          "type": "string",
+          "label": "流程标题",
+          "hint": "如：一句话出成片的 7 个阶段（可留空）",
+          "maxLength": 120,
+          "searchable": true
+        },
+        {
+          "key": "subtitle",
+          "type": "string",
+          "label": "副标题",
+          "maxLength": 200
+        },
+        {
+          "key": "stages",
+          "type": "array",
+          "itemType": "object",
+          "label": "阶段",
+          "hint": "按执行顺序逐项填写：编号 / 阶段名 / 使用工具 / 做什么 / 阶段产出 / 要点",
+          "required": true,
+          "searchable": true,
+          "maxItems": 12,
+          "fields": [
+            {
+              "key": "no",
+              "label": "编号",
+              "type": "string",
+              "maxLength": 12
+            },
+            {
+              "key": "name",
+              "label": "阶段名",
+              "type": "string",
+              "maxLength": 60,
+              "searchable": true
+            },
+            {
+              "key": "tool",
+              "label": "使用工具 / 角色",
+              "type": "string",
+              "maxLength": 80,
+              "searchable": true
+            },
+            {
+              "key": "description",
+              "label": "做什么",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 1000,
+              "searchable": true
+            },
+            {
+              "key": "output",
+              "label": "阶段产出",
+              "type": "string",
+              "maxLength": 160,
+              "searchable": true
+            },
+            {
+              "key": "hint",
+              "label": "要点 / 提示",
+              "type": "text",
+              "multiline": true,
+              "maxLength": 500
+            }
+          ]
+        },
+        {
+          "key": "note",
+          "type": "text",
+          "label": "补充说明",
+          "hint": "流程级注意事项（可留空）",
+          "maxLength": 1000
+        }
+      ],
+      "fileSlots": [],
+      "specPrompt": "生产流程积木用 stages 保存一条端到端流水线：每个阶段包含 no（编号）/ name（阶段名）/ tool（工具或 AI 角色）/ description（具体动作）/ output（阶段产出）/ hint（要点）；按真实执行顺序排列，适合展示 AI 视频制作、内容生产、开发上线等完整流程。",
+      "sampleValues": {
+        "title": "一句话出成片：AI 视频生产流水线",
+        "subtitle": "从选题到成片不打开剪辑软件，全部在浏览器里完成",
+        "stages": [
+          {
+            "no": "01",
+            "name": "选题与素材",
+            "tool": "Opus 5.5",
+            "description": "确定给谁看、解决什么问题，让模型联网检索一手资料、论文、官方数据与一线工具。",
+            "output": "选题方向 + 事实素材清单",
+            "hint": "先想清楚观众是谁，再决定做什么内容"
+          },
+          {
+            "no": "02",
+            "name": "写旁白",
+            "tool": "Gemini / Opus",
+            "description": "用费曼式大白话写口播稿，按「高度、深度、广度」三条铁律打磨。",
+            "output": "可朗读的旁白稿",
+            "hint": "高度=最终目标；深度=专家怎么用；广度=多专家视角"
+          },
+          {
+            "no": "03",
+            "name": "写分镜",
+            "tool": "Opus 5.5",
+            "description": "把旁白拆成镜头表，标清时间、画面、字幕与转场，前 5 秒先给最强钩子。",
+            "output": "逐镜分镜表",
+            "hint": "开头抛出的问题，结尾必须闭环回答"
+          },
+          {
+            "no": "04",
+            "name": "写代码生成画面",
+            "tool": "Opus 5.5",
+            "description": "按分镜直接写 HTML/CSS/JS 动画与交互页面，用代码渲染每一帧画面。",
+            "output": "可播放的网页动画",
+            "hint": "帧就是代码，改画面等于改代码"
+          },
+          {
+            "no": "05",
+            "name": "录制画面",
+            "tool": "浏览器 / Vibe Studio",
+            "description": "在浏览器里逐镜录制页面动画，按分镜时间点对齐。",
+            "output": "原始画面片段",
+            "hint": "先出 720P 小样，确认后再录高清"
+          },
+          {
+            "no": "06",
+            "name": "配音与音效",
+            "tool": "TTS / Suno",
+            "description": "生成旁白配音、背景音乐与转场音效，按镜头时间铺轨。",
+            "output": "完整音轨",
+            "hint": "音乐只烘托节奏，不要盖过人声"
+          },
+          {
+            "no": "07",
+            "name": "合成视频",
+            "tool": "Vibe Studio",
+            "description": "把画面、旁白、字幕、音乐与音效合成输出成片。",
+            "output": "可发布视频",
+            "hint": "新窗口独立评审打分，通过后再出 1080P/4K"
+          }
+        ],
+        "note": "整条流程的核心不是某一个工具，而是把「导演判断」留在人这边，把执行交给模型。"
+      },
+      "version": 1,
+      "protocol": 1,
+      "sortOrder": 57,
       "enabled": true,
       "source": "builtin"
     }

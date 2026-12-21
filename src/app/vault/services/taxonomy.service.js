@@ -14,6 +14,7 @@
  */
 import blockDao from '../dao/block.dao.js';
 import { MAX_FILE_SIZE } from './storage.service.js';
+import { STRING_HARD_MAX, MARKDOWN_HARD_MAX } from '../utils/field-schema.js';
 
 /** vars 允许的字段类型（requirements.md §2.3） */
 const VAR_TYPES = ['string', 'number', 'boolean', 'color', 'enum', 'array', 'object'];
@@ -117,7 +118,8 @@ async function buildTaxonomy() {
       collectionDepth: 32,
       publicIdLength: 12,
       maxBlockKeys: 200,
-      maxStringLength: 8000,
+      maxStringLength: STRING_HARD_MAX,
+      maxMarkdownLength: MARKDOWN_HARD_MAX,
       maxArrayItems: 200,
       maxNestingDepth: 3
     }

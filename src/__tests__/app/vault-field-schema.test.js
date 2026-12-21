@@ -8,7 +8,12 @@
  * @since 2026-12-13
  */
 import { describe, expect, it } from '@jest/globals';
-import { validateOther, getBlockFillTemplate, flattenSearchText } from '../../app/vault/utils/field-schema.js';
+import {
+  markdownToSearchText,
+  validateOther,
+  getBlockFillTemplate,
+  flattenSearchText
+} from '../../app/vault/utils/field-schema.js';
 import {
   describeSchema,
   buildGenerationSpec,
@@ -76,6 +81,50 @@ describe('field-schema · validateOther', () => {
     const s = [{ key: 'ref', type: 'file' }];
     expect(() => validateOther({ ref: 'x.png' }, s)).toThrow(/应通过 files 提交/);
   });
+
+  it('markdown 字段：按字符串校验，硬上限 20000（声明的 maxLength 可更小）', () => {
+    const s = [{ key: 'content', type: 'markdown', label: 'Markdown 内容' }];
+    expect(validateOther({ content: '# 标题\n\n正文' }, s)).toEqual({ content: '# 标题\n\n正文' });
+    expect(() => validateOther({ content: 123 }, s)).toThrow(/必须是字符串/);
+    expect(() => validateOther({ content: 'x'.repeat(20000) }, s)).not.toThrow();
+    expect(() => validateOther({ content: 'x'.repeat(20001) }, s)).toThrow(/超过 20000 字上限/);
+    const tight = [{ key: 'content', type: 'markdown', maxLength: 10 }];
+    expect(() => validateOther({ content: 'x'.repeat(11) }, tight)).toThrow(/超过 10 字上限/);
+    // 声明的 maxLength 超过硬上限时按硬上限收紧
+    const loose = [{ key: 'content', type: 'markdown', maxLength: 99999 }];
+    expect(() => validateOther({ content: 'x'.repeat(20001) }, loose)).toThrow(/超过 20000 字上限/);
+  });
+
+  it('对象数组列校验：documents[{title, content}] 列类型与长度逐项生效', () => {
+    const s = [
+      {
+        key: 'documents',
+        type: 'array',
+        itemType: 'object',
+        required: true,
+        maxItems: 20,
+        fields: [
+          { key: 'title', type: 'string', maxLength: 120 },
+          { key: 'content', type: 'markdown', maxLength: 20000 }
+        ]
+      }
+    ];
+    const ok = { documents: [{ title: '快速开始', content: '# 标题\n\n正文' }] };
+    expect(validateOther(ok, s)).toEqual(ok);
+    // 空 content 放行（列未声明 required）；标题非字符串拒绝
+    expect(() => validateOther({ documents: [{ title: 1, content: '' }] }, s)).toThrow(
+      /documents\[0\]\.title 必须是字符串/
+    );
+    // content 超长拒绝，路径带下标与列 key
+    expect(() => validateOther({ documents: [{ title: 'x', content: 'a'.repeat(20001) }] }, s)).toThrow(
+      /documents\[0\]\.content 超过 20000 字上限/
+    );
+    // 必填顶层字段与数组上限
+    expect(() => validateOther({}, s, { isCreate: true })).toThrow(/缺少必填字段 documents/);
+    expect(() =>
+      validateOther({ documents: Array.from({ length: 21 }, () => ({ title: 'x', content: '' })) }, s)
+    ).toThrow(/最多 20 项/);
+  });
 });
 
 describe('field-schema · getBlockFillTemplate', () => {
@@ -92,7 +141,7 @@ describe('field-schema · getBlockFillTemplate', () => {
 });
 
 describe('field-schema · flattenSearchText', () => {
-  it('只收 string/text 字段，忽略 json/number/enum（按 blockId 查 schema）', () => {
+  it('只收 string/text/markdown 字段，忽略 json/number/enum（按 blockId 查 schema）', () => {
     const text = flattenSearchText(
       [{ blockId: 'b1', other: { prompt: '复刻首页', tech: ['vue3'], canvas: { w: 1 }, mode: 'a' } }],
       new Map([['b1', { fieldSchema: SCHEMA }]])
@@ -113,6 +162,74 @@ describe('field-schema · flattenSearchText', () => {
     expect(text).not.toContain('不收');
     const huge = 'x'.repeat(30000);
     expect(flattenSearchText([{ blockId: 'b', other: { t1: huge } }], byId).length).toBe(20000);
+  });
+
+  it('markdown 字段正文进全文索引，searchable:false 时排除', () => {
+    const schema = [
+      { key: 'content', type: 'markdown' },
+      { key: 'secret', type: 'markdown', searchable: false }
+    ];
+    const byId = new Map([['md', { fieldSchema: schema }]]);
+    const text = flattenSearchText(
+      [{ blockId: 'md', other: { content: '# 标题\n\n**可搜索正文**', secret: '不该出现' } }],
+      byId
+    );
+    expect(text).toContain('可搜索正文');
+    expect(text).not.toContain('不该出现');
+  });
+
+  it('markdown 索引去除语法噪声，但保留标题 / 链接文字 / 代码文字', () => {
+    const text = markdownToSearchText(
+      '# 标题\n\n- **粗体** 与 `code`\n- [链接文字](https://example.com/a?b=1)\n\n```js\nconst hello = 1;\n```\n\n> 引用内容'
+    );
+    expect(text).toContain('标题');
+    expect(text).toContain('粗体');
+    expect(text).toContain('code');
+    expect(text).toContain('链接文字');
+    expect(text).toContain('const hello = 1;');
+    expect(text).toContain('引用内容');
+    expect(text).not.toContain('https://example.com');
+    expect(text).not.toContain('**');
+    expect(text).not.toContain('```');
+  });
+
+  it('对象数组：documents 的 title / content 进入全文索引', () => {
+    const schema = [
+      {
+        key: 'documents',
+        type: 'array',
+        itemType: 'object',
+        searchable: true,
+        fields: [
+          { key: 'title', type: 'string' },
+          { key: 'content', type: 'markdown' },
+          { key: 'secret', type: 'markdown', searchable: false }
+        ]
+      }
+    ];
+    const byId = new Map([['md', { fieldSchema: schema }]]);
+    const text = flattenSearchText(
+      [
+        {
+          blockId: 'md',
+          other: {
+            documents: [
+              {
+                title: '快速开始',
+                content: '## 小节\n\n**可搜索正文** [链接](https://hidden.example)',
+                secret: '不该出现'
+              }
+            ]
+          }
+        }
+      ],
+      byId
+    );
+    expect(text).toContain('快速开始');
+    expect(text).toContain('可搜索正文');
+    expect(text).toContain('链接');
+    expect(text).not.toContain('https://hidden.example');
+    expect(text).not.toContain('不该出现');
   });
 });
 

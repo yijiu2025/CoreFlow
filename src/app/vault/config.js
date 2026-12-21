@@ -70,7 +70,23 @@ const vaultConfig = {
     prefix: '/vault',
     dir: 'vault',
     spa: true,
-    injectBase: true
+    injectBase: true,
+    /**
+     * 应用自带管理控制台（形态 B，规范见 docs/standards/app-console-integration.md）
+     *
+     * 控制台产物由 vault 前端额外构建到 `webapps/vault/console/`，平台按
+     * `web.console.prefix` 挂载为独立前缀；应用管理页自动发现并展示入口，
+     * 进入时换签 `sid_vault`，**不往 admin 的 sys_menu / admin 权限域里加任何东西**。
+     */
+    console: {
+      enabled: true,
+      mode: 'embed',
+      prefix: '/vault-console',
+      dir: 'vault/console',
+      requireAuth: true,
+      label: '藏宝阁管理',
+      sections: [{ id: 'review', label: '内容审核', path: '/review' }]
+    }
   },
 
   /**

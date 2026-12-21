@@ -27,8 +27,20 @@ const ROLE_SCHEMA = { type: 'string', minLength: 1, maxLength: 32, pattern: '^[\
 /** 同 role 内第几张（按当前列表位置，从 0 起；0 = 主图，缺省取主图） */
 const FILE_INDEX_SCHEMA = { type: 'integer', minimum: 0, default: 0 };
 
-/** 可内联展示的类型（其余强制按附件下载，避免浏览器把上传内容当页面渲染） */
-const INLINE_MIME = /^(image\/|video\/|audio\/|application\/pdf$|text\/plain$)/;
+/**
+ * 可内联展示的类型（其余强制按附件下载，避免浏览器把上传内容当页面渲染）
+ *
+ * 🔴 排除 image/svg+xml：SVG 可携带脚本，直接导航到文件 URL 会在 API 源执行脚本；
+ *    上传的 SVG 一律按附件下发（`<img>` 里仍可正常显示）。
+ */
+const INLINE_MIME = /^(image\/(png|jpeg|webp|gif|avif)|video\/|audio\/|application\/pdf$|text\/plain$)/;
+
+/**
+ * 内联 HTML 预览响应的 CSP：与前端 iframe 的 sandbox="allow-scripts" 对齐。
+ * 即使受害者直接顶层打开 `?inline=1` 的 URL，也是不透明源 —— 脚本能跑动效，
+ * 但拿不到本源的 cookie / DOM / 同源接口权限。
+ */
+const PREVIEW_HTML_CSP = 'sandbox allow-scripts';
 
 /**
  * 从 multipart 请求里取 role
@@ -180,7 +192,9 @@ async function registerFileRoutes(fastify) {
     handler: async (request, reply) => {
       try {
         const viewerId = Number(request.state?.user?.userId) || 0;
-        const item = await itemService.loadReadable({ viewerId, publicId: request.params.publicId });
+        // 可见性判据必须带会话角色：vip_only / admin_only 条目需要对应会员/管理员角色
+        const roles = request.state?.user?.roles || [];
+        const item = await itemService.loadReadable({ viewerId, roles, publicId: request.params.publicId });
         const { file, stream } = await fileService.readStream({
           item,
           role: request.params.role,
@@ -199,6 +213,7 @@ async function registerFileRoutes(fastify) {
         const inline = previewInline || INLINE_MIME.test(file.mime);
 
         reply.header('X-Content-Type-Options', 'nosniff');
+        if (previewInline) reply.header('Content-Security-Policy', PREVIEW_HTML_CSP);
         reply.header('Cache-Control', isPublic ? 'public, max-age=60' : 'private, no-store');
         reply.header(
           'Content-Disposition',

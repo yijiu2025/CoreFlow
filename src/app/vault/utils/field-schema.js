@@ -9,7 +9,7 @@
  * 三条红线（§2.3）：
  *   1. 白名单：`other` 的键必须都在 field_schema 声明的 key 内，未知键拒绝；
  *   2. 原型污染：显式拒绝 `__proto__` / `constructor` / `prototype`（含嵌套）；
- *   3. 上限：字符串 ≤ 8000、数组 ≤ 200、嵌套深度 ≤ 4、顶层键 ≤ 200。
+ *   3. 上限：字符串 ≤ 8000（markdown 字段 ≤ 20000）、数组 ≤ 200、嵌套深度 ≤ 4、顶层键 ≤ 200。
  *
  * 错误一律 `INVALID_PARAM:` 前缀，交由 item-validation.js#mapServiceError 翻译成 400。
  * 本文件不碰 DAO、不做 IO，可独立单测。
@@ -22,6 +22,7 @@
 const FIELD_TYPES = new Set([
   'string',
   'text',
+  'markdown',
   'number',
   'boolean',
   'color',
@@ -36,6 +37,8 @@ const FIELD_TYPES = new Set([
  *  深度 4 = 「数组 → 对象 → 标量」结构化列表的最低需求（如 items: [{title, prompt}]），
  *  从 3 放宽到 4（放宽方向符合 §2.3 规则 6）。 */
 const STRING_HARD_MAX = 8000;
+/** Markdown 文档正文通常远长于普通字符串，单独放宽到 20000 字（与全文索引截断上限一致） */
+const MARKDOWN_HARD_MAX = 20000;
 const ARRAY_HARD_MAX = 200;
 const DEPTH_HARD_MAX = 4;
 const TOP_KEYS_HARD_MAX = 200;
@@ -126,6 +129,12 @@ function validateFieldValue(field, value, path) {
       if (value.length > max) throw new Error(`INVALID_PARAM:字段 ${path} 超过 ${max} 字上限`);
       break;
     }
+    case 'markdown': {
+      if (typeof value !== 'string') throw new Error(`INVALID_PARAM:字段 ${path} 必须是字符串`);
+      const max = Math.min(Number(field.maxLength) || MARKDOWN_HARD_MAX, MARKDOWN_HARD_MAX);
+      if (value.length > max) throw new Error(`INVALID_PARAM:字段 ${path} 超过 ${max} 字上限`);
+      break;
+    }
     case 'number': {
       if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw new Error(`INVALID_PARAM:字段 ${path} 必须是数字`);
@@ -153,6 +162,28 @@ function validateFieldValue(field, value, path) {
           // 复用同一校验入口：伪造一个无 key 的字段项，错误路径带上数组下标
           validateFieldValue({ type: itemType, values: field.values }, item, `${path}[${idx}]`);
         });
+      }
+      // 对象数组声明了列类型（如 Markdown 多条文档的 title/content）时按列校验
+      if (itemType === 'object' && Array.isArray(field.fields)) {
+        const cols = field.fields.filter(
+          col =>
+            col && typeof col.key === 'string' && col.key && typeof col.type === 'string' && FIELD_TYPES.has(col.type)
+        );
+        if (cols.length) {
+          value.forEach((item, idx) => {
+            if (!isPlainObject(item)) return;
+            for (const col of cols) {
+              const colVal = item[col.key];
+              if (isEmpty(colVal)) {
+                if (col.required) {
+                  throw new Error(`INVALID_PARAM:字段 ${path}[${idx}].${col.key} 不能为空`);
+                }
+                continue;
+              }
+              validateFieldValue({ ...col }, colVal, `${path}[${idx}].${col.key}`);
+            }
+          });
+        }
       }
       break;
     }
@@ -275,7 +306,7 @@ function getBlockFillTemplate(fieldSchema = [], sampleValues = null) {
 /**
  * 扁平化全文索引文本（§1.4）：白名单策略
  *
- * 只收 field_schema 里 `searchable !== false` 且 `type ∈ {string, text}` 的字段值；
+ * 只收 field_schema 里 `searchable !== false` 且 `type ∈ {string, text, markdown}` 的字段值；
  * JSON / 数字 / 布尔 / 文件 URL 一律不进，避免结构噪声与索引膨胀。上限 20000 字。
  *
  * @param {Array<{other: object, blockId?: string|number, fieldSchema?: Array<object>}>} blockValues 积木实例数据
@@ -283,6 +314,28 @@ function getBlockFillTemplate(fieldSchema = [], sampleValues = null) {
  *        —— 每项可自带 fieldSchema（优先），否则按 bv.blockId 从 blocksById 查（设计 §1.4 签名）
  * @returns {string} 扁平化文本
  */
+/**
+ * Markdown → 可检索纯文本：去掉标题 / 列表 / 引用 / 链接 URL 等语法噪声，只留可读文字
+ *
+ * @param {unknown} raw Markdown 原文
+ * @returns {string} 用于全文索引的纯文本
+ */
+function markdownToSearchText(raw) {
+  return String(raw ?? '')
+    .replace(/^\s{0,3}(?:```|~~~)[^\n]*$/gm, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!\[([^\]]*)\]\[[^\]]*\]/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/^\s*\[[ xX]\]\s*/gm, '')
+    .replace(/^\s{0,3}(?:[-*_]\s*){3,}$/gm, ' ')
+    .replace(/[*_~|#>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function flattenSearchText(blockValues = [], blocksById) {
   const getSchema = id => (blocksById instanceof Map ? blocksById.get(id) : blocksById?.[id]);
   const chunks = [];
@@ -294,9 +347,36 @@ function flattenSearchText(blockValues = [], blocksById) {
     if (!Array.isArray(schema)) continue;
     for (const f of schema) {
       if (!f || f.searchable === false) continue;
-      if (f.type !== 'string' && f.type !== 'text') continue;
-      const v = bv.other?.[f.key];
-      if (typeof v === 'string' && v.trim()) chunks.push(v.trim());
+      if (f.type === 'string' || f.type === 'text' || f.type === 'markdown') {
+        const v = bv.other?.[f.key];
+        if (typeof v === 'string' && v.trim()) {
+          chunks.push(f.type === 'markdown' ? markdownToSearchText(v) : v.trim());
+        }
+        continue;
+      }
+      // 对象数组：按列声明里的可搜索 string/text/markdown 列展开（如 Markdown 多文档）
+      if (f.type === 'array' && f.itemType === 'object' && Array.isArray(f.fields)) {
+        const rows = bv.other?.[f.key];
+        if (!Array.isArray(rows)) continue;
+        const cols = f.fields.filter(
+          col =>
+            col &&
+            typeof col.key === 'string' &&
+            col.key &&
+            col.searchable !== false &&
+            (col.type === 'string' || col.type === 'text' || col.type === 'markdown')
+        );
+        if (!cols.length) continue;
+        for (const row of rows) {
+          if (!isPlainObject(row)) continue;
+          for (const col of cols) {
+            const v = row[col.key];
+            if (typeof v === 'string' && v.trim()) {
+              chunks.push(col.type === 'markdown' ? markdownToSearchText(v) : v.trim());
+            }
+          }
+        }
+      }
     }
   }
   return chunks.join('\n').slice(0, 20000);
@@ -305,10 +385,12 @@ function flattenSearchText(blockValues = [], blocksById) {
 export {
   FIELD_TYPES,
   STRING_HARD_MAX,
+  MARKDOWN_HARD_MAX,
   ARRAY_HARD_MAX,
   DEPTH_HARD_MAX,
   TOP_KEYS_HARD_MAX,
   isPlainObject,
+  markdownToSearchText,
   validateOther,
   getBlockFillTemplate,
   flattenSearchText

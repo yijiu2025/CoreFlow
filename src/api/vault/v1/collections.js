@@ -191,6 +191,11 @@ async function registerCollectionRoutes(fastify) {
       try {
         const ownerId = itemService.requireUserId(request.state?.user);
         // 先判写权限再收文件体：无权时不该白白吃掉 multipart 带宽（service 里会复核 created_by）
+        await collectionService.assertCanUploadCover({
+          ownerId,
+          ...writerCtx(request),
+          id: request.params.id
+        });
         const file = await request.file();
         if (!file) return reply.result.fail('没有收到文件（multipart 字段名应为 file）');
         const buffer = await file.toBuffer();

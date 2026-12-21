@@ -79,6 +79,7 @@ defineRoles([
     policy: policyOf([
       ...readerPermissions,
       ...writerPermissions,
+      VAULT_PERMISSIONS.ITEM.REVIEW,
       VAULT_PERMISSIONS.TEMPLATE.WRITE,
       VAULT_PERMISSIONS.COLLECTION.WRITE,
       VAULT_PERMISSIONS.ADMIN.CONFIG

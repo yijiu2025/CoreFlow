@@ -1,8 +1,8 @@
 /**
  * 藏宝阁积木（DB 驱动 + 种子来源）契约测试
  *
- * 当前内置积木只剩 file-block（旧 15 块已备份待重开发），这里守住：
- *   1. 种子里的 file-block 契约字段正确（含新建页上传用的文件槽位；旧布局积木不在了）；
+ * 重点守住：
+ *   1. 种子里的 file-block 契约字段正确（含新建页上传用的文件槽位），并校验内置积木清单；
  *   2. 模板校验接受 file-block、拒绝未安装/未知积木编码（防止静默失效）；
  *   3. 内置积木卸载（软删）后可通过 installBuiltin 重新安装恢复。
  *
@@ -20,7 +20,7 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
     jest.restoreAllMocks();
   });
 
-  it('内置种子里有 file-block（空字段契约 + attachment 文件槽位），并含 content-head（空契约 + 条目信息样例），不再含旧布局积木', () => {
+  it('内置种子里有 file-block（空字段契约 + attachment 文件槽位），并含 content-head / layout-structure / markdown-block', () => {
     jest.spyOn(blockDao, 'listAll').mockResolvedValue([]);
     const blocks = blockService.getBuiltinBlocks();
     const fileBlock = blocks.find(item => item.code === 'file-block');
@@ -46,13 +46,37 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
       }
     ]);
     expect(fileBlock).not.toHaveProperty('codeHtml');
-    expect(blocks.some(item => String(item.code).startsWith('layout-'))).toBe(false);
+    expect(blocks.some(item => item.code === 'layout-structure')).toBe(true);
+    const mdBlock = blocks.find(item => item.code === 'markdown-block');
+    expect(mdBlock).toMatchObject({
+      code: 'markdown-block',
+      groupId: 'doc',
+      source: 'builtin'
+    });
+    expect(mdBlock.fileSlots).toEqual([
+      expect.objectContaining({
+        slot: 'docs',
+        role: 'markdown-doc',
+        label: 'Markdown 文档',
+        multiple: true
+      })
+    ]);
+    expect(mdBlock.fieldSchema).toEqual([
+      expect.objectContaining({
+        key: 'documents',
+        type: 'array',
+        itemType: 'object',
+        required: true,
+        maxItems: 20
+      }),
+      expect.objectContaining({ key: 'toc', type: 'boolean' })
+    ]);
 
     const contentHead = blocks.find(item => item.code === 'content-head');
     expect(contentHead).toMatchObject({
       code: 'content-head',
       name: '内容头',
-      groupId: 'other',
+      groupId: 'content',
       sortOrder: 10,
       source: 'builtin',
       fieldSchema: [],
@@ -70,7 +94,7 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
     expect(promptBlock).toMatchObject({
       code: 'prompt-block',
       name: '提示词积木',
-      groupId: 'other',
+      groupId: 'content',
       source: 'builtin',
       fileSlots: []
     });
@@ -93,9 +117,9 @@ describe('Vault 积木（file-block 种子 + 模板校验 + 安装恢复）', ()
         code: 'bad-block',
         category: '非法',
         name: '非法积木',
-        blocks: [{ blockCode: 'layout-structure', sortOrder: 1 }]
+        blocks: [{ blockCode: 'not-installed-block', sortOrder: 1 }]
       })
-    ).toThrow('INVALID_PARAM:blocks[0].blockCode "layout-structure" 非法');
+    ).toThrow('INVALID_PARAM:blocks[0].blockCode "not-installed-block" 非法');
   });
 
   it('卸载后的内置积木可通过 installBuiltin 恢复（清 deleted_at + 重新启用）', async () => {
@@ -161,6 +185,38 @@ describe('创作者积木权限（vault:item:write + createdBy 归属）', () =>
 
     expect(view).toMatchObject({ code: 'creator-block', source: 'custom', enabled: true });
     expect(createSpy.mock.calls[0][0]).toMatchObject({ createdBy: 30, updatedBy: 30 });
+  });
+
+  it('createBlock 保留 fieldSchema 的 maxLength / maxItems / placeholder / fields 列类型', async () => {
+    jest.spyOn(blockDao, 'findByCode').mockResolvedValue(null);
+    const createSpy = jest.spyOn(blockDao, 'create').mockImplementation(async payload => ({ id: 9, ...payload }));
+    await blockService.createBlock({
+      ...creatorCtx,
+      input: {
+        code: 'docs-block',
+        name: '文档积木',
+        groupId: 'custom',
+        fieldSchema: [
+          {
+            key: 'documents',
+            type: 'array',
+            itemType: 'object',
+            maxItems: 20,
+            placeholder: '上传 .md',
+            fields: [
+              { key: 'title', type: 'string', maxLength: 120 },
+              { key: 'content', type: 'markdown', multiline: true, maxLength: 20000, searchable: true }
+            ]
+          }
+        ]
+      }
+    });
+    const saved = createSpy.mock.calls[0][0].fieldSchema[0];
+    expect(saved).toMatchObject({ key: 'documents', maxItems: 20, placeholder: '上传 .md' });
+    expect(saved.fields).toEqual([
+      { key: 'title', type: 'string', maxLength: 120 },
+      { key: 'content', type: 'markdown', multiline: true, maxLength: 20000, searchable: true }
+    ]);
   });
 
   it('创作者可改/删自己创建的积木', async () => {

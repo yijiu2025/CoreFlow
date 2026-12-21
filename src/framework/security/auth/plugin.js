@@ -54,21 +54,15 @@ const authPlugin = fp(async app => {
 
     const cookies = request.cookies || {};
 
-    // 2. JWT 认证（仅在 JWT_ENABLED=true 时启用）
-    const jwtUser = await authenticateByJwt(cookies, request.headers);
-    if (jwtUser) {
-      request.state.user = jwtUser;
-      return;
-    }
-
     /*
-     * 3. Session Cookie 验证（sid）— 主要认证方式
-     *
      * 先判"这个请求属于哪个应用"（路由前缀 → Host，见 `resolveRequestApp`）：
-     *   · 开了 `session.cookieScopedByApp` 时，据此选 `sid_<app>` —— A/B 各自一份会话，
-     *     登录 B 不会再覆盖 A；
+     *   · 开了 `session.cookieScopedByApp` 时，据此选 `sid_<app>` —— A/B 各自一份会话；
      *   · 无论开不开，都把结果挂在 `request.state.requestAppId` 上，供 guard 做
-     *     会话归属校验（凭据不属于本应用 → 401 引导登录，而不是拿 A 的身份继续）。
+     *     凭据归属 / 令牌作用域校验（凭据不属于本应用 → 401/403）。
+     *
+     * 🔴 必须在 Bearer 认证之前：Bearer 成功会提前 return；若此时才解析，
+     *    requestAppId 会是 undefined，guard 对个人令牌 app_id 作用域与 OAuth JWT aud 的
+     *    归属校验全部失效。
      *
      * 共享系统（/auth、/verify、/api/files…）没有声明 app_id，这里解析为 null，
      * 于是既不换 cookie 名、也不做归属校验 —— 它们本来就该跨应用可用。
@@ -79,6 +73,14 @@ const authPlugin = fp(async app => {
     });
     request.state.requestAppId = requestAppId;
 
+    // 2. JWT / 个人令牌认证（JWT 仅在 JWT_ENABLED=true 时启用；个人令牌不受该开关控制）
+    const jwtUser = await authenticateByJwt(cookies, request.headers);
+    if (jwtUser) {
+      request.state.user = jwtUser;
+      return;
+    }
+
+    // 3. Session Cookie 验证（sid）— 主要认证方式
     let sessionData = null;
 
     // 尝试用 sid 获取 session（同时递增访问次数）

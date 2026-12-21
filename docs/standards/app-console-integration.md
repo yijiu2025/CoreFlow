@@ -1008,6 +1008,106 @@ iframe —— 正是 §9.10.1 要消灭的套娃。极易误判成「后端没�
 
 ---
 
+## 10. 应用自带管理页落地规范（2026-12-21 · 藏宝阁内容审核控制台）
+
+> 本节把前面几节的原则收成「以后新增应用管理页直接照做」的操作规范。
+> 反例：藏宝阁审核页曾被误加进 `scaffold/src/views/system/VaultReview.vue` +
+> admin 静态路由 + `sys_menu` 迁移 + `admin:vault:*` 权限码 + `/api/admin/v1/vault-review`。
+> 这违反「管理后台是框架」的定位（业务页改动要跟应用一起发版），**已整体撤回**。
+> 正确形态是本节描述的 `web.console` 形态 B：应用管理页自动发现入口，不碰 admin 代码、菜单与权限域。
+
+### 10.1 判据：这些事一律不做
+
+| 禁止 | 原因 |
+| --- | --- |
+| 在 `scaffold/src/views/` 新增业务应用页面 | 管理后台是锁死的框架；业务页迭代会被平台发版绑死 |
+| 在 `scaffold/src/router/index.ts` 为某应用加静态路由 | 路由表只保留一条通用容器 `/system/app/:appId/console/:section(.*)*` |
+| 往 `sys_menu` / `sys_role_menu` 迁移里插应用页面或按钮 | 卸载后留孤儿菜单行；入口由 `web.console` + `reachable` 自动发现 |
+| 往 `ADMIN_PERMISSIONS` 加 `admin:<app>:*` 权限码 | 业务权限属于应用自己的命名空间（`<app>:*`） |
+| 在 `src/api/admin/v1/` 下写业务应用接口 | 接口属于 `src/api/<app>/v1/`，用应用自己的 `system.json` / 权限码 / `sid_<app>` |
+| 在前端控制台里自绘侧栏 / logo / 用户菜单 / 退出 / 主题切换 | 平台 `AppConsole.vue` 已提供外壳与二级导航，重复画就是套娃 |
+
+### 10.2 正确接入清单（以 vault 为例）
+
+**① 应用 `config.js` 声明 `web.console`（唯一入口声明）**
+
+```js
+web: {
+  enabled: true,
+  prefix: '/vault',
+  dir: 'vault',
+  spa: true,
+  injectBase: true,
+  console: {
+    enabled: true,
+    mode: 'embed',
+    prefix: '/vault-console',     // 必须独立于 web.prefix
+    dir: 'vault/console',         // webapps/vault/console/
+    requireAuth: true,
+    label: '藏宝阁管理',
+    sections: [{ id: 'review', label: '内容审核', path: '/review' }]
+  }
+}
+```
+
+- **不写进 `manifest.json`**：`normalizeManifest` / 导入校验是字段白名单，`config.js` 由
+  `web-apps.js` 直接读取，零改动生效；
+- `sections[].permission` 由平台按**当前 admin 会话**权限过滤；跨命名空间的应用码
+  （如 `vault:item:review`）只有持 `*` 的超管能匹配，普通后台账号会看不到该导航项。
+  若希望控制台可进入者都看到导航，**省略 permission**，在控制台页与接口层各自鉴权；
+- 应用管理页会自动出现「藏宝阁管理」入口（`AppDetail.vue` 按 `console.reachable` 渲染），
+  Apps 卡片也可通过 `web.console.actions` 挂直接深链。
+
+**② 控制台独立构建产物**
+
+- 独立 Vite 配置 `vault/vite.console.config.ts`：`root=console/`、`base='./'`、
+  `outDir=dist/console`（`emptyOutDir: true`），别名不依赖主应用 src；
+- `vault/package.json` 的 `build` 串联主应用与控制台两次 `vite build`；
+- `scripts/build-web.mjs` 无需特判：整目录 `dist/` 复制到 `webapps/vault/` 后自然包含 `console/`；
+- 应用打包（`scripts/vault-pack.mjs`）的 `web` 组按 `webapps/vault/` 整目录收集，
+  `web/vault/console/*` 符合 `WEB_ALLOWED_EXT`，随包分发，无需改白名单；
+- 开发环境：`scaffold/vite.config.ts` 已有 `^/[A-Za-z0-9_-]+-console/` 代理兜住
+  `/vault-console/`；新增应用按 `/<app>-console` 命名即可自动命中。
+
+**③ 接口与权限放在应用自己命名空间**
+
+- 接口：`src/api/vault/v1/review.js` → `/api/vault/v1/review/*`；
+- 权限码：`src/app/vault/permission/index.js` 的 `VAULT_PERMISSIONS.ITEM.REVIEW`
+  （`vault:item:review`），写入 `vault_admin` 角色的 policy（10-apps 启动期自动同步 DB）；
+- 控制台页面先调 `/api/vault/v1/permissions` 判断 `vault:item:review`，无权限给明确提示；
+  所有接口路由 `requirePermission: VAULT_PERMISSIONS.ITEM.REVIEW`；
+- 会话：AppConsole 先 `POST /api/admin/v1/apps/vault/console/session` 换签 `sid_vault`，
+  再加载同源 iframe，控制台请求 `/api/vault/...` 自动带 `sid_vault`；**不要复用或改写 admin 会话**。
+
+**④ 控制台前端契约（`vault/console/`）**
+
+- 只渲染业务内容（审核列表 / 详情 / 操作），不画平台外壳；页面最小是工作台本体；
+- iframe 是独立文档，CSS 变量不继承：挂载时从同源父页 `getComputedStyle` 同步
+  `--mauth-*` 令牌，并用 `MutationObserver` 监听父页主题变化（Theme 切换即时同步）；
+  同时在本页提供兜底浅色令牌；
+- iframe `sandbox` 不含 `allow-modals`：**禁用 `window.confirm/alert`**，确认交互用页内确认条；
+- 不调用主应用的 `api/http.ts`（其 401 会整页跳 `/vault/login`，把登录页嵌进后台）；
+  用控制台自己的 `fetch` 客户端，`credentials: 'include'` + `x-device-id`（`getStableDeviceId()`）；
+  401 只提示「请返回应用管理重新进入控制台」；
+- 长工作台默认 **视口高度 100vh + 列表/详情各自内部滚动**，不要上报不断增长的
+  `console:height`（会把 iframe 撑到 4000px 上限并让外层后台整页滚动）；
+  只有短表单类页面才按平台协议 `postMessage({ type: 'console:height', value })` 自适应；
+- 所有跳藏宝阁主应用的链接用 `target="_blank" rel="noopener"` 或同源 `window.open(..., 'noopener')`。
+
+### 10.3 上线前验收清单
+
+- [ ] 管理后台侧栏没有多出该应用的菜单项；`sys_menu` 无该应用审核入口行；
+- [ ] `ADMIN_PERMISSIONS` 无 `admin:<app>:*` 新增；`src/api/admin/v1/` 无该应用业务接口；
+- [ ] 应用管理 → 该应用详情自动出现控制台入口（`console.available && console.reachable`）；
+- [ ] 点击入口进入 `/system/app/<appId>/console/...`，iframe src 为 `/<app>-console/`；
+- [ ] 控制台内接口走 `sid_<app>`；仅持 `sid_admin` 访问 `/api/<app>/...` 返回 401；
+- [ ] 无 `<app>:*:review` 权限的账号进入控制台显示无权限提示，接口 403；
+- [ ] 停用 / 卸载应用后入口不可达（`reachable=false` / `reason` 给出原因）；
+- [ ] `npm run build:web` 产出 `webapps/<app>/console/index.html` + assets；
+- [ ] `vault-pack` 产出的 zip 含 `web/vault/console/...` 且能通过导入校验。
+
+---
+
 ## 附：容易看错的字段语义
 
 - `app_id` vs `owner_app_id`（`src/api/guard-config.js:607-618`）：

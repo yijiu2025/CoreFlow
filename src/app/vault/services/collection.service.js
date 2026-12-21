@@ -30,7 +30,7 @@ import { canRead, canManage, isAdmin, toAccessCtx } from './access.service.js';
 import { normalizeCoverPosition, resolveCoverPosition } from '../utils/cover-position.js';
 import { normalizeCoverType } from './cover-source.js';
 import storageService from './storage.service.js';
-import { extForMime, sniffMime } from '../utils/mime.js';
+import { sniffMime } from '../utils/mime.js';
 
 /** §11：集合树写权限码（与 permission/index.js#VAULT_PERMISSIONS.COLLECTION.WRITE 一致） */
 const COLLECTION_WRITE_CODE = 'vault:collection:write';
@@ -272,7 +272,7 @@ function resolveCoverOut(row) {
  * 归一集合 Markdown 文档
  *
  * 🔴 这里**不 trim**：Markdown 的行首缩进（代码块 / 嵌套列表）和结尾换行是有语义的，
- *    trim 掉会破坏排版。只限长度——渲染端（前端 markdown.ts）先转义 HTML 实体再解析，
+ *    trim 掉会破坏排版。只限长度——渲染端（前端 markdown-block/MarkdownView）先转义 HTML 实体再解析，
  *    安全边界在渲染端划，这里不做标签过滤（那会误伤合法的代码示例）。
  *
  * @param {unknown} value 原始值
@@ -577,6 +577,24 @@ async function update({ ownerId, roles = [], permissions, id, input }) {
 }
 
 /**
+ * 集合封面上传前置权限校验（路由在收 multipart 之前调用，避免无权请求白吃带宽/内存）
+ *
+ * @param {{ownerId: number, roles?: string[], permissions?: object, id: number|string}} params 参数
+ * @returns {Promise<object>} 集合行
+ * @throws {Error} `NOT_FOUND:` / `FORBIDDEN:`
+ */
+async function assertCanUploadCover({ ownerId, roles = [], permissions, id }) {
+  const owner = Number(ownerId);
+  const row = await loadOwned(owner, id);
+  if (!canWriteCollection({ roles, permissions, viewerId: owner }, row))
+    throw new Error('FORBIDDEN:需要集合管理权限（vault:collection:write）或只能修改自己创建的集合');
+  // 🔴 封面改权比树写更严：仅作者本人与管理员（2026-12-19 拍板）
+  if (!canEditCover({ roles, permissions, viewerId: owner }, row))
+    throw new Error('FORBIDDEN:封面只有作者和管理员可以修改');
+  return row;
+}
+
+/**
  * 上传集合封面图片（multipart 路由用）：落盘 → 写 DB → 删旧盘文件（+ 可选位置）
  *
  * 与文本链路（PATCH cover）分离：文件必须走 multipart，无法塞进 JSON PATCH。
@@ -594,12 +612,7 @@ async function update({ ownerId, roles = [], permissions, id, input }) {
  */
 async function updateCoverFile({ ownerId, roles = [], permissions, id, buffer, clientMime, coverPosition }) {
   const owner = Number(ownerId);
-  const row = await loadOwned(owner, id);
-  if (!canWriteCollection({ roles, permissions, viewerId: owner }, row))
-    throw new Error('FORBIDDEN:需要集合管理权限（vault:collection:write）或只能修改自己创建的集合');
-  // 🔴 封面改权比树写更严：仅作者本人与管理员（2026-12-19 拍板）
-  if (!canEditCover({ roles, permissions, viewerId: owner }, row))
-    throw new Error('FORBIDDEN:封面只有作者和管理员可以修改');
+  const row = await assertCanUploadCover({ ownerId: owner, roles, permissions, id });
 
   const { reference } = await saveCoverFile({ row, buffer, clientMime });
   const patch = { cover: reference, coverType: 'image' };
@@ -721,13 +734,13 @@ function extMimeOf(storagePath) {
     String(storagePath)
       .match(/(\.[a-z0-9]+)$/i)?.[1]
       ?.toLowerCase() || '';
+  // 不映射 .svg：上传白名单已拒绝 SVG；历史遗留 .svg 文件按 octet-stream 附件语义处理
   const map = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.webp': 'image/webp',
-    '.gif': 'image/gif',
-    '.svg': 'image/svg+xml'
+    '.gif': 'image/gif'
   };
   return map[ext] || 'application/octet-stream';
 }
@@ -742,6 +755,7 @@ const collectionService = {
   tree,
   create,
   update,
+  assertCanUploadCover,
   updateCoverFile,
   coverFileStream,
   remove,
@@ -761,6 +775,7 @@ export {
   tree,
   create,
   update,
+  assertCanUploadCover,
   updateCoverFile,
   coverFileStream,
   remove,

@@ -131,6 +131,32 @@ const defineVaultItem = (sequelize, DataTypes) => {
         field: 'search_text',
         comment: '白名单扁平化文本（title+summary+tags+积木文本字段），供 LIKE 检索'
       },
+      reviewStatus: {
+        type: DataTypes.STRING(16),
+        allowNull: false,
+        defaultValue: 'pending',
+        field: 'review_status',
+        comment: '审核状态：pending=待审核 / approved=已通过 / rejected=已驳回'
+      },
+      reviewNote: {
+        type: DataTypes.STRING(500),
+        allowNull: false,
+        defaultValue: '',
+        field: 'review_note',
+        comment: '审核意见（驳回原因 / 备注）'
+      },
+      reviewedBy: {
+        type: DataTypes.BIGINT.UNSIGNED,
+        allowNull: true,
+        field: 'reviewed_by',
+        comment: '审核人 user.id'
+      },
+      reviewedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+        field: 'reviewed_at',
+        comment: '审核时间'
+      },
       fileCount: {
         type: DataTypes.INTEGER,
         allowNull: false,

@@ -197,15 +197,15 @@ describe('Vault 内容模板（新 DB 契约）', () => {
       'INVALID_PARAM:模板名称'
     );
 
-    // 未知积木（内置种子只有 file-block）
+    // 未知积木（未安装 / 不存在的 blockCode）
     expect(() =>
       templateService.validateTemplateSpec({
         code: 'bad-block',
         category: 'c',
         name: 'n',
-        blocks: [{ blockCode: 'layout-structure' }]
+        blocks: [{ blockCode: 'not-installed-block' }]
       })
-    ).toThrow(/INVALID_PARAM:blocks\[0\]\.blockCode "layout-structure"/);
+    ).toThrow(/INVALID_PARAM:blocks\[0\]\.blockCode "not-installed-block"/);
 
     // 非数组 / 重复 / 超量
     expect(() =>

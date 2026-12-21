@@ -51,6 +51,25 @@ describe('sniffMime · 自包含 HTML 片段', () => {
   });
 });
 
+describe('assertMimeForRole · 类型级通配（image/* 等）', () => {
+  it('image/* 放行各类图片（media-block 图片槽）', () => {
+    for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml']) {
+      expect(assertMimeForRole('image', mime, ['image/*']).ok).toBe(true);
+    }
+  });
+
+  it('video/* 放行视频、拒绝图片（media-block 视频槽）', () => {
+    expect(assertMimeForRole('video', 'video/mp4', ['video/*']).ok).toBe(true);
+    expect(assertMimeForRole('video', 'video/webm', ['video/*']).ok).toBe(true);
+    expect(assertMimeForRole('video', 'image/png', ['video/*']).ok).toBe(false);
+  });
+
+  it('精确 MIME 仍只精确/前缀匹配，image/* 不吞 text/html', () => {
+    expect(assertMimeForRole('image', 'text/html', ['image/*']).ok).toBe(false);
+    expect(assertMimeForRole('html', 'text/html', ['text/html']).ok).toBe(true);
+  });
+});
+
 describe('sniffMime · 图片 URL 封面（text/uri-list）', () => {
   it('整段就是一个 http(s) 图片地址 → text/uri-list，扩展名 .url', () => {
     const url = 'https://wx4.sinaimg.cn/mw690/73f7ce81ly1i89d4y8q3wj20kg10c0vu.jpg';

@@ -13,6 +13,7 @@
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import deactivationService from '../../../app/user/services/deactivation.service.js';
+import { isInteractiveSessionUser } from '../../../framework/security/auth/index.js';
 
 async function registerDeactivationRoutes(fastify) {
   registerGroupMetadata({
@@ -41,6 +42,9 @@ async function registerDeactivationRoutes(fastify) {
       rateLimit: { max: 3, timeWindow: '1 minute' }
     },
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       if (!user?.userId && !user?.sub) {
         return reply.code(401).send({ code: 401, message: '未登录', data: null });
@@ -82,6 +86,9 @@ async function registerDeactivationRoutes(fastify) {
     requireLogin: true,
     riskExempt: true, // 与 apply 同属账号自助管理动作
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       const userId = user?.userId || user?.id;
       if (!userId) {
@@ -114,6 +121,9 @@ async function registerDeactivationRoutes(fastify) {
     url: '/deactivation/pending',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       const userId = user?.userId || user?.id;
       if (!userId) {

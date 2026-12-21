@@ -31,6 +31,9 @@ import { getPermissions } from '../../../framework/security/auth/index.js';
 import { isWildcardMatch } from '../../../framework/security/auth/permission/wildcard-match.js';
 import { listAppConfigs, resolvePermissionAppId } from '../../../framework/config/app-registry.js';
 import { actionMetaRegistry } from '../../../framework/security/pbac/index.js';
+import { createLogger } from '../../../framework/support/log/index.js';
+
+const log = createLogger('app.user.token');
 
 /** 每个用户最多保留的有效令牌数（超出时要求先删旧的） */
 const MAX_ACTIVE_TOKENS = 20;
@@ -110,6 +113,27 @@ function hashToken(plain) {
 }
 
 /**
+ * 解析 JSON 字符串数组列（permissions / scopes）
+ *
+ * 🔴 MySQL 下 Sequelize 的 DataTypes.JSON 物理列是 LONGTEXT，读回来是**字符串**
+ *    （实测 `typeof row.permissions === 'string'`），不能只判断 `Array.isArray(row.xxx)`，
+ *    否则 permissions 恒被当成 null → 令牌白名单失效并退化成继承账号全量权限。
+ *
+ * @param {unknown} value 数组或 JSON 字符串
+ * @returns {string[]|null} 字符串数组；null 表示未设置，解析失败也返回 null（调用方决定是否 fail-closed）
+ */
+function parseJsonStringArray(value) {
+  if (Array.isArray(value)) return value.filter(item => typeof item === 'string');
+  if (typeof value !== 'string') return null;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter(item => typeof item === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 可供前端展示的令牌字段
  *
  * 白名单式返回：新增列（比如以后的备注、IP 限制）不会因为"忘了排除"而泄漏；
@@ -125,8 +149,8 @@ function toPublicRow(row) {
     name: row.name,
     prefix: row.prefix,
     appId: row.app_id || DEFAULT_TOKEN_APP,
-    permissions: Array.isArray(row.permissions) ? row.permissions : null,
-    scopes: Array.isArray(row.scopes) ? row.scopes : [],
+    permissions: parseJsonStringArray(row.permissions),
+    scopes: parseJsonStringArray(row.scopes) || [],
     lastUsedAt: row.last_used_at || null,
     expiresAt,
     createdAt: row.createdAt || row.created_at || null,
@@ -487,6 +511,23 @@ class TokenService {
     const now = Date.now();
     if (row.expires_at && new Date(row.expires_at).getTime() <= now) return null;
 
+    // permissions: null/undefined = 继承账号在该应用下的权限；非空但解析失败 → 拒绝令牌（fail-closed）
+    const rawPermissions = row.permissions;
+    let permissions = null;
+    if (rawPermissions !== null && rawPermissions !== undefined) {
+      permissions = parseJsonStringArray(rawPermissions);
+      if (permissions === null) {
+        log.warn(`🚫 [ApiToken] 令牌权限字段损坏，拒绝认证: tokenId=${row.id}`);
+        return null;
+      }
+    }
+    const rawScopes = row.scopes;
+    const scopes = rawScopes === null || rawScopes === undefined ? [] : parseJsonStringArray(rawScopes);
+    if (scopes === null) {
+      log.warn(`🚫 [ApiToken] 令牌 scopes 字段损坏，拒绝认证: tokenId=${row.id}`);
+      return null;
+    }
+
     const lastUsed = row.last_used_at ? new Date(row.last_used_at).getTime() : 0;
     if (!lastUsed || now - lastUsed >= LAST_USED_TOUCH_INTERVAL_MS) {
       await touchLastUsed(row, new Date(now));
@@ -497,8 +538,8 @@ class TokenService {
       userId: Number(row.user_id),
       name: row.name,
       appId: row.app_id || DEFAULT_TOKEN_APP,
-      permissions: Array.isArray(row.permissions) ? row.permissions : null,
-      scopes: Array.isArray(row.scopes) ? row.scopes : []
+      permissions,
+      scopes
     };
   }
 }

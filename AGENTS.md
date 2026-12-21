@@ -593,6 +593,13 @@ npm run test:coverage       # 运行 + 覆盖率门禁（CI 同款；阈值 44/4
 - **共享包仍在仓库里**：`packages/` 下 `log`（wb-logkit，独立仓）/ `shared-device` /
   `challenge-client` / `theme-core`（git submodule）继续维护；改它们要同步发版，
   别在本仓的业务代码里内联复制实现。
+- **应用自带管理页一律走 `web.console`，不要加进管理后台框架**：管理后台（`scaffold/`）
+  是锁死的框架，应用管理页（如藏宝阁内容审核）由应用在 `config.js` 声明 `web.console`，
+  构建独立产物到 `webapps/<app>/console/`，应用管理页自动发现入口并换签 `sid_<app>`；
+  **禁止**往 `scaffold` 加业务页面/路由、往 `sys_menu` 加菜单迁移、往 `ADMIN_PERMISSIONS`
+  加应用权限码、往 `src/api/admin/v1/` 写业务接口。完整规范见
+  [docs/standards/app-console-integration.md](docs/standards/app-console-integration.md) §10
+  （范例：`vault/docs/console.md`）。
 
 ### 导出位置（强制）
 

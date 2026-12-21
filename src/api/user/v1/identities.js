@@ -18,6 +18,7 @@
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import identityService, { IdentityServiceError } from '../../../app/user/services/identity.service.js';
 import identityOAuthService from '../../../app/user/services/identity-oauth.service.js';
+import { isInteractiveSessionUser } from '../../../framework/security/auth/index.js';
 
 /**
  * 当前登录用户的数字主键
@@ -53,6 +54,9 @@ async function registerIdentityRoutes(fastify) {
     url: '/identities',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const userId = currentUserId(request);
       if (!userId) {
         return reply.code(401).send({ code: 401, message: '当前凭证没有用户身份，请用账号登录后操作', data: null });
@@ -81,6 +85,9 @@ async function registerIdentityRoutes(fastify) {
       rateLimit: { max: 20, timeWindow: '1 minute' }
     },
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const userId = currentUserId(request);
       if (!userId) {
         return reply.code(401).send({ code: 401, message: '当前凭证没有用户身份，请用账号登录后操作', data: null });
@@ -113,6 +120,9 @@ async function registerIdentityRoutes(fastify) {
     url: '/identities/:id',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const userId = currentUserId(request);
       if (!userId) {
         return reply.code(401).send({ code: 401, message: '当前凭证没有用户身份，请用账号登录后操作', data: null });

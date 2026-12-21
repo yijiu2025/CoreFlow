@@ -14,7 +14,7 @@
 | [ui-copy-density.md](./ui-copy-density.md) | **界面文案密度**：界面上不写解释性小字（接口路径、结构旁白、空态教程）；判据、必删三类、可留四类、提交前自检清单 |
 | [ui-design-standard.md](./ui-design-standard.md) | **界面设计规范（八条）**：布局自释 / 单一主色无渐变 / Lucide 线性图标零 emoji / 四档字号与 8px 间距 / 不叠卡片且阴影只给浮层 / 不编造数据 / Linear 参照 / 代码注释精简只写为什么；含令牌取值与自检清单 |
 | [auth-integration.md](./auth-integration.md) | 认证集成：`/oauth2.1` 作用域、CSRF 与签名契约、接口清单、限频阈值（前后端共同遵守的线协议） |
-| [app-console-integration.md](./app-console-integration.md) | **业务应用自带管理后台如何接进现有后台**：三种接入形态、`web.console` 字段、`sid_<appId>` 会话换签、跨域白名单、分期落地 |
+| [app-console-integration.md](./app-console-integration.md) | **业务应用自带管理后台如何接进现有后台**：三种接入形态、`web.console` 字段、`sid_<appId>` 会话换签、跨域白名单、分期落地；**§10 应用自带管理页落地规范**（应用管理自动加载、不进 admin 菜单/路由/权限域，藏宝阁内容审核控制台为范例） |
 | [frontend-four-packages.md](./frontend-four-packages.md) | **前端应用四件套接入规范**：skinsuite / wb-logkit / stable-deviceid / challenge-client 四个共享包新应用必须全接；双形态源码直供接入法（config/aliases.ts 单一来源）、各包装配要点、接入清单、发布规则 |
 
 ## 前端（scaffold）

@@ -24,7 +24,8 @@ import {
   listUserDeviceRows,
   // 「已过期」的精确判据：反查 Redis 还在的会话（与后台设备页同一份口径）
   listLiveTokenHashes,
-  pruneRevokedOfUser
+  pruneRevokedOfUser,
+  isInteractiveSessionUser
 } from '../../../framework/security/auth/index.js';
 import { formatSessionList, formatDeviceList } from '../../../app/user/services/session-view.service.js';
 
@@ -49,6 +50,9 @@ async function registerSessionsRoutes(fastify) {
     url: '/sessions',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       if (!user?.sub) {
         return reply.code(401).send({ code: 401, message: '未登录', data: null });
@@ -79,6 +83,9 @@ async function registerSessionsRoutes(fastify) {
     url: '/sessions/devices',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       if (!user?.sub) {
         return reply.code(401).send({ code: 401, message: '未登录', data: null });
@@ -105,6 +112,9 @@ async function registerSessionsRoutes(fastify) {
     url: '/sessions/kick',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       if (!user?.sub) {
         return reply.code(401).send({ code: 401, message: '未登录', data: null });
@@ -146,6 +156,9 @@ async function registerSessionsRoutes(fastify) {
     url: '/sessions/kick-device',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       if (!user?.sub) {
         return reply.code(401).send({ code: 401, message: '未登录', data: null });
@@ -204,6 +217,9 @@ async function registerSessionsRoutes(fastify) {
     url: '/sessions/prune-revoked',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       if (!user?.sub) {
         return reply.code(401).send({ code: 401, message: '未登录', data: null });
@@ -227,6 +243,9 @@ async function registerSessionsRoutes(fastify) {
     url: '/sessions/kick-all',
     requireLogin: true,
     handler: async (request, reply) => {
+      if (!isInteractiveSessionUser(request.state?.user)) {
+        return reply.code(403).send({ code: 403, message: '该接口仅支持浏览器登录会话，请登录后操作', data: null });
+      }
       const user = request.state?.user;
       if (!user?.sub) {
         return reply.code(401).send({ code: 401, message: '未登录', data: null });

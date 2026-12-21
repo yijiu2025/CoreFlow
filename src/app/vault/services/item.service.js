@@ -43,7 +43,7 @@ import itemDao from '../dao/item.dao.js';
 import fileDao from '../dao/file.dao.js';
 import collectionDao from '../dao/collection.dao.js';
 import storageService from './storage.service.js';
-import { describeCoverFile, describeCoverFileWithMeta, normalizeCoverType } from './cover-source.js';
+import { describeCoverFileWithMeta, normalizeCoverType } from './cover-source.js';
 import { normalizeCoverPosition, resolveCoverPosition } from '../utils/cover-position.js';
 import catalogSnapshot from './catalog-snapshot.service.js';
 import { validateOther, flattenSearchText } from '../utils/field-schema.js';
@@ -377,6 +377,9 @@ function toItemView(row) {
     collectionId: row.collectionId === null || row.collectionId === undefined ? null : Number(row.collectionId),
     tags: Array.isArray(row.tags) ? row.tags : [],
     visibility: row.visibility,
+    reviewStatus: row.reviewStatus || 'pending',
+    reviewNote: row.reviewNote || '',
+    reviewedAt: row.reviewedAt || null,
     creatorId: row.creatorId === null || row.creatorId === undefined ? null : Number(row.creatorId),
     coverPosition: resolveCoverPosition(row.coverPosition),
     coverType: normalizeCoverType(row.coverType),
@@ -706,6 +709,8 @@ async function createItem({ ownerId: creatorId, roles = [], permissions, input }
         collectionId,
         tags,
         visibility,
+        reviewStatus: visibility === 'admin_only' ? 'pending' : 'approved',
+        reviewNote: '',
         coverPosition: normalizeCoverPosition(input?.coverPosition),
         fileCount: 0,
         totalBytes: 0,
@@ -765,6 +770,15 @@ async function updateItem({ ownerId: viewerId, roles = [], permissions, publicId
       throw new Error(`FORBIDDEN:当前会员档不能发布 ${visibility} 可见性的条目，请降低可见性或升级会员`);
     }
     patch.visibility = visibility;
+    // 改为 admin_only 时进入待审核；改为其它可见性视为已通过
+    if (visibility === 'admin_only') {
+      patch.reviewStatus = 'pending';
+      patch.reviewNote = '';
+      patch.reviewedBy = null;
+      patch.reviewedAt = null;
+    } else {
+      patch.reviewStatus = 'approved';
+    }
   }
 
   let movedFrom = null;
@@ -1040,7 +1054,14 @@ async function manifest({ viewerId, roles = [] }) {
  */
 async function publish({ ownerId: viewerId, roles = [], permissions, publicId }) {
   const row = await loadOwned({ viewerId, roles, permissions, publicId });
-  await itemDao.updateById(row.id, { visibility: 'public', updatedAt: new Date(), updatedBy: viewerId });
+  await itemDao.updateById(row.id, {
+    visibility: 'public',
+    reviewStatus: 'approved',
+    reviewedBy: viewerId,
+    reviewedAt: new Date(),
+    updatedAt: new Date(),
+    updatedBy: viewerId
+  });
   const fresh = await itemDao.findById(row.id);
   log.info(`🌍 [Vault] 发布条目 ${row.publicId}`);
   await catalogSnapshot.invalidate();

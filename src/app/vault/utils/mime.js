@@ -284,7 +284,11 @@ function assertMimeForRole(role, mime, mimes = []) {
     const p = String(prefix || '')
       .trim()
       .toLowerCase();
-    return p === ANY_MIME || normalized === p || normalized.startsWith(p);
+    if (!p) return false;
+    // 裸 `*`：放行任意类型；`image/*` 类型级通配：按主类型前缀匹配
+    if (p === ANY_MIME) return true;
+    if (p.endsWith('/*')) return normalized.startsWith(p.slice(0, -1));
+    return normalized === p || normalized.startsWith(p);
   });
   if (!ok) return { ok: false, error: `MIME_NOT_ALLOWED:role ${String(role)} 不接受 ${normalized}` };
   return { ok: true, error: '' };

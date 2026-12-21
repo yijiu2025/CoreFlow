@@ -55,6 +55,13 @@ jest.unstable_mockModule('../../framework/security/auth/index.js', () => ({
   listUserDeviceRows,
   listDeviceRows,
   pruneRevokedOfUser,
+  listLiveTokenHashes: jest.fn().mockResolvedValue(null),
+  listLiveSessions: jest.fn().mockResolvedValue(null),
+  mergeLiveSessionRows: rows => rows,
+  mergeSameDeviceRows: rows => rows,
+  resolveStale: () => false,
+  isInteractiveSessionUser: user =>
+    !user?.tokenType || !['api_token', 'bearer', 'client_token'].includes(String(user.tokenType)),
   // 桩里模拟"哈希的唯一真源"：真实实现是 sha256，这里只需要可预测
   currentTokenHash: sid => (sid ? `hash:${sid}` : null)
 }));

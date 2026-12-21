@@ -103,6 +103,43 @@ function normalizeFieldSchema(raw) {
     if (field.itemType !== undefined) out.itemType = String(field.itemType || 'string').slice(0, 32);
     if (Array.isArray(field.values)) out.values = field.values.slice(0, 100).map(v => String(v).slice(0, 80));
     if (field.searchable !== undefined) out.searchable = Boolean(field.searchable);
+    // 保留长度 / 项数 / 占位文案 / 对象列结构（前端动态表单与字段校验都依赖它们；
+    // 硬上限由 field-schema.js 再收紧一次，这里只做类型与格式收敛）
+    const maxLength = Number(field.maxLength);
+    if (field.maxLength !== undefined && field.maxLength !== null && Number.isFinite(maxLength) && maxLength > 0) {
+      out.maxLength = Math.min(Math.floor(maxLength), 20000);
+    }
+    const maxItems = Number(field.maxItems);
+    if (field.maxItems !== undefined && field.maxItems !== null && Number.isFinite(maxItems) && maxItems > 0) {
+      out.maxItems = Math.min(Math.floor(maxItems), 200);
+    }
+    if (field.placeholder !== undefined) out.placeholder = String(field.placeholder || '').slice(0, 300);
+    if (Array.isArray(field.fields)) {
+      out.fields = field.fields
+        .slice(0, 50)
+        .filter(isPlainObject)
+        .map(col => {
+          const colKey = String(col.key || '').trim();
+          if (!colKey || colKey.length > 64) return null;
+          const normalized = { key: colKey };
+          if (col.label !== undefined) normalized.label = String(col.label || '').slice(0, 80);
+          if (col.multiline !== undefined) normalized.multiline = Boolean(col.multiline);
+          if (col.type !== undefined) {
+            const colType = String(col.type || 'string').trim();
+            if (!FIELD_TYPES.includes(colType)) {
+              throw new Error(`INVALID_PARAM:fieldSchema[${idx}].fields 列 "${colKey}" 类型 "${colType}" 不支持`);
+            }
+            normalized.type = colType;
+          }
+          const colMax = Number(col.maxLength);
+          if (col.maxLength !== undefined && col.maxLength !== null && Number.isFinite(colMax) && colMax > 0) {
+            normalized.maxLength = Math.min(Math.floor(colMax), 20000);
+          }
+          if (col.searchable !== undefined) normalized.searchable = Boolean(col.searchable);
+          return normalized;
+        })
+        .filter(Boolean);
+    }
     return out;
   });
 }

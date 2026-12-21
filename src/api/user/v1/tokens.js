@@ -18,24 +18,10 @@
  */
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 import tokenService, { TokenServiceError } from '../../../app/user/services/token.service.js';
-import { logAuditEvent } from '../../../framework/security/auth/index.js';
+import { logAuditEvent, isInteractiveSessionUser } from '../../../framework/security/auth/index.js';
 import { createLogger } from '../../../framework/support/log/index.js';
 
 const log = createLogger('api.user.tokens');
-
-/** 非交互式凭证的 tokenType（会话 cookie 用户没有 tokenType） */
-const TOKEN_MANAGEMENT_FORBIDDEN_TYPES = new Set(['api_token', 'bearer', 'client_token']);
-
-/**
- * 是否为交互式登录会话（只允许它管理个人令牌）
- *
- * @param {object} request Fastify 请求
- * @returns {boolean} 会话凭证返回 true
- */
-function isInteractiveSession(request) {
-  const tokenType = request.state?.user?.tokenType;
-  return !tokenType || !TOKEN_MANAGEMENT_FORBIDDEN_TYPES.has(String(tokenType));
-}
 
 /**
  * 当前登录用户的数字主键
@@ -76,7 +62,7 @@ async function registerTokenRoutes(fastify) {
     url: '/tokens',
     requireLogin: true,
     handler: async (request, reply) => {
-      if (!isInteractiveSession(request)) {
+      if (!isInteractiveSessionUser(request.state?.user)) {
         return reply.code(403).send({ code: 403, message: '令牌管理仅支持浏览器登录会话，请登录后操作', data: null });
       }
       const userId = currentUserId(request);
@@ -109,7 +95,7 @@ async function registerTokenRoutes(fastify) {
     url: '/tokens',
     requireLogin: true,
     handler: async (request, reply) => {
-      if (!isInteractiveSession(request)) {
+      if (!isInteractiveSessionUser(request.state?.user)) {
         return reply.code(403).send({ code: 403, message: '令牌管理仅支持浏览器登录会话，请登录后操作', data: null });
       }
       const userId = currentUserId(request);
@@ -163,7 +149,7 @@ async function registerTokenRoutes(fastify) {
     url: '/tokens/:id',
     requireLogin: true,
     handler: async (request, reply) => {
-      if (!isInteractiveSession(request)) {
+      if (!isInteractiveSessionUser(request.state?.user)) {
         return reply.code(403).send({ code: 403, message: '令牌管理仅支持浏览器登录会话，请登录后操作', data: null });
       }
       const userId = currentUserId(request);

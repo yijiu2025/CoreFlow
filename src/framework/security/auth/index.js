@@ -95,7 +95,8 @@ export {
   clearAuthCookies,
   updateRememberMeCookies,
   switchAccount,
-  removeSavedAccount
+  removeSavedAccount,
+  isInteractiveSessionUser
 } from './session/session-api.service.js';
 export { resolveSessionPermissions } from './session/session-perm.js';
 

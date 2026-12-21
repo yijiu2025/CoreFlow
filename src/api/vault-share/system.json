@@ -1,0 +1,11 @@
+{
+  "name": "VaultShare",
+  "alias": "藏宝阁只读分享",
+  "prefix": "/api/vault-share",
+  "owner_app_id": "vault",
+  "description": "藏宝阁匿名只读分享链接：按分享 token 读取公开条目、文件与导出内容",
+  "enabled": true,
+  "requireLogin": false,
+  "allowIps": [],
+  "allowRoles": []
+}
