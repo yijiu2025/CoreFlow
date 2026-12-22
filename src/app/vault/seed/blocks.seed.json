@@ -997,68 +997,9 @@
     {
       "code": "gallery-block",
       "name": "图集展示",
-      "description": "封面流展示条目内的截图 / 图片集：3D 舞台 + 倒影卡 + 缩略图带；支持为每张图配置标题、描述、标签与链接，按标签分类筛选（一张卡片可属于多个分类），点击激活卡放大预览。",
+      "description": "封面流展示条目内的截图 / 图片集：3D 舞台 + 倒影卡 + 缩略图带，点击激活卡放大预览。",
       "groupId": "media",
-      "fieldSchema": [
-        {
-          "key": "title",
-          "type": "string",
-          "label": "图集标题",
-          "hint": "可选；显示在图集上方，留空不显示",
-          "maxLength": 80,
-          "searchable": true
-        },
-        {
-          "key": "subtitle",
-          "type": "string",
-          "label": "图集说明",
-          "hint": "可选；显示在标题下方的一句话",
-          "maxLength": 160,
-          "searchable": true
-        },
-        {
-          "key": "items",
-          "type": "array",
-          "itemType": "object",
-          "label": "卡片信息",
-          "hint": "按顺序与上传图片一一对应；每项可填标题 / 描述 / 标签 / 链接。标签用 / 或逗号分隔（如 GitHub / Skills / 游戏），多个标签会进入多个分类。",
-          "maxItems": 50,
-          "searchable": true,
-          "fields": [
-            {
-              "key": "title",
-              "label": "标题",
-              "type": "string",
-              "maxLength": 80,
-              "searchable": true
-            },
-            {
-              "key": "desc",
-              "label": "描述",
-              "type": "text",
-              "multiline": true,
-              "maxLength": 300,
-              "searchable": true
-            },
-            {
-              "key": "tags",
-              "label": "标签",
-              "type": "string",
-              "hint": "多个标签用 / 或逗号分隔，如 GitHub / Skills / 游戏",
-              "maxLength": 120,
-              "searchable": true
-            },
-            {
-              "key": "url",
-              "label": "链接",
-              "type": "string",
-              "hint": "可选；站内填 /item/<publicId>，站外填 http/https 地址",
-              "maxLength": 500,
-              "searchable": true
-            }
-          ]
-        }
-      ],
+      "fieldSchema": [],
       "fileSlots": [
         {
           "slot": "images",
@@ -1073,30 +1014,8 @@
           "allowCustomRoles": false
         }
       ],
-      "specPrompt": "图集展示积木展示 role=gallery-image 的图片（按 index 排序），并可按 index 关联 items 卡片信息（title / desc / tags / url）：title / subtitle 是可选图集标题与说明；tags 用 / 或逗号分隔，支持多个标签（一张卡片可属于多个分类），前端按标签生成分类筛选；url 可选，站内用 /item/<publicId>，站外用 http/https 地址（其它协议不渲染）。未填写 items 时退化为纯图片网格。它与 media-block 的 media-image 互不相通（专属 role 防止误传）：需要同时展示截图与 HTML / 视频时，HTML / 视频放 media-block（严格三选一），截图放本积木。文件地址用 files[].url（服务端生成的相对路径；浏览器内带登录 Cookie 直接取，脚本 / 第三方调用需拼上 API 源地址并带 Authorization 请求头）。",
+      "specPrompt": "图集展示积木展示 role=gallery-image 的图片（按 index 排序），采用封面流（3D 舞台 + 倒影卡 + 缩略图带），点击激活卡放大预览；纯图片展示，不包含标题 / 描述 / 标签 / 链接等文字字段。它与 media-block 的 media-image 互不相通（专属 role 防止误传）：需要同时展示截图与 HTML / 视频时，HTML / 视频放 media-block（严格三选一），截图放本积木。文件地址用 files[].url（服务端生成的相对路径；浏览器内带登录 Cookie 直接取，脚本 / 第三方调用需拼上 API 源地址并带 Authorization 请求头）。",
       "sampleValues": {
-        "title": "精选资源图集",
-        "subtitle": "按 GitHub / Skills / 游戏等分类；标签可多个，卡片可带链接",
-        "items": [
-          {
-            "title": "GitHub 开源项目",
-            "desc": "值得收藏的开源仓库与工具，点击链接查看详情。",
-            "tags": "GitHub / 开源",
-            "url": "https://github.com/"
-          },
-          {
-            "title": "AI 编程 Skills",
-            "desc": "可安装的技能清单与用法说明。",
-            "tags": "Skills / AI 编程 / GitHub",
-            "url": "https://github.com/"
-          },
-          {
-            "title": "小游戏开发",
-            "desc": "游戏引擎、玩法与素材生成技能。",
-            "tags": "游戏 / Skills",
-            "url": "https://github.com/"
-          }
-        ],
         "files": [
           {
             "role": "gallery-image",
@@ -1124,7 +1043,7 @@
           }
         ]
       },
-      "version": 2,
+      "version": 3,
       "protocol": 1,
       "sortOrder": 25,
       "enabled": true,
