@@ -102,6 +102,24 @@ describe('updatePassword 密码更新', () => {
     expect(mockIdentity.credential).toBe('new-hash');
     expect(calls.identitySave).toBe(1);
   });
+
+  test('验证码账号没有密码凭证时补建凭证（首次设置密码）', async () => {
+    const create = jest.fn(async payload => payload);
+    models.UserIdentity.create = create;
+    models.UserIdentity.findOne.mockResolvedValueOnce(null);
+
+    await expect(userDao.updatePassword('test@example.com', 'encrypted', 'kid-1')).resolves.toBe(true);
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: 42,
+        identity_type: 'password',
+        identifier: 'test@example.com',
+        credential: 'new-hash'
+      })
+    );
+    expect(calls.identitySave).toBe(0);
+  });
 });
 
 describe('updatePassword 凭证撤销（安全要求）', () => {

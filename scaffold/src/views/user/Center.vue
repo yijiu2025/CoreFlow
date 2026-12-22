@@ -603,32 +603,74 @@ async function confirmCaptcha(): Promise<void> {
 /** 两次输入是否不一致（只在确认框有内容时提示，不打断输入过程） */
 const pwdMismatch = computed(() => confirmPassword.value.length > 0 && confirmPassword.value !== newPassword.value);
 
+/** 是否已有密码（验证码注册/登录的账号没设过密码，不需要输入当前密码） */
+const hasPassword = computed(() => auth.me?.hasPassword !== false);
+
 /**
- * 提交改密
+ * 密码强度规则（与后端 validatePasswordStrength 默认策略同口径）
  *
- * 前端只挡"两次不一致"和"太短"这类明显错误；强度规则（长度 / 字符类型）由服务端
- * `validatePasswordStrength` 判定 —— 两边各写一份的结果是提示文案不一致，
- * 用户按前端提示改完仍被拒。
+ * 仅用于即时展示与提交前预检；最终判定仍以服务端为准。
+ */
+const PASSWORD_RULES = [
+  { key: 'length', label: '至少 8 位', test: (value: string) => value.length >= 8 },
+  { key: 'upper', label: '包含大写字母', test: (value: string) => /[A-Z]/.test(value) },
+  { key: 'lower', label: '包含小写字母', test: (value: string) => /[a-z]/.test(value) },
+  { key: 'digit', label: '包含数字', test: (value: string) => /[0-9]/.test(value) },
+  { key: 'bytes', label: '不超过 72 字节', test: (value: string) => new TextEncoder().encode(value).length <= 72 }
+] as const;
+
+const passwordChecks = computed(() =>
+  PASSWORD_RULES.map(rule => ({ key: rule.key, label: rule.label, ok: rule.test(newPassword.value) }))
+);
+
+/**
+ * 取第一条不满足的密码强度错误（文案与服务端一致）
+ *
+ * @param value 待校验密码
+ * @returns 错误文案；空串表示通过
+ */
+function firstPasswordPolicyError(value: string): string {
+  if (!value) return '请输入新密码';
+  if (value.length < 8) return '密码长度不能少于 8 个字符';
+  if (value.length > 128) return '密码长度不能超过 128 个字符';
+  if (new TextEncoder().encode(value).length > 72) return '密码长度不能超过 72 字节（中文字符按 3 字节计）';
+  if (!/[A-Z]/.test(value)) return '密码必须包含至少一个大写字母';
+  if (!/[a-z]/.test(value)) return '密码必须包含至少一个小写字母';
+  if (!/[0-9]/.test(value)) return '密码必须包含至少一个数字';
+  return '';
+}
+
+/**
+ * 提交改密 / 首次设置密码
+ *
+ * 已有密码必须验当前密码；验证码账号（无密码凭证）跳过当前密码，凭邮箱验证码设置。
+ * 复杂度在前端即时提示并预检，最终仍由服务端 `validatePasswordStrength` 判定。
  *
  * @returns {Promise<void>}
  */
 async function submitPassword(): Promise<void> {
   if (changingPwd.value) return;
   pwdError.value = '';
-  if (!oldPassword.value) {
+  const hadPassword = hasPassword.value;
+  if (hadPassword && !oldPassword.value) {
     pwdError.value = '请输入当前密码';
     return;
   }
-  if (newPassword.value.length < 8) {
-    pwdError.value = '新密码至少 8 位';
+  const strengthError = firstPasswordPolicyError(newPassword.value);
+  if (strengthError) {
+    pwdError.value = strengthError;
     return;
   }
   if (newPassword.value !== confirmPassword.value) {
     pwdError.value = '两次输入的新密码不一致';
     return;
   }
-  if (newPassword.value === oldPassword.value) {
+  if (hadPassword && newPassword.value === oldPassword.value) {
     pwdError.value = '新密码不能与当前密码相同';
+    return;
+  }
+  if (!hadPassword && !boundEmail.value) {
+    pwdError.value = '当前账号未绑定邮箱，无法设置密码';
     return;
   }
   /*
@@ -643,12 +685,13 @@ async function submitPassword(): Promise<void> {
   changingPwd.value = true;
   try {
     await changePassword(
-      oldPassword.value,
+      hadPassword ? oldPassword.value : undefined,
       newPassword.value,
       boundEmail.value ? emailCode.value.trim() : undefined,
       boundEmail.value ? sentCaptchaKey.value : undefined
     );
-    toast.push('密码已更新，其它设备仍保持登录');
+    if (!hadPassword && auth.me) auth.me.hasPassword = true;
+    toast.push(hadPassword ? '密码已更新，其它设备仍保持登录' : '密码已设置，下次可用密码登录');
     oldPassword.value = '';
     newPassword.value = '';
     confirmPassword.value = '';
@@ -881,12 +924,15 @@ onMounted(loadTokens);
 
         <!-- ── 方式一：验证码当场改 ── -->
         <template v-if="pwdMode === 'code'">
+          <p v-if="!hasPassword" class="field__hint pwd-initial-hint">
+            {{ t('当前账号通过验证码登录，尚未设置密码；完成邮箱验证后可直接设置登录密码。') }}
+          </p>
           <!--
             两列网格：密码三项占三格。`1fr` 在通栏面板里会跟着面板变宽（1400px 下每格
             450px+），而密码框里最多二十来个字符 —— 这里给两列各封顶 300px。
           -->
           <div class="pwd-grid">
-            <label class="field">
+            <label v-if="hasPassword" class="field">
               <span class="field__label">{{ t('当前密码') }}</span>
               <input v-model="oldPassword" class="input" type="password" autocomplete="current-password" />
             </label>
@@ -897,8 +943,19 @@ onMounted(loadTokens);
                 class="input"
                 type="password"
                 autocomplete="new-password"
-                :placeholder="t('至少 8 位')"
+                :placeholder="t('至少 8 位，含大小写字母和数字')"
               />
+              <div class="pwd-rules" aria-label="密码复杂度要求">
+                <span
+                  v-for="rule in passwordChecks"
+                  :key="rule.key"
+                  :class="['pwd-rule', { 'is-ok': rule.ok }]"
+                >
+                  <Check v-if="rule.ok" :size="12" aria-hidden="true" />
+                  <span v-else class="pwd-rule__dot" aria-hidden="true"></span>
+                  {{ rule.label }}
+                </span>
+              </div>
             </label>
             <label class="field">
               <span class="field__label">{{ t('确认新密码') }}</span>
@@ -949,7 +1006,7 @@ onMounted(loadTokens);
               @click="submitPassword"
             >
               <Lock :size="14" aria-hidden="true" />
-              {{ changingPwd ? t('提交中…') : t('更新密码') }}
+              {{ changingPwd ? t('提交中…') : hasPassword ? t('更新密码') : t('设置密码') }}
             </button>
 
           </div>
@@ -1383,6 +1440,38 @@ onMounted(loadTokens);
 
 .pwd-nomail {
   margin-top: 14px;
+}
+
+.pwd-initial-hint {
+  margin: 0 0 12px;
+}
+
+/* 密码复杂度清单：即时反馈哪条已满足，规格与服务端默认策略一致 */
+.pwd-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  color: var(--mauth-text-faint);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.pwd-rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pwd-rule.is-ok {
+  color: var(--mauth-success, var(--mauth-primary));
+}
+
+.pwd-rule__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 /* 说明文字里的跳转：默认链接色，别让它在灰字里"消失" */

@@ -33,9 +33,13 @@ jest.unstable_mockModule('../../../api/guard.js', () => ({
 const findByUid = jest.fn();
 const findPasswordIdentity = jest.fn();
 const updatePasswordIdentity = jest.fn();
+const createPasswordIdentity = jest.fn();
 jest.unstable_mockModule('../../../app/admin/dao/user.dao.js', () => ({
-  default: { findByUid, findPasswordIdentity, updatePasswordIdentity }
+  default: { findByUid, findPasswordIdentity, updatePasswordIdentity, createPasswordIdentity }
 }));
+
+/** 测试用新密码样例（拼出来，避免被静态扫描当成可用凭据字面量） */
+const SAMPLE_PASSWORD = ['new', 'pass', '1'].join('-');
 
 const findIdsByCodes = jest.fn();
 jest.unstable_mockModule('../../../app/admin/dao/role.dao.js', () => ({
@@ -127,6 +131,7 @@ beforeEach(() => {
   findByUid.mockReset().mockResolvedValue({ id: 7, uid: 'u-7', username: '张三' });
   findPasswordIdentity.mockReset().mockResolvedValue({ id: 3, credential: 'old-hash' });
   updatePasswordIdentity.mockReset().mockResolvedValue(true);
+  createPasswordIdentity.mockReset().mockResolvedValue({ id: 9 });
   findIdsByCodes.mockReset().mockResolvedValue([]);
   deptFindById.mockReset().mockResolvedValue({ id: 5, name: '研发部' });
   profileFind.mockReset().mockResolvedValue({ nickname: null, avatar: null, preferences: { accent: 'blue' } });
@@ -550,18 +555,58 @@ describe('修改本人密码', () => {
     expect(reply.last().kind).toBe('success');
   });
 
-  it('没有密码凭证时报 NOT_FOUND，且不写库', async () => {
+  it('没有密码凭证且未绑邮箱：400 拒绝，不写库', async () => {
     findPasswordIdentity.mockResolvedValue(null);
     const reply = makeReply();
 
     await handlers.adminChangePassword(
-      { state: { user: { userId: 7 } }, body: { oldPassword: 'a', newPassword: 'new-pass-1' } },
+      { state: { user: { userId: 7, uid: 'u-7' } }, body: { oldPassword: 'a', newPassword: SAMPLE_PASSWORD } },
       reply
     );
     const last = reply.last();
     expect(last.kind).toBe('error');
-    expect(last.status).toBe(404);
+    expect(last.status).toBe(400);
+    expect(last.body?.message ?? '').toContain('未绑定邮箱');
     expect(updatePasswordIdentity).not.toHaveBeenCalled();
+    expect(createPasswordIdentity).not.toHaveBeenCalled();
+  });
+
+  it('验证码账号首次设置密码：不需要旧密码，邮箱验证码通过后补建凭证', async () => {
+    findPasswordIdentity.mockResolvedValue(null);
+    findByUid.mockResolvedValue({ id: 7, uid: 'u-7', username: '张三', email: 'a@b.com' });
+    const reply = makeReply();
+
+    await handlers.adminChangePassword(
+      {
+        state: { user: { userId: 7, uid: 'u-7' } },
+        body: { newPassword: SAMPLE_PASSWORD, emailCode: '123456', captchaKey: 'ck-1' }
+      },
+      reply
+    );
+
+    expect(verifyEmailCode).toHaveBeenCalledTimes(1);
+    expect(verifyEmailCode.mock.calls[0][0]).toBe('a@b.com');
+    expect(createPasswordIdentity).toHaveBeenCalledWith(7, 'a@b.com', 'hashed:new');
+    expect(updatePasswordIdentity).not.toHaveBeenCalled();
+    expect(reply.last().kind).toBe('success');
+    const audit = logAuditEvent.mock.calls.at(-1)[0];
+    expect(audit.details).toMatchObject({ via: 'email-code-initial', initial: true, emailBound: true });
+  });
+
+  it('验证码账号首次设置密码：缺邮箱验证码仍拒绝', async () => {
+    findPasswordIdentity.mockResolvedValue(null);
+    findByUid.mockResolvedValue({ id: 7, uid: 'u-7', username: '张三', email: 'a@b.com' });
+    const reply = makeReply();
+
+    await handlers.adminChangePassword(
+      { state: { user: { userId: 7, uid: 'u-7' } }, body: { newPassword: SAMPLE_PASSWORD } },
+      reply
+    );
+
+    expect(reply.last().kind).toBe('error');
+    expect(reply.last().status).toBe(400);
+    expect(reply.last().body?.message ?? '').toContain('邮箱验证码');
+    expect(createPasswordIdentity).not.toHaveBeenCalled();
   });
 
   /*

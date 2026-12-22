@@ -26,6 +26,8 @@ export interface CurrentUser {
   status: number;
   deptId: number | null;
   deptName: string;
+  /** 是否已设置密码（false = 验证码注册/登录账号，改密页只需邮箱验证码设置新密码） */
+  hasPassword?: boolean;
   roles: string[];
   /**
    * 生效权限码（**后端已算好**：角色 policy ∩ 菜单按钮授权）

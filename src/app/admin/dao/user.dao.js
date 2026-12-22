@@ -589,6 +589,30 @@ class ConsoleUserDao {
   }
 
   /**
+   * 为没有密码凭证的账号补建密码凭证
+   *
+   * 用于「验证码注册/登录、从未设置密码」的账号首次设置密码。
+   * identifier 统一用登录邮箱（与注册链路一致，密码登录按它检索）。
+   *
+   * @param {number} userId 用户内部 ID
+   * @param {string} identifier 登录标识（邮箱）
+   * @param {string} hashed 已哈希的密码
+   * @returns {Promise<object>} 新建的凭证行
+   */
+  async createPasswordIdentity(userId, identifier, hashed) {
+    const id = Number(userId);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('INVALID_PARAM:用户 ID 不合法');
+    const loginId = String(identifier || '').trim();
+    if (!loginId) throw new Error('INVALID_PARAM:缺少登录标识（邮箱）');
+    return getModel('UserIdentity').create({
+      user_id: id,
+      identity_type: 'password',
+      identifier: loginId,
+      credential: hashed
+    });
+  }
+
+  /**
    * 按 ID 取用户的部分字段快照（`raw`）
    *
    * 审计 / 权限判定只需要几个字段（账号、邮箱、部门、状态），

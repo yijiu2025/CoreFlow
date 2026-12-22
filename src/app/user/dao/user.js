@@ -201,17 +201,19 @@ class UserDao {
       throw new Error('RESET_FAILED:邮箱和新密码不能为空');
     }
 
-    // 关联 User 校验状态（禁用用户 status=0 不可重置密码）
-    const identity = await getModel('UserIdentity').findOne({
-      where: { identifier: email, identity_type: 'password' },
-      include: [{ model: getModel('User'), as: 'user' }]
-    });
-    if (!identity || !identity.user) {
+    // 先按邮箱找账号本身：验证码注册/从未设过密码的账号没有 password 凭证行，
+    // 找回/首次设置密码应当允许补建凭证，而不是把它当成「未注册」。
+    const user = await getModel('User').findOne({ where: { email } });
+    if (!user) {
       throw new Error('RESET_FAILED:该邮箱未注册或不可重置');
     }
-    if (identity.user.status === 0 || identity.user.status === '0') {
+    if (user.status === 0 || user.status === '0') {
       throw new Error('RESET_FAILED:账号已被禁用，不可重置密码');
     }
+
+    const identity = await getModel('UserIdentity').findOne({
+      where: { identifier: email, identity_type: 'password' }
+    });
 
     const password = await decrypt(encryptedPassword, kid);
     const validation = validatePasswordStrength(password);
@@ -219,13 +221,23 @@ class UserDao {
       throw new Error(`RESET_FAILED:${validation.errors[0]}`);
     }
 
-    identity.credential = await hashPassword(password);
-    await identity.save();
+    const hashed = await hashPassword(password);
+    if (identity) {
+      identity.credential = hashed;
+      await identity.save();
+    } else {
+      await getModel('UserIdentity').create({
+        user_id: user.id,
+        identity_type: 'password',
+        identifier: email,
+        credential: hashed
+      });
+    }
 
     // 【安全】密码更新成功后，撤销该用户所有既有凭证
     // 防止攻击者使用旧 Session/Refresh/OAuth Token 继续访问
-    const userId = identity.user.id;
-    const uid = identity.user.uid;
+    const userId = user.id;
+    const uid = user.uid;
 
     const revocationErrors = [];
 

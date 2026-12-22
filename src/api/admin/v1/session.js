@@ -148,6 +148,8 @@ async function registerSessionRoutes(fastify) {
       const row = await userDao.findByUid(user.uid, ['id', 'uid', 'username', 'email', 'avatar', 'status', 'dept_id']);
       // 部门名单独查：不给 User 模型挂 console 域的关联，避免两个 app 的模型耦合
       const dept = row?.dept_id ? await deptDao.findById(row.dept_id) : null;
+      // 是否已有密码凭证：前端据此决定是否展示「当前密码」输入框（验证码账号首次设密码）
+      const passwordIdentity = await userDao.findPasswordIdentity(row?.id || user.userId);
 
       /*
        * 权限码：**只下发一份"最终生效"的清单**，不在前端拼语义
@@ -171,6 +173,8 @@ async function registerSessionRoutes(fastify) {
         status: row?.status ?? user.status ?? 1,
         deptId: row?.dept_id || null,
         deptName: dept?.name || '',
+        /** 是否已设置密码（false = 验证码注册/登录账号，改密页只需邮箱验证码设置新密码） */
+        hasPassword: Boolean(passwordIdentity?.credential),
         roles: user.roles || [],
         permissions: permissionCodes,
         /** 本应用的界面偏好（登录后由前端读取以恢复主题色等） */
@@ -452,9 +456,13 @@ async function registerSessionRoutes(fastify) {
     schema: {
       body: {
         type: 'object',
-        required: ['oldPassword', 'newPassword'],
+        required: ['newPassword'],
         properties: {
-          oldPassword: { type: 'string', minLength: 1, maxLength: 128 },
+          /*
+           * 有密码账号必传；验证码注册/从未设过密码的账号可不传（服务端按是否已有
+           * 密码凭证判定，仍强制邮箱验证码）。
+           */
+          oldPassword: { type: 'string', maxLength: 128 },
           newPassword: { type: 'string', minLength: 8, maxLength: 128 },
           /*
            * 邮箱验证码：账号绑了邮箱时**必须**带，否则改密只凭"当前密码"就能完成 ——
@@ -471,10 +479,24 @@ async function registerSessionRoutes(fastify) {
       const { oldPassword, newPassword, emailCode = '', captchaKey = '' } = request.body;
 
       const identity = await userDao.findPasswordIdentity(user.userId);
-      if (!identity) throw new Error('NOT_FOUND:当前账号没有密码凭证，无法修改密码');
+      const hasPassword = Boolean(identity?.credential);
 
-      const ok = await verifyPassword(oldPassword, identity.credential);
-      if (!ok) throw new Error('INVALID_PARAM:原密码不正确');
+      const row = await userDao.findByUid(user.uid, ['id', 'username', 'email']);
+      const boundEmail = row?.email || '';
+
+      /*
+       * 两种情况：
+       *   · 已有密码 → 必须验旧密码（防会话被借用后直接改密）；
+       *   · 从未设过密码（验证码注册/登录的账号）→ 跳过旧密码，但必须有绑定邮箱
+       *     并验邮箱码，验证本人后才能首次设置密码。
+       */
+      if (hasPassword) {
+        if (!oldPassword) throw new Error('INVALID_PARAM:请输入当前密码');
+        const ok = await verifyPassword(oldPassword, identity.credential);
+        if (!ok) throw new Error('INVALID_PARAM:原密码不正确');
+      } else if (!boundEmail) {
+        throw new Error('INVALID_PARAM:当前账号未设置密码且未绑定邮箱，无法自助设置密码');
+      }
 
       /*
        * 邮箱二次确认
@@ -486,8 +508,6 @@ async function registerSessionRoutes(fastify) {
        * 没绑邮箱的账号（邮箱登录是另开的）不强制：否则这类账号永远改不了密码。
        * 这一点必须由**服务端**读库判断，不能信任前端"我不发 emailCode"就放过。
        */
-      const row = await userDao.findByUid(user.uid, ['id', 'email']);
-      const boundEmail = row?.email || '';
       if (boundEmail) {
         if (!emailCode) throw new Error('INVALID_PARAM:请输入邮箱验证码');
         try {
@@ -505,7 +525,11 @@ async function registerSessionRoutes(fastify) {
       if (!validation.valid) throw new Error(`INVALID_PARAM:${validation.errors[0]}`);
 
       const hashed = await hashPassword(newPassword);
-      await userDao.updatePasswordIdentity(identity.id, hashed);
+      if (identity) {
+        await userDao.updatePasswordIdentity(identity.id, hashed);
+      } else {
+        await userDao.createPasswordIdentity(Number(user.userId), boundEmail, hashed);
+      }
 
       /*
        * 改密留痕
@@ -521,12 +545,13 @@ async function registerSessionRoutes(fastify) {
         userAgent: request.headers?.['user-agent'] || '',
         appId: 'admin',
         details: {
-          via: boundEmail ? 'email-code' : 'password-only',
-          emailBound: Boolean(boundEmail)
+          via: !hasPassword ? 'email-code-initial' : boundEmail ? 'email-code' : 'password-only',
+          emailBound: Boolean(boundEmail),
+          initial: !hasPassword
         }
       });
 
-      return reply.result.success('密码已更新', null);
+      return reply.result.success(hasPassword ? '密码已更新' : '密码已设置', null);
     })
   });
 
