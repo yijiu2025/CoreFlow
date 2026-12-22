@@ -89,44 +89,58 @@ const TABS = [
   }
 ];
 
+const SCENES = [
+  `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="s0sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17112e"/><stop offset=".55" stop-color="#3b2b72"/><stop offset="1" stop-color="#6b4b9a"/></linearGradient></defs><rect width="320" height="180" fill="url(#s0sky)"/><circle cx="248" cy="42" r="19" fill="#f7f0c6" opacity=".92"/><circle cx="242" cy="38" r="19" fill="#2a1f56" opacity=".5"/><g fill="#fff"><circle cx="40" cy="30" r="1.3"/><circle cx="84" cy="48" r="1"/><circle cx="130" cy="24" r="1.2"/><circle cx="176" cy="58" r="1"/><circle cx="284" cy="70" r="1.2"/><circle cx="60" cy="72" r=".9"/><circle cx="212" cy="28" r=".9"/></g><path d="M0 142 L64 96 L112 132 L160 92 L224 138 L268 110 L320 140 L320 180 L0 180 Z" fill="#1b2140"/><path d="M0 158 L52 128 L108 154 L170 122 L236 158 L284 138 L320 156 L320 180 L0 180 Z" fill="#10162b"/><path d="M150 180 L166 150 L182 180 Z" fill="#f5c46a"/><path d="M166 180 L166 150 L158 180 Z" fill="#2b3155"/></svg>`,
+  `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="s1sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f6d95"/><stop offset=".6" stop-color="#9cc9df"/><stop offset="1" stop-color="#d7e7e9"/></linearGradient></defs><rect width="320" height="180" fill="url(#s1sky)"/><circle cx="258" cy="38" r="17" fill="#fff3c9"/><path d="M0 134 L58 70 L98 106 L142 58 L206 122 L252 84 L320 132 L320 180 L0 180 Z" fill="#4b6c82"/><path d="M58 70 L76 88 L64 94 L52 86 Z M142 58 L162 76 L146 82 L132 72 Z M252 84 L270 98 L256 104 L242 94 Z" fill="#f3fbff"/><path d="M0 150 L84 122 L166 148 L242 128 L320 150 L320 180 L0 180 Z" fill="#2f5d48"/><path d="M146 180 C158 156 172 146 188 134 C178 154 174 166 174 180 Z" fill="#d9c49a" opacity=".85"/></svg>`,
+  `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="s2sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#173b34"/><stop offset=".55" stop-color="#3c8a62"/><stop offset="1" stop-color="#b8a05d"/></linearGradient></defs><rect width="320" height="180" fill="url(#s2sky)"/><circle cx="66" cy="38" r="15" fill="#ffe7a3" opacity=".85"/><path d="M0 126 C52 94 108 104 160 126 C212 148 264 116 320 128 L320 180 L0 180 Z" fill="#22553c"/><path d="M0 152 C64 128 128 142 192 154 C238 162 282 150 320 156 L320 180 L0 180 Z" fill="#153b2b"/><path d="M104 132 L148 132 L126 92 Z" fill="#f0c15b"/><path d="M126 92 L126 132 L148 132 Z" fill="#c98632"/><path d="M126 132 L126 146" stroke="#ffe8a8" stroke-width="1.2"/><g fill="#103326"><path d="M218 138 L228 108 L238 138 Z"/><path d="M238 142 L246 116 L254 142 Z"/><path d="M70 140 L78 116 L86 140 Z"/></g><circle cx="170" cy="142" r="5" fill="#ffb347"/><circle cx="170" cy="142" r="10" fill="#ffb347" opacity=".18"/></svg>`,
+  `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="s3sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#294c68"/><stop offset=".5" stop-color="#7fa9b7"/><stop offset=".75" stop-color="#e7c38f"/><stop offset="1" stop-color="#d58b5c"/></linearGradient></defs><rect width="320" height="180" fill="url(#s3sky)"/><circle cx="238" cy="78" r="20" fill="#ffe1a8" opacity=".9"/><path d="M0 104 L54 78 L108 98 L158 74 L214 100 L266 82 L320 104 L320 180 L0 180 Z" fill="#355b63"/><path d="M0 126 L320 126 L320 180 L0 180 Z" fill="#3e7c8d"/><path d="M0 140 Q24 132 48 140 T96 140 T144 140 T192 140 T240 140 T288 140 T336 140 L336 180 L0 180 Z" fill="#5a9aaa" opacity=".7"/><path d="M0 154 Q26 146 52 154 T104 154 T156 154 T208 154 T260 154 T312 154 L320 154 L320 180 L0 180 Z" fill="#2e6477" opacity=".8"/><g fill="#f4e3c2"><rect x="52" y="102" width="22" height="16" rx="2"/><path d="M50 102 L63 92 L76 102 Z" fill="#c45f45"/><rect x="80" y="108" width="18" height="12" rx="2"/><path d="M78 108 L89 99 L100 108 Z" fill="#c45f45"/></g><path d="M63 118 L63 180 M64 142 L128 136" stroke="#1e3c48" stroke-width="2" opacity=".5"/></svg>`
+];
+
 const SHARED_CSS = `
   *{box-sizing:border-box}
   html,body{margin:0;background:#0b1018;color:#e9eef8;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
-  body{padding:14px;line-height:1.5}
-  .app{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
-  header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px;padding:14px 16px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:linear-gradient(135deg,rgba(255,255,255,.06),rgba(9,14,24,.92))}
-  .kicker{font-family:ui-monospace,Consolas,monospace;font-size:10px;letter-spacing:.13em;color:#8fa3c2;font-weight:700}
-  h1{margin:4px 0 2px;font-size:clamp(22px,3.4vw,32px);line-height:1.1;letter-spacing:-.03em}
+  body{padding:10px;line-height:1.45}
+  .app{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:8px 10px;align-items:start}
+  header.top,.foot{grid-column:1/-1}
+  .stage{grid-column:1}
+  .prompt{grid-column:2}
+  header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px;padding:10px 13px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:linear-gradient(135deg,rgba(255,255,255,.06),rgba(9,14,24,.92))}
+  .kicker{font-family:ui-monospace,Consolas,monospace;font-size:9.5px;letter-spacing:.13em;color:#8fa3c2;font-weight:700}
+  h1{margin:3px 0 2px;font-size:clamp(20px,2.8vw,26px);line-height:1.1;letter-spacing:-.03em}
   h1 em{font-style:normal;color:var(--accent)}
-  .sub{margin:0;font-size:12px;color:#aebbd4;max-width:760px}
-  .case{font-family:ui-monospace,Consolas,monospace;font-size:1.6rem;font-weight:800;color:var(--accent);line-height:1}
-  .stage{display:grid;place-items:center;padding:16px;border-radius:18px;border:1px solid rgba(255,255,255,.1);background:radial-gradient(circle at 50% 0%,rgba(79,124,255,.12),transparent 60%),#0f1421}
-  .phone{width:min(100%,330px);border-radius:40px;border:1px solid rgba(255,255,255,.18);background:#070a12;padding:9px;box-shadow:0 26px 60px -30px rgba(0,0,0,.9)}
-  .screen{position:relative;border-radius:31px;overflow:hidden;background:#101524;min-height:500px;display:flex;flex-direction:column}
-  .status{display:flex;justify-content:space-between;align-items:center;padding:9px 16px 4px;font-size:8px;color:#cfd6e6;font-weight:600}
-  .cam{width:36px;height:12px;border-radius:999px;background:#05070c;margin:0 auto}
-  .content{flex:1;padding:4px 12px 0;display:flex;flex-direction:column;gap:7px;min-height:0}
+  .sub{margin:0;font-size:11.5px;color:#aebbd4;max-width:820px}
+  .case{font-family:ui-monospace,Consolas,monospace;font-size:1.25rem;font-weight:800;color:var(--accent);line-height:1}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:10px;align-items:start}
+  .stage{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px;border-radius:15px;border:1px solid rgba(255,255,255,.1);background:radial-gradient(circle at 50% 0%,rgba(79,124,255,.12),transparent 60%),#0f1421}
+  .phone{width:min(100%,298px);border-radius:36px;border:1px solid rgba(255,255,255,.18);background:#070a12;padding:8px;box-shadow:0 22px 50px -28px rgba(0,0,0,.9)}
+  .screen{position:relative;border-radius:28px;overflow:hidden;background:#101524;min-height:420px;display:flex;flex-direction:column}
+  .status{display:flex;justify-content:space-between;align-items:center;padding:8px 14px 3px;font-size:8px;color:#cfd6e6;font-weight:600}
+  .cam{width:34px;height:11px;border-radius:999px;background:#05070c;margin:0 auto}
+  .content{flex:1;padding:3px 11px 0;display:flex;flex-direction:column;gap:5px;min-height:0}
   .brand-row{display:flex;justify-content:space-between;font-size:9px;color:#cfd6e6}
-  .photo{height:172px;border-radius:16px;position:relative;overflow:hidden;transition:background 420ms ease;flex:none}
-  .photo::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 72% 26%,rgba(255,255,255,.25),transparent 45%),linear-gradient(0deg,rgba(5,8,16,.55),transparent 55%)}
-  .photo-tag{position:absolute;right:9px;top:9px;z-index:1;padding:2px 7px;border-radius:999px;background:rgba(8,12,22,.55);color:#e7edf9;font-size:8px;border:1px solid rgba(255,255,255,.22)}
-  .screen-title{margin:0;font-size:17px;font-weight:800;color:#fff;letter-spacing:-.02em;transition:opacity 180ms ease}
+  .photo{height:150px;border-radius:14px;position:relative;overflow:hidden;transition:background 420ms ease;flex:none}
+  .photo svg{width:100%;height:100%;display:block}
+  .photo::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(5,8,16,.42),transparent 45%);pointer-events:none}
+  .photo-tag{position:absolute;right:8px;top:8px;z-index:2;padding:2px 7px;border-radius:999px;background:rgba(8,12,22,.55);color:#e7edf9;font-size:8px;border:1px solid rgba(255,255,255,.22)}
+  .screen-title{margin:0;font-size:16px;font-weight:800;color:#fff;letter-spacing:-.02em;transition:opacity 180ms ease}
   .screen-sub{margin:0;font-size:9px;color:#9fb0c6}
   .screen-meta{font-size:9.5px;color:#dbe4f5;display:flex;gap:10px;align-items:center}
   .screen-meta span{display:flex;flex-direction:column;color:#8fa3c2;font-size:7.5px}
   .screen-meta b{color:#f2f6ff;font-size:11px;margin-top:1px}
-  .nav-area{position:relative;padding:8px 10px 13px;flex:none}
-  .prompt{padding:14px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:rgba(15,23,42,.72);display:flex;flex-direction:column;gap:9px}
-  .prompt-card{padding:12px 13px;border-radius:12px;border:1px solid color-mix(in srgb,var(--accent) 45%,rgba(255,255,255,.12));background:linear-gradient(135deg,rgba(255,255,255,.045),rgba(11,16,24,.8));display:flex;flex-direction:column;gap:6px}
-  .prompt-card .lbl{display:flex;justify-content:space-between;gap:8px;font-family:ui-monospace,Consolas,monospace;font-size:9px;letter-spacing:.08em;color:var(--accent)}
-  .prompt-card p{margin:0;font-size:12px;line-height:1.75;color:#e2e9f6}
-  .copy{align-self:flex-start;padding:5px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--accent) 50%,rgba(255,255,255,.15));background:color-mix(in srgb,var(--accent) 16%,transparent);color:#fff;font:inherit;font-size:10.5px;cursor:pointer}
+  .nav-area{position:relative;padding:5px 8px 9px;flex:none}
+  .prompt{padding:10px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:rgba(15,23,42,.72);display:flex;flex-direction:column;gap:7px}
+  .prompt-card{padding:9px 10px;border-radius:11px;border:1px solid color-mix(in srgb,var(--accent) 45%,rgba(255,255,255,.12));background:linear-gradient(135deg,rgba(255,255,255,.045),rgba(11,16,24,.8));display:flex;flex-direction:column;gap:5px}
+  .prompt-card .lbl{display:flex;justify-content:space-between;gap:8px;font-family:ui-monospace,Consolas,monospace;font-size:8.5px;letter-spacing:.08em;color:var(--accent)}
+  .prompt-card p{margin:0;font-size:11px;line-height:1.65;color:#e2e9f6}
+  .copy{align-self:flex-start;padding:4px 9px;border-radius:999px;border:1px solid color-mix(in srgb,var(--accent) 50%,rgba(255,255,255,.15));background:color-mix(in srgb,var(--accent) 16%,transparent);color:#fff;font:inherit;font-size:10px;cursor:pointer}
   .copy:hover{background:color-mix(in srgb,var(--accent) 26%,transparent)}
-  .wrong{padding:11px 13px;border-radius:12px;border:1px solid rgba(255,90,110,.35);background:rgba(120,20,36,.16);font-size:11px;color:#f3c6cd;line-height:1.65}
-  .wrong b{display:block;font-family:ui-monospace,Consolas,monospace;font-size:9px;letter-spacing:.08em;color:#ff8fa2;margin-bottom:4px}
+  .wrong{padding:8px 10px;border-radius:11px;border:1px solid rgba(255,90,110,.35);background:rgba(120,20,36,.16);font-size:10.5px;color:#f3c6cd;line-height:1.55}
+  .wrong b{display:block;font-family:ui-monospace,Consolas,monospace;font-size:8.5px;letter-spacing:.08em;color:#ff8fa2;margin-bottom:3px}
   .wrong em{display:block;font-style:normal;color:#fff;font-weight:650;margin-bottom:2px}
-  .foot{margin:0;font-size:10px;color:#7688a5;line-height:1.6}
-  .tip{margin:0;text-align:center;font-size:10px;color:#8fa3c2}
+  .foot{margin:0;font-size:9.5px;color:#7688a5;line-height:1.5}
+  .tip{margin:0;text-align:center;font-size:9.5px;color:#8fa3c2;max-width:300px;line-height:1.45}
+  @media(max-width:820px){.app{grid-template-columns:1fr}.stage,.prompt{grid-column:1}.prompt{order:2}}
+  @media(max-height:560px){.screen{min-height:360px}.photo{height:112px}.prompt-card p{font-size:10.5px}}
   /* 通用 4 项导航 */
   .nav{position:relative;display:flex;align-items:center;border-radius:999px;background:#f6f2ea;padding:6px;height:54px;user-select:none;-webkit-user-select:none}
   .nav-item{position:relative;flex:1;display:flex;align-items:center;justify-content:center;gap:5px;height:42px;border-radius:999px;color:#555d6d;cursor:pointer;background:none;border:0;font:inherit;padding:0;min-width:0;overflow:hidden;transition:flex 380ms cubic-bezier(.16,1,.3,1),background 260ms ease,color 220ms ease}
@@ -213,14 +227,14 @@ function phoneShell(navHtml, contentHtml = '', extra = '') {
       <div class="brand-row"><span>△ 山外</span><span id="pageTabName">首页</span></div>
       ${
         contentHtml ||
-        `<div class="photo" id="photo" style="background:${TABS[0].bg}"><span class="photo-tag" id="photoTag">1 / 6</span></div>
+        `<div class="photo" id="photo" style="background:${TABS[0].bg}"><span class="photo-tag" id="photoTag">01 / 04</span></div>
       <h3 class="screen-title" id="pageTitle">星野之夜</h3>
       <p class="screen-sub" id="pageSub">星空观测 · 边境</p>
       <div class="screen-meta"><span>路线<b id="metaDist">8.5 km</b></span><span>爬升<b id="metaUp">782 m</b></span></div>`
       }
     </div>
-    <div class="nav-area" id="navArea">${navHtml}${extra}</div>
-  </div></div></div>`;
+    <div class="nav-area" id="navArea">${navHtml}</div>
+  </div></div>${extra || ''}</div>`;
 }
 
 function promptBlock(e) {
@@ -242,6 +256,7 @@ const COMMON_SCRIPT = `
   var $ = function (id) { return document.getElementById(id); };
   var active = 0;
   var TABS = __TABS__;
+  var SCENES = __SCENES__;
   $('copyPrompt').addEventListener('click', function () {
     var btn = this;
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(PROMPT).catch(function () {});
@@ -251,7 +266,10 @@ const COMMON_SCRIPT = `
     active = i;
     var t = TABS[i];
     if ($('pageTabName')) $('pageTabName').textContent = t.name;
-    if ($('photo')) $('photo').style.background = t.bg;
+    if ($('photo')) {
+      $('photo').style.background = t.bg;
+      $('photo').innerHTML = (SCENES[i] || '') + '<span class="photo-tag" id="photoTag">0' + (i + 1) + ' / 04</span>';
+    }
     if ($('pageTitle')) $('pageTitle').textContent = t.title;
     if ($('pageSub')) $('pageSub').textContent = t.sub;
     if ($('metaDist')) $('metaDist').textContent = t.meta.split(' · ')[0];
@@ -259,6 +277,12 @@ const COMMON_SCRIPT = `
   }
   setPage(0);
 `;
+
+function commonScript(e) {
+  return COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt))
+    .replace('__TABS__', tabsJs())
+    .replace('__SCENES__', JSON.stringify(SCENES));
+}
 
 function tabsJs() {
   return JSON.stringify(TABS.map(t => ({ name: t.name, title: t.title, sub: t.sub, meta: t.meta, bg: t.bg })));
@@ -274,7 +298,7 @@ function buildBallDrop() {
   ${phoneShell(`<nav class="nav navbd" id="nav" aria-label="底部导航">${navItems}<span class="ball" id="ball">${ICONS.home}</span></nav>`, '', '<p class="tip">点击导航项：圆球沿抛物线跃向目标，落地时凹槽下沉并压扁回弹</p>')}
   ${promptBlock(e)}
   <p class="foot">${VIDEO_NOTE} · 提示词按视频画面原文录入；交互演示为本地实现。</p></div>
-  <script>${COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt)).replace('__TABS__', tabsJs())}
+  <script>${commonScript(e)}
   var nav = $('nav'), ball = $('ball');
   var anim = null, ballX = 0, ballY = 0, currentIdx = 0;
   function itemCenter(i) {
@@ -335,7 +359,7 @@ function buildExpandingTab() {
   ${phoneShell(`<nav class="nav navexp" id="nav" aria-label="底部导航">${navItems}</nav>`, '', '<p class="tip">点击另一项：旧文字先淡出，旧项收窄多少新项就展开多少，新项过半再显字</p>')}
   ${promptBlock(e)}
   <p class="foot">${VIDEO_NOTE} · 提示词按视频画面原文录入；交互演示为本地实现。</p></div>
-  <script>${COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt)).replace('__TABS__', tabsJs())}
+  <script>${commonScript(e)}
   var nav = $('nav');
   nav.querySelectorAll('.nav-item').forEach(function (btn) {
     btn.addEventListener('click', function () {
@@ -359,7 +383,7 @@ function buildSplitFrame() {
   ${phoneShell(nav, '', '<p class="tip">点击另一项：旧方框断开，上下两条线滑向目标，先到的等齐后合拢成新框，目标图标填色</p>')}
   ${promptBlock(e)}
   <p class="foot">${VIDEO_NOTE} · 提示词按视频画面原文录入；交互演示为本地实现。</p></div>
-  <script>${COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt)).replace('__TABS__', tabsJs())}
+  <script>${commonScript(e)}
   var nav = $('nav'), frame = $('sfFrame'), lineTop = $('sfTop'), lineBottom = $('sfBottom');
   var busy = false;
   function itemRect(i) {
@@ -413,7 +437,7 @@ function buildFlipTab() {
   ${phoneShell(`<nav class="nav navflip" id="nav" aria-label="底部导航">${navItems}</nav>`, '', '<p class="tip">点击另一项：翻牌绕水平中缝翻面，最薄时换面，旧项反向翻回图标</p>')}
   ${promptBlock(e)}
   <p class="foot">${VIDEO_NOTE} · 提示词按视频画面原文录入；交互演示为本地实现。</p></div>
-  <script>${COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt)).replace('__TABS__', tabsJs())}
+  <script>${commonScript(e)}
   var nav = $('nav');
   nav.querySelectorAll('.flip-item').forEach(function (item) {
     item.addEventListener('click', function () {
@@ -437,7 +461,7 @@ function buildSwipeZoom() {
   ${phoneShell(nav, '', '<p class="tip">在导航上按住并左右拖动：最近项上浮放大，两侧缩小，气泡跟随；松手才切页，拖出导航松手取消</p>')}
   ${promptBlock(e)}
   <p class="foot">${VIDEO_NOTE} · 提示词按视频画面原文录入；交互演示为本地实现。</p></div>
-  <script>${COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt)).replace('__TABS__', tabsJs())}
+  <script>${commonScript(e)}
   var nav = $('nav'), bubble = $('swipeBubble');
   var items = Array.prototype.slice.call(nav.querySelectorAll('.nav-item'));
   var dragging = false, preview = -1, original = 0;
@@ -537,7 +561,7 @@ function buildBackToTop() {
   ${phoneShell(`<nav class="nav navtop" id="nav" aria-label="底部导航">${navItems}</nav>`, content, '<p class="tip">列表向下滚超过阈值：当前项变成向上箭头；再点当前项平滑回顶，进度环随实际回滚画满；手动滑动立即打断</p>')}
   ${promptBlock(e)}
   <p class="foot">${VIDEO_NOTE} · 提示词按视频画面原文录入；交互演示为本地实现。</p></div>
-  <script>${COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt)).replace('__TABS__', tabsJs())}
+  <script>${commonScript(e)}
   var scroll = $('scroll'), nav = $('nav');
   var C = 2 * Math.PI * 14;
   var activeItem = nav.querySelector('.nav-item[data-i="0"]');

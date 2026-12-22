@@ -496,9 +496,9 @@ function buildSkillsMarkdown() {
 
 function buildTutorialsMarkdown() {
   const lines = [
-    '# 教程分组：按阶段把 7 条视频串起来',
+    '# 教程分组：按阶段把 8 条视频串起来',
     '',
-    '> 7 条视频不是 7 个孤立工具，而是一条从「玩法机制」到「原型 → 特效 → UI → 测试 → 上线」的完整路线。',
+    '> 8 条视频不是 7 个孤立工具，而是一条从「玩法机制」到「原型 → 特效 → UI → 测试 → 上线」的完整路线。',
     ''
   ];
   for (const g of TUTORIAL_GROUPS) {

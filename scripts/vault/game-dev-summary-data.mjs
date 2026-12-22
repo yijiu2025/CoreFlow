@@ -1,7 +1,7 @@
 /**
  * 游戏开发相关视频 / 图文详细汇总内容
  *
- * 来源：vault「游戏开发」集合 6 条 + 早期「AI 编程技能」集合 1 条（共 7 条）
+ * 来源：vault「游戏开发」集合 6 条 + 早期「AI 编程技能」集合 1 条（共 8 条）
  * 视频画面逐帧核对 + 抖音页面正文 + 官方仓库 README 交叉验证（2026-12-22）。
  */
 
@@ -74,7 +74,17 @@ const SOURCE_LINKS = [
     type: '视频',
     duration: '01:03',
     url: 'https://www.douyin.com/jingxuan?modal_id=7719460517739597563',
-    vaultPublicId: 'Z0XIPxLiSmZA'
+    vaultPublicId: 'Z0XipXLiSmZA'
+  },
+  {
+    id: '7719830380836034490',
+    title: '拆解 69 个爆款小游戏：3 个让人上瘾的界面细节',
+    author: 'Renzo AI',
+    date: '2026-12-16',
+    type: '视频',
+    duration: '01:22',
+    url: 'https://www.douyin.com/jingxuan?modal_id=7719830380836034490',
+    vaultPublicId: 'USyBHcKtWKFs'
   }
 ];
 
@@ -720,24 +730,24 @@ node tools/render.mjs ice/frost-nova --sheet
   }
 };
 
-const SUMMARY_TITLE = 'AI 游戏开发全景：7 条视频详细汇总';
+const SUMMARY_TITLE = 'AI 游戏开发全景：8 条视频详细汇总';
 
 const SUMMARY_META = {
   summary:
-    '游戏开发总导航 + 7 条视频/图文详细汇总：条目直达、Skills 统一分类（23 个 Skill + 5 个工具/插件，21 个已补 GitHub 地址）、教程按 6 个阶段分组、工具矩阵与提示词。3 条 Skill 清单（12 款 / 77+ 款 / 独立游戏 10 款）、三层上瘾机制、pixelfx 像素特效、GamRef MCP 与 4 个 MCP 插件。',
+    '游戏开发总导航 + 8 条视频/图文详细汇总：条目直达、Skills 统一分类（23 个 Skill + 5 个工具/插件，21 个已补 GitHub 地址）、教程按 6 个阶段分组、工具矩阵与提示词。3 条 Skill 清单（12 款 / 77+ 款 / 独立游戏 10 款）、三层上瘾机制、pixelfx 像素特效、GamRef MCP 与 4 个 MCP 插件。',
   tags: ['游戏开发', '导航', 'AI 游戏', '汇总', 'Skill', '独立游戏', 'VibeCoding']
 };
 
 const SUMMARY_DOCS = [
   {
-    title: '7 条视频逐条详细汇总',
-    content: `# AI 游戏开发全景：7 条视频详细汇总
+    title: '8 条视频逐条详细汇总',
+    content: `# AI 游戏开发全景：8 条视频详细汇总
 
 > 汇总日期：2026-12-22
-> 来源：vault「游戏开发」集合 6 条 + 早期「AI 编程技能」集合 1 条
-> 说明：5 条视频已逐帧核对画面字幕，2 条图文已读取正文与图卡；仓库信息已与 GitHub README 交叉验证。
+> 来源：vault「游戏开发」集合 8 条 + 早期「AI 编程技能」集合 1 条
+> 说明：6 条视频已逐帧核对画面字幕，2 条图文已读取正文与图卡；仓库信息已与 GitHub README 交叉验证。
 
-## 链接清单（共 7 条）
+## 链接清单（共 8 条）
 
 | # | 类型 | 标题 | 作者 | 日期 | 链接 |
 | --- | --- | --- | --- | --- | --- |
@@ -748,6 +758,7 @@ const SUMMARY_DOCS = [
 | 5 | 图文 | 独立游戏开发：最热门的 10 个 Skill | 仁戈AI 智能体 | 2026-12-05 | https://www.douyin.com/jingxuan?modal_id=7715451489195412763 |
 | 6 | 视频 00:50 | GamRef MCP：让 AI 生成有质感的游戏 UI | Renzo AI | 2026-12-02 | https://www.douyin.com/jingxuan?modal_id=7714624328221874417 |
 | 7 | 视频 01:03 | 用 AI 开发游戏必备的 4 个插件 | Renzo AI | 2026-12-15 | https://www.douyin.com/jingxuan?modal_id=7719460517739597563 |
+| 8 | 视频 01:22 | 拆解 69 个爆款小游戏：3 个让人上瘾的界面细节 | Renzo AI | 2026-12-16 | https://www.douyin.com/jingxuan?modal_id=7719830380836034490 |
 
 ## 01｜AI 开发小游戏：12 款游戏开发 Skill 清单（图文）
 
@@ -921,13 +932,26 @@ const SUMMARY_DOCS = [
 | 04 | GamRef MCP | 游戏开发技能库 | 1000+ 商业游戏 UI 骨架、9-slice、颜色 tokens、字号规范、按钮状态；毫秒级顿帧、震屏、受击闪白；按钮按下清脆回弹 |
 
 **组合价值**：Playwright 看/测 + Sequential Thinking 想清楚 + Git 可回退 + GamRef 管 UI/手感 → 减少与 AI 扯皮。
+
+## 08｜拆解 69 个爆款小游戏：3 个让人上瘾的界面细节
+
+来源：https://www.douyin.com/jingxuan?modal_id=7719830380836034490
+作者：Renzo AI · 2026-12-16 · 01:22 · 第 2 集
+
+**核心**：复盘 69 个跑量小游戏，沉迷往往不是玩法多厉害，而是界面交互在引导多巴胺。
+
+- **① 进度条卡在 92%（蔡格尼克效应）**：进度条差一点满，钉住结算 / 胜利 / 开箱界面；未完成执念让玩家下意识点「再来一局」。缺口要真实可达成，不做假进度。
+- **② 拇指黄金扇形区**：竖屏单手，拇指自然扫过屏幕右下 15%~35% 扇形区；不赚钱 / 低优先级按钮放左上角，赚钱 / 关键按钮放右下拇指热区；按钮尺寸分「普通 / 强化」，单手握住拇指不用挪窝，并核对跨机型热区。
+- **③ 150ms 三段式爽感闭环**：0–50ms 按钮压缩回弹（确认点到）→ 50–130ms 金币沿贝塞尔曲线飞向顶栏（示例 ×1000）→ 130–150ms 顶栏图标放大 ×1.2 + 数字滚动（示例 28,980）+ 音调逐次升高。
+- **AI 开发**：Codex 挂上 GamRef MCP（游戏开发技能库已安装），调用结算界面、按钮回弹、UI 布局骨架；避免生成「死板的网页布局」。
+- **片尾投票**：你最容易哪个钩住？A 差一点就满的进度条 / B 大拇指边上的大按钮 / C 叮叮叮的金币。
 `
   },
   {
     title: '落地路线、工具矩阵与提示词',
     content: `# 从玩法原型到上线的 AI 游戏开发工作流
 
-> 把 7 条视频串成一条可执行的路线：先用机制公式定玩法，再用 Skill 合集搭原型，用 pixelfx / GamRef 做美术与 UI，最后用 4 个 MCP 插件测试、推演、存档、调手感。
+> 把 8 条视频串成一条可执行的路线：先用机制公式定玩法，再用 Skill 合集搭原型，用 pixelfx / GamRef 做美术与 UI，最后用 4 个 MCP 插件测试、推演、存档、调手感。
 
 ## 一、推荐工作流（6 步）
 
@@ -1024,7 +1048,7 @@ const SUMMARY_DOCS = [
 
 ## 四、来源与待核实项
 
-- 7 条来源链接见「相关链接」积木与本汇总文档开头；
+- 8 条来源链接见「相关链接」积木与本汇总文档开头；
 - 视频 03 引用：Larche et al. (2017) PMC5445157；Nelson Cowan (2001)；Zeigarnik (1927)；DataEye & 北京商报 (2026.11)；
 - pixelfx 仓库已核对：https://github.com/patch-gg/pixelfx （244 effects / 21 categories / MIT，字体除外）；
 - awesome-gamedev-agent-skills 仓库已核对：https://github.com/gamedev-skills/awesome-gamedev-agent-skills （当前约 82 个 Skill / 12 引擎）；
@@ -1035,15 +1059,15 @@ const SUMMARY_DOCS = [
 
 const SUMMARY_PROMPTS = [
   {
-    title: '按 7 条视频规划我的 AI 游戏开发路线',
+    title: '按 8 条视频规划我的 AI 游戏开发路线',
     prompt:
-      '我想用 AI 做一个 {类型} 小游戏，目标平台是 {Web / 手机 / 桌面}，引擎是 {Godot / Unity / Three.js / 其他}。请结合 7 条游戏开发视频的要点，给我一份分阶段计划：\n1) 先用「3 秒熵减 / 窄缓冲区 / 近失效应」三条公式定核心玩法与失败曲线；\n2) 从 12 款 / 77+ 款 / 独立游戏 10 款 Skill 清单中只选 2–3 个相关 Skill；\n3) 说明原型阶段用哪些 Skill、特效阶段是否用 pixelfx、UI 阶段如何用 GamRef 思路；\n4) 测试阶段如何组合 Playwright MCP / Sequential Thinking / Git MCP / GamRef；\n5) 每阶段给出可验收的交付物与风险。',
-    hint: '跨 7 条视频的总规划提示词'
+      '我想用 AI 做一个 {类型} 小游戏，目标平台是 {Web / 手机 / 桌面}，引擎是 {Godot / Unity / Three.js / 其他}。请结合 8 条游戏开发视频的要点，给我一份分阶段计划：\n1) 先用「3 秒熵减 / 窄缓冲区 / 近失效应」三条公式定核心玩法与失败曲线；\n2) 从 12 款 / 77+ 款 / 独立游戏 10 款 Skill 清单中只选 2–3 个相关 Skill；\n3) 说明原型阶段用哪些 Skill、特效阶段是否用 pixelfx、UI 阶段如何用 GamRef 思路；\n4) 测试阶段如何组合 Playwright MCP / Sequential Thinking / Git MCP / GamRef；\n5) 每阶段给出可验收的交付物与风险。',
+    hint: '跨 8 条视频的总规划提示词'
   },
   {
     title: '汇总成团队可执行的开发规范',
     prompt:
-      '请把下面 7 条游戏开发视频的核心结论整理成一份团队可执行的《AI 游戏开发规范》：{粘贴或引用本汇总}。要求包含：玩法机制检查（三条公式）、Skill 选用规则（按引擎/任务路由、一次 1–3 个）、美术与特效规范（pixelfx / GamRef UI 骨架）、AI 编码流程（先推演、再存档、自动测试）、上线前验收清单。用简洁条目输出，不要堆概念。',
+      '请把下面 8 条游戏开发视频的核心结论整理成一份团队可执行的《AI 游戏开发规范》：{粘贴或引用本汇总}。要求包含：玩法机制检查（三条公式）、Skill 选用规则（按引擎/任务路由、一次 1–3 个）、美术与特效规范（pixelfx / GamRef UI 骨架）、AI 编码流程（先推演、再存档、自动测试）、上线前验收清单。用简洁条目输出，不要堆概念。',
     hint: '把汇总变成团队规范'
   }
 ];
@@ -1087,7 +1111,7 @@ const COLLECTION_DOC = `# 游戏开发
 
 ## 总导航（先看这里）
 
-- **AI 游戏开发全景：7 条视频详细汇总**（总导航 / Skills 统一目录 / 教程分组 / 工具矩阵 / 提示词）
+- **AI 游戏开发全景：8 条视频详细汇总**（总导航 / Skills 统一目录 / 教程分组 / 工具矩阵 / 提示词）
   [打开汇总条目](item/5yDZPMQXJzuA)
 
 ## 条目导航
@@ -1107,6 +1131,7 @@ const COLLECTION_DOC = `# 游戏开发
 - [像素风游戏特效：pixelfx](item/U98N34D0Avg0)（244 个代码化像素特效 + Claude Code Skill · @阿甘探AI）
 - [GamRef MCP：让 AI 生成有质感的游戏 UI](item/GffJ1wnI-lMD)（真实手游 UI 结构喂给 AI · @Renzo AI）
 - [用 AI 开发游戏必备的 4 个插件](item/Z0XipXLiSmZA)（Playwright / Sequential Thinking / Git / GamRef · @Renzo AI）
+- [拆解 69 个爆款小游戏：3 个让人上瘾的界面细节](item/USyBHcKtWKFs)（92% 进度条 / 拇指黄金扇形区 / 150ms 三段式爽感闭环 · @Renzo AI）
 
 ## Skills GitHub 地址
 
@@ -1115,7 +1140,7 @@ const COLLECTION_DOC = `# 游戏开发
 - pixelfx：https://github.com/patch-gg/pixelfx
 - 其余见汇总条目「Skills 总览」每个 Skill 卡片上的 GitHub / skills.sh 链接（2 个未找到同名的只给搜索入口）。
 
-## 来源链接（共 7 条）
+## 来源链接（共 8 条）
 
 1. **AI 开发小游戏：12 款游戏开发 Skill 清单**（图文 · @AISolo大西瓜 · 2026-10-13）
    https://www.douyin.com/jingxuan?modal_id=7696132553283046682
@@ -1131,6 +1156,8 @@ const COLLECTION_DOC = `# 游戏开发
    https://www.douyin.com/jingxuan?modal_id=7714624328221874417
 7. **用 AI 开发游戏必备的 4 个插件**（视频 · @Renzo AI · 2026-12-15）
    https://www.douyin.com/jingxuan?modal_id=7719460517739597563
+8. **拆解 69 个爆款小游戏：3 个让人上瘾的界面细节**（视频 · @Renzo AI · 2026-12-16）
+   https://www.douyin.com/jingxuan?modal_id=7719830380836034490
 
 ## 怎么用
 

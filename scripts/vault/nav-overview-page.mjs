@@ -2,7 +2,7 @@
  * 底部导航动效导航页（自包含 HTML，零外部请求）
  */
 import { EFFECTS, EFFECT_KEYS, VIDEO_NOTE } from './nav-effects-data.mjs';
-import { NAV_ENTRIES, NAV_PROMPTS, NAV_LINKS } from './nav-overview-data.mjs';
+import { NAV_ENTRIES, NAV_MORE_TYPES, NAV_PROMPTS, NAV_LINKS } from './nav-overview-data.mjs';
 import { esc, shell, promptCards, linkCards } from './game-dev-page-shell.mjs';
 
 const MINI_CSS = `
@@ -92,6 +92,37 @@ function guidePanel() {
 </div>`;
 }
 
+function moreTypesPanel() {
+  const groups = [...new Set(NAV_MORE_TYPES.map(t => t.group))];
+  const cards = groups
+    .map(
+      g => `<div class="card"><h3>${esc(g)}</h3><div class="grid g2">${NAV_MORE_TYPES.filter(t => t.group === g)
+        .map(
+          t => `<article class="mini">
+  <div class="num">${esc(t.no)} · ${esc(t.en)}</div>
+  <h4>${esc(t.name)}</h4>
+  <p>${esc(t.desc)}</p>
+  <p style="margin-top:5px;color:#9fb0c8"><b>适合：</b>${esc(t.fit)}</p>
+  <p style="margin-top:3px;color:#d9a5ad"><b>避免：</b>${esc(t.avoid)}</p>
+  ${t.refs.length ? `<div class="pill-row">${t.refs.map(r => `<a class="tag" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.label)} ↗</a>`).join('')}</div>` : ''}
+</article>`
+        )
+        .join('')}</div></div>`
+    )
+    .join('');
+  return `<div class="callout"><b>6 种视频模式是「动效做法」，这里是「结构与交互类型」。</b>两者可以叠加：例如浮动胶囊 + 弹球落槽、标准固定导航 + 徽标、可横滑标签栏 + 自适应 Navigation Rail。</div>
+${cards}
+<div class="card"><h3>组合速查</h3>
+  <ul style="margin:6px 0 0;padding-left:18px;display:grid;gap:5px;font-size:11.5px;color:#b9c6dc;line-height:1.7">
+    <li><b>默认稳妥：</b>标准固定导航 + 6 种视频动效任选其一。</li>
+    <li><b>内容沉浸：</b>浮动胶囊导航 + 滑动放大 / 再点回顶。</li>
+    <li><b>有明确第一动作：</b>中心凸起 FAB / 缺口底栏 + 徽标 / 状态点。</li>
+    <li><b>入口多于 5 个：</b>可横滑标签栏 / 更多收纳 + 自适应 Navigation Rail。</li>
+    <li><b>视觉皮肤：</b>玻璃拟态 / 分段胶囊 / 滑动指示器可叠在任意结构上，但要检查对比度与低端设备降级。</li>
+  </ul>
+</div>`;
+}
+
 function paramsPanel() {
   return `<div class="callout"><b>参数对比：</b>时长 / 延迟 / 缓动 / 触发 / 变化属性 / 降级，一表看清 6 种模式的节奏差异。</div>
 <div class="table-wrap"><table>
@@ -134,30 +165,31 @@ function buildNavOverviewPage() {
   const tabs = [
     { id: 'nav', label: '导航（6 种模式）', html: navPanel() },
     { id: 'guide', label: '选型指南', html: guidePanel() },
+    { id: 'more', label: '更多类型（12 种）', html: moreTypesPanel() },
     { id: 'params', label: '参数对比', html: paramsPanel() },
     { id: 'prompts', label: '提示词', html: promptsPanel() },
     { id: 'source', label: '来源与说明', html: sourcePanel() }
   ];
   return shell({
-    title: '底部导航动效导航：6 种模式对比与选型',
+    title: '底部导航动效导航：6 种动效 + 12 种扩展类型',
     accent: '#ff9f43',
     accent2: '#38bdf8',
     kicker: 'BOTTOM NAVIGATION · GUIDE 00 / 06',
     heading: '底部导航<em>动效导航</em>',
-    sub: '6 种底部导航（Tab Bar）动效：弹球落槽 / 伸缩展签 / 双线合框 / 机械翻牌 / 滑动放大 / 再点回顶；按场景选型，直达 6 个条目与全部提示词。',
+    sub: '6 种视频动效 + 12 种扩展类型：弹球落槽 / 伸缩展签 / 双线合框 / 机械翻牌 / 滑动放大 / 再点回顶，以及标准固定导航、浮动胶囊、中心 FAB、可横滑标签栏、自适应 Rail 等。',
     meta: ['@林逸AIGC', '2026-12-13 · 04:27'],
-    tags: ['底部导航', '导航动效', 'Tab Bar', '导航'],
+    tags: ['底部导航', '导航动效', 'Tab Bar', '导航', '更多类型'],
     stats: [
-      ['6', '种动效模式'],
-      ['4', '项底部导航'],
+      ['6', '种视频动效'],
+      ['12', '种扩展类型'],
       ['6', '个独立条目'],
       ['4:27', '原视频时长']
     ],
     keypoints: [
-      '<b>6 种模式放在一起对比：</b>每种模式一张卡片，直接点「打开条目」进入完整交互演示与提示词。',
-      '<b>选型不踩坑：</b>弹球落槽 / 伸缩展签 / 双线合框 / 机械翻牌 / 滑动放大 / 再点回顶 各自适合与不适合的场景。',
-      '<b>参数一表看清：</b>时长 / 延迟 / 缓动 / 触发 / 变化属性 / reduced-motion 降级。',
-      '<b>6 个交互演示已重写修复：</b>初始画面、弹球图标、双线合框填色、翻牌 3D、滑动预览、回顶进度环与切换标签均验证通过。'
+      '<b>6 种视频动效：</b>弹球落槽 / 伸缩展签 / 双线合框 / 机械翻牌 / 滑动放大 / 再点回顶，每个条目可直达完整演示与提示词。',
+      '<b>12 种扩展类型：</b>标准固定导航、浮动胶囊、中心凸起 FAB / 缺口底栏、可横滑标签栏、底部应用栏、自适应 Navigation Rail、分段胶囊、中心展开菜单、徽标、手势横滑、玻璃拟态、更多收纳。',
+      '<b>选型不踩坑：</b>每种类型都写了适合与避免场景，并与 6 种动效自由组合。',
+      '<b>6 个交互演示已重写并适配 iframe：</b>紧凑双栏布局、风景插画首屏、底部导航完整可见；弹球图标、双线合框、翻牌 3D、滑动预览、回顶进度环均验证通过。'
     ],
     tabs,
     extraCss: MINI_CSS

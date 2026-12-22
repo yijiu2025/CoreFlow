@@ -3,7 +3,7 @@
  */
 import { EFFECTS, EFFECT_KEYS, SOURCE_URL, VIDEO_NOTE } from './nav-effects-data.mjs';
 
-const NAV_OVERVIEW_TITLE = '底部导航动效导航：6 种模式对比与选型';
+const NAV_OVERVIEW_TITLE = '底部导航动效导航：6 种动效 + 12 种扩展类型';
 
 const NAV_ENTRIES = {
   'ball-drop': {
@@ -56,8 +56,8 @@ const NAV_COLLECTION_DOC = `# 底部导航动效
 
 ## 总导航（先看这里）
 
-- **底部导航动效导航：6 种模式对比与选型**
-  [打开导航条目](item/__NAV_OVERVIEW_ID__)（导航 / 选型 / 参数对比 / 全部提示词，含 6 个条目直达）
+- **底部导航动效导航：6 种动效 + 12 种扩展类型**
+  [打开导航条目](item/__NAV_OVERVIEW_ID__)（导航 / 选型 / 更多类型 / 参数对比 / 全部提示词，含 6 个条目直达）
 - **原视频**：6 种底部导航动效，附 AI 提示词（@林逸AIGC · 2026-12-13）
   ${SOURCE_URL}
 
@@ -69,6 +69,10 @@ const NAV_COLLECTION_DOC = `# 底部导航动效
 4. [机械翻牌（Flip Tab）](item/pXCw2L6X1Eru)：翻牌绕水平中缝翻面，最薄时换面，旧项反向翻回图标，阴影随折角变化。
 5. [滑动放大（Swipe Zoom）](item/83ITwi1pEoe7)：按住左右拖动预览，最近项放大、两侧缩小、气泡跟随；松手才切页，拖出取消。
 6. [再点回顶（Back to Top）](item/SrvlRB8odpdZ)：列表滚动超过阈值后当前项变向上箭头，再点回顶，进度环随实际回滚画满，手动滑动立即打断。
+
+## 更多类型（导航条目内「更多类型」）
+
+除 6 种视频动效外，导航条目还整理了 12 种底部导航结构 / 交互类型：标准固定导航、浮动胶囊、中心凸起 FAB / 缺口底栏、可横滑标签栏、底部应用栏、自适应 Navigation Rail、分段胶囊 / 滑动指示器、中心展开菜单、徽标 / 状态点、手势横滑联动、玻璃拟态 / 液态玻璃、更多 / 溢出收纳；可与 6 种动效自由组合。
 
 ## 怎么选
 
@@ -175,6 +179,165 @@ const NAV_PROMPTS = [
   }
 ];
 
+const NAV_MORE_TYPES = [
+  {
+    no: '07',
+    group: '布局结构',
+    name: '标准固定导航',
+    en: 'Standard Fixed Tab Bar',
+    desc: '3–5 个等宽入口，图标 + 文字，选中项带高亮指示（Material 3 navigation bar 的胶囊指示 / iOS tab bar 的着色图标）。',
+    fit: '大多数 App 的默认选择；入口稳定、可预期。',
+    avoid: '超过 5 个入口（挤爆或需要折叠），或核心动作是「新建」而非「切换页面」。',
+    refs: [
+      { label: 'Material 3 · Navigation bar', url: 'https://m3.material.io/components/navigation-bar/overview' },
+      { label: 'Apple HIG · Tab bars', url: 'https://developer.apple.com/design/human-interface-guidelines/tab-bars' }
+    ]
+  },
+  {
+    no: '08',
+    group: '布局结构',
+    name: '浮动胶囊导航',
+    en: 'Floating Pill Bar',
+    desc: '导航条脱离屏幕底边、做成圆角胶囊悬浮在内容上方；常用毛玻璃 / 描边 / 投影，内容可从下方透出。',
+    fit: '内容沉浸型页面（视频、地图、图像、阅读）；想弱化导航存在感、强调内容。',
+    avoid: '表单 / 工具类高密度页面；底部有系统手势条或需要贴底固定操作时易冲突。',
+    refs: []
+  },
+  {
+    no: '09',
+    group: '布局结构',
+    name: '中心凸起 FAB / 缺口底栏',
+    en: 'Center FAB / Notched Bottom Bar',
+    desc: '中间主操作按钮凸起或嵌入底栏缺口（Bottom App Bar + docked FAB），两侧放次级导航。',
+    fit: '创作、发布、扫码、下单等有明确第一动作的产品。',
+    avoid: '中心按钮职责不明确，或只是把普通 Tab 硬做成凸起。',
+    refs: [
+      { label: 'Material 3 · Bottom app bar', url: 'https://m3.material.io/components/bottom-app-bar/overview' },
+      { label: 'Material 3 · FAB', url: 'https://m3.material.io/components/floating-action-button/overview' }
+    ]
+  },
+  {
+    no: '10',
+    group: '布局结构',
+    name: '可横滑标签栏',
+    en: 'Scrollable Tabs',
+    desc: '标签超过一屏时可横向滚动，选中项自动滚入可视区域；常用于底部分类、频道或内容分区。',
+    fit: '入口超过 5 个或内容是分类 / 频道结构（视频、资讯、商品）。',
+    avoid: '只有 3–4 个核心页面时会让用户误以为还有隐藏入口。',
+    refs: [{ label: 'Material 3 · Tabs', url: 'https://m3.material.io/components/tabs/overview' }]
+  },
+  {
+    no: '11',
+    group: '布局结构',
+    name: '底部应用栏',
+    en: 'Bottom App Bar',
+    desc: '贴底的上下文操作栏：放当前页面的动作（分享、删除、筛选）与溢出菜单，而不是主导航。',
+    fit: '编辑、选择模式、上下文操作多的工具页面。',
+    avoid: '把它当主导航用；页面切换仍应由 Tab Bar / Rail 负责。',
+    refs: [{ label: 'Material 3 · Bottom app bar', url: 'https://m3.material.io/components/bottom-app-bar/overview' }]
+  },
+  {
+    no: '12',
+    group: '布局结构',
+    name: '自适应导航栏',
+    en: 'Adaptive Navigation Rail',
+    desc: '手机用底部导航，平板 / 折叠屏 / 桌面切换为侧边 Navigation Rail 或展开侧栏，入口保持一致。',
+    fit: '响应式产品、跨端 Web / PWA、平板与大屏。',
+    avoid: '窄屏强行用 Rail；或移动端与桌面端入口数量、顺序不一致。',
+    refs: [{ label: 'Material 3 · Navigation rail', url: 'https://m3.material.io/components/navigation-rail/overview' }]
+  },
+  {
+    no: '13',
+    group: '交互方式',
+    name: '分段胶囊 / 滑动指示器',
+    en: 'Segmented Pill / Sliding Indicator',
+    desc: '底部是一个分段控件或单一胶囊指示器，选中时指示器在入口间滑动 / 变宽，强调当前分段。',
+    fit: '2–5 个平级分区、需要强选中态的页面（如内容流筛选、看板切换）。',
+    avoid: '入口语义差异很大或层级不等时（分段控件暗示平级）。',
+    refs: []
+  },
+  {
+    no: '14',
+    group: '交互方式',
+    name: '中心展开菜单',
+    en: 'Center Expand / Radial Menu',
+    desc: '点击中心按钮向上展开扇形 / 列表快捷动作（发布、拍摄、添加），收起后回到普通导航。',
+    fit: '社交、内容创作类 App 的多动作入口。',
+    avoid: '动作超过 5–6 个、或用户高频使用其中某一个（应收进主界面）。',
+    refs: []
+  },
+  {
+    no: '15',
+    group: '交互方式',
+    name: '徽标 / 状态点',
+    en: 'Badge / Dot Tab',
+    desc: '在导航图标右上角叠加数字徽标或小红点，表示未读 / 待处理；不是独立布局，而是叠加在任意导航模式上的状态层。',
+    fit: '消息、通知、订单、任务等有未读状态的入口。',
+    avoid: '所有入口都挂红点造成「红点疲劳」；数字过大时用 99+ 截断。',
+    refs: [{ label: 'Material 3 · Badges', url: 'https://m3.material.io/components/badges/overview' }]
+  },
+  {
+    no: '16',
+    group: '交互方式',
+    name: '手势横滑联动',
+    en: 'Swipe-linked Tabs',
+    desc: '内容区左右滑动时，底部选中项 / 指示器跟随手指或页面切换同步移动，支持点击与滑动双入口。',
+    fit: '内容分页（资讯、图库、日历）且各页是平级关系。',
+    avoid: '页面内已有横向滚动组件（地图、轮播）时容易手势冲突。',
+    refs: []
+  },
+  {
+    no: '17',
+    group: '视觉与反馈',
+    name: '玻璃拟态 / 液态玻璃',
+    en: 'Glass / Morphing Bar',
+    desc: '半透明模糊底板 + 高光边缘 + 选中胶囊形变 / 折射流动；强调轻盈、层次与现代感。',
+    fit: '品牌感强的消费级产品、展示型页面；内容色彩丰富时层次明显。',
+    avoid: '低对比度文字 / 复杂背景上可读性差；低端设备模糊开销高，需提供降级。',
+    refs: []
+  },
+  {
+    no: '18',
+    group: '视觉与反馈',
+    name: '更多 / 溢出收纳',
+    en: 'More / Overflow Tab',
+    desc: '超过 5 个入口时保留 4 个核心入口 + 一个「更多」入口，点开用底部弹层或列表收纳次级页面。',
+    fit: '功能很多但不常用的长尾入口；需要保留 4 个核心路径。',
+    avoid: '把核心页面藏进「更多」；弹层里入口过多造成二次迷路。',
+    refs: [
+      { label: 'Apple HIG · Tab bars', url: 'https://developer.apple.com/design/human-interface-guidelines/tab-bars' }
+    ]
+  }
+];
+
+NAV_MARKDOWN_DOCS.push({
+  title: '更多底部导航类型（扩展调研）',
+  content: `# 更多底部导航类型（6 种视频模式之外）
+
+> 6 种视频模式是「动效做法」；下面 12 种是「结构与交互类型」，两者可以叠加（例如：浮动胶囊 + 弹球落槽、标准固定导航 + 徽标）。
+
+| # | 分组 | 类型 | 说明 | 适合 | 避免 |
+| --- | --- | --- | --- | --- | --- |
+${NAV_MORE_TYPES.map(t => `| ${t.no} | ${t.group} | **${t.name}**（${t.en}） | ${t.desc} | ${t.fit} | ${t.avoid} |`).join('\n')}
+
+## 怎么和 6 种动效组合
+
+- **标准固定导航 + 弹球落槽 / 伸缩展签 / 双线合框 / 机械翻牌**：结构与动效正交，按品牌气质选动效。
+- **浮动胶囊导航 + 滑动放大 / 再点回顶**：内容沉浸 + 手势 / 长列表回顶。
+- **中心凸起 FAB + 徽标 / 状态点**：把第一动作和未读状态同时放在拇指区。
+- **可横滑标签栏 / 更多收纳 + 自适应 Navigation Rail**：入口多于 5 个、跨端适配时使用。
+- **玻璃拟态 / 分段胶囊**：作为视觉皮肤与选中态样式，叠在任意结构上；务必检查对比度与降级。
+
+## 参考
+
+- Material 3 Navigation bar：https://m3.material.io/components/navigation-bar/overview
+- Material 3 Navigation rail：https://m3.material.io/components/navigation-rail/overview
+- Material 3 Bottom app bar：https://m3.material.io/components/bottom-app-bar/overview
+- Material 3 Tabs：https://m3.material.io/components/tabs/overview
+- Material 3 Badges：https://m3.material.io/components/badges/overview
+- Apple HIG Tab bars：https://developer.apple.com/design/human-interface-guidelines/tab-bars`
+});
+
 const NAV_LINKS = [
   {
     title: '原视频：6种底部导航动效，附AI提示词（@林逸AIGC）',
@@ -191,6 +354,7 @@ export {
   NAV_ENTRIES,
   NAV_COLLECTION_DOC,
   NAV_MARKDOWN_DOCS,
+  NAV_MORE_TYPES,
   NAV_PROMPTS,
   NAV_LINKS
 };

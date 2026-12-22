@@ -81,7 +81,7 @@ function pageAwesomeSkills() {
     title: 'AI 做游戏：77+ 游戏开发 Skill 开源合集',
     accent: '#ff8a3d',
     accent2: '#ffd166',
-    kicker: 'GAME DEV · SKILL KIT 02 / 07',
+    kicker: 'GAME DEV · SKILL KIT 02 / 08',
     heading: 'AI 做游戏：<em>77+ 游戏开发 Skill</em> 开源合集',
     sub: 'awesome-gamedev-agent-skills：把角色移动、关卡、敌人 AI、存档、打击感、素材拆成对应 Skill；Skill Router 按引擎与任务自动匹配。',
     meta: ['@大豪老师（AI版）', '2026-11-05 · 00:47'],
@@ -198,7 +198,7 @@ function pageAddiction() {
     title: '爆款小游戏的三层上瘾机关',
     accent: '#ff6b6b',
     accent2: '#34d399',
-    kicker: 'GAME DEV · MECHANISM 03 / 07',
+    kicker: 'GAME DEV · MECHANISM 03 / 08',
     heading: '爆款小游戏的三层<em>上瘾机关</em>',
     sub: '拆解《羊了个羊》《合成大西瓜》《箭了又箭》《沙画消消》《解压打毛线》：3 秒视觉熵减 / 极窄缓冲区 / 90% 近失效应。',
     meta: ['@小白也会玩AI', '2026-11-17 · 04:04'],
@@ -270,7 +270,7 @@ function pagePixelfx() {
     title: 'pixelfx：代码化像素风游戏特效',
     accent: '#22d3ee',
     accent2: '#a78bfa',
-    kicker: 'GAME DEV · PIXEL FX 04 / 07',
+    kicker: 'GAME DEV · PIXEL FX 04 / 08',
     heading: '像素风游戏特效：<em>pixelfx</em>',
     sub: '244 个像素特效，每个特效不是图片而是一段代码；带 Claude Code Skill，可查找、使用、导出、生成新特效。',
     meta: ['@阿甘探AI', '2026-11-05 · 00:29'],
@@ -344,7 +344,7 @@ function pageIndie10() {
     title: '独立游戏开发：最热门的 10 个 Skill',
     accent: '#a78bfa',
     accent2: '#f472b6',
-    kicker: 'GAME DEV · TOP 10 05 / 07',
+    kicker: 'GAME DEV · TOP 10 05 / 08',
     heading: '独立游戏开发：<em>最热门的 10 个 Skill</em>',
     sub: '图文笔记：router 领衔，覆盖引擎、玩法、Unity ECS、Godot、Three.js UI、像素精灵与双人合作片头。',
     meta: ['@仁戈AI 智能体', '2026-12-05 · 第 22 集 · 图文'],
@@ -424,7 +424,7 @@ function pageGamref() {
     title: 'GamRef MCP：让 AI 生成有质感的游戏 UI',
     accent: '#fbbf24',
     accent2: '#f97316',
-    kicker: 'GAME DEV · GAME UI 06 / 07',
+    kicker: 'GAME DEV · GAME UI 06 / 08',
     heading: 'GamRef MCP：让 AI 生成<em>有质感的游戏 UI</em>',
     sub: '默认 AI 输出紫色按钮 + 白色网页卡片像 SaaS 后台；GamRef MCP 把真实手游 UI 结构喂给 AI，保留布局同时做出游戏质感。',
     meta: ['@Renzo AI', '2026-12-02 · 00:50'],
@@ -495,7 +495,7 @@ function pageFourPlugins() {
     title: '用 AI 开发游戏必备的 4 个插件',
     accent: '#4ade80',
     accent2: '#38bdf8',
-    kicker: 'GAME DEV · MCP TOOLS 07 / 07',
+    kicker: 'GAME DEV · MCP TOOLS 07 / 08',
     heading: '用 AI 开发游戏必备的<em>4 个插件</em>',
     sub: 'Playwright MCP 看/测 + Sequential Thinking 想清楚 + Git MCP 可回退 + GamRef MCP 管游戏 UI/手感。',
     meta: ['@Renzo AI', '2026-12-15 · 01:03'],
@@ -551,7 +551,7 @@ function summaryNavPanel() {
   const groups = [
     { t: 'Skill 清单（3 条）', ids: ['ZuAblgp9a6qO', 'mWBuUu8E1Ntn', 'SCrqgvKVWM74'] },
     { t: '玩法机制（1 条）', ids: ['L2_6rEmI3EUF'] },
-    { t: '美术 / UI / 开发插件（3 条）', ids: ['U98N34D0Avg0', 'GffJ1wnI-lMD', 'Z0XipXLiSmZA'] }
+    { t: '美术 / UI / 开发插件（4 条）', ids: ['U98N34D0Avg0', 'GffJ1wnI-lMD', 'Z0XipXLiSmZA', 'USyBHcKtWKFs'] }
   ];
   const entryCard = s => {
     const href = `../item/${s.vaultPublicId}`;
@@ -614,11 +614,12 @@ function summaryOverviewPanel() {
       items: [['03', '爆款小游戏的三层上瘾机关', '视频 04:04 · @小白也会玩AI']]
     },
     {
-      t: '美术 / UI / 开发插件（04 / 06 / 07）',
+      t: '美术 / UI / 开发插件（04 / 06 / 07 / 08）',
       items: [
         ['04', '像素风游戏特效：pixelfx', '视频 · @阿甘探AI'],
         ['06', 'GamRef MCP：有质感的游戏 UI', '视频 · @Renzo AI'],
-        ['07', '用 AI 开发游戏必备的 4 个插件', '视频 · @Renzo AI']
+        ['07', '用 AI 开发游戏必备的 4 个插件', '视频 · @Renzo AI'],
+        ['08', '拆解 69 个爆款小游戏：3 个上瘾细节', '视频 · @Renzo AI']
       ]
     }
   ];
@@ -630,7 +631,7 @@ function summaryOverviewPanel() {
     )
     .join('')}</div>
 <div class="callout"><b>怎么读这份汇总：</b>先看「Skills 总览」统一选型，再看「教程路线」按阶段落地，最后用「工具矩阵」和「提示词」开工。</div>
-<div class="card"><h3>7 条来源链接（5 视频 + 2 图文）</h3><div class="table-wrap"><table>
+<div class="card"><h3>8 条来源链接（6 视频 + 2 图文）</h3><div class="table-wrap"><table>
 <thead><tr><th>#</th><th>类型</th><th>标题</th><th>作者 / 日期</th><th>链接</th></tr></thead>
 <tbody>${SOURCE_LINKS.map((s, i) => `<tr><td>${String(i + 1).padStart(2, '0')}</td><td>${esc(s.type)}${s.duration ? ' · ' + esc(s.duration) : ''}</td><td>${esc(s.title)}</td><td>${esc(s.author)}<br><span class="muted">${esc(s.date)}</span></td><td><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">打开</a></td></tr>`).join('')}</tbody>
 </table></div></div>
@@ -687,7 +688,7 @@ function summaryPromptsPanel() {
 }
 
 function summarySourcePanel() {
-  return `<div class="card"><h3>7 条来源链接</h3>${linkCards(
+  return `<div class="card"><h3>8 条来源链接</h3>${linkCards(
     SOURCE_LINKS.map(s => ({
       title: `${s.title}（@${s.author}）`,
       url: s.url,
@@ -752,22 +753,22 @@ function buildSummaryPage() {
   });
 })();`;
   return shell({
-    title: 'AI 游戏开发全景：7 条视频详细汇总',
+    title: 'AI 游戏开发全景：8 条视频详细汇总',
     accent: '#ff9f43',
     accent2: '#60a5fa',
     kicker: 'GAME DEV · MASTER SUMMARY',
     heading: 'AI 游戏开发<em>全景汇总</em>',
-    sub: '游戏开发总导航 + 7 条来源详细汇总：条目直达、Skills 统一分类与 GitHub 地址、教程按阶段分组、工具矩阵与可直接复制的提示词。',
+    sub: '游戏开发总导航 + 8 条来源详细汇总：条目直达、Skills 统一分类与 GitHub 地址、教程按阶段分组、工具矩阵与可直接复制的提示词。',
     meta: ['5 条视频 + 2 条图文', '2026-12-22 汇总'],
     tags: ['游戏开发', '导航', 'Skills 总览', '教程分组'],
     stats: [
-      ['7', '来源（5 视频 + 2 图文）'],
+      ['8', '来源（6 视频 + 2 图文）'],
       ['23', '游戏开发 Skill（去重）'],
       ['5', '工具 / 插件'],
       ['6', '阶段教程']
     ],
     keypoints: [
-      '<b>导航第一：</b>「导航」标签直达 7 个游戏开发条目；每个 Skill 补了 GitHub / skills.sh 地址（21 个精确匹配，2 个未找到同名仅给搜索入口）。',
+      '<b>导航第一：</b>「导航」标签直达 8 个游戏开发条目；每个 Skill 补了 GitHub / skills.sh 地址（21 个精确匹配，2 个未找到同名仅给搜索入口）。',
       '<b>Skills 放在一起：</b>12 款清单 + 77+ 合集 + 独立游戏 10 款去重成统一目录，按「入口 / 引擎 / 玩法 / 界面 / 美术 / 手感 / 工具」分组，可搜索筛选。',
       '<b>教程放在一起：</b>玩法机制 → 原型 → 像素特效 → 游戏 UI → 编码测试 → 上线验收，6 组教程各自标注对应视频。',
       '<b>三条最核心公式：</b>Tap() → Entropy ↓、Buffer[3..7] + 1 Chaos、100% Solvable ✓。'

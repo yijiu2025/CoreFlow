@@ -84,9 +84,11 @@ async function ensureItem(actorId) {
     visibility: 'admin_only',
     blocks: buildBlocks()
   };
-  const existing = await Item.findOne({ where: { title: NAV_OVERVIEW_TITLE, deletedAt: null }, raw: true });
+  const existing =
+    (await Item.findOne({ where: { publicId: 'OnRfLYTo6q5y', deletedAt: null }, raw: true })) ||
+    (await Item.findOne({ where: { title: NAV_OVERVIEW_TITLE, deletedAt: null }, raw: true }));
   if (existing) {
-    const result = await itemService.updateItem({ ...ctx, publicId: existing.publicId, input });
+    const result = await itemService.updateItem({ ...ctx, publicId: existing.publicId, input: { ...input, title: NAV_OVERVIEW_TITLE } });
     logStdout(`♻️  导航条目已更新：${existing.publicId}`);
     return result.item;
   }

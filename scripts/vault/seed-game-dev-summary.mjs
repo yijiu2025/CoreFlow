@@ -109,7 +109,9 @@ function buildSummaryBlocks() {
 async function ensureSummaryItem(actorId) {
   const ctx = { ownerId: actorId, roles: ['superadmin'], permissions: {} };
   const Item = getModel('VaultItem');
-  const existing = await Item.findOne({ where: { title: SUMMARY_TITLE, deletedAt: null }, raw: true });
+  const existing =
+    (await Item.findOne({ where: { publicId: '5yDZPMQXJzuA', deletedAt: null }, raw: true })) ||
+    (await Item.findOne({ where: { title: SUMMARY_TITLE, deletedAt: null }, raw: true }));
   const blocks = buildSummaryBlocks();
   const input = {
     summary: SUMMARY_META.summary,
@@ -119,7 +121,7 @@ async function ensureSummaryItem(actorId) {
     blocks
   };
   if (existing) {
-    const result = await itemService.updateItem({ ...ctx, publicId: existing.publicId, input });
+    const result = await itemService.updateItem({ ...ctx, publicId: existing.publicId, input: { ...input, title: SUMMARY_TITLE } });
     logStdout(`♻️  汇总条目已更新：${existing.publicId} ${SUMMARY_TITLE}`);
     return result.item;
   }
@@ -270,7 +272,7 @@ async function main() {
   for (const publicId of GAME_DEV_HTML_PUBLIC_IDS) {
     await ensureMediaHtml(actorId, publicId);
   }
-  logStdout(`\n🎉 游戏开发 7 条视频详细汇总完成：${item.publicId}`);
+  logStdout(`\n🎉 游戏开发 8 条视频详细汇总完成：${item.publicId}`);
   process.exit(0);
 }
 
