@@ -606,16 +606,16 @@ const pwdMismatch = computed(() => confirmPassword.value.length > 0 && confirmPa
 const hasPassword = computed(() => auth.me?.hasPassword !== false);
 
 /**
- * 密码强度规则（与后端 validatePasswordStrength 默认策略同口径）
+ * 密码强度规则（与 oauth21 注册/找回密码页同一口径：8-128 位，含大小写字母与数字）
  *
  * 仅用于即时展示与提交前预检；最终判定仍以服务端为准。
  */
 const PASSWORD_RULES = [
-  { key: 'length', label: '至少 8 位', test: (value: string) => value.length >= 8 },
-  { key: 'upper', label: '包含大写字母', test: (value: string) => /[A-Z]/.test(value) },
+  { key: 'min', label: '至少 8 位', test: (value: string) => value.length >= 8 },
+  { key: 'max', label: '最多 128 位', test: (value: string) => value.length > 0 && value.length <= 128 },
   { key: 'lower', label: '包含小写字母', test: (value: string) => /[a-z]/.test(value) },
-  { key: 'digit', label: '包含数字', test: (value: string) => /[0-9]/.test(value) },
-  { key: 'bytes', label: '不超过 72 字节', test: (value: string) => new TextEncoder().encode(value).length <= 72 }
+  { key: 'upper', label: '包含大写字母', test: (value: string) => /[A-Z]/.test(value) },
+  { key: 'digit', label: '包含数字', test: (value: string) => /[0-9]/.test(value) }
 ] as const;
 
 const passwordChecks = computed(() =>
@@ -623,18 +623,17 @@ const passwordChecks = computed(() =>
 );
 
 /**
- * 取第一条不满足的密码强度错误（文案与服务端一致）
+ * 取第一条不满足的密码强度错误（文案与 oauth21 注册页 i18n 一致）
  *
  * @param value 待校验密码
  * @returns 错误文案；空串表示通过
  */
 function firstPasswordPolicyError(value: string): string {
   if (!value) return '请输入新密码';
-  if (value.length < 8) return '密码长度不能少于 8 个字符';
-  if (value.length > 128) return '密码长度不能超过 128 个字符';
-  if (new TextEncoder().encode(value).length > 72) return '密码长度不能超过 72 字节（中文字符按 3 字节计）';
-  if (!/[A-Z]/.test(value)) return '密码必须包含至少一个大写字母';
+  if (value.length < 8) return '密码至少 8 位';
+  if (value.length > 128) return '密码最多 128 位';
   if (!/[a-z]/.test(value)) return '密码必须包含至少一个小写字母';
+  if (!/[A-Z]/.test(value)) return '密码必须包含至少一个大写字母';
   if (!/[0-9]/.test(value)) return '密码必须包含至少一个数字';
   return '';
 }
@@ -923,7 +922,8 @@ onMounted(loadTokens);
                 class="input"
                 type="password"
                 autocomplete="new-password"
-                :placeholder="t('至少 8 位，含大小写字母和数字')"
+                maxlength="128"
+                :placeholder="t('8 位以上，含大小写字母和数字')"
               />
               <div class="pwd-rules" aria-label="密码复杂度要求">
                 <span
