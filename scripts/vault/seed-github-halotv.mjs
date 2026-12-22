@@ -47,7 +47,7 @@ const TEMPLATE_BLOCKS = [
 const ITEM_TITLE = 'HaloTV：开源无广告电视桌面（基于 Aerial）';
 const ITEM_SUMMARY =
   'HaloTV 3.0 发布整理：干净无广告的电视首页、玻璃质感 Dock、静态/动态壁纸、可自由摆放的时钟天气、答题解锁的儿童模式、长辈模式与手机助手；基于 Aerial 二次开发，开源地址 github.com/Null9797/halo-tv（仓库当前已更新到 5.2）。';
-const ITEM_TAGS = ['GitHub 项目', 'HaloTV', '电视桌面', 'Android TV', '开源软件', 'Aerial'];
+const ITEM_TAGS = ['github', 'GitHub 项目', 'HaloTV', '电视桌面', 'Android TV', '开源软件', 'Aerial'];
 const SOURCE_URL = 'https://www.douyin.com/jingxuan?modal_id=7706496742577892067';
 
 const TEMPLATE_AI_PROMPT = `用于生成「GitHub 项目收藏 / 开源项目档案」类条目。要求：
@@ -573,7 +573,7 @@ async function ensureTemplate(actorId) {
     name: 'GitHub 项目收藏',
     description:
       'GitHub 开源项目收藏模板：GitHub 项目卡（功能 / 地址 / 描述）、使用流程、版本对比、安装步骤、提示词、检查清单、FAQ、完整笔记与链接。',
-    tags: ['GitHub 项目', '开源项目', '项目收藏', '开源工具'],
+    tags: ['github', 'GitHub 项目', '开源项目', '项目收藏', '开源工具'],
     version: '1.0',
     visibility: 'public',
     aiPrompt: TEMPLATE_AI_PROMPT,
