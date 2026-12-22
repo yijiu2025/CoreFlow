@@ -520,11 +520,20 @@ function pageFourPlugins() {
 
 function skillCardHtml(s) {
   const heat = s.heat ? `<span class="tag">热度 ${s.heat.toLocaleString('en-US')}</span>` : '';
-  return `<article class="skill-card" data-cat="${esc(s.cat)}" data-text="${esc(s.name + ' ' + s.cat + ' ' + s.purpose + ' ' + s.sources.join(' ')).toLowerCase()}">
+  let nav = '';
+  if (s.repo) {
+    nav = `<div class="src" style="margin-top:2px"><a class="tag accent" href="${esc(s.repo)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a><a class="tag" href="${esc(s.skillPage)}" target="_blank" rel="noopener noreferrer">skills.sh ↗</a></div>`;
+  } else if (s.searchPage) {
+    nav = `<div class="src" style="margin-top:2px"><a class="tag" href="${esc(s.searchPage)}" target="_blank" rel="noopener noreferrer">skills.sh 搜索（未找到同名）↗</a></div>`;
+  } else if (s.url) {
+    nav = `<div class="src" style="margin-top:2px"><a class="tag accent" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">GitHub / 官网 ↗</a></div>`;
+  }
+  return `<article class="skill-card" data-cat="${esc(s.cat)}" data-text="${esc(s.name + ' ' + s.cat + ' ' + s.purpose + ' ' + s.sources.join(' ') + ' ' + (s.source || '')).toLowerCase()}">
   <div class="top"><span class="name">${esc(s.name)}</span><span class="tag accent">${esc(s.cat)}</span></div>
   <div class="src">${s.sources.map(x => `<span>${esc(x)}</span>`).join('')}${heat}</div>
   <p>${esc(s.purpose)}</p>
   <p style="color:#8fa0ba">${esc(s.note || '')}</p>
+  ${nav}
 </article>`;
 }
 
@@ -536,6 +545,58 @@ function summarySkillsPanel() {
   <div class="filter" style="margin-top:8px">${filters}</div></div>
   <div class="grid g3" id="skillGrid">${SKILL_CATALOG.map(skillCardHtml).join('')}</div>
   <div class="empty" id="skillEmpty" style="display:none">没有匹配的 Skill，换个关键词或分类试试。</div>`;
+}
+
+function summaryNavPanel() {
+  const groups = [
+    { t: 'Skill 清单（3 条）', ids: ['ZuAblgp9a6qO', 'mWBuUu8E1Ntn', 'SCrqgvKVWM74'] },
+    { t: '玩法机制（1 条）', ids: ['L2_6rEmI3EUF'] },
+    { t: '美术 / UI / 开发插件（3 条）', ids: ['U98N34D0Avg0', 'GffJ1wnI-lMD', 'Z0XipXLiSmZA'] }
+  ];
+  const entryCard = s => {
+    const href = `../item/${s.vaultPublicId}`;
+    return `<article class="card" style="display:flex;flex-direction:column;gap:6px">
+      <div class="num">${esc(s.type)}${s.duration ? ' · ' + esc(s.duration) : ''} · ${esc(s.date)}</div>
+      <h3 style="margin:0">${esc(s.title)}</h3>
+      <p class="muted" style="margin:0">@${esc(s.author)}</p>
+      <div class="pill-row" style="margin-top:2px"><a class="tag accent" href="${href}" target="_top">打开条目 →</a><a class="tag" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">原${s.type === '图文' ? '图文' : '视频'} ↗</a></div>
+    </article>`;
+  };
+  const entryGroupsHtml = groups
+    .map(
+      g => `<div class="card"><h3>${esc(g.t)}</h3><div class="grid g3">${g.ids
+        .map(id => SOURCE_LINKS.find(s => s.vaultPublicId === id))
+        .filter(Boolean)
+        .map(entryCard)
+        .join('')}</div></div>`
+    )
+    .join('');
+  const skillRepoHtml = SKILL_CATEGORIES.slice(1)
+    .map(cat => {
+      const rows = SKILL_CATALOG.filter(s => s.cat === cat);
+      if (!rows.length) return '';
+      const pills = rows
+        .map(s => {
+          if (s.repo) {
+            return `<a class="tag accent" href="${esc(s.repo)}" target="_blank" rel="noopener noreferrer">${esc(s.name)} · GitHub ↗</a>`;
+          }
+          if (s.searchPage) {
+            return `<a class="tag" href="${esc(s.searchPage)}" target="_blank" rel="noopener noreferrer">${esc(s.name)} · 搜索 ↗</a>`;
+          }
+          if (s.url) {
+            return `<a class="tag accent" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)} · GitHub ↗</a>`;
+          }
+          return `<span class="tag">${esc(s.name)}</span>`;
+        })
+        .join('');
+      return `<div class="card"><h3>${esc(cat)}</h3><div class="pill-row">${pills}</div></div>`;
+    })
+    .join('');
+  return `<div class="callout"><b>这是游戏开发总导航：</b>先点下方条目直达 vault 详情页；Skills 的 GitHub 地址已补到每个 Skill（21 个同名精确匹配 + 2 个未找到同名的搜索入口）。</div>
+${entryGroupsHtml}
+<div class="card"><h3>本汇总条目</h3><div class="pill-row"><a class="tag accent" href="../item/5yDZPMQXJzuA" target="_top">AI 游戏开发全景（当前条目）</a><button class="tag" type="button" data-goto="skills">Skills 总览（可搜索 / 筛选）</button><button class="tag" type="button" data-goto="tutorials">教程路线（6 组）</button><button class="tag" type="button" data-goto="tools">工具矩阵</button></div></div>
+<div class="card"><h3>Skills GitHub 快捷导航（按分类）</h3><p class="muted">点击 Skill 名称直达 GitHub 仓库；标「搜索」的 2 项 skills.sh 未检索到同名条目，不伪造地址。</p></div>
+${skillRepoHtml}`;
 }
 
 function summaryOverviewPanel() {
@@ -642,6 +703,7 @@ function summarySourcePanel() {
 
 function buildSummaryPage() {
   const tabs = [
+    { id: 'nav', label: '导航', html: summaryNavPanel() },
     { id: 'overview', label: '总览', html: summaryOverviewPanel() },
     { id: 'skills', label: 'Skills 总览（统一目录）', html: summarySkillsPanel() },
     { id: 'tutorials', label: '教程路线（按阶段）', html: summaryTutorialsPanel() },
@@ -681,6 +743,13 @@ function buildSummaryPage() {
     });
   });
   apply();
+  document.querySelectorAll('[data-goto]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var target = document.querySelector('.tab[data-tab="' + btn.getAttribute('data-goto') + '"]');
+      if(target) target.click();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
 })();`;
   return shell({
     title: 'AI 游戏开发全景：7 条视频详细汇总',
@@ -688,9 +757,9 @@ function buildSummaryPage() {
     accent2: '#60a5fa',
     kicker: 'GAME DEV · MASTER SUMMARY',
     heading: 'AI 游戏开发<em>全景汇总</em>',
-    sub: '7 条来源（5 视频 + 2 图文）读完后的详细汇总：Skills 统一分类介绍、教程按阶段分组、工具矩阵与可直接复制的提示词。',
+    sub: '游戏开发总导航 + 7 条来源详细汇总：条目直达、Skills 统一分类与 GitHub 地址、教程按阶段分组、工具矩阵与可直接复制的提示词。',
     meta: ['5 条视频 + 2 条图文', '2026-12-22 汇总'],
-    tags: ['游戏开发', 'Skills 总览', '教程分组'],
+    tags: ['游戏开发', '导航', 'Skills 总览', '教程分组'],
     stats: [
       ['7', '来源（5 视频 + 2 图文）'],
       ['23', '游戏开发 Skill（去重）'],
@@ -698,10 +767,10 @@ function buildSummaryPage() {
       ['6', '阶段教程']
     ],
     keypoints: [
+      '<b>导航第一：</b>「导航」标签直达 7 个游戏开发条目；每个 Skill 补了 GitHub / skills.sh 地址（21 个精确匹配，2 个未找到同名仅给搜索入口）。',
       '<b>Skills 放在一起：</b>12 款清单 + 77+ 合集 + 独立游戏 10 款去重成统一目录，按「入口 / 引擎 / 玩法 / 界面 / 美术 / 手感 / 工具」分组，可搜索筛选。',
       '<b>教程放在一起：</b>玩法机制 → 原型 → 像素特效 → 游戏 UI → 编码测试 → 上线验收，6 组教程各自标注对应视频。',
-      '<b>三条最核心公式：</b>Tap() → Entropy ↓、Buffer[3..7] + 1 Chaos、100% Solvable ✓。',
-      '<b>一条落地路线：</b>router 选 Skill → 灰盒原型 → pixelfx 特效 → GamRef UI → Sequential/Git/Playwright 测试回退。'
+      '<b>三条最核心公式：</b>Tap() → Entropy ↓、Buffer[3..7] + 1 Chaos、100% Solvable ✓。'
     ],
     tabs,
     script

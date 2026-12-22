@@ -246,6 +246,52 @@ const SKILL_CATALOG = [
   }
 ];
 
+/**
+ * skills.sh 公开搜索（/api/search）查到的同名 Skill 来源仓库（2026-12-22 核对）
+ * 格式：skill 名 → owner/repo + skillId
+ */
+const SKILL_REPOS = {
+  router: { source: 'gamedev-skills/awesome-gamedev-agent-skills', skillId: 'router' },
+  'higgsfield-game-generation': { source: 'higgsfield-ai/skills', skillId: 'higgsfield-game-generation' },
+  'game-engine': { source: 'github/awesome-copilot', skillId: 'game-engine' },
+  'godot-master': { source: 'thedivergentai/game-dev-agentic-skills', skillId: 'godot-master' },
+  'unity-ecs-patterns': { source: 'wshobson/agents', skillId: 'unity-ecs-patterns' },
+  'game-developer': { source: 'jeffallan/claude-skills', skillId: 'game-developer' },
+  'game-design-theory': { source: 'pluginagentmarketplace/custom-plugin-game-developer', skillId: 'game-design-theory' },
+  'threejs-gameplay-systems': { source: 'majidmanzarpour/threejs-game-skills', skillId: 'threejs-gameplay-systems' },
+  'multiplayer-game': { source: 'rivet-dev/skills', skillId: 'multiplayer-game' },
+  'develop-web-game': { source: 'openai/skills', skillId: 'develop-web-game' },
+  'godot-2d-movement': { source: 'gamedev-skills/awesome-gamedev-agent-skills', skillId: 'godot-2d-movement' },
+  'level-design': { source: 'gamedev-skills/awesome-gamedev-agent-skills', skillId: 'level-design' },
+  'game-ai': { source: 'gamedev-skills/awesome-gamedev-agent-skills', skillId: 'game-ai' },
+  'save-systems': { source: 'gamedev-skills/awesome-gamedev-agent-skills', skillId: 'save-systems' },
+  'game-ui-design': { source: 'omer-metin/skills-for-antigravity', skillId: 'game-ui-design' },
+  'game-ui-ux': { source: 'gamedev-skills/awesome-gamedev-agent-skills', skillId: 'game-ui-ux' },
+  'threejs-game-ui-designer': { source: 'majidmanzarpour/threejs-game-skills', skillId: 'threejs-game-ui-designer' },
+  'pixel-art-sprites': { source: 'omer-metin/skills-for-antigravity', skillId: 'pixel-art-sprites' },
+  'create-game-assets': { source: 'gamedev-skills/awesome-gamedev-agent-skills', skillId: 'create-game-assets' },
+  'co-op-game-intro-generator': { source: 'minimax-ai/minimax-h3', skillId: 'co-op-game-intro-generator' },
+  'game-feel': { source: 'gamedev-skills/awesome-gamedev-agent-skills', skillId: 'game-feel' }
+};
+
+const SKILL_SEARCH_PAGES = {
+  'procedural-level-design': 'https://www.skills.sh/search?q=procedural-level-design',
+  'pixel-art-game-assets': 'https://www.skills.sh/search?q=pixel-art-game-assets'
+};
+
+for (const s of SKILL_CATALOG) {
+  const hit = SKILL_REPOS[s.name];
+  if (hit) {
+    s.repo = `https://github.com/${hit.source}`;
+    s.source = hit.source;
+    s.skillPage = `https://www.skills.sh/${hit.source}/${hit.skillId}`;
+    s.install = `npx skills add https://github.com/${hit.source} --skill ${hit.skillId}`;
+  } else if (SKILL_SEARCH_PAGES[s.name]) {
+    s.searchPage = SKILL_SEARCH_PAGES[s.name];
+    s.repoNote = 'skills.sh 未检索到同名条目，可点搜索链接查看替代';
+  }
+}
+
 const TUTORIAL_GROUPS = [
   {
     id: 't1',
@@ -403,10 +449,17 @@ function buildSkillsMarkdown() {
   for (const cat of SKILL_CATEGORIES.slice(1)) {
     const rows = SKILL_CATALOG.filter(x => x.cat === cat);
     if (!rows.length) continue;
-    lines.push(`## ${cat}`, '', '| Skill | 来源 | 用途 | 备注 |', '| --- | --- | --- | --- |');
+    lines.push(`## ${cat}`, '', '| Skill | 来源 | GitHub / Skills | 用途 | 备注 |', '| --- | --- | --- | --- | --- |');
     for (const r of rows) {
       const heat = r.heat ? `（热度 ${r.heat.toLocaleString('en-US')}）` : '';
-      lines.push(`| \`${r.name}\` | ${r.sources.join(' / ')} | ${r.purpose}${heat} | ${r.note} |`);
+      const repo = r.repo
+        ? `[${r.source}](https://github.com/${r.source}) · [skills.sh](${r.skillPage})`
+        : r.searchPage
+          ? `[skills.sh 搜索](${r.searchPage})（未找到同名）`
+          : r.url
+            ? `[GitHub](${r.url})`
+            : '—';
+      lines.push(`| \`${r.name}\` | ${r.sources.join(' / ')} | ${repo} | ${r.purpose}${heat} | ${r.note} |`);
     }
     lines.push('');
   }
@@ -421,6 +474,16 @@ function buildSkillsMarkdown() {
     '- 素材：`pixel-art-sprites` / `pixel-art-game-assets` / `create-game-assets` + `pixelfx`；',
     '- 联机：`multiplayer-game`；关卡：`level-design` / `procedural-level-design`；存档：`save-systems`；',
     '- AI 工作流：`Sequential Thinking MCP` + `Git MCP` + `Playwright MCP` + `GamRef MCP`。',
+    '',
+    '## GitHub 地址与安装命令',
+    '',
+    '以下 21 个 Skill 通过 skills.sh 公开搜索找到同名条目（2026-12-22 核对）；`procedural-level-design` 与 `pixel-art-game-assets` 未检索到同名 Skill，仅提供搜索入口，不伪造来源。',
+    ''
+  );
+  for (const r of SKILL_CATALOG.filter(x => x.repo)) {
+    lines.push(`- \`${r.name}\` · [${r.source}](https://github.com/${r.source}) · \`${r.install}\``);
+  }
+  lines.push(
     '',
     '## 安装前核对',
     '',

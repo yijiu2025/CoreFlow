@@ -724,8 +724,8 @@ const SUMMARY_TITLE = 'AI 游戏开发全景：7 条视频详细汇总';
 
 const SUMMARY_META = {
   summary:
-    '把 vault 里 7 条游戏开发相关视频/图文逐条读完并汇总：3 条 Skill 清单（12 款 / 77+ 款 / 独立游戏 10 款）、1 条爆款小游戏三层上瘾机制（3 秒熵减 / 窄缓冲 / 近失效应 + 三条公式）、1 条 pixelfx 代码化像素特效、2 条 AI 游戏 UI 与开发插件（GamRef MCP + 4 个 MCP 插件）。附跨视频落地路线、工具矩阵与可直接复制的提示词。',
-  tags: ['游戏开发', 'AI 游戏', '汇总', 'Skill', '独立游戏', 'VibeCoding']
+    '游戏开发总导航 + 7 条视频/图文详细汇总：条目直达、Skills 统一分类（23 个 Skill + 5 个工具/插件，21 个已补 GitHub 地址）、教程按 6 个阶段分组、工具矩阵与提示词。3 条 Skill 清单（12 款 / 77+ 款 / 独立游戏 10 款）、三层上瘾机制、pixelfx 像素特效、GamRef MCP 与 4 个 MCP 插件。',
+  tags: ['游戏开发', '导航', 'AI 游戏', '汇总', 'Skill', '独立游戏', 'VibeCoding']
 };
 
 const SUMMARY_DOCS = [
@@ -1083,7 +1083,37 @@ const SUMMARY_LINKS = [
 
 const COLLECTION_DOC = `# 游戏开发
 
-收集与游戏开发相关的视频 / 图文：AI 游戏 Skill 清单、爆款小游戏机制、像素特效、游戏 UI 与 AI 开发插件。已逐条读取并整理成详细笔记，另新增一篇跨视频汇总。
+收集与游戏开发相关的视频 / 图文：AI 游戏 Skill 清单、爆款小游戏机制、像素特效、游戏 UI 与 AI 开发插件。已逐条读取并整理成详细笔记；总导航见下方。
+
+## 总导航（先看这里）
+
+- **AI 游戏开发全景：7 条视频详细汇总**（总导航 / Skills 统一目录 / 教程分组 / 工具矩阵 / 提示词）
+  [打开汇总条目](item/5yDZPMQXJzuA)
+
+## 条目导航
+
+### Skill 清单
+
+- [AI 开发小游戏：12 款游戏开发 Skill 清单](item/ZuAblgp9a6qO)（位于「AI 编程技能」集合；图文 · @AISolo大西瓜）
+- [AI 做游戏：70+ 游戏开发 Skill 开源合集](item/mWBuUu8E1Ntn)（77+ Skill / 12 引擎 / Skill Router / prototype-fast · @大豪老师（AI版））
+- [独立游戏开发：最热门的 10 个 Skill](item/SCrqgvKVWM74)（10 个热门 Skill 热度与用途 · @仁戈AI 智能体）
+
+### 玩法机制
+
+- [爆款小游戏的三层上瘾机关](item/L2_6rEmI3EUF)（3 秒视觉熵减 / 极窄缓冲区 / 近失效应 + 三条机制公式 · @小白也会玩AI）
+
+### 美术 / UI / 开发插件
+
+- [像素风游戏特效：pixelfx](item/U98N34D0Avg0)（244 个代码化像素特效 + Claude Code Skill · @阿甘探AI）
+- [GamRef MCP：让 AI 生成有质感的游戏 UI](item/GffJ1wnI-lMD)（真实手游 UI 结构喂给 AI · @Renzo AI）
+- [用 AI 开发游戏必备的 4 个插件](item/Z0XipXLiSmZA)（Playwright / Sequential Thinking / Git / GamRef · @Renzo AI）
+
+## Skills GitHub 地址
+
+总导航的「Skills 总览」可搜索筛选 23 个 Skill + 5 个工具/插件，并已为 21 个同名 Skill 补上 GitHub 仓库与 skills.sh 页面：
+- 77+ 合集：https://github.com/gamedev-skills/awesome-gamedev-agent-skills
+- pixelfx：https://github.com/patch-gg/pixelfx
+- 其余见汇总条目「Skills 总览」每个 Skill 卡片上的 GitHub / skills.sh 链接（2 个未找到同名的只给搜索入口）。
 
 ## 来源链接（共 7 条）
 
@@ -1102,23 +1132,12 @@ const COLLECTION_DOC = `# 游戏开发
 7. **用 AI 开发游戏必备的 4 个插件**（视频 · @Renzo AI · 2026-12-15）
    https://www.douyin.com/jingxuan?modal_id=7719460517739597563
 
-## 当前条目
-
-- **AI 开发小游戏：12 款游戏开发 Skill 清单**：12 个 Skill 的方向、热度、来源与组合方式（位于「AI 编程技能」集合）。
-- **AI 做游戏：70+ 游戏开发 Skill 开源合集**：awesome-gamedev-agent-skills，77+ Skill、12 引擎、Skill Router 与 prototype-fast。
-- **爆款小游戏的三层上瘾机关**：3 秒视觉熵减 / 极窄缓冲区 / 近失效应 + 三条机制公式。
-- **像素风游戏特效**：pixelfx 244 个代码化像素特效 + Claude Code Skill。
-- **独立游戏开发：最热门的 10 个 Skill**：10 个热门 Skill 的热度与用途。
-- **GamRef MCP**：真实手游 UI 结构喂给 AI，解决 SaaS 风 UI。
-- **用 AI 开发游戏必备的 4 个插件**：Playwright / Sequential Thinking / Git / GamRef 四个 MCP。
-- **AI 游戏开发全景：7 条视频详细汇总**：把以上 7 条串成一条从玩法机制到原型、特效、UI、测试的落地路线。
-
 ## 怎么用
 
-1. 先读「AI 游戏开发全景」了解全局路线；
-2. 按阶段跳到对应条目：玩法机制 → 三层上瘾机关；原型 → 77+ Skill 合集；特效 → pixelfx；UI → GamRef；测试/回退 → 4 个插件；
-3. 复制各条目的提示词，替换项目引擎与玩法后交给 AI；
-4. 上线前按三层公式与验收清单逐项检查。`;
+1. 先打开「AI 游戏开发全景」的「导航」标签，直达条目或 Skills GitHub；
+2. 「Skills 总览」按分类筛选 / 搜索，点卡片上的 GitHub 或 skills.sh 直接导航；
+3. 「教程路线」按阶段落地：玩法机制 → 原型 → 像素特效 → 游戏 UI → 编码测试 → 上线验收；
+4. 复制各条目的提示词，替换项目引擎与玩法后交给 AI。`;
 
 export {
   SOURCE_LINKS,

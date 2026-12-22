@@ -251,7 +251,7 @@ async function updateCollection(actorId) {
     ...ctx,
     id: COLLECTION_ID,
     input: {
-      description: '游戏开发相关视频与图文：AI 游戏 Skill 清单、三层上瘾机制、pixelfx 像素特效、GamRef MCP 与 AI 开发插件',
+      description: '游戏开发总导航 + 7 条视频/图文：AI 游戏 Skill 清单、三层上瘾机制、pixelfx 像素特效、GamRef MCP 与 AI 开发插件；Skills 已补 GitHub 地址',
       docMd: COLLECTION_DOC
     }
   });

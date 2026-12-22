@@ -136,7 +136,9 @@ const SHARED_CSS = `
   .nav-item.active .lbl{max-width:52px;opacity:1;transition-delay:160ms}
   .nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
   /* 01 弹球 */
+  .navbd .nav-item{flex:1;transition:none}
   .navbd .nav-item .ico{display:grid;place-items:center;transition:opacity 80ms;}
+  .navbd .nav-item.active{flex:1;background:transparent;color:#555d6d}
   .navbd .nav-item.active .ico{opacity:0}
   .ball{position:absolute;top:0;left:0;width:38px;height:38px;border-radius:50%;background:#0f1422;border:2px solid var(--accent);display:grid;place-items:center;color:#f7f9ff;z-index:5;pointer-events:none;will-change:transform;box-shadow:0 6px 12px -6px rgba(0,0,0,.7)}
   .ball svg{width:19px;height:19px}
@@ -150,28 +152,26 @@ const SHARED_CSS = `
   /* 03 双线合框 */
   .navsf{background:#141a28;border:1px solid rgba(255,255,255,.14);color:#9fb0c6}
   .navsf .nav-item{color:#9fb0c6;flex:1}
+  .navsf .nav-item .ico{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;transition:background 200ms ease,color 200ms ease}
   .navsf .nav-item.active{flex:1;background:transparent;color:var(--accent)}
-  .navsf .nav-item.active svg{fill:currentColor}
-  .sf-frame{position:absolute;top:0;bottom:0;left:0;border:1.6px solid var(--accent);border-radius:14px;opacity:0;pointer-events:none;transition:opacity 160ms ease;z-index:2}
-  .sf-line{position:absolute;height:1.8px;background:var(--accent);border-radius:999px;opacity:0;pointer-events:none;z-index:3;transition:left 280ms cubic-bezier(.16,1,.3,1),width 280ms cubic-bezier(.16,1,.3,1),opacity 120ms ease}
-  .sf-line.bottom{transition-delay:80ms}
+  .navsf .nav-item.active .ico{background:color-mix(in srgb,var(--accent) 20%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+  .navsf .nav-item.active svg{fill:none;stroke-width:2.2}
+  .sf-frame{position:absolute;top:0;bottom:0;left:0;border:1.6px solid var(--accent);border-radius:14px;opacity:0;pointer-events:none;transition:opacity 160ms ease,transform 180ms ease;z-index:2}
+  .sf-line{position:absolute;height:1.8px;background:var(--accent);border-radius:999px;opacity:0;pointer-events:none;z-index:3;transition:left 290ms cubic-bezier(.16,1,.3,1),width 290ms cubic-bezier(.16,1,.3,1),top 290ms cubic-bezier(.16,1,.3,1),opacity 120ms ease}
+  .sf-line.bottom{transition-delay:90ms}
   /* 04 机械翻牌 */
-  .navflip{background:transparent;border:0;padding:0;gap:8px;height:58px}
-  .flip-item{position:relative;flex:1;height:52px;border-radius:11px;overflow:hidden;perspective:420px;cursor:pointer;border:0;padding:0;background:transparent;transform-style:preserve-3d}
-  .flip-half{position:absolute;left:0;width:100%;height:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#f2ede4;color:#3a4150;transition:background 200ms ease,box-shadow 200ms ease;backface-visibility:hidden}
-  .flip-top{top:0;transform-origin:center bottom;border-radius:11px 11px 0 0;box-shadow:inset 0 -1px 0 rgba(0,0,0,.08)}
-  .flip-bottom{top:50%;transform-origin:center top;border-radius:0 0 11px 11px;background:#e7e1d6}
-  .flip-layer{position:absolute;left:0;width:100%;height:52px;display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px;font-weight:700}
-  .flip-top .flip-layer{top:0}
-  .flip-bottom .flip-layer{bottom:0}
-  .flip-layer svg{width:20px;height:20px}
-  .flip-layer .txt{display:none}
-  .flip-item.active .flip-half{background:linear-gradient(135deg,#f6c766,#e5a53d);color:#2a1c08}
-  .flip-item.active .flip-bottom{background:linear-gradient(135deg,#e3ad4a,#d3902c)}
-  .flip-item.active .flip-layer svg{display:none}
-  .flip-item.active .flip-layer .txt{display:inline}
+  .navflip{background:transparent;border:0;padding:0;gap:8px;height:58px;perspective:640px}
+  .flip-item{position:relative;flex:1;height:52px;border-radius:11px;border:0;padding:0;background:transparent;cursor:pointer;perspective:460px;min-width:0}
+  .flip-inner{position:relative;display:block;width:100%;height:100%;border-radius:11px;transform-style:preserve-3d;transition:transform 420ms cubic-bezier(.16,1,.3,1)}
+  .flip-item.active .flip-inner{transform:rotateX(180deg)}
+  .flip-face{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:11px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+  .flip-front{background:linear-gradient(180deg,#f8f4ec,#e8e1d5);color:#3a4150;box-shadow:inset 0 -1px 0 rgba(0,0,0,.1),0 2px 5px -3px rgba(0,0,0,.5)}
+  .flip-back{background:linear-gradient(135deg,#f8cf6b,#e3a23b);color:#2a1c08;transform:rotateX(180deg);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 3px 8px -4px rgba(0,0,0,.6)}
+  .flip-ico{display:grid;place-items:center}
+  .flip-ico svg{width:20px;height:20px;display:block}
+  .flip-txt{font-size:11px;font-weight:800;white-space:nowrap;letter-spacing:.01em}
   /* 05 滑动放大 */
-  .navswipe{background:#f6f2ea;padding:6px 4px}
+  .navswipe{background:#f6f2ea;padding:6px 4px;touch-action:none}
   .navswipe .nav-item{flex:1;overflow:visible;transition:transform 180ms cubic-bezier(.16,1,.3,1),color 180ms ease}
   .navswipe .nav-item svg{transition:inherit}
   .navswipe .nav-item.active{background:transparent;color:var(--accent);flex:1}
@@ -213,7 +213,7 @@ function phoneShell(navHtml, contentHtml = '', extra = '') {
       <div class="brand-row"><span>△ 山外</span><span id="pageTabName">首页</span></div>
       ${
         contentHtml ||
-        `<div class="photo" id="photo"><span class="photo-tag" id="photoTag">1 / 6</span></div>
+        `<div class="photo" id="photo" style="background:${TABS[0].bg}"><span class="photo-tag" id="photoTag">1 / 6</span></div>
       <h3 class="screen-title" id="pageTitle">星野之夜</h3>
       <p class="screen-sub" id="pageSub">星空观测 · 边境</p>
       <div class="screen-meta"><span>路线<b id="metaDist">8.5 km</b></span><span>爬升<b id="metaUp">782 m</b></span></div>`
@@ -257,6 +257,7 @@ const COMMON_SCRIPT = `
     if ($('metaDist')) $('metaDist').textContent = t.meta.split(' · ')[0];
     if ($('metaUp')) $('metaUp').textContent = t.meta.split(' · ')[1] || '';
   }
+  setPage(0);
 `;
 
 function tabsJs() {
@@ -300,7 +301,11 @@ function buildBallDrop() {
       var x = startX + (end.x - startX) * p;
       var y = startY + (end.y - startY) * p - 58 * 4 * p * (1 - p);
       placeBall(x - 19, y - 19);
-      if (p >= 0.5 && ball.dataset.face !== String(to)) { ball.dataset.face = String(to); ball.innerHTML = TABS[to].icon; }
+      if (p >= 0.5 && ball.dataset.face !== String(to)) {
+        ball.dataset.face = String(to);
+        var ico = newItem.querySelector('.ico');
+        ball.innerHTML = ico ? ico.innerHTML : '';
+      }
       if (p < 1) { anim = requestAnimationFrame(frame); return; }
       anim = null;
       oldItem.classList.remove('active');
@@ -402,34 +407,19 @@ function buildFlipTab() {
   const e = EFFECTS['flip-tab'];
   const navItems = TABS.map(
     (t, i) =>
-      `<button type="button" class="flip-item${i === 0 ? ' active' : ''}" data-i="${i}" aria-label="${t.name}"><span class="flip-half flip-top"><span class="flip-layer">${t.icon}<span class="txt">${t.name}</span></span></span><span class="flip-half flip-bottom"><span class="flip-layer">${t.icon}<span class="txt">${t.name}</span></span></span></button>`
+      `<button type="button" class="flip-item${i === 0 ? ' active' : ''}" data-i="${i}" aria-label="${t.name}"><span class="flip-inner"><span class="flip-face flip-front"><span class="flip-ico">${t.icon}</span></span><span class="flip-face flip-back"><span class="flip-ico">${t.icon}</span><span class="flip-txt">${t.name}</span></span></span></button>`
   ).join('');
   return `${commonHead('flip-tab')}
-  ${phoneShell(`<nav class="nav navflip" id="nav" aria-label="底部导航">${navItems}</nav>`, '', '<p class="tip">点击另一项：目标上半片绕水平中缝向下翻，最薄时换面，下半片接住新文字；旧项反向翻回</p>')}
+  ${phoneShell(`<nav class="nav navflip" id="nav" aria-label="底部导航">${navItems}</nav>`, '', '<p class="tip">点击另一项：翻牌绕水平中缝翻面，最薄时换面，旧项反向翻回图标</p>')}
   ${promptBlock(e)}
   <p class="foot">${VIDEO_NOTE} · 提示词按视频画面原文录入；交互演示为本地实现。</p></div>
   <script>${COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt)).replace('__TABS__', tabsJs())}
   var nav = $('nav');
-  function flipTo(item, toActive) {
-    var top = item.querySelector('.flip-top');
-    var bottom = item.querySelector('.flip-bottom');
-    if (top.getAnimations) top.getAnimations().forEach(function (a) { a.cancel(); });
-    if (bottom.getAnimations) bottom.getAnimations().forEach(function (a) { a.cancel(); });
-    if (!top.animate) { item.classList.toggle('active', toActive); return; }
-    var down = top.animate([{ transform: 'rotateX(0deg)' }, { transform: 'rotateX(-90deg)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' });
-    down.onfinish = function () {
-      item.classList.toggle('active', toActive);
-      top.animate([{ transform: 'rotateX(90deg)' }, { transform: 'rotateX(0deg)' }], { duration: 180, easing: 'cubic-bezier(.16,1,.3,1)' });
-      bottom.animate([{ transform: 'translateY(0) scaleY(1)' }, { transform: 'translateY(2px) scaleY(.9)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
-    };
-  }
   nav.querySelectorAll('.flip-item').forEach(function (item) {
     item.addEventListener('click', function () {
       var i = Number(item.getAttribute('data-i'));
       if (i === active) return;
-      var old = nav.querySelector('.flip-item[data-i="' + active + '"]');
-      flipTo(old, false);
-      flipTo(item, true);
+      nav.querySelectorAll('.flip-item').forEach(function (b) { b.classList.toggle('active', b === item); });
       setPage(i);
     });
   });
@@ -524,7 +514,11 @@ function buildBackToTop() {
     ['灯塔步道', '6.4 km · 往返约两小时'],
     ['礁石潮池', '7.1 km · 退潮后可见'],
     ['旧船厂艺术区', '8.0 km · 周末市集'],
-    ['海岸线尽头', '9.3 km · 终点观景台']
+    ['海岸线尽头', '9.3 km · 终点观景台'],
+    ['松林小径', '10.2 km · 林间光影'],
+    ['白鹭湿地', '11.4 km · 观鸟平台'],
+    ['渔港灯塔', '12.1 km · 清晨薄雾'],
+    ['终点咖啡馆', '13.0 km · 热可可补给']
   ]
     .map(
       ([title, desc]) =>
@@ -536,31 +530,38 @@ function buildBackToTop() {
     <div class="scroll-list">${cards}</div>
   </div>`;
   const navItems = TABS.map((t, i) => {
-    const inner =
-      i === 0
-        ? `<span class="top-ico-wrap"><span class="ico">${t.icon}</span><span class="arrow"><svg class="top-ring" viewBox="0 0 30 30"><circle class="bg" cx="15" cy="15" r="14"/><circle class="fg" id="topRingFg" cx="15" cy="15" r="14"/></svg>${ICONS.arrowUp}</span></span>`
-        : `<span class="ico">${t.icon}</span>`;
+    const inner = `<span class="top-ico-wrap"><span class="ico">${t.icon}</span><span class="arrow"><svg class="top-ring" viewBox="0 0 30 30"><circle class="bg" cx="15" cy="15" r="14"/><circle class="fg top-ring-fg" cx="15" cy="15" r="14"/></svg>${ICONS.arrowUp}</span></span>`;
     return `<button type="button" class="nav-item${i === 0 ? ' active' : ''}" data-i="${i}" aria-label="${t.name}">${inner}</button>`;
   }).join('');
   return `${commonHead('back-to-top')}
-  ${phoneShell(`<nav class="nav navtop" id="nav" aria-label="底部导航">${navItems}</nav>`, content, '<p class="tip">列表向下滚超过一屏：当前项变成向上箭头；再点当前项平滑回顶，进度环随实际回滚画满；手动滑动立即打断</p>')}
+  ${phoneShell(`<nav class="nav navtop" id="nav" aria-label="底部导航">${navItems}</nav>`, content, '<p class="tip">列表向下滚超过阈值：当前项变成向上箭头；再点当前项平滑回顶，进度环随实际回滚画满；手动滑动立即打断</p>')}
   ${promptBlock(e)}
   <p class="foot">${VIDEO_NOTE} · 提示词按视频画面原文录入；交互演示为本地实现。</p></div>
   <script>${COMMON_SCRIPT.replace('__PROMPT__', JSON.stringify(e.prompt)).replace('__TABS__', tabsJs())}
   var scroll = $('scroll'), nav = $('nav');
-  var ring = $('topRingFg');
   var C = 2 * Math.PI * 14;
-  ring.style.strokeDasharray = C.toFixed(1);
-  ring.style.strokeDashoffset = C.toFixed(1);
   var activeItem = nav.querySelector('.nav-item[data-i="0"]');
-  var autoRaf = 0, autoStart = 0, autoFrom = 0, autoRunning = false;
-  function setRing(p) { ring.style.strokeDashoffset = (C * (1 - Math.max(0, Math.min(1, p)))).toFixed(1); }
+  var autoRaf = 0, autoRunning = false;
+  function ringOf(item) { return item ? item.querySelector('.top-ring-fg') : null; }
+  function setRing(item, p) {
+    var ring = ringOf(item);
+    if (!ring) return;
+    var v = Math.max(0, Math.min(1, p));
+    ring.style.strokeDasharray = C.toFixed(1);
+    ring.style.strokeDashoffset = (C * (1 - v)).toFixed(1);
+  }
+  nav.querySelectorAll('.top-ring-fg').forEach(function (ring) {
+    ring.style.strokeDasharray = C.toFixed(1);
+    ring.style.strokeDashoffset = C.toFixed(1);
+  });
   function syncTopMode() {
-    var canTop = scroll.scrollHeight > scroll.clientHeight + 40;
-    var show = canTop && scroll.scrollTop > 60;
-    activeItem.classList.toggle('top-mode', show);
-    activeItem.setAttribute('aria-label', show ? '回到顶部' : '首页');
-    if (!show && !autoRunning) setRing(0);
+    var show = !autoRunning && scroll.scrollTop > 60;
+    nav.querySelectorAll('.nav-item').forEach(function (b) {
+      var on = b === activeItem;
+      b.classList.toggle('top-mode', on && show);
+      b.setAttribute('aria-label', on && show ? '回到顶部' : TABS[Number(b.getAttribute('data-i'))].name);
+    });
+    if (!show && !autoRunning) setRing(activeItem, 0);
   }
   scroll.addEventListener('scroll', function () { if (!autoRunning) syncTopMode(); });
   syncTopMode();
@@ -568,7 +569,7 @@ function buildBackToTop() {
     if (!autoRunning) return;
     autoRunning = false;
     cancelAnimationFrame(autoRaf);
-    setRing(0);
+    setRing(activeItem, 0);
     syncTopMode();
   }
   scroll.addEventListener('wheel', interrupt, { passive: true });
@@ -578,18 +579,18 @@ function buildBackToTop() {
     if (autoRunning) return;
     var from = scroll.scrollTop;
     if (from <= 0) return;
-    autoRunning = true; autoFrom = from; autoStart = performance.now();
-    var dur = 650;
+    autoRunning = true;
+    var start = performance.now(), dur = 650;
     function frame(now) {
       if (!autoRunning) return;
-      var p = Math.min(1, (now - autoStart) / dur);
+      var p = Math.min(1, (now - start) / dur);
       var eased = 1 - Math.pow(1 - p, 3);
       scroll.scrollTop = from * (1 - eased);
-      setRing(p);
+      setRing(activeItem, 1 - scroll.scrollTop / from);
       if (p < 1) { autoRaf = requestAnimationFrame(frame); return; }
       autoRunning = false;
       scroll.scrollTop = 0;
-      setRing(0);
+      setRing(activeItem, 0);
       syncTopMode();
     }
     autoRaf = requestAnimationFrame(frame);
@@ -597,12 +598,15 @@ function buildBackToTop() {
   nav.querySelectorAll('.nav-item').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var i = Number(btn.getAttribute('data-i'));
-      if (i === 0 && scroll.scrollTop > 0) { scrollToTop(); return; }
-      if (i === 0) return;
+      if (btn === activeItem) {
+        if (scroll.scrollTop > 0) scrollToTop();
+        return;
+      }
+      if (autoRunning) interrupt();
       nav.querySelectorAll('.nav-item').forEach(function (b) { b.classList.toggle('active', b === btn); });
       activeItem = btn;
       scroll.scrollTop = 0;
-      activeItem.classList.remove('top-mode');
+      syncTopMode();
       setPage(i);
     });
   });
