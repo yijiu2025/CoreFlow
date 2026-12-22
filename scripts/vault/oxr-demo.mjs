@@ -25,6 +25,7 @@ const SCREENSHOTS = [
     uploadName: 'oxr-benchmark-leaderboards.jpg',
     name: '三榜第一 · olmOCR / OmniDocBench / DocParsingBench',
     tag: '1.3B 参数 · 三榜第一',
+    tags: 'OCR / 评测 / 三榜第一',
     detail:
       'OXR-1.0 在 olmOCR-Bench、OmniDocBench、DocParsingBench 三个文档解析榜单同时排名第一（官方 README 数据：87.84 / 97.18 / 87.76）。'
   },
@@ -33,6 +34,7 @@ const SCREENSHOTS = [
     uploadName: 'oxr-ocr-to-oxr.jpg',
     name: 'OCR → OXR：光学万物识别',
     tag: '不是传统 OCR',
+    tags: 'OCR / 概念',
     detail:
       'OCR 是 Optical Character Recognition（光学字符识别），OXR 是 Optical Everything Recognition（光学万物识别）：从识别文字扩展到识别整份文档的结构与元素。'
   },
@@ -41,6 +43,7 @@ const SCREENSHOTS = [
     uploadName: 'oxr-parsing-to-markdown.jpg',
     name: '文档解析成 Markdown / 结构化数据',
     tag: 'PDF / 图片 → Markdown / JSON',
+    tags: 'OCR / 输出格式',
     detail:
       '把文档内容转换成 Markdown 或 JSON，并附带布局坐标（bounding box）与阅读顺序，方便直接进入 RAG / 知识库 / Agent 工作流。'
   },
@@ -49,6 +52,7 @@ const SCREENSHOTS = [
     uploadName: 'oxr-complex-document-elements.jpg',
     name: '复杂文档：A3 试卷 / 公式 / 表格 / 手写',
     tag: '13 类文档元素',
+    tags: 'OCR / 复杂文档 / 13 类元素',
     detail:
       '能区分标题、正文、表格、图片、代码块、公式、化学方程式、化学结构等 13 类元素，适配 A3 试卷、报纸、竖排文字与手写体等复杂版式。'
   },
@@ -57,6 +61,7 @@ const SCREENSHOTS = [
     uploadName: 'oxr-architecture-pipeline.jpg',
     name: '架构：可插拔版面分析 + OXR 识别',
     tag: 'Layout Analysis 独立可替换',
+    tags: 'OCR / 架构 / 版面分析',
     detail:
       '系统由版面分析模型 + OXR 模型组成：版面分析独立可插拔，可替换成自定义模型；OXR 负责内容识别并把阅读顺序融合进识别阶段。'
   },
@@ -65,6 +70,7 @@ const SCREENSHOTS = [
     uploadName: 'oxr-rsi-self-improvement-loop.jpg',
     name: 'RSI 自我迭代闭环',
     tag: '无需人工标注问题所在',
+    tags: 'OCR / 训练 / RSI',
     detail:
       'RSI（Recursive Self-Improvement）：用真实文档寻找弱项，自动分类 / 归因 / 生成训练数据，形成后训练迭代闭环；视频把它拆成预测与分类 → 归因与训练规划 → 数据生成。'
   },
@@ -73,6 +79,7 @@ const SCREENSHOTS = [
     uploadName: 'oxr-online-demo.jpg',
     name: 'OXR Online Demo 上传解析',
     tag: '在线体验 / 免费 API',
+    tags: 'OCR / 演示 / 免费 API',
     detail:
       '官方提供 free-oxr.somark.ai 在线 Demo 与免费 API（免注册、有队列、稳定性不保证，不建议用于生产）；也可本地 Docker 启动 /demo。'
   }

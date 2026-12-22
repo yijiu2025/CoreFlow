@@ -24,7 +24,7 @@ import itemService from '../../src/app/vault/services/item.service.js';
 import fileService from '../../src/app/vault/services/file.service.js';
 import itemDao from '../../src/app/vault/dao/item.dao.js';
 import fileDao from '../../src/app/vault/dao/file.dao.js';
-import { SHOTS, buildHtmlDemo, COVER_HTML } from './oxr-demo.mjs';
+import { SCREENSHOTS, SHOTS, buildHtmlDemo, COVER_HTML } from './oxr-demo.mjs';
 
 const TEMPLATE_CODE = 'github-favorite';
 const TEMPLATE_BLOCKS = [
@@ -582,9 +582,21 @@ const linksOther = {
   ]
 };
 
+const galleryOther = {
+  title: 'OXR 图集：从三榜第一到 RSI 闭环',
+  subtitle: '7 张图看懂 OXR：榜单、OCR→OXR、解析输出、复杂文档、架构、RSI 与在线 Demo；标签可点击筛选',
+  items: SCREENSHOTS.map(shot => ({
+    title: shot.name,
+    desc: shot.detail,
+    tags: shot.tags || '',
+    url: ''
+  }))
+};
+
 const blockMap = {
   'content-head': {},
   'media-block': {},
+  'gallery-block': galleryOther,
   'file-block': {},
   'github-project': projectOther,
   'workflow-block': workflowOther,
