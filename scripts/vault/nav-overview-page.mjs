@@ -2,7 +2,7 @@
  * 底部导航动效导航页（自包含 HTML，零外部请求）
  */
 import { EFFECTS, EFFECT_KEYS, VIDEO_NOTE } from './nav-effects-data.mjs';
-import { NAV_ENTRIES, NAV_MORE_TYPES, NAV_MORE_PROMPTS, NAV_PROMPTS, NAV_LINKS } from './nav-overview-data.mjs';
+import { NAV_ENTRIES, ELASTIC_NAV, NAV_MORE_TYPES, NAV_MORE_PROMPTS, NAV_PROMPTS, NAV_LINKS } from './nav-overview-data.mjs';
 import { esc, shell, codeBlock, promptCards, linkCards } from './game-dev-page-shell.mjs';
 
 const MINI_CSS = `
@@ -33,6 +33,8 @@ const MINI_CSS = `
 @keyframes navZoom{0%,100%{transform:scale(1)}45%,65%{transform:scale(1.35) translateY(-3px)}}
 .m-arrow{width:22px;height:22px;border-radius:50%;border:2px solid #ff7a7a;display:grid;place-items:center;color:#ff7a7a;font-size:11px;font-weight:800;animation:navTopArrow 2.2s ease infinite}
 @keyframes navTopArrow{0%,100%{transform:translateY(5px);opacity:.55}45%,65%{transform:translateY(-3px);opacity:1}}
+.m-elastic{position:absolute;top:4px;left:4px;width:40px;height:28px;border-radius:999px;background:linear-gradient(135deg,#ffd166,#f59e3d);z-index:0;animation:navElastic 2.2s cubic-bezier(.34,1.56,.64,1) infinite}
+@keyframes navElastic{0%,20%{transform:translateX(0) scaleX(1)}55%{transform:translateX(82px) scaleX(1.28)}85%,100%{transform:translateX(132px) scaleX(1)}}
 @media(prefers-reduced-motion:reduce){.mini-nav *{animation:none!important}}
 `;
 
@@ -56,35 +58,44 @@ function miniPreview(key) {
 }
 
 function navPanel() {
-  return `<div class="callout"><b>6 种模式 · 一种一个条目：</b>点击「打开条目」进入对应 vault 详情页看完整交互演示、动效参数、对比、验收清单与增强提示词。</div>
+  const elasticCard = `<article class="card" style="display:flex;flex-direction:column;gap:6px;border-color:color-mix(in srgb,${ELASTIC_NAV.accent} 42%,rgba(255,255,255,.09))">
+  <div class="mini-stage"><div class="mini-nav"><span class="m-elastic"></span><span class="d">⌂</span><span class="d">◎</span><span class="d">▱</span><span class="d">◯</span></div></div>
+  <div class="num">07 / 07 · ${esc(ELASTIC_NAV.en)} · 自研扩展</div>
+  <h3 style="margin:0">${esc(ELASTIC_NAV.slug)}</h3>
+  <p style="margin:0">${esc(ELASTIC_NAV.summary)}</p>
+  <p class="muted" style="margin:0">时长 ${esc(ELASTIC_NAV.motion.duration)} · ${esc(ELASTIC_NAV.motion.easing)}</p>
+  <p style="margin:0;color:#cbd8ec"><b>适合：</b>${esc(ELASTIC_NAV.scenario)}</p>
+  <div class="pill-row" style="margin-top:auto"><a class="tag accent" href="../item/${esc(ELASTIC_NAV.publicId)}" target="_top">打开条目 →</a><span class="tag">${esc(ELASTIC_NAV.motion.trigger)}</span></div>
+</article>`;
+  return `<div class="callout"><b>7 种模式 · 一种一个条目：</b>前 6 种来自原视频，07 弹性标签为自研扩展；点击「打开条目」进入对应 vault 详情页看完整交互演示、动效参数、对比、验收清单与增强提示词。</div>
 <div class="grid g3">${EFFECT_KEYS.map(k => {
     const e = EFFECTS[k];
     const n = NAV_ENTRIES[k];
     return `<article class="card" style="display:flex;flex-direction:column;gap:6px">
   <div class="mini-stage">${miniPreview(k)}</div>
-  <div class="num">${e.no} / 06 · ${esc(e.en)}</div>
+  <div class="num">${e.no} / 07 · ${esc(e.en)}</div>
   <h3 style="margin:0">${esc(e.slug)}</h3>
   <p style="margin:0">${esc(e.summary)}</p>
   <p class="muted" style="margin:0">时长 ${esc(e.motion.duration)} · ${esc(e.motion.easing)}</p>
   <p style="margin:0;color:#cbd8ec"><b>适合：</b>${esc(n.scenario)}</p>
   <div class="pill-row" style="margin-top:auto"><a class="tag accent" href="../item/${esc(n.publicId)}" target="_top">打开条目 →</a><span class="tag">${esc(e.motion.trigger)}</span></div>
 </article>`;
-  }).join('')}</div>`;
+  }).join('')}${elasticCard}</div>`;
 }
 
 function guidePanel() {
-  return `<div class="callout"><b>怎么选：</b>先看你的核心诉求，再看「不适合」避免踩坑。6 种模式都来自同一支视频，能力对等，差别在反馈语义与使用场景。</div>
+  return `<div class="callout"><b>怎么选：</b>先看你的核心诉求，再看「不适合」避免踩坑。6 种视频模式 + 1 个自研扩展（弹性标签），能力对等，差别在反馈语义与使用场景。</div>
 <div class="table-wrap"><table>
 <thead><tr><th>你的需求</th><th>推荐模式</th><th>适合场景</th><th>不适合</th><th>条目</th></tr></thead>
 <tbody>${EFFECT_KEYS.map(k => {
     const e = EFFECTS[k];
     const n = NAV_ENTRIES[k];
     return `<tr><td><b>${esc(n.pick)}</b></td><td><b>${esc(e.slug)}</b><br><span class="muted">${esc(e.en)}</span></td><td>${esc(n.scenario)}</td><td>${esc(n.avoid)}</td><td><a href="../item/${esc(n.publicId)}" target="_top">打开 →</a></td></tr>`;
-  }).join('')}</tbody>
+  }).join('')}<tr><td><b>${esc(ELASTIC_NAV.pick)}</b></td><td><b>${esc(ELASTIC_NAV.slug)}</b><br><span class="muted">${esc(ELASTIC_NAV.en)} · 自研扩展</span></td><td>${esc(ELASTIC_NAV.scenario)}</td><td>${esc(ELASTIC_NAV.avoid)}</td><td><a href="../item/${esc(ELASTIC_NAV.publicId)}" target="_top">打开 →</a></td></tr></tbody>
 </table></div>
 <div class="grid g2">
   <article class="card"><h3>一句话决策树</h3>
-    <p>想要<b>点击的落点与回弹</b> → 弹球落槽；<br>想让<b>当前页名称常显</b> → 伸缩展签；<br>想要<b>深色科技 / 编辑感</b> → 双线合框；<br>想要<b>机械 / 复古 / 游戏化</b> → 机械翻牌；<br>想在<b>手机端拖动预览</b> → 滑动放大；<br>想给<b>长列表加回顶</b> → 再点回顶。</p>
+    <p>想要<b>点击的落点与回弹</b> → 弹球落槽；<br>想让<b>当前页名称常显</b> → 伸缩展签；<br>想要<b>深色科技 / 编辑感</b> → 双线合框；<br>想要<b>机械 / 复古 / 游戏化</b> → 机械翻牌；<br>想在<b>手机端拖动预览</b> → 滑动放大；<br>想给<b>长列表加回顶</b> → 再点回顶；<br>想要<b>弹簧物理 + 拉伸回弹 + 拖动预览</b> → 弹性标签。</p>
   </article>
   <article class="card"><h3>共同的无障碍与降级</h3>
     <p>所有模式都要求：点击当前项不重复触发、连点不堆积动画、支持键盘左右键、当前项 aria-current="page"、prefers-reduced-motion 时关闭位移 / 翻转 / 缩放只保留直接切换。</p>
@@ -397,13 +408,13 @@ function moreTypesPanel() {
 }
 
 function paramsPanel() {
-  return `<div class="callout"><b>参数对比：</b>时长 / 延迟 / 缓动 / 触发 / 变化属性 / 降级，一表看清 6 种模式的节奏差异。</div>
+  return `<div class="callout"><b>参数对比：</b>时长 / 延迟 / 缓动 / 触发 / 变化属性 / 降级，一表看清 7 种模式的节奏差异。</div>
 <div class="table-wrap"><table>
 <thead><tr><th>模式</th><th>时长 / 延迟</th><th>缓动</th><th>触发</th><th>变化属性</th><th>降级</th></tr></thead>
 <tbody>${EFFECT_KEYS.map(k => {
     const e = EFFECTS[k];
     return `<tr><td><b>${esc(e.slug)}</b><br><span class="muted">${esc(e.en)}</span></td><td>${esc(e.motion.duration)}<br><span class="muted">${esc(e.motion.delay)}</span></td><td><code>${esc(e.motion.easing)}</code></td><td>${esc(e.motion.trigger)}</td><td>${esc(e.motion.transform)}</td><td>${esc(e.motion.reducedMotion)}</td></tr>`;
-  }).join('')}</tbody>
+  }).join('')}<tr><td><b>${esc(ELASTIC_NAV.slug)}</b><br><span class="muted">${esc(ELASTIC_NAV.en)} · 自研扩展</span></td><td>${esc(ELASTIC_NAV.motion.duration)}<br><span class="muted">${esc(ELASTIC_NAV.motion.delay)}</span></td><td><code>${esc(ELASTIC_NAV.motion.easing)}</code></td><td>${esc(ELASTIC_NAV.motion.trigger)}</td><td>${esc(ELASTIC_NAV.motion.transform)}</td><td>${esc(ELASTIC_NAV.motion.reducedMotion)}</td></tr></tbody>
 </table></div>`;
 }
 
@@ -414,13 +425,18 @@ function promptsPanel() {
       title: `${EFFECTS[k].slug} · 视频原版提示词`,
       prompt: EFFECTS[k].prompt,
       hint: '按视频画面原文录入，可直接复制'
-    }))
+    })),
+    {
+      title: '弹性标签 Elastic Tab · 自研扩展提示词',
+      prompt: ELASTIC_NAV.prompt,
+      hint: '弹簧指示器 + 横向拉伸 + 落地回弹 + 拖动预览'
+    }
   ];
   return promptCards(items);
 }
 
 function sourcePanel() {
-  return `<div class="callout">${esc(VIDEO_NOTE)} · 6 个条目均已重写 / 修复交互演示。</div>
+  return `<div class="callout">${esc(VIDEO_NOTE)} · 前 6 个条目来自原视频；07 弹性标签为自研扩展；6 个演示均已重写 / 修复交互演示。</div>
 ${linkCards(NAV_LINKS)}
 <div class="card"><h3>本次重写 / 修复清单</h3>
   <ul style="margin:6px 0 0;padding-left:18px;display:grid;gap:5px;font-size:11.5px;color:#b9c6dc;line-height:1.7">
@@ -436,7 +452,7 @@ ${linkCards(NAV_LINKS)}
 
 function buildNavOverviewPage() {
   const tabs = [
-    { id: 'nav', label: '导航（6 种模式）', html: navPanel() },
+    { id: 'nav', label: '导航（7 种模式）', html: navPanel() },
     { id: 'guide', label: '选型指南', html: guidePanel() },
     { id: 'more', label: '更多类型（12 种）', html: moreTypesPanel() },
     { id: 'params', label: '参数对比', html: paramsPanel() },
@@ -444,25 +460,25 @@ function buildNavOverviewPage() {
     { id: 'source', label: '来源与说明', html: sourcePanel() }
   ];
   return shell({
-    title: '底部导航动效导航：6 种动效 + 12 种扩展类型',
+    title: '底部导航动效导航：7 种动效 + 12 种扩展类型',
     accent: '#ff9f43',
     accent2: '#38bdf8',
-    kicker: 'BOTTOM NAVIGATION · GUIDE 00 / 06',
+    kicker: 'BOTTOM NAVIGATION · GUIDE 00 / 07',
     heading: '底部导航<em>动效导航</em>',
-    sub: '6 种视频动效 + 12 种扩展类型：弹球落槽 / 伸缩展签 / 双线合框 / 机械翻牌 / 滑动放大 / 再点回顶，以及标准固定导航、浮动胶囊、中心 FAB、可横滑标签栏、自适应 Rail 等。',
+    sub: '7 种动效 + 12 种扩展类型：6 种视频动效 + 自研弹性标签，以及标准固定导航、浮动胶囊、中心 FAB、可横滑标签栏、自适应 Rail 等。',
     meta: ['@林逸AIGC', '2026-12-13 · 04:27'],
     tags: ['底部导航', '导航动效', 'Tab Bar', '导航', '更多类型'],
     stats: [
-      ['6', '种视频动效'],
+      ['7', '种动效模式'],
       ['12', '种扩展类型'],
-      ['6', '个独立条目'],
+      ['7', '个独立条目'],
       ['4:27', '原视频时长']
     ],
     keypoints: [
-      '<b>6 种视频动效：</b>弹球落槽 / 伸缩展签 / 双线合框 / 机械翻牌 / 滑动放大 / 再点回顶，每个条目可直达完整演示与提示词。',
-      '<b>12 种扩展类型：</b>标准固定导航、浮动胶囊、中心凸起 FAB / 缺口底栏、可横滑标签栏、底部应用栏、自适应 Navigation Rail、分段胶囊、中心展开菜单、徽标、手势横滑、玻璃拟态、更多收纳。',
-      '<b>选型不踩坑：</b>每种类型都写了适合与避免场景，并与 6 种动效自由组合。',
-      '<b>6 个交互演示已重写并适配 iframe：</b>紧凑双栏布局、风景插画首屏、底部导航完整可见；弹球图标、双线合框、翻牌 3D、滑动预览、回顶进度环均验证通过。'
+      '<b>7 种动效模式：</b>6 种视频动效（弹球落槽 / 伸缩展签 / 双线合框 / 机械翻牌 / 滑动放大 / 再点回顶）+ 自研扩展 07 弹性标签（Elastic Tab），每个条目可直达完整演示与提示词。',
+      '<b>弹性标签：</b>弹簧胶囊指示器追赶目标、途中横向拉伸、落地压扁回弹；支持点击、按住拖动预览、松手吸附与拖出取消。',
+      '<b>12 种扩展类型：</b>标准固定导航、浮动胶囊、中心凸起 FAB / 缺口底栏、可横滑标签栏、底部应用栏、自适应 Navigation Rail、分段胶囊、中心展开菜单、徽标、手势横滑、玻璃拟态、更多收纳，每种都带可点击预览 + 可复制提示词。',
+      '<b>6 个演示已适配 iframe：</b>紧凑双栏布局、风景插画首屏、底部导航完整可见；弹球图标、双线合框、翻牌 3D、滑动预览、回顶进度环均验证通过。'
     ],
     tabs,
     extraCss: MINI_CSS + MORE_CSS,

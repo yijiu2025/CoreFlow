@@ -2,8 +2,24 @@
  * 底部导航动效导航（集合 25 的导航条目 + 汇总内容）
  */
 import { EFFECTS, EFFECT_KEYS, SOURCE_URL, VIDEO_NOTE } from './nav-effects-data.mjs';
+import { ELASTIC_TAB } from './elastic-tab-data.mjs';
 
-const NAV_OVERVIEW_TITLE = '底部导航动效导航：6 种动效 + 12 种扩展类型';
+const NAV_OVERVIEW_TITLE = '底部导航动效导航：7 种动效 + 12 种扩展类型';
+
+const ELASTIC_NAV = {
+  key: 'elastic-tab',
+  publicId: 'L8-F57P-wenx',
+  title: '弹性标签（Elastic Tab）',
+  en: 'Elastic Tab',
+  slug: '弹性标签',
+  accent: '#ff9d3c',
+  summary: ELASTIC_TAB.summary,
+  scenario: '想要弹簧物理手感：胶囊指示器追赶目标、途中横向拉伸、落地压扁回弹；支持拖动预览',
+  pick: '点击 / 拖动都要有弹性：弹簧位移 + 横向拉伸 + 落地回弹 + 标签弹性展开',
+  avoid: '需要极低动效或极度克制的工具型导航（弹簧动画有视觉存在感）',
+  motion: ELASTIC_TAB.motion,
+  prompt: ELASTIC_TAB.prompt
+};
 
 const NAV_ENTRIES = {
   'ball-drop': {
@@ -56,12 +72,13 @@ const NAV_COLLECTION_DOC = `# 底部导航动效
 
 ## 总导航（先看这里）
 
-- **底部导航动效导航：6 种动效 + 12 种扩展类型**
-  [打开导航条目](item/__NAV_OVERVIEW_ID__)（导航 / 选型 / 更多类型 / 参数对比 / 全部提示词，含 6 个条目直达）
+- **底部导航动效导航：7 种动效 + 12 种扩展类型**
+  [打开导航条目](item/__NAV_OVERVIEW_ID__)（导航 / 选型 / 更多类型 / 参数对比 / 全部提示词，含 7 个条目直达）
 - **原视频**：6 种底部导航动效，附 AI 提示词（@林逸AIGC · 2026-12-13）
   ${SOURCE_URL}
+- **自研扩展 07**：弹性标签（Elastic Tab）——弹簧指示器 + 横向拉伸 + 拖动预览
 
-## 6 个条目
+## 7 个条目
 
 1. [弹球落槽（Ball Drop）](item/1I3pjdTwly_8)：圆球带图标沿抛物线跃向目标，落地凹槽下沉、压扁回弹；连点从当前位置改飞，点当前项不跳。
 2. [伸缩展签（Expanding Tab）](item/yr9-qImoaNXY)：总宽固定，选中项展开彩色底 + 文字，旧项收窄多少新项展开多少，文字过半才出现且不换行。
@@ -69,6 +86,7 @@ const NAV_COLLECTION_DOC = `# 底部导航动效
 4. [机械翻牌（Flip Tab）](item/pXCw2L6X1Eru)：翻牌绕水平中缝翻面，最薄时换面，旧项反向翻回图标，阴影随折角变化。
 5. [滑动放大（Swipe Zoom）](item/83ITwi1pEoe7)：按住左右拖动预览，最近项放大、两侧缩小、气泡跟随；松手才切页，拖出取消。
 6. [再点回顶（Back to Top）](item/SrvlRB8odpdZ)：列表滚动超过阈值后当前项变向上箭头，再点回顶，进度环随实际回滚画满，手动滑动立即打断。
+7. [弹性标签（Elastic Tab）](item/L8-F57P-wenx)（自研扩展）：选中项是带弹簧物理的胶囊指示器，点击 / 拖动时追赶目标、横向拉伸、落地压扁回弹；选中项弹性展开图标 + 文字。
 
 ## 更多类型（导航条目内「更多类型」）
 
@@ -84,6 +102,7 @@ const NAV_COLLECTION_DOC = `# 底部导航动效
 | 机械 / 复古 / 游戏化物理感 | 机械翻牌 |
 | 手机端拖动预览、松手切页 | 滑动放大 |
 | 长列表快速回顶、不额外加悬浮按钮 | 再点回顶 |
+| 弹性 / 弹簧手感 + 拖动预览 | 弹性标签（自研扩展） |
 
 ## 使用方式
 
@@ -357,6 +376,38 @@ ${NAV_MORE_TYPES.map(t => `### ${t.no} ${t.name}\n\n\`\`\`\n${NAV_MORE_PROMPTS[t
 - Apple HIG Tab bars：https://developer.apple.com/design/human-interface-guidelines/tab-bars`
 });
 
+NAV_MARKDOWN_DOCS.push({
+  title: '自研扩展 07：弹性标签（Elastic Tab）',
+  content: `# 弹性标签（Elastic Tab）
+
+> 自研扩展（非原视频 6 种模式）· 2026-12-22
+> 条目：[打开弹性标签](../item/L8-F57P-wenx)
+
+## 核心动效
+
+- 选中项是一枚带弹簧物理的胶囊指示器；
+- 点击另一项：胶囊以 spring（stiffness 320 / damping 22 / mass 1）追赶目标，途中横向拉伸（最多约 34px），落地压扁回弹；
+- 选中项展开图标 + 文字，其余只留图标；标签弹性展开；
+- 支持按住左右拖动预览：最近项显示气泡，松手吸附，拖出导航取消；点击当前项不重复触发；
+- 支持键盘左右键、aria-current="page"、prefers-reduced-motion 降级。
+
+## 提示词（复制即用）
+
+\`\`\`
+${ELASTIC_TAB.prompt}
+\`\`\`
+
+## 增强版提示词
+
+\`\`\`
+${ELASTIC_TAB.enhancedPrompt}
+\`\`\`
+
+## 验收清单
+
+${ELASTIC_TAB.checklist.groups.map(g => `### ${g.title}\n\n${g.items}`).join('\n\n')}`
+});
+
 const NAV_LINKS = [
   {
     title: '原视频：6种底部导航动效，附AI提示词（@林逸AIGC）',
@@ -370,6 +421,7 @@ const NAV_LINKS = [
 
 export {
   NAV_OVERVIEW_TITLE,
+  ELASTIC_NAV,
   NAV_ENTRIES,
   NAV_COLLECTION_DOC,
   NAV_MARKDOWN_DOCS,
