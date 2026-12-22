@@ -31,6 +31,8 @@ import {
   SUMMARY_LINKS,
   COLLECTION_DOC
 } from './game-dev-summary-data.mjs';
+import { buildSkillsMarkdown, buildTutorialsMarkdown } from './game-dev-catalog.mjs';
+import { buildGameDevPage, GAME_DEV_HTML_PUBLIC_IDS } from './game-dev-pages.mjs';
 
 const ASSET_DIR = fileURLToPath(new URL('./assets/game-dev-summary/', import.meta.url));
 const COLLECTION_ID = 28;
@@ -87,13 +89,19 @@ async function enrichExisting(actorId) {
 }
 
 function buildSummaryBlocks() {
+  const docs = [
+    SUMMARY_DOCS[0],
+    { title: 'Skills 总览：把 3 份清单放在一起', content: buildSkillsMarkdown() },
+    { title: '教程分组：按阶段把 7 条视频串起来', content: buildTutorialsMarkdown() },
+    SUMMARY_DOCS[1]
+  ];
   return [
     { blockCode: 'content-head', other: {} },
     { blockCode: 'media-block', other: {} },
     { blockCode: 'gallery-block', other: {} },
     { blockCode: 'file-block', other: {} },
     { blockCode: 'prompt-block', other: { items: SUMMARY_PROMPTS } },
-    { blockCode: 'markdown-block', other: { documents: SUMMARY_DOCS, toc: true } },
+    { blockCode: 'markdown-block', other: { documents: docs, toc: true } },
     { blockCode: 'links-block', other: { links: SUMMARY_LINKS } }
   ];
 }
@@ -194,6 +202,49 @@ async function ensureGallery(actorId, publicId) {
   }
 }
 
+const MEDIA_HTML_NAMES = {
+  mWBuUu8E1Ntn: 'AI做游戏-77+Skill-详细笔记.html',
+  L2_6rEmI3EUF: '爆款小游戏三层上瘾机关-详细笔记.html',
+  U98N34D0Avg0: 'pixelfx像素特效-详细笔记.html',
+  SCrqgvKVWM74: '独立游戏10个Skill-详细笔记.html',
+  'GffJ1wnI-lMD': 'GamRefMCP游戏UI-详细笔记.html',
+  Z0XipXLiSmZA: 'AI游戏开发4个插件-详细笔记.html',
+  '5yDZPMQXJzuA': 'AI游戏开发全景-汇总.html'
+};
+
+async function ensureMediaHtml(actorId, publicId) {
+  const row = await itemDao.findByPublicId(publicId);
+  if (!row) throw new Error(`条目行不存在：${publicId}`);
+  const content = buildGameDevPage(publicId);
+  const buffer = Buffer.from(content, 'utf8');
+  const sha = crypto.createHash('sha256').update(buffer).digest('hex');
+  const existing = (await fileDao.findByItemId(row.id)).filter(f => f.role === 'media-html');
+  if (existing.length === 1 && existing[0].sha256 === sha) {
+    logStdout(`♻️  media-html 已是最新：${publicId}`);
+    return;
+  }
+  let remaining = existing.length;
+  while (remaining > 0) {
+    await fileService.removeFile({
+      viewerId: actorId,
+      roles: ['superadmin'],
+      permissions: {},
+      publicId,
+      role: 'media-html',
+      index: 0
+    });
+    remaining -= 1;
+  }
+  const view = await fileService.upload({
+    item: row,
+    role: 'media-html',
+    buffer,
+    filename: MEDIA_HTML_NAMES[publicId] || `${publicId}-详细笔记.html`,
+    clientMime: 'text/html'
+  });
+  logStdout(`✅ media-html 已更新：${publicId} ${view.name}（${buffer.length}B）`);
+}
+
 async function updateCollection(actorId) {
   const ctx = { ownerId: actorId, roles: ['superadmin'], permissions: {} };
   await collectionService.update({
@@ -216,6 +267,9 @@ async function main() {
   const item = await ensureSummaryItem(actorId);
   await ensureCover(actorId, item.publicId);
   await ensureGallery(actorId, item.publicId);
+  for (const publicId of GAME_DEV_HTML_PUBLIC_IDS) {
+    await ensureMediaHtml(actorId, publicId);
+  }
   logStdout(`\n🎉 游戏开发 7 条视频详细汇总完成：${item.publicId}`);
   process.exit(0);
 }
