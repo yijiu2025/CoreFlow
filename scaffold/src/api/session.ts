@@ -23,18 +23,12 @@ export function fetchRoutes(): Promise<MenuNode[]> {
 /**
  * 修改本人密码 / 首次设置密码
  *
- * @param oldPassword 原密码（已有密码时必传；验证码账号首次设密码传 undefined）
  * @param newPassword 新密码
- * @param emailCode 邮箱验证码（账号绑了邮箱时必传，见后端 `/session/password`）
+ * @param emailCode 邮箱验证码（绑了邮箱时必传，服务端只凭邮箱码放行）
  * @param captchaKey 发码时那张图形码的标识：邮箱码与它绑定，用码时要回传同一个
  */
-export function changePassword(
-  oldPassword: string | undefined,
-  newPassword: string,
-  emailCode?: string,
-  captchaKey?: string
-): Promise<null> {
-  return put<null>('/api/admin/v1/session/password', { oldPassword, newPassword, emailCode, captchaKey });
+export function changePassword(newPassword: string, emailCode?: string, captchaKey?: string): Promise<null> {
+  return put<null>('/api/admin/v1/session/password', { newPassword, emailCode, captchaKey });
 }
 
 /**

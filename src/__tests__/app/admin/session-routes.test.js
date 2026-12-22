@@ -70,11 +70,12 @@ jest.unstable_mockModule('../../../app/admin/services/button-grant.service.js', 
 
 const logAuditEvent = jest.fn(async () => undefined);
 const destroySession = jest.fn(async () => undefined);
+const verifyPassword = jest.fn(async () => true);
 jest.unstable_mockModule('../../../framework/security/auth/index.js', () => ({
   clearAuthCookies: jest.fn(async () => undefined),
   destroySession,
   hashPassword: jest.fn(async () => 'hashed:new'),
-  verifyPassword: jest.fn(async () => true),
+  verifyPassword,
   validatePasswordStrength: () => ({ valid: true, errors: [] }),
   logAuditEvent
 }));
@@ -132,6 +133,7 @@ beforeEach(() => {
   findPasswordIdentity.mockReset().mockResolvedValue({ id: 3, credential: 'old-hash' });
   updatePasswordIdentity.mockReset().mockResolvedValue(true);
   createPasswordIdentity.mockReset().mockResolvedValue({ id: 9 });
+  verifyPassword.mockReset().mockResolvedValue(true);
   findIdsByCodes.mockReset().mockResolvedValue([]);
   deptFindById.mockReset().mockResolvedValue({ id: 5, name: '研发部' });
   profileFind.mockReset().mockResolvedValue({ nickname: null, avatar: null, preferences: { accent: 'blue' } });
@@ -634,14 +636,14 @@ describe('修改本人密码', () => {
     expect(updatePasswordIdentity).not.toHaveBeenCalled();
   });
 
-  it('绑了邮箱并带了验证码：用该邮箱校验，通过后写审计', async () => {
+  it('绑了邮箱并带了验证码：只验邮箱码（不需要旧密码），通过后写审计', async () => {
     findByUid.mockResolvedValue({ id: 7, uid: 'u-7', username: '张三', email: 'a@b.com' });
     const reply = makeReply();
 
     await handlers.adminChangePassword(
       {
         state: { user: { userId: 7, uid: 'u-7' } },
-        body: { oldPassword: 'old', newPassword: 'new-pass-1', emailCode: '123456', captchaKey: 'ck-1' }
+        body: { newPassword: SAMPLE_PASSWORD, emailCode: '123456', captchaKey: 'ck-1' }
       },
       reply
     );
@@ -649,6 +651,7 @@ describe('修改本人密码', () => {
     expect(verifyEmailCode).toHaveBeenCalledTimes(1);
     expect(verifyEmailCode.mock.calls[0][0]).toBe('a@b.com');
     expect(verifyEmailCode.mock.calls[0][1]).toBe('123456');
+    expect(verifyPassword).not.toHaveBeenCalled();
     expect(updatePasswordIdentity).toHaveBeenCalledWith(3, 'hashed:new');
     expect(reply.last().kind).toBe('success');
 

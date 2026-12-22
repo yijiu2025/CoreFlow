@@ -485,28 +485,9 @@ async function registerSessionRoutes(fastify) {
       const boundEmail = row?.email || '';
 
       /*
-       * 两种情况：
-       *   · 已有密码 → 必须验旧密码（防会话被借用后直接改密）；
-       *   · 从未设过密码（验证码注册/登录的账号）→ 跳过旧密码，但必须有绑定邮箱
-       *     并验邮箱码，验证本人后才能首次设置密码。
-       */
-      if (hasPassword) {
-        if (!oldPassword) throw new Error('INVALID_PARAM:请输入当前密码');
-        const ok = await verifyPassword(oldPassword, identity.credential);
-        if (!ok) throw new Error('INVALID_PARAM:原密码不正确');
-      } else if (!boundEmail) {
-        throw new Error('INVALID_PARAM:当前账号未设置密码且未绑定邮箱，无法自助设置密码');
-      }
-
-      /*
-       * 邮箱二次确认
-       *
-       * 为什么先校邮箱码、再校验强度：强度规则要读 `newPassword`，而"改密成功但没有
-       * 第二因子"是更严重的问题 —— 顺序反了会把最强的拒绝理由排在最后，用户按提示
-       * 改完密码强度才被通知"验证码错了"，前面那次输入白费。
-       *
-       * 没绑邮箱的账号（邮箱登录是另开的）不强制：否则这类账号永远改不了密码。
-       * 这一点必须由**服务端**读库判断，不能信任前端"我不发 emailCode"就放过。
+       * 校验策略：
+       *   · 绑了邮箱 → **只验邮箱验证码**（不看当前密码，忘记密码也能改/首次设置）；
+       *   · 没绑邮箱 → 无邮箱第二因子，只能退回验旧密码；从未设过密码则无法自助改。
        */
       if (boundEmail) {
         if (!emailCode) throw new Error('INVALID_PARAM:请输入邮箱验证码');
@@ -519,6 +500,12 @@ async function registerSessionRoutes(fastify) {
           /* 统一成 400 业务错误：VerificationError 的 message 已是中文，直接透传 */
           throw new Error(`INVALID_PARAM:${err.message}`, { cause: err });
         }
+      } else if (hasPassword) {
+        if (!oldPassword) throw new Error('INVALID_PARAM:请输入当前密码');
+        const ok = await verifyPassword(oldPassword, identity.credential);
+        if (!ok) throw new Error('INVALID_PARAM:原密码不正确');
+      } else {
+        throw new Error('INVALID_PARAM:当前账号未设置密码且未绑定邮箱，无法自助设置密码');
       }
 
       const validation = validatePasswordStrength(newPassword);

@@ -439,7 +439,6 @@ async function askUnbind(row: BoundIdentityRow): Promise<void> {
  *    就是两套 UI 做同一件事 —— 改一处漏一处，用户还会疑惑"哪份是真的"。
  */
 
-const oldPassword = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');
 const changingPwd = ref(false);
@@ -452,9 +451,9 @@ const pwdError = ref('');
  * 弹窗把它放到"要点发送的那一刻"，图片也放得更大。
  *
  * 两种方式的分工：
- *   · 邮箱验证码 —— 记得当前密码，想换个密码：旧密码 + 邮箱码双确认，当场生效；
- *   · 邮件恢复链接 —— 忘了当前密码：发一封带一次性链接的邮件（30 分钟），点开在
- *     新页面设新密码。链接页在登录应用里（后端 `send-reset-link` 原生支持）。
+ *   · 邮箱验证码 —— 邮箱验证码通过即可改密（不要求当前密码），当场生效；
+ *   · 邮件恢复链接 —— 发一封带一次性链接的邮件（30 分钟），点开在新页面设新密码。
+ *     链接页在登录应用里（后端 `send-reset-link` 原生支持）。
  *
  * 两条路的顺序都一样：图形码验证通过 → 才允许发邮件 → 邮箱码/链接验证 → 才允许提交。
  */
@@ -643,7 +642,7 @@ function firstPasswordPolicyError(value: string): string {
 /**
  * 提交改密 / 首次设置密码
  *
- * 已有密码必须验当前密码；验证码账号（无密码凭证）跳过当前密码，凭邮箱验证码设置。
+ * 绑了邮箱的账号只凭邮箱验证码放行（不再要求当前密码，忘记密码也能改）；
  * 复杂度在前端即时提示并预检，最终仍由服务端 `validatePasswordStrength` 判定。
  *
  * @returns {Promise<void>}
@@ -652,10 +651,6 @@ async function submitPassword(): Promise<void> {
   if (changingPwd.value) return;
   pwdError.value = '';
   const hadPassword = hasPassword.value;
-  if (hadPassword && !oldPassword.value) {
-    pwdError.value = '请输入当前密码';
-    return;
-  }
   const strengthError = firstPasswordPolicyError(newPassword.value);
   if (strengthError) {
     pwdError.value = strengthError;
@@ -665,34 +660,20 @@ async function submitPassword(): Promise<void> {
     pwdError.value = '两次输入的新密码不一致';
     return;
   }
-  if (hadPassword && newPassword.value === oldPassword.value) {
-    pwdError.value = '新密码不能与当前密码相同';
+  if (!boundEmail.value) {
+    pwdError.value = '当前账号未绑定邮箱，无法使用邮箱验证码修改密码';
     return;
   }
-  if (!hadPassword && !boundEmail.value) {
-    pwdError.value = '当前账号未绑定邮箱，无法设置密码';
-    return;
-  }
-  /*
-   * 邮箱码在前端也挡一道：不是为了安全（安全由服务端判），而是避免"填完三个框、
-   * 点了按钮、等一个来回"才被告知少填一个 —— 这一层的价值是省一次往返。
-   */
-  if (boundEmail.value && !emailCode.value.trim()) {
+  if (!emailCode.value.trim()) {
     pwdError.value = '请输入邮箱验证码';
     return;
   }
 
   changingPwd.value = true;
   try {
-    await changePassword(
-      hadPassword ? oldPassword.value : undefined,
-      newPassword.value,
-      boundEmail.value ? emailCode.value.trim() : undefined,
-      boundEmail.value ? sentCaptchaKey.value : undefined
-    );
+    await changePassword(newPassword.value, emailCode.value.trim(), sentCaptchaKey.value);
     if (!hadPassword && auth.me) auth.me.hasPassword = true;
     toast.push(hadPassword ? '密码已更新，其它设备仍保持登录' : '密码已设置，下次可用密码登录');
-    oldPassword.value = '';
     newPassword.value = '';
     confirmPassword.value = '';
     emailCode.value = '';
@@ -927,15 +908,14 @@ onMounted(loadTokens);
           <p v-if="!hasPassword" class="field__hint pwd-initial-hint">
             {{ t('当前账号通过验证码登录，尚未设置密码；完成邮箱验证后可直接设置登录密码。') }}
           </p>
+          <p v-else class="field__hint pwd-initial-hint">
+            {{ t('验证邮箱验证码后即可修改密码，无需输入当前密码。') }}
+          </p>
           <!--
             两列网格：密码三项占三格。`1fr` 在通栏面板里会跟着面板变宽（1400px 下每格
             450px+），而密码框里最多二十来个字符 —— 这里给两列各封顶 300px。
           -->
           <div class="pwd-grid">
-            <label v-if="hasPassword" class="field">
-              <span class="field__label">{{ t('当前密码') }}</span>
-              <input v-model="oldPassword" class="input" type="password" autocomplete="current-password" />
-            </label>
             <label class="field">
               <span class="field__label">{{ t('新密码') }}</span>
               <input
