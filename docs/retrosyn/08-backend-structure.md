@@ -128,7 +128,7 @@ src/__tests__/retrosyn/{unit,api,contract,helpers}/
 - `provider.service.js`：`registerProvider`、`listOwnProviders`、`updateProvider`（shared/idle_only/models/concurrency）、`rotateToken`、`deleteProvider`、`sendCommand`（load_model/pause_share/resume_share）。
 - `provider-queue.service.js`：`heartbeat`（状态/负载/可接单）、`claim`（事务选 queued 社区 job + 生成 lease，长轮询最多 20–30s）、`progress`、`result`、`fail`、`release`、`expireLeases`（租约超时回队/重试/回退）、`expireQueued`（队列 TTL）、`queueLength`、`assertQueueCapacity`（满 429）。
 - `chem.service.js`：`parseStructure`、`depict`、`descriptors`、`recognizeImage`（调 recognition）、`lookupSubstance`、`getModels`、`loadModel`、`unloadModel`。
-- `recognition.service.js`：`recognizeImage(userId, file, context)`、`ocrExtract`（视觉/OCR LLM 或 OCR 服务）、`matchSubstances`（PubChem/ChemIndex/本地缓存）、`buildCandidates`、`validateWithChem`。
+- `recognition.service.js`：`recognizeImage(userId, file, context)`、`ocrExtract`（调用 model-backend OCR 服务）、`matchSubstances`（PubChem/ChemIndex/本地缓存）、`buildCandidates`、`validateWithChem`。
 - `substance.service.js`：`lookupPubChem`、`lookupChemIndex`、`getCached`、`putCached`。
 - `stoich.service.js`：`validateMaterials`、`recalcMaterials`（与前端同一纯函数公式，用于服务端校验/标准化）、`materialSearch`（本地常用试剂 + 查询合并）。
 - `url-guard.service.js`：`assertSafeOutboundUrl`、`resolveAndCheckHost`、`isBlockedIp`、`safeFetch`、`validateRedirect`。
@@ -191,7 +191,7 @@ src/__tests__/retrosyn/{unit,api,contract,helpers}/
 | `RETROSIN_QUOTA_FREE` / `RETROSIN_QUOTA_MEMBER` | 2 / 50 | 项目配额 |
 | `RETROSIN_REGISTRATION_ENABLED` / `MEMBER_ENABLED` / `SHARE_ENABLED` / `PROVIDER_SHARE_ENABLED` | true | 功能开关 |
 | `RETROSIN_ATTACHMENT_MAX_MB` | 50 | 附件上限 |
-| `RETROSIN_RECOGNITION_PROVIDER` | `llm` | 识别来源（视觉 LLM / OCR） |
+| `RETROSIN_RECOGNITION_PROVIDER` | `llm` | 识别来源：OCR（v1） |
 | `RETROSIN_PROVIDER_QUEUE_TTL_MS` | 300000 | 社区队列等待 TTL |
 | `RETROSIN_PROVIDER_LEASE_MS` | 90000 | 租约时长 |
 | `RETROSIN_PROVIDER_HEARTBEAT_TIMEOUT_MS` | 45000 | 无心跳判离线 |

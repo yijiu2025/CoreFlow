@@ -259,3 +259,9 @@
   - 后端 package.json 改为独立 `retrosyn-backend`（去 workspaces/前端/文档脚本）；删除旧 lock（待首次 npm install 生成）；清理嵌套 .git。
   - 设计文档同步到 `E:\retrosyn\docs\retrosyn/`；`14-repo-and-github-plan.md` 改写为根仓库结构。
 - GitHub：仍按用户之前确认——开始开发时建仓；根仓 GitHub 名建议 `retrosyn`（Public）。
+
+
+### 开工前确认与初始骨架（2026-12-23）
+
+- 用户决策：12 个 LLM 模块全部启用（步骤内按位置放按钮，点击触发，不勾选）；默认模型 uspto50k，全部模型支持手动切换；本地/云端模型服务同一架构同一份代码；PDF 非首期；Android 包名 `com.retrosyn.app`；拍照识别用 OCR；`F:\retrochimera\core` 复制进 model-backend；前端后端挂 `/retrosyn/`。
+- 已搭初始骨架：backend `src/app/retrosyn`（config/permission/roles）、`src/api/retrosyn`（system.json + v1/health 200）；frontend Vue3.5+Vite+TS+Pinia+Router+AppShell 4 Tab 占位（type-check/build 通过）；model-backend FastAPI `/v1/health` + `/v1/models` 占位 + `core/` 已复制；各仓 `guide/requirements.md`。

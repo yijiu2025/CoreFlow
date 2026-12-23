@@ -20,7 +20,7 @@
 │ 作业：job 持久化、调度、并发、租约/重试、stale、SSE              │
 │ 推理适配：官方推理 / 自定义 API / 社区算力（Provider Pool）     │
 │ LLM：官方/自建 profile、key 加密、prompt、SSE                    │
-│ 识别：瓶子拍照识别（OCR/视觉 + 物质库 + RDKit 校验）             │
+│ 识别：瓶子拍照识别（OCR + 物质库 + RDKit 校验）             │
 │ 同步/附件/分享/反馈/设置/审计                                    │
 │ 存储：MySQL + Redis（队列/缓存/锁）+ 私有文件存储                │
 └───────────────────────────────┬─────────────────────────────────┘
@@ -102,7 +102,7 @@
 
 ```
 拍照/选图 → 压缩预览 → POST /chem/recognize
-  → OCR/视觉提取标签（名称/CAS/分子式/浓度/批号）
+  → OCR 提取标签文本（名称/CAS/分子式/浓度/批号）
   → PubChem/ChemIndex/本地缓存匹配 → RDKit 校验规范化 SMILES
   → 返回候选列表（名称/CAS/SMILES/分子式/分子量/密度/浓度/置信度/依据）
   → 用户点「采用」回填（原料/目标/物质），不自动无确认写入
@@ -186,3 +186,5 @@ E:\retrosyn\frontend                  E:\retrosyn\model-backend          E:\retr
 - 三个目录各自独立 GitHub 仓库（`retrosyn-web` / `retrosyn-infer` / `retrosyn-backend`），根仓库 `E:\retrosyn` 存文档。
 - 前端不直连 `model-backend`；模型后端可独立多用户运行，也可作为 `backend` 的官方/自建/社区 Provider。
 - 三端共用接口契约：`backend` 对外 `/api/retrosyn/v1`；`backend` ↔ 推理为 RSIP v1；类型/字段以本目录 05/08/09 为准。
+
+- 默认模型 `uspto50k`；全部模型支持手动切换；本地与云端模型服务使用同一份代码，仅通过环境变量配置地址/模型目录。

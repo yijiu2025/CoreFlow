@@ -29,6 +29,7 @@
 | [12-feedback-log.md](./12-feedback-log.md) | 快速交流记录与设计调整（用户口头建议、待确认项；未实现） |
 | [13-working-rules.md](./13-working-rules.md) | 工作规则：优先 UI 设计与交互，文档与回答保持精简 |
 | [14-repo-and-github-plan.md](./14-repo-and-github-plan.md) | 三仓库分工、开发 skill 约束、GitHub 建仓与初始化计划 |
+| [15-model-weights-distribution.md](./15-model-weights-distribution.md) | 9GB 模型权重放置与分发分析（默认 uspto50k、对象存储 + 清单 + 下载脚本） |
 
 ## 阅读顺序
 

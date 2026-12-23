@@ -59,6 +59,7 @@ retrosyn-infer/
 | POST | `/v1/chem/parse` | CDXML/MOL/SDF/SMILES → 规范 SMILES/分子式/分子量/原子数 |
 | POST | `/v1/chem/depict` | SMILES → SVG / molfile |
 | POST | `/v1/chem/descriptors` | SMILES[] → RDKit 描述符（logP/TPSA/HBD/HBA/可旋转键/芳环/精确质量） |
+| POST | `/v1/chem/ocr` | 图片（multipart）→ OCR 文本（拍照识别瓶子标签） |
 | POST | `/v1/jobs` | `{ kind: "predict"|"search"|"feasibility", params, client_request_id? }` → `{ job_id, status }` |
 | GET | `/v1/jobs/:id` | 状态/进度/日志/结果/错误 |
 | POST | `/v1/jobs/:id/cancel` | 取消 |
@@ -115,7 +116,9 @@ App「我的 → 推理服务 → 我的算力节点」通过 CoreFlow 指令通
 - 本地自建：Docker Compose `coreflow + mysql + redis + retrosyn-infer`（CPU 默认 uspto50k / GPU pistachio）；App 配自建服务器地址。
 - 社区提供者：用户用 `retrosyn-infer --connect` 连中心；在 App「我的算力节点」出示 provider token；中心统一调度。
 - 自定义 API：用户自行部署兼容 RSIP v1 的公网服务；CoreFlow `CustomProvider` 调（URL 走 SSRF 守卫）。
-- 识别：v1 在 CoreFlow 侧（视觉/OCR LLM + 物质库 + RDKit 校验），不新增本地重模型；结构式图片识别（DECIMER/MolScribe）二期评估。
+- 识别：v1 使用 **OCR**（`model-backend /v1/chem/ocr` 输出标签文本，CoreFlow 做物质库匹配 + RDKit 校验）；结构式图片识别（DECIMER/MolScribe）二期评估。
+- 默认模型 `uspto50k`，全部模型支持手动切换；本地与云端使用同一份代码，通过 env 配置模型目录/服务地址/token。
+- `core/` 已从 F:\retrochimera\core 复制进本仓 `core/`；模型权重放置与分发见 [15-model-weights-distribution.md](./15-model-weights-distribution.md)。
 
 ## 9. 测试与验收
 

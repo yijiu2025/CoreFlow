@@ -102,3 +102,16 @@
 | 服务器后端 | `backend/`（E:\retrosyn\backend，自 CoreFlow 复制，可独立部署） | Fastify + MySQL + Redis；认证/PBAC/业务数据/同步/LLM/Provider 中心；新增 `retrosyn` 应用模块 |
 
 - 开发规范遵循 `.claude/skills/fullstack-rules` v2.14.0；仓库/分支/CI/GitHub 初始化见 [14-repo-and-github-plan.md](./14-repo-and-github-plan.md)。
+
+
+## 6. 补充决策（开工前确认 · 2026-12-23）
+
+- **LLM 分析**：12 个模块全部启用；不做勾选式统一面板，按模块放到步骤详情对应位置，**点击各自按钮才开始分析**（`summary / mechanism / order / conditions / workup / outcome / byproducts / lcms / nmr / tlc / safety / toxicity`）。
+- **模型**：默认 `uspto50k`；`pistachio / uspto_full / forward_pistachio` 全部支持，可手动切换。
+- **模型服务**：本地与云端使用**同一套架构、同一份代码**，通过环境变量配置地址/模型目录/provider；不维护两套实现。
+- **PDF 导出**：非首期，不实现（首期仅 Markdown / JSON 导出）。
+- **Android 包名**：`com.retrosyn.app`。
+- **拍照识别**：v1 采用 **OCR**（不依赖视觉 LLM）。
+- **retrochimera core**：`F:\retrochimera\core` 复制进 `model-backend/core/`（已执行）。
+- **前端挂载**：后端挂 `/retrosyn/`（产物放 `backend/webapps/retrosyn/`）。
+- **模型权重**：9GB 权重不入 git；放置与分发方案见 [15-model-weights-distribution.md](./15-model-weights-distribution.md)。

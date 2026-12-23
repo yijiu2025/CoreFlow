@@ -146,9 +146,15 @@ Tab：**条件与投料 / 实验记录 / AI 分析 / 笔记 / 可行性**
 - 按钮：`+ 新建实验记录`（预填当前步骤/条件/投料表）。
 - 空状态：`添加第一次实验`。
 
-### 8.3 AI 分析
-- 模块手风琴（12 模块按启用情况）；每模块：内容 / `生成` / `重新生成` / `复制`。
-- 按钮：`运行 AI 分析`（模块选择 Sheet）、`条件枚举`、`追问`（FollowupSheet 流式 + 停止）、`保存`。
+### 8.3 AI 分析（12 模块全部启用，按位置放按钮）
+不做统一勾选；每个模块放到步骤详情对应位置，**点击各自按钮才开始分析**（`POST /llm/analyze` 传单个 module），结果按模块卡片展示（`重新分析` / `复制`）：
+- 总述区：`总述与反应类型`（summary + reaction_type）→ 按钮 `分析总述`
+- 反应机理区：`反应机理`（mechanism）→ 按钮 `分析机理`
+- 条件与投料区：`反应条件`（conditions）、`投料顺序`（order）、`后处理`（workup）→ 各自按钮
+- 结果与表征区：`预期结果`（outcome）、`副产物`（byproducts）、`LCMS 解读`（lcms）、`NMR 归属`（nmr）→ 各自按钮
+- 纯化区：`点板/过柱 TLC`（tlc）→ 按钮 `分析 TLC`
+- 安全区：`过程安全`（safety）、`毒性与防护`（toxicity）→ 各自按钮
+- 其他按钮：`条件枚举`、`追问`（FollowupSheet 流式 + 停止）。
 - 离线：查看本地缓存 ✅，生成 ❌。
 
 ### 8.4 笔记
@@ -192,7 +198,7 @@ Tab：**条件与投料 / 实验记录 / AI 分析 / 笔记 / 可行性**
 
 ## 10. 实验详情 `/experiments/:id`
 
-顶部：返回、标题、`保存`、SyncBadge、`⋯`（复制/分享/导出 Markdown/PDF/删除）。
+顶部：返回、标题、`保存`、SyncBadge、`⋯`（复制/分享/导出 Markdown/JSON/删除）。
 
 | 区域 | 内容/按钮 |
 | --- | --- |
@@ -292,7 +298,7 @@ Tab：**条件与投料 / 实验记录 / AI 分析 / 笔记 / 可行性**
 
 ## 17. 全局弹窗/Sheet 清单
 
-`NewRouteSheet`、`SingleStepSheet`（单步候选）、`StepEditorSheet`、`StoichiometryTable`、`AddMaterialSheet`、`MaterialPickerSheet`、`StructureEditorSheet`、`CameraRecognizeSheet`、`ConditionsSheet`、`TlcEventSheet`、`ExperimentEventSheet`、`AnalysisModulePicker`、`FollowupSheet`、`NoteLinkPicker`、`ShareSheet`、`ExportSheet`、`SyncPanelSheet`、`ConflictDialog`、`QueueSheet`、`OfflineQueueSheet`、`ConfirmDialog`、`ActionSheet`、`RenameDialog`。
+`NewRouteSheet`、`SingleStepSheet`（单步候选）、`StepEditorSheet`、`StoichiometryTable`、`AddMaterialSheet`、`MaterialPickerSheet`、`StructureEditorSheet`、`CameraRecognizeSheet`、`ConditionsSheet`、`TlcEventSheet`、`ExperimentEventSheet`、`FollowupSheet`、`NoteLinkPicker`、`ShareSheet`、`ExportSheet`（Markdown/JSON，无 PDF）、`SyncPanelSheet`、`ConflictDialog`、`QueueSheet`、`OfflineQueueSheet`、`ConfirmDialog`、`ActionSheet`、`RenameDialog`。
 
 ## 18. 状态与离线矩阵
 
