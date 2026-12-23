@@ -87,8 +87,7 @@ async function main() {
     process.exit(1);
   }
 
-  // 2. 同步模型
-  await sequelize.sync();
+  // 2. 数据库连接（表结构由迁移管理，禁止在脚本里 sync）
   logStdout('✅ 数据库连接成功\n');
 
   // 3. 创建 superadmin 角色

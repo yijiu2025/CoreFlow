@@ -37,8 +37,7 @@ const log = createLogger('app.user.services.deactivation.service');
  * 业务内容（作品 / 任务 / 收藏）**不在这里** —— 见 `APP_CONTENT_MODELS`。
  */
 const APP_SETTINGS_MODELS = {
-  retroweb: ['retroweb.UserSettings', 'retroweb.LlmProfile'],
-  posecraft: ['posecraft.UserSettings']
+  // retrosyn 接入后在此登记应用私有模型（如 retrosyn.UserSettings / retrosyn.LlmProfile）
 };
 
 /**
@@ -49,14 +48,7 @@ const APP_SETTINGS_MODELS = {
  * 需要连内容一起清时，由对应应用自己提供清理钩子，而不是在通用注销流程里硬删。
  */
 const APP_CONTENT_MODELS = [
-  'posecraft.Work',
-  'posecraft.Template',
-  'posecraft.UserCollect',
-  'posecraft.UserLike',
-  'posecraft.UserHistory',
-  'retroweb.Task',
-  'retroweb.Scheme',
-  'retroweb.Job'
+  // retrosyn 接入后在此登记用户业务内容模型（注销时只回报不清）
 ];
 
 class DeactivationService {
