@@ -265,3 +265,12 @@
 
 - 用户决策：12 个 LLM 模块全部启用（步骤内按位置放按钮，点击触发，不勾选）；默认模型 uspto50k，全部模型支持手动切换；本地/云端模型服务同一架构同一份代码；PDF 非首期；Android 包名 `com.retrosyn.app`；拍照识别用 OCR；`F:\retrochimera\core` 复制进 model-backend；前端后端挂 `/retrosyn/`。
 - 已搭初始骨架：backend `src/app/retrosyn`（config/permission/roles）、`src/api/retrosyn`（system.json + v1/health 200）；frontend Vue3.5+Vite+TS+Pinia+Router+AppShell 4 Tab 占位（type-check/build 通过）；model-backend FastAPI `/v1/health` + `/v1/models` 占位 + `core/` 已复制；各仓 `guide/requirements.md`。
+
+
+### 本地优先与危险化学品限制（2026-12-23）
+
+- 用户：所有用户数据都是本地保存，云端只做备份；增加危险化学品分析限制（如毒）。
+- 已记录到 [16-local-first-and-hazard-policy.md](./16-local-first-and-hazard-policy.md)：本地 SQLite 为权威源，云端只存加密备份快照/分享快照/认证运营数据；危险化学品 L0–L3 分级，L3 禁止生成可操作合成细节，L2 二次确认并限制 LLM 合成细节。
+- 待确认：L3 是否完全禁止/管理员白名单；目录范围；备份是否客户端加密/自动；毒理数据源；旧服务端 CRUD 接口是否改为 /backups。
+
+- 补充：危险化学品限制**主要是限制毒品**（麻醉/精神药品、非药用类管制品种、芬太尼类、易制毒前体）；命中则禁止生成合成路线/条件/投料/纯化细节（`RETROSIN_DRUG_RESTRICTED`），仅保留识别/安全/法规；其他危化品作为 L2 通用安全提示。详见 16 文档。

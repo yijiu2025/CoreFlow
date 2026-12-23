@@ -30,6 +30,7 @@
 | [13-working-rules.md](./13-working-rules.md) | 工作规则：优先 UI 设计与交互，文档与回答保持精简 |
 | [14-repo-and-github-plan.md](./14-repo-and-github-plan.md) | 三仓库分工、开发 skill 约束、GitHub 建仓与初始化计划 |
 | [15-model-weights-distribution.md](./15-model-weights-distribution.md) | 9GB 模型权重放置与分发分析（默认 uspto50k、对象存储 + 清单 + 下载脚本） |
+| [16-local-first-and-hazard-policy.md](./16-local-first-and-hazard-policy.md) | 本地优先数据/云端仅备份；危险化学品分析限制（L0–L3 分级与拦截落点） |
 
 ## 阅读顺序
 
