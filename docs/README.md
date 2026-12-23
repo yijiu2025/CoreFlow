@@ -23,6 +23,7 @@ CoreFlow **后端仓库**的文档总入口。**写文档前先读本文决定�
 | `standards/` | 后端规范：Git 与发版规则 / 认证集成契约 / 最佳实践（安全·性能·测试） | [standards/README.md](./standards/README.md) |
 | `deployment/` | 部署：Docker / 多服务器 / CI·CD / 私钥信封加密（每篇开头有实现状态标注） | [deployment/README.md](./deployment/README.md) |
 | `roadmap/` | 升级路线图（单文件，不设二级入口） | [roadmap/index.md](./roadmap/index.md) |
+| `retrosyn/` | 有机合成分析应用 retrosyn 设计稿：旧系统分析 / 架构 / 安全 / 数据同步 / 页面与按钮 / 前后端与推理目录 / 打包 / 路线图 | [retrosyn/README.md](./retrosyn/README.md) |
 | `archive/` | 归档：历史快照 + 已迁出的前端文档 | [archive/README.md](./archive/README.md) |
 | `en/` | 英文站（`/en/` 前缀）：只含已翻译页面，清单见 [translation-status](./en/translation-status.md) | [en/translation-status.md](./en/translation-status.md) |
 
