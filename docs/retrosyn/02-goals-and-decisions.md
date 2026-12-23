@@ -97,8 +97,8 @@
 
 | 端 | 仓库 | 说明 |
 | --- | --- | --- |
-| 前端 | `frontend/`（E:etrosynrontend） | 手机端为主，支持电脑大屏；同一套路由/Store/API/本地数据库逻辑，按断点调整布局与交互（底部 Tab → 侧边导航、单列 → 主从双栏）；PWA + Tauri 2 Android + 可选桌面壳 |
-| 模型提供后端 | `model-backend/`（E:etrosyn\model-backend） | Python FastAPI + RetroChimera；**支持多用户**（独立模式：用户/API Key/配额/并发/作业隔离；网关模式：CoreFlow 签名用户头）；`/admin` 精简后台 + `--connect` 社区算力 |
-| 服务器后端 | `backend/`（E:etrosynackend，自 CoreFlow 复制，可独立部署） | Fastify + MySQL + Redis；认证/PBAC/业务数据/同步/LLM/Provider 中心；新增 `retrosyn` 应用模块 |
+| 前端 | `frontend/`（E:\retrosyn\frontend） | 手机端为主，支持电脑大屏；同一套路由/Store/API/本地数据库逻辑，按断点调整布局与交互（底部 Tab → 侧边导航、单列 → 主从双栏）；PWA + Tauri 2 Android + 可选桌面壳 |
+| 模型提供后端 | `model-backend/`（E:\retrosyn\model-backend） | Python FastAPI + RetroChimera；**支持多用户**（独立模式：用户/API Key/配额/并发/作业隔离；网关模式：CoreFlow 签名用户头）；`/admin` 精简后台 + `--connect` 社区算力 |
+| 服务器后端 | `backend/`（E:\retrosyn\backend，自 CoreFlow 复制，可独立部署） | Fastify + MySQL + Redis；认证/PBAC/业务数据/同步/LLM/Provider 中心；新增 `retrosyn` 应用模块 |
 
 - 开发规范遵循 `.claude/skills/fullstack-rules` v2.14.0；仓库/分支/CI/GitHub 初始化见 [14-repo-and-github-plan.md](./14-repo-and-github-plan.md)。

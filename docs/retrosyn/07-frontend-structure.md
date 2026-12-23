@@ -1,13 +1,13 @@
 # 07 · 前端目录、文件与函数设计（已整理）
 
-> 📐 设计稿·未实现。工程位置：`E:etrosynrontend/`，产物 `E:etrosynackend\publicetrosyn/`（或部署前端 dist）（gitignored）；Tauri 2 壳同工程 `src-tauri/`。
+> 📐 设计稿·未实现。工程位置：`E:\retrosyn\frontend/`，产物 `E:\retrosyn\backend\webapps\retrosyn/`（或部署前端 dist）（gitignored）；Tauri 2 壳同工程 `src-tauri/`。
 > **必须遵守 fullstack-rules v2.14.0**：feature-first（F1–F5，功能页面/专用组件/composable/类型同目录，公共层仅跨功能复用）、`lucide-vue-next` 图标（禁 emoji）、D1–D7（LiquidGlass 壳层彩色背景为用户指定例外）、`vue-tsc -b`、无假数据。
 > 技术栈：Vue 3.5 + TS + Vite + Pinia + Vue Router + `@thegw/liquidglass-vue` + Tauri 2 + SQLite(FTS5)。
 
 ## 1. 顶层目录
 
 ```
-nodeServers/retrosyn/
+E:\retrosyn\frontend/
 ├─ package.json / vite.config.ts / tsconfig*.json / index.html
 ├─ .env.example / .env.development / .env.production.example
 ├─ public/                          # PWA manifest、图标、离线壳

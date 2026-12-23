@@ -175,7 +175,7 @@
 ## 6. 三仓库拓扑（2026-12-23）
 
 ```
-retrosyn-web（新仓）                 retrosyn-infer（新仓）              CoreFlow（现有仓）
+E:\retrosyn\frontend                  E:\retrosyn\model-backend          E:\retrosyn\backend
 ┌────────────────────┐  HTTPS  ┌────────────────────┐  RSIP  ┌────────────────────┐
 │ Vue 3.5 + Tauri 2  │────────▶│ FastAPI + 模型进程  │◀───────│ Fastify + MySQL    │
 │ 手机优先 / 桌面大屏 │         │ 多用户 / 配额 / 队列 │        │ retrosyn 模块      │
@@ -183,5 +183,6 @@ retrosyn-web（新仓）                 retrosyn-infer（新仓）             
 └────────────────────┘         └────────────────────┘        └────────────────────┘
 ```
 
-- 前端不直连 `retrosyn-infer`；`retrosyn-infer` 可独立多用户运行，也可作为 CoreFlow 的官方/自建/社区 Provider。
-- 三端共用接口契约：CoreFlow 对外 `/api/retrosyn/v1`；CoreFlow ↔ 推理为 RSIP v1；类型/字段以本目录 05/08/09 为准。
+- 三个目录各自独立 GitHub 仓库（`retrosyn-web` / `retrosyn-infer` / `retrosyn-backend`），根仓库 `E:\retrosyn` 存文档。
+- 前端不直连 `model-backend`；模型后端可独立多用户运行，也可作为 `backend` 的官方/自建/社区 Provider。
+- 三端共用接口契约：`backend` 对外 `/api/retrosyn/v1`；`backend` ↔ 推理为 RSIP v1；类型/字段以本目录 05/08/09 为准。

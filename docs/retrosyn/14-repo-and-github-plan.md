@@ -109,9 +109,9 @@ npm run dev            # http://127.0.0.1:3000
 
 | 本地目录 | GitHub 仓库（Public） | 状态 |
 | --- | --- | --- |
-| `E:etrosyn`（根仓库，仅文档/README） | https://github.com/yijiu2025/retrosyn | main 已推送 |
-| `E:etrosynrontend` | https://github.com/yijiu2025/retrosyn-web | main 已推送（初始骨架） |
-| `E:etrosyn\model-backend` | https://github.com/yijiu2025/retrosyn-infer | main 已推送（初始骨架） |
-| `E:etrosynackend` | https://github.com/yijiu2025/retrosyn-backend | main 已推送（CoreFlow 后端复制 + 清理 vault） |
+| `E:\retrosyn`（根仓库，仅文档/README） | https://github.com/yijiu2025/retrosyn | main 已推送 |
+| `E:\retrosyn\frontend` | https://github.com/yijiu2025/retrosyn-web | main 已推送（初始骨架） |
+| `E:\retrosyn\model-backend` | https://github.com/yijiu2025/retrosyn-infer | main 已推送（初始骨架） |
+| `E:\retrosyn\backend` | https://github.com/yijiu2025/retrosyn-backend | main 已推送（CoreFlow 后端复制 + 清理 vault） |
 
 - 四个目录各自独立 git 仓库（根仓库 `.gitignore` 忽略三个子目录）；后续各仓独立提交/推送/发版。

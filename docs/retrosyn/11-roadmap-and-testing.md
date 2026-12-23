@@ -72,7 +72,7 @@
 
 - P0 增加：确认三仓名/可见性；开始开发时按 [14-repo-and-github-plan.md](./14-repo-and-github-plan.md) 配置 GitHub、建空仓、接 CI、建 `guide/requirements.md` + KX 架构文件（skill requirement-intake）。
 - 阶段归属：
-  - P1 → `E:etrosynackend`（服务器后端，`retrosyn` 模块）
-  - P2 → `E:etrosyn\model-backend`（模型提供后端，多用户模式 + `/admin` + `--connect` + 社区 Provider）
-  - P3–P7 → `E:etrosynrontend`（前端，手机优先 + 桌面大屏适配）
+  - P1 → `E:\retrosyn\backend`（服务器后端，`retrosyn` 模块）
+  - P2 → `E:\retrosyn\model-backend`（模型提供后端，多用户模式 + `/admin` + `--connect` + 社区 Provider）
+  - P3–P7 → `E:\retrosyn\frontend`（前端，手机优先 + 桌面大屏适配）
 - 遵循 fullstack-rules v2.14.0：固定执行顺序（外部 API curl → 后端 → curl → 前端 → 全链路）、无假数据、curl 验证、feature-first、lucide 图标、D1–D7（LiquidGlass 为例外）、单文件≤1000 行、分支/提交规范、CI 门禁。
