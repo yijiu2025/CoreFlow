@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderSummary, renderCompletion, renderTestEmail } from '../lib/templates.js';
+import { renderSummary, renderCompletion, renderBedtimeDigest, renderTestEmail } from '../lib/templates.js';
 
 const NOW = Date.parse('2026-12-23T14:00:00Z'); // 2026-12-23 22:00（UTC+8）
 const SNAPSHOT = { tag: '#TEST', timestamp: 1798034349, upgrades: [] };
@@ -55,6 +55,10 @@ test('测试邮件包含提醒规则与收件人', () => {
       eveningWindowHours: 12,
       remindBeforeMin: 60,
       summaryTime: '22:00',
+      sleepEnabled: true,
+      sleepStart: '00:00',
+      sleepEnd: '08:00',
+      bedtimeTime: '23:30',
       mailTo: 'me@example.com'
     },
     now: NOW
@@ -62,4 +66,21 @@ test('测试邮件包含提醒规则与收件人', () => {
   assert.equal(message.subject, '测试邮件');
   assert.match(message.text, /me@example\.com/);
   assert.match(message.text, /晚间清单 20:00/);
+  assert.match(message.text, /睡眠免打扰 00:00–08:00/);
+  assert.match(message.text, /睡前提醒 23:30/);
+});
+
+test('睡前提醒列出睡眠时段内完成的升级', () => {
+  const finishAt = NOW + 2.5 * 3600 * 1000;
+  const message = renderBedtimeDigest({
+    snapshot: SNAPSHOT,
+    items: [{ label: '野蛮人之王', lvl: 96, finishAt, helperRecurrent: false }],
+    now: NOW,
+    timeZone: 'Asia/Shanghai',
+    sleepStart: '00:00',
+    sleepEnd: '08:00'
+  });
+  assert.match(message.subject, /睡前提醒/);
+  assert.match(message.text, /00:00–08:00/);
+  assert.match(message.text, /野蛮人之王/);
 });

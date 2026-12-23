@@ -139,6 +139,77 @@ function formatAge(ms) {
 }
 
 /**
+ * 将分钟数格式化为 HH:MM
+ *
+ * @param {number} minutes 当天分钟数
+ * @returns {string}
+ */
+function formatClockMinutes(minutes) {
+  const normalized = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  return `${pad2(Math.floor(normalized / 60))}:${pad2(normalized % 60)}`;
+}
+
+/**
+ * 判断分钟数是否落在睡眠免打扰时段内（支持跨午夜）
+ *
+ * @param {number} minutes 当天分钟数
+ * @param {number} sleepStartMinutes 睡眠开始分钟数
+ * @param {number} sleepEndMinutes 睡眠结束分钟数
+ * @param {boolean} [enabled=true] 是否启用
+ * @returns {boolean}
+ */
+function isQuietMinutes(minutes, sleepStartMinutes, sleepEndMinutes, enabled = true) {
+  if (!enabled || sleepStartMinutes === sleepEndMinutes) return false;
+  if (sleepStartMinutes < sleepEndMinutes) {
+    return minutes >= sleepStartMinutes && minutes < sleepEndMinutes;
+  }
+  return minutes >= sleepStartMinutes || minutes < sleepEndMinutes;
+}
+
+/**
+ * 日期字符串加天数
+ *
+ * @param {string} dateStr YYYY-MM-DD
+ * @param {number} days 天数
+ * @returns {string}
+ */
+function addDaysToDateString(dateStr, days) {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+}
+
+/**
+ * 将某个时区下的日期 + 分钟数转换为 UTC 毫秒时间戳
+ *
+ * @param {string} dateStr YYYY-MM-DD（目标时区）
+ * @param {number} minutes 当天分钟数
+ * @param {string} timeZone IANA 时区
+ * @returns {number}
+ */
+function zonedTimeToUtcMs(dateStr, minutes, timeZone) {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  const targetUtc = Date.UTC(year, month - 1, day, hour, minute, 0);
+  let guess = targetUtc;
+  for (let i = 0; i < 2; i += 1) {
+    const parts = getZonedParts(guess, timeZone);
+    const localAsUtc = Date.UTC(
+      Number(parts.date.slice(0, 4)),
+      Number(parts.date.slice(5, 7)) - 1,
+      Number(parts.date.slice(8, 10)),
+      parts.hour,
+      parts.minute,
+      0
+    );
+    const offset = localAsUtc - guess;
+    guess = targetUtc - offset;
+  }
+  return guess;
+}
+
+/**
  * 转义 HTML 特殊字符
  *
  * @param {unknown} value 原始值
@@ -153,4 +224,16 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-export { normalizeClock, normalizeTimeZone, getZonedParts, formatDateTime, formatDuration, formatAge, escapeHtml };
+export {
+  normalizeClock,
+  normalizeTimeZone,
+  getZonedParts,
+  formatDateTime,
+  formatDuration,
+  formatAge,
+  formatClockMinutes,
+  isQuietMinutes,
+  addDaysToDateString,
+  zonedTimeToUtcMs,
+  escapeHtml
+};

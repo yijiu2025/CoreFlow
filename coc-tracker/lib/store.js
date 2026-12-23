@@ -5,6 +5,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const STATE_FILE_NAME = 'state.json';
+
+/**
+ * 解析状态文件路径并校验边界（只允许 dataDir 下的固定文件名）
+ *
+ * @param {string} dataDir 数据目录
+ * @returns {string}
+ */
+function resolveStateFile(dataDir) {
+  if (typeof dataDir !== 'string' || !dataDir.trim()) {
+    throw new Error('数据目录无效');
+  }
+  const baseDir = path.resolve(dataDir);
+  const filePath = path.resolve(baseDir, STATE_FILE_NAME);
+  if (path.dirname(filePath) !== baseDir || path.basename(filePath) !== STATE_FILE_NAME) {
+    throw new Error('状态文件路径非法');
+  }
+  return filePath;
+}
+
 /**
  * 创建空状态
  *
@@ -15,7 +35,7 @@ function createEmptyState() {
     snapshot: null,
     notified: {},
     completions: [],
-    daily: { evening: '', summary: '' },
+    daily: { evening: '', summary: '', bedtime: '' },
     history: [],
     lastError: null
   };
@@ -38,7 +58,8 @@ function normalizeState(value) {
     completions: Array.isArray(source.completions) ? source.completions : [],
     daily: {
       evening: source.daily?.evening || '',
-      summary: source.daily?.summary || ''
+      summary: source.daily?.summary || '',
+      bedtime: source.daily?.bedtime || ''
     },
     history: Array.isArray(source.history) ? source.history : [],
     lastError: source.lastError || null
@@ -48,10 +69,11 @@ function normalizeState(value) {
 /**
  * 读取状态文件
  *
- * @param {string} filePath 状态文件路径
+ * @param {string} dataDir 数据目录
  * @returns {object}
  */
-function loadState(filePath) {
+function loadState(dataDir) {
+  const filePath = resolveStateFile(dataDir);
   try {
     const raw = fs.readFileSync(filePath, 'utf8');
     return normalizeState(JSON.parse(raw));
@@ -65,10 +87,11 @@ function loadState(filePath) {
 /**
  * 保存状态文件（原子写入）
  *
- * @param {string} filePath 状态文件路径
+ * @param {string} dataDir 数据目录
  * @param {object} state 状态对象
  */
-function saveState(filePath, state) {
+function saveState(dataDir, state) {
+  const filePath = resolveStateFile(dataDir);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.${process.pid}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');

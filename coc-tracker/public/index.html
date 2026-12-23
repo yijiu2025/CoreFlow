@@ -410,6 +410,15 @@
         const mailLine = settings.mailConfigured
           ? '已配置（模式：' + esc(settings.mailMode) + '）'
           : '未配置（请检查 SMTP 环境变量）';
+        const sleepLine = settings.sleepEnabled
+          ? '<p>睡眠免打扰：<strong>' +
+            esc(settings.sleepStart) +
+            '–' +
+            esc(settings.sleepEnd) +
+            '</strong> 期间不发送任何邮件；<strong>' +
+            esc(settings.bedtimeTime) +
+            '</strong> 发送睡前提醒，列出睡眠时段内将完成的升级；睡眠时段内完成的升级不在醒来后补发完成通知，但会计入每日汇总。</p>'
+          : '';
         document.getElementById('settings').innerHTML =
           '<p>提醒规则：每晚 <strong>' +
           esc(settings.eveningTime) +
@@ -422,6 +431,7 @@
           '</strong> 发送每日汇总（时区 ' +
           esc(settings.timeZone) +
           '）。</p>' +
+          sleepLine +
           '<p>收件邮箱：' +
           esc(settings.mailTo || '未配置') +
           ' · 邮件服务：' +
@@ -435,6 +445,7 @@
           remind: '完成前提醒',
           done: '完成通知',
           evening: '晚间清单',
+          bedtime: '睡前提醒',
           summary: '每日汇总',
           test: '测试邮件'
         };

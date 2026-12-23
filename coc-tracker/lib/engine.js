@@ -3,10 +3,11 @@
  * 根据最新快照与当前时间计算应发送的邮件，负责去重、失败退避与状态持久化。
  */
 import { parseSnapshotText } from './parser.js';
-import { formatDateTime, getZonedParts } from './time.js';
+import { formatDateTime, getZonedParts, isQuietMinutes, addDaysToDateString, zonedTimeToUtcMs } from './time.js';
 import {
   renderEveningDigest,
   renderPreFinishReminder,
+  renderBedtimeDigest,
   renderCompletion,
   renderSummary,
   renderTestEmail
@@ -121,6 +122,59 @@ function createEngine({ state, config, mailer, save, nowFn = () => Date.now(), l
   }
 
   /**
+   * 判断某时刻是否落在睡眠免打扰时段
+   *
+   * @param {number} ms 毫秒时间戳
+   * @returns {boolean}
+   */
+  function isSleepTimeMs(ms) {
+    if (!config.sleepEnabled) return false;
+    return isQuietMinutes(
+      getZonedParts(ms, config.timeZone).minutes,
+      config.sleepStartMinutes,
+      config.sleepEndMinutes,
+      true
+    );
+  }
+
+  /**
+   * 判断当前分钟是否处于睡前提醒窗口
+   *
+   * @param {number} minutes 当前分钟数
+   * @returns {boolean}
+   */
+  function isBedtimeWindow(minutes) {
+    if (!config.sleepEnabled) return false;
+    if (config.bedtimeMinutes < config.sleepStartMinutes) {
+      return minutes >= config.bedtimeMinutes && minutes < config.sleepStartMinutes;
+    }
+    return minutes >= config.bedtimeMinutes || minutes < config.sleepStartMinutes;
+  }
+
+  /**
+   * 计算下一次睡眠区间 [startMs, endMs)
+   *
+   * @param {number} now 当前时间
+   * @param {object} parts 当前时区时间信息
+   * @returns {{ startMs: number, endMs: number }}
+   */
+  function getUpcomingSleepRange(now, parts) {
+    const todayStartMs = zonedTimeToUtcMs(parts.date, config.sleepStartMinutes, config.timeZone);
+    const startMs =
+      todayStartMs > now
+        ? todayStartMs
+        : zonedTimeToUtcMs(addDaysToDateString(parts.date, 1), config.sleepStartMinutes, config.timeZone);
+    const startDate = getZonedParts(startMs, config.timeZone).date;
+    const endDayOffset = config.sleepEndMinutes > config.sleepStartMinutes ? 0 : 1;
+    const endMs = zonedTimeToUtcMs(
+      addDaysToDateString(startDate, endDayOffset),
+      config.sleepEndMinutes,
+      config.timeZone
+    );
+    return { startMs, endMs };
+  }
+
+  /**
    * 执行一轮检查并发送到期邮件
    *
    * @returns {Promise<{ skipped: boolean }>}
@@ -135,56 +189,93 @@ function createEngine({ state, config, mailer, save, nowFn = () => Date.now(), l
       const tz = config.timeZone;
       const snapshot = state.snapshot;
       const upgrades = Array.isArray(snapshot?.upgrades) ? snapshot.upgrades : [];
+      const parts = getZonedParts(now, tz);
+      const quietNow = isQuietMinutes(
+        parts.minutes,
+        config.sleepStartMinutes,
+        config.sleepEndMinutes,
+        config.sleepEnabled
+      );
 
-      // 1. 完成前提醒
-      const remindBeforeMs = config.remindBeforeMin * 60 * 1000;
-      const remindItems = [];
-      const remindKeys = [];
-      for (const item of upgrades) {
-        const notifyKey = `remind:${item.key}`;
-        if (state.notified[notifyKey]) continue;
-        if (item.finishAt <= now) continue;
-        if (item.finishAt - remindBeforeMs > now) continue;
-        if (!canTry(notifyKey, now)) continue;
-        remindItems.push(item);
-        remindKeys.push(notifyKey);
-      }
-      if (remindItems.length > 0) {
-        const message = renderPreFinishReminder({
-          snapshot,
-          items: remindItems,
-          now,
-          timeZone: tz,
-          remindBeforeMin: config.remindBeforeMin
-        });
-        const result = await sendWithResult(message);
-        if (result.ok) {
-          for (const key of remindKeys) state.notified[key] = new Date(now).toISOString();
-          markSuccess(remindKeys);
-          state.lastError = null;
-          pushHistory(now, 'remind', message.subject, { count: remindItems.length });
-          changed = true;
-          logger.log(`[coc-tracker] 已发送完成前提醒: ${remindItems.length} 项`);
-        } else {
-          markFailure(remindKeys, result.error, now);
-          changed = true;
+      // 1. 完成前提醒（睡眠时段内完成的升级由睡前提醒覆盖；免打扰期间不发信）
+      if (!quietNow) {
+        const remindBeforeMs = config.remindBeforeMin * 60 * 1000;
+        const remindItems = [];
+        const remindKeys = [];
+        for (const item of upgrades) {
+          const notifyKey = `remind:${item.key}`;
+          if (state.notified[notifyKey]) continue;
+          if (item.finishAt <= now) continue;
+          if (isSleepTimeMs(item.finishAt)) continue;
+          if (item.finishAt - remindBeforeMs > now) continue;
+          if (!canTry(notifyKey, now)) continue;
+          remindItems.push(item);
+          remindKeys.push(notifyKey);
+        }
+        if (remindItems.length > 0) {
+          const message = renderPreFinishReminder({
+            snapshot,
+            items: remindItems,
+            now,
+            timeZone: tz,
+            remindBeforeMin: config.remindBeforeMin
+          });
+          const result = await sendWithResult(message);
+          if (result.ok) {
+            for (const key of remindKeys) state.notified[key] = new Date(now).toISOString();
+            markSuccess(remindKeys);
+            state.lastError = null;
+            pushHistory(now, 'remind', message.subject, { count: remindItems.length });
+            changed = true;
+            logger.log(`[coc-tracker] 已发送完成前提醒: ${remindItems.length} 项`);
+          } else {
+            markFailure(remindKeys, result.error, now);
+            changed = true;
+          }
         }
       }
 
-      // 2. 升级完成通知
+      // 2. 升级完成通知：睡眠时段内完成的静默记录（醒来不补发），其余正常发送
       const doneItems = [];
       const doneKeys = [];
+      const silentItems = [];
+      const silentKeys = [];
       if (snapshot) {
         for (const item of upgrades) {
           const notifyKey = `done:${item.key}`;
           if (state.notified[notifyKey]) continue;
           if (item.finishAt > now) continue;
           if (!canTry(notifyKey, now)) continue;
-          doneItems.push(item);
-          doneKeys.push(notifyKey);
+          if (isSleepTimeMs(item.finishAt)) {
+            silentItems.push(item);
+            silentKeys.push(notifyKey);
+          } else {
+            doneItems.push(item);
+            doneKeys.push(notifyKey);
+          }
         }
       }
-      if (doneItems.length > 0) {
+      if (silentItems.length > 0) {
+        const notifiedAt = new Date(now).toISOString();
+        for (let i = 0; i < silentItems.length; i += 1) {
+          const item = silentItems[i];
+          state.notified[silentKeys[i]] = notifiedAt;
+          state.completions.push({
+            key: item.key,
+            label: item.label,
+            lvl: item.lvl,
+            category: item.category,
+            categoryLabel: item.categoryLabel,
+            finishAt: item.finishAt,
+            notifiedAt,
+            silent: true
+          });
+        }
+        markSuccess(silentKeys);
+        changed = true;
+        logger.log(`[coc-tracker] 睡眠时段完成的升级已静默记录: ${silentItems.length} 项`);
+      }
+      if (!quietNow && doneItems.length > 0) {
         const message = renderCompletion({ snapshot, items: doneItems, now, timeZone: tz });
         const result = await sendWithResult(message);
         if (result.ok) {
@@ -213,10 +304,8 @@ function createEngine({ state, config, mailer, save, nowFn = () => Date.now(), l
         }
       }
 
-      const parts = getZonedParts(now, tz);
-
-      // 3. 每晚即将完成清单
-      if (parts.minutes >= config.eveningMinutes && state.daily.evening !== parts.date) {
+      // 3. 每晚即将完成清单（免打扰期间跳过）
+      if (!quietNow && parts.minutes >= config.eveningMinutes && state.daily.evening !== parts.date) {
         const windowMs = config.eveningWindowHours * 3600 * 1000;
         const upcoming = upgrades.filter(item => item.finishAt > now && item.finishAt <= now + windowMs);
         if (!snapshot || upcoming.length === 0) {
@@ -248,8 +337,42 @@ function createEngine({ state, config, mailer, save, nowFn = () => Date.now(), l
         }
       }
 
-      // 4. 每日汇总
-      if (parts.minutes >= config.summaryMinutes && state.daily.summary !== parts.date) {
+      // 4. 睡前提醒：列出今晚睡眠时段内会完成的升级
+      if (config.sleepEnabled && !quietNow && isBedtimeWindow(parts.minutes) && state.daily.bedtime !== parts.date) {
+        const { startMs, endMs } = getUpcomingSleepRange(now, parts);
+        const overnight = upgrades.filter(item => item.finishAt >= startMs && item.finishAt < endMs);
+        if (!snapshot || overnight.length === 0) {
+          state.daily.bedtime = parts.date;
+          changed = true;
+        } else {
+          const notifyKey = `bedtime:${parts.date}`;
+          if (canTry(notifyKey, now)) {
+            const message = renderBedtimeDigest({
+              snapshot,
+              items: overnight,
+              now,
+              timeZone: tz,
+              sleepStart: config.sleepStart,
+              sleepEnd: config.sleepEnd
+            });
+            const result = await sendWithResult(message);
+            if (result.ok) {
+              state.daily.bedtime = parts.date;
+              markSuccess([notifyKey]);
+              state.lastError = null;
+              pushHistory(now, 'bedtime', message.subject, { count: overnight.length });
+              changed = true;
+              logger.log(`[coc-tracker] 已发送睡前提醒: ${overnight.length} 项`);
+            } else {
+              markFailure([notifyKey], result.error, now);
+              changed = true;
+            }
+          }
+        }
+      }
+
+      // 5. 每日汇总（免打扰期间跳过）
+      if (!quietNow && parts.minutes >= config.summaryMinutes && state.daily.summary !== parts.date) {
         if (!snapshot) {
           state.daily.summary = parts.date;
           changed = true;
@@ -403,6 +526,11 @@ function createEngine({ state, config, mailer, save, nowFn = () => Date.now(), l
         eveningWindowHours: config.eveningWindowHours,
         remindBeforeMin: config.remindBeforeMin,
         summaryTime: config.summaryTime,
+        sleepStart: config.sleepStart,
+        sleepEnd: config.sleepEnd,
+        sleepEnabled: config.sleepEnabled,
+        bedtimeBeforeMin: config.bedtimeBeforeMin,
+        bedtimeTime: config.bedtimeTime,
         mailTo: config.mailTo,
         mailConfigured: Boolean(mailer.configured),
         mailMode: mailer.mode,

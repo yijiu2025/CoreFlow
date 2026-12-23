@@ -12,6 +12,14 @@ const CONFIG = {
   remindBeforeMin: 60,
   summaryTime: '22:00',
   summaryMinutes: 22 * 60,
+  sleepStart: '00:00',
+  sleepStartMinutes: 0,
+  sleepEnd: '08:00',
+  sleepEndMinutes: 8 * 60,
+  sleepEnabled: true,
+  bedtimeBeforeMin: 30,
+  bedtimeMinutes: 23 * 60 + 30,
+  bedtimeTime: '23:30',
   mailPrefix: '【部落冲突提醒】',
   mailTo: 'test@example.com'
 };
@@ -185,4 +193,106 @@ test('发送失败后进入退避，恢复后重试成功', async () => {
     Object.keys(state.notified).some(key => key.startsWith('remind:')),
     true
   );
+});
+
+test('睡前提醒只列出睡眠时段内完成的升级，且覆盖普通完成前提醒', async () => {
+  const nowRef = { value: Date.parse('2026-12-23T14:00:00Z') }; // 22:00（UTC+8）
+  const { mailer, sent } = makeMailer();
+  const { engine, state } = makeEngine({ nowRef, mailer });
+  state.daily.evening = '2026-12-23';
+  state.daily.summary = '2026-12-23';
+
+  engine.setSnapshot(
+    snapshotJson(nowRef.value / 1000, {
+      heroes: [
+        { data: 28000000, lvl: 96, timer: 9000 }, // 00:30 完成（睡眠内）
+        { data: 28000001, lvl: 90, timer: 39600 } // 09:00 完成（睡眠外）
+      ]
+    })
+  );
+
+  nowRef.value = Date.parse('2026-12-23T15:30:00Z'); // 23:30（UTC+8）
+  await engine.tick();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].subject, /睡前提醒/);
+  assert.match(sent[0].text, /野蛮人之王/);
+  assert.doesNotMatch(sent[0].text, /弓箭女皇/);
+  assert.equal(state.daily.bedtime, '2026-12-23');
+
+  await engine.tick();
+  assert.equal(sent.length, 1);
+});
+
+test('睡眠时段内完成的升级不提醒，醒来后也不补发完成通知', async () => {
+  const nowRef = { value: Date.parse('2026-12-23T14:00:00Z') }; // 22:00（UTC+8）
+  const { mailer, sent } = makeMailer();
+  const { engine, state } = makeEngine({ nowRef, mailer });
+  state.daily.evening = '2026-12-23';
+  state.daily.summary = '2026-12-23';
+
+  engine.setSnapshot(
+    snapshotJson(nowRef.value / 1000, {
+      heroes: [{ data: 28000000, lvl: 96, timer: 9000 }] // 次日 00:30 完成
+    })
+  );
+
+  nowRef.value = Date.parse('2026-12-23T16:30:00Z'); // 次日 00:30（睡眠中）
+  await engine.tick();
+  assert.equal(sent.length, 0);
+  assert.equal(state.completions.length, 1);
+  assert.equal(state.completions[0].silent, true);
+
+  nowRef.value = Date.parse('2026-12-24T00:05:00Z'); // 次日 08:05（醒来后）
+  await engine.tick();
+  assert.equal(sent.length, 0);
+  assert.equal(
+    Object.keys(state.notified).some(key => key.startsWith('done:')),
+    true
+  );
+
+  nowRef.value = Date.parse('2026-12-24T14:00:00Z'); // 次日 22:00 汇总
+  await engine.tick();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].subject, /每日升级汇总 2026-12-24/);
+  assert.match(sent[0].text, /过去 24 小时已完成（1 项）/);
+});
+
+test('服务整夜休眠后早晨启动，睡眠时段完成的升级也不补发', async () => {
+  const snapshotTime = Date.parse('2026-12-23T14:00:00Z'); // 22:00
+  const nowRef = { value: snapshotTime };
+  const { mailer, sent } = makeMailer();
+  const { engine, state } = makeEngine({ nowRef, mailer });
+  state.daily.evening = '2026-12-23';
+  state.daily.summary = '2026-12-23';
+
+  engine.setSnapshot(snapshotJson(snapshotTime / 1000, { heroes: [{ data: 28000000, lvl: 96, timer: 9000 }] }));
+  nowRef.value = Date.parse('2026-12-24T00:05:00Z'); // 08:05，整夜未运行
+  await engine.tick();
+  assert.equal(sent.length, 0);
+  assert.equal(state.completions.length, 1);
+  assert.equal(state.completions[0].silent, true);
+});
+
+test('睡眠时段屏蔽完成前提醒，醒来后窗口内补发', async () => {
+  const snapshotTime = Date.parse('2026-12-23T14:00:00Z'); // 22:00
+  const nowRef = { value: snapshotTime };
+  const { mailer, sent } = makeMailer();
+  const { engine, state } = makeEngine({ nowRef, mailer });
+  state.daily.evening = '2026-12-23';
+  state.daily.summary = '2026-12-23';
+
+  engine.setSnapshot(
+    snapshotJson(snapshotTime / 1000, {
+      heroes: [{ data: 28000002, lvl: 65, timer: 37800 }] // 次日 08:30 完成，完成前提醒应在 07:30
+    })
+  );
+
+  nowRef.value = Date.parse('2026-12-23T23:30:00Z'); // 次日 07:30（睡眠中）
+  await engine.tick();
+  assert.equal(sent.length, 0);
+
+  nowRef.value = Date.parse('2026-12-24T00:00:00Z'); // 次日 08:00（醒来）
+  await engine.tick();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].subject, /升级即将完成/);
 });

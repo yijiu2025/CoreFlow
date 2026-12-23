@@ -201,6 +201,27 @@ ${renderItemsTableHtml(items, now, timeZone)}`;
 }
 
 /**
+ * 睡前提醒：列出睡眠时段内会完成的升级
+ *
+ * @param {object} params 参数
+ * @returns {{ subject: string, html: string, text: string }}
+ */
+function renderBedtimeDigest({ snapshot, items, now, timeZone, sleepStart, sleepEnd }) {
+  const subject = `睡前提醒：睡眠期间将完成的升级（${items.length} 项）`;
+  const footer = snapshotFooterText(snapshot, timeZone);
+  const stale = staleText(snapshot, now);
+  const text = `以下升级预计会在睡眠时段（${sleepStart}–${sleepEnd}）内完成；睡眠时段不会发送其他提醒：
+
+${renderItemsText(items, now, timeZone)}
+
+${stale ? `${stale}\n\n` : ''}${footer}`;
+  const bodyHtml = `<h2 style="font-size:18px;margin:0 0 12px">睡前提醒：睡眠期间将完成的升级（${items.length} 项）</h2>
+<p>以下升级预计会在睡眠时段（${escapeHtml(sleepStart)}–${escapeHtml(sleepEnd)}）内完成；睡眠时段不会发送其他提醒：</p>
+${renderItemsTableHtml(items, now, timeZone)}`;
+  return { subject, html: wrapHtml(bodyHtml, footer, stale), text };
+}
+
+/**
  * 升级完成通知
  *
  * @param {object} params 参数
@@ -262,7 +283,10 @@ ${renderItemsTableHtml(upcoming12h, now, timeZone)}`;
  */
 function renderTestEmail({ config, now }) {
   const subject = '测试邮件';
-  const scheduleText = `晚间清单 ${config.eveningTime}（未来 ${config.eveningWindowHours} 小时）、完成前 ${config.remindBeforeMin} 分钟提醒、每日汇总 ${config.summaryTime}`;
+  const sleepText = config.sleepEnabled
+    ? `、睡眠免打扰 ${config.sleepStart}–${config.sleepEnd}（睡前提醒 ${config.bedtimeTime} 列出睡眠期间将完成的升级）`
+    : '';
+  const scheduleText = `晚间清单 ${config.eveningTime}（未来 ${config.eveningWindowHours} 小时）、完成前 ${config.remindBeforeMin} 分钟提醒、每日汇总 ${config.summaryTime}${sleepText}`;
   const timeText = formatDateTime(now, config.timeZone);
   const text = `这是一封来自 coc-tracker 的测试邮件。
 
@@ -281,4 +305,11 @@ function renderTestEmail({ config, now }) {
   return { subject, html: wrapHtml(bodyHtml, 'coc-tracker 邮件测试', ''), text };
 }
 
-export { renderEveningDigest, renderPreFinishReminder, renderCompletion, renderSummary, renderTestEmail };
+export {
+  renderEveningDigest,
+  renderPreFinishReminder,
+  renderBedtimeDigest,
+  renderCompletion,
+  renderSummary,
+  renderTestEmail
+};

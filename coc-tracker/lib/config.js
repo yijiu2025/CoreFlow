@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizeClock, normalizeTimeZone } from './time.js';
+import { normalizeClock, normalizeTimeZone, formatClockMinutes, isQuietMinutes } from './time.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(currentDir, '..');
@@ -66,13 +66,31 @@ function toPositiveNumber(value, fallback, name) {
 function loadConfig(env = process.env) {
   const evening = normalizeClock(env.COC_EVENING_TIME, '20:00');
   const summary = normalizeClock(env.COC_SUMMARY_TIME, '22:00');
+  const sleepStart = normalizeClock(env.COC_SLEEP_START ?? '00:00', '00:00');
+  const sleepEnd = normalizeClock(env.COC_SLEEP_END ?? '08:00', '08:00');
+  const sleepEnabled = sleepStart.minutes !== sleepEnd.minutes;
+  if (!sleepEnabled) {
+    console.warn('[coc-tracker] COC_SLEEP_START 与 COC_SLEEP_END 相同，睡眠免打扰已禁用');
+  }
+  const bedtimeBeforeMin = toInteger(env.COC_BEDTIME_BEFORE_MIN, 30, {
+    name: 'COC_BEDTIME_BEFORE_MIN',
+    min: 1,
+    max: 720
+  });
+  const bedtimeMinutes = (sleepStart.minutes - bedtimeBeforeMin + 1440) % 1440;
+  if (isQuietMinutes(evening.minutes, sleepStart.minutes, sleepEnd.minutes, sleepEnabled)) {
+    console.warn(`[coc-tracker] 晚间清单时间 ${evening.text} 落在睡眠时段内，将被跳过`);
+  }
+  if (isQuietMinutes(summary.minutes, sleepStart.minutes, sleepEnd.minutes, sleepEnabled)) {
+    console.warn(`[coc-tracker] 每日汇总时间 ${summary.text} 落在睡眠时段内，将被跳过`);
+  }
   const smtpPort = toInteger(env.SMTP_PORT, 465, { name: 'SMTP_PORT', min: 1, max: 65535 });
   const smtpSecure = toBoolean(env.SMTP_USE_SSL ?? env.SMTP_SECURE, smtpPort === 465);
 
   return {
     port: toInteger(env.PORT ?? env.COC_PORT, 8787, { name: 'PORT', min: 1, max: 65535 }),
     host: env.HOST || '0.0.0.0',
-    dataDir: path.resolve(env.COC_DATA_DIR || path.join(projectRoot, 'data')),
+    dataDir: path.resolve(projectRoot, 'data'),
     timeZone: normalizeTimeZone(env.COC_TZ || env.TZ, 'Asia/Shanghai'),
     eveningTime: evening.text,
     eveningMinutes: evening.minutes,
@@ -80,6 +98,14 @@ function loadConfig(env = process.env) {
     remindBeforeMin: toPositiveNumber(env.COC_REMIND_BEFORE_MIN, 60, 'COC_REMIND_BEFORE_MIN'),
     summaryTime: summary.text,
     summaryMinutes: summary.minutes,
+    sleepStart: sleepStart.text,
+    sleepStartMinutes: sleepStart.minutes,
+    sleepEnd: sleepEnd.text,
+    sleepEndMinutes: sleepEnd.minutes,
+    sleepEnabled,
+    bedtimeBeforeMin,
+    bedtimeMinutes,
+    bedtimeTime: formatClockMinutes(bedtimeMinutes),
     tickIntervalMs: toInteger(env.COC_TICK_INTERVAL_MS, 15000, {
       name: 'COC_TICK_INTERVAL_MS',
       min: 1000,

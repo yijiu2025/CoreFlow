@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSnapshotText, buildUpgrades, resolveLabel } from '../lib/parser.js';
-import { normalizeClock, normalizeTimeZone, formatDateTime, formatDuration, escapeHtml } from '../lib/time.js';
+import {
+  normalizeClock,
+  normalizeTimeZone,
+  formatDateTime,
+  formatDuration,
+  formatClockMinutes,
+  isQuietMinutes,
+  addDaysToDateString,
+  zonedTimeToUtcMs,
+  escapeHtml
+} from '../lib/time.js';
 
 const SAMPLE = {
   tag: '#TESTTAG',
@@ -89,4 +99,16 @@ test('时间工具按配置时区换算与格式化', () => {
   assert.deepEqual(normalizeClock('bad', '22:00'), { text: '22:00', minutes: 1320 });
   assert.equal(normalizeTimeZone('Invalid/Zone', 'Asia/Shanghai'), 'Asia/Shanghai');
   assert.equal(escapeHtml('<b>"x"</b>'), '&lt;b&gt;&quot;x&quot;&lt;/b&gt;');
+});
+
+test('睡眠时段与跨时区时间换算', () => {
+  assert.equal(isQuietMinutes(0, 0, 480, true), true);
+  assert.equal(isQuietMinutes(479, 0, 480, true), true);
+  assert.equal(isQuietMinutes(480, 0, 480, true), false);
+  assert.equal(isQuietMinutes(1439, 0, 480, true), false);
+  assert.equal(isQuietMinutes(30, 23 * 60, 8 * 60, true), true);
+  assert.equal(isQuietMinutes(30, 23 * 60, 8 * 60, false), false);
+  assert.equal(formatClockMinutes(1410), '23:30');
+  assert.equal(addDaysToDateString('2026-12-23', 1), '2026-12-24');
+  assert.equal(zonedTimeToUtcMs('2026-12-24', 0, 'Asia/Shanghai'), Date.parse('2026-12-23T16:00:00Z'));
 });

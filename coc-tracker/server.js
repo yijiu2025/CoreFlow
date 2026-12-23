@@ -16,8 +16,7 @@ const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const indexHtml = fs.readFileSync(path.join(currentDir, 'public', 'index.html'), 'utf8');
 
 const config = loadConfig(process.env);
-const dataFile = path.join(config.dataDir, 'state.json');
-const state = loadState(dataFile);
+const state = loadState(config.dataDir);
 const mailer = createMailer({
   smtp: config.smtp,
   mailTo: config.mailTo,
@@ -28,7 +27,7 @@ const engine = createEngine({
   state,
   config,
   mailer,
-  save: nextState => saveState(dataFile, nextState)
+  save: nextState => saveState(config.dataDir, nextState)
 });
 
 const CSP =
@@ -243,7 +242,7 @@ function shutdown(signal) {
   if (timer) clearInterval(timer);
   server.close(() => {
     try {
-      saveState(dataFile, state);
+      saveState(config.dataDir, state);
     } catch (err) {
       console.error(`[coc-tracker] 退出时保存状态失败: ${err.message}`);
     }
@@ -259,6 +258,11 @@ server.listen(config.port, config.host, async () => {
   console.log(`✅ [coc-tracker] 服务已启动: http://${config.host}:${config.port}`);
   console.log(
     `   时区 ${config.timeZone} · 晚间清单 ${config.eveningTime}（未来 ${config.eveningWindowHours} 小时） · 完成前 ${config.remindBeforeMin} 分钟提醒 · 每日汇总 ${config.summaryTime}`
+  );
+  console.log(
+    config.sleepEnabled
+      ? `   睡眠免打扰 ${config.sleepStart}–${config.sleepEnd}（期间不发邮件） · 睡前提醒 ${config.bedtimeTime}`
+      : '   睡眠免打扰未启用'
   );
   if (!config.accessPassword) {
     console.warn('⚠️ [coc-tracker] 未设置 COC_ACCESS_PASSWORD，页面无访问保护');
