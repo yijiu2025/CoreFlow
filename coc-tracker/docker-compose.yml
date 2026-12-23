@@ -1,0 +1,18 @@
+services:
+  coc-tracker:
+    build: .
+    image: coc-tracker:local
+    container_name: coc-tracker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: '8787'
+      COC_DATA_DIR: /app/data
+    ports:
+      - '${COC_HOST_PORT:-8787}:8787'
+    volumes:
+      - coc-data:/app/data
+
+volumes:
+  coc-data:
