@@ -38,7 +38,7 @@ jobs:
         env:
           VITE_API_BASE: http://103.236.82.211:5005
         run: |
-          npm ci --ignore-scripts
+          npm install --ignore-scripts --no-package-lock
           npm run build
 
       - name: Inject base href
