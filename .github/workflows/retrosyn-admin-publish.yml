@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.release.tag_name || github.ref }}
-          submodules: false
+          submodules: true
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -38,7 +38,7 @@ jobs:
         env:
           VITE_API_BASE: http://103.236.82.211:5005
         run: |
-          npm install --ignore-scripts --no-package-lock
+          npm install --ignore-scripts --no-package-lock --no-save @types/node@^22 challenge-client@file:../packages/challenge-client
           npm run build
 
       - name: Inject base href
