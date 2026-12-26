@@ -38,8 +38,8 @@ jobs:
         env:
           VITE_API_BASE: http://103.236.82.211:5005
         run: |
-          npm install --ignore-scripts --no-package-lock --no-save @types/node@^22 challenge-client@file:../packages/challenge-client
-          npm run build
+          npm install --ignore-scripts --no-package-lock --no-save challenge-client@file:../packages/challenge-client
+          npx vite build
 
       - name: Inject base href
         run: |
