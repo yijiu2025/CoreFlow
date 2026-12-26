@@ -26,7 +26,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
     "admin-scaffold": "file:",
-    "axios": "^1.7.9",
+    "axios": "^1.22.0",
     "codemirror": "^6.0.2",
     "echarts": "^6.1.0",
     "gsap": "^3.12.5",
