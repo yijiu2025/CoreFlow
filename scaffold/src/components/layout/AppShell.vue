@@ -167,8 +167,6 @@ const messagesStore = useMessagesStore();
  *    · `ThemedRootPage`（org / discover / me 三条路由**共用这一个组件**）——
  *      按组件类型缓存会串页：打开"组织"再打开"监控"显示的是同一个实例；
  *    · `Messages` —— 有轮询与会话态（见 stores/messages.ts），缓住会一直挂在那儿；
- *    · `AppConsole` —— 内含同源 iframe，返回逻辑依赖 `meta.backTo` + `replace`，
- *      缓住会让 iframe 常驻并与返回打架；
  *    · 所有 `meta.stack` 的详情页 —— 要求每次进来都是最新数据。
  */
 const KEEP_ALIVE_PAGES = [

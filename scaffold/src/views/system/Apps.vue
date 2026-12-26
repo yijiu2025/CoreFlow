@@ -144,7 +144,7 @@ const appGroups = computed(() => {
     {
       key: 'platform' as const,
       label: t('平台应用'),
-      note: t('后台自身与认证 / 通知 / 守卫等基础设施，不可停用 / 卸载；有控制台的可从这里进'),
+      note: t('后台自身与认证 / 通知 / 守卫等基础设施，不可停用 / 卸载；点进详情可进入应用专有管理'),
       apps: platform,
       keepEmpty: false
     },

@@ -16,6 +16,8 @@ declare module 'virtual:theme' {
 interface ImportMetaEnv {
   readonly VITE_PORT?: string;
   readonly VITE_API_TARGET?: string;
+  /** 后端 API 绝对基址（独立端口部署时设置，如 http://103.236.82.211:5005） */
+  readonly VITE_API_BASE?: string;
   readonly VITE_SSO_URL?: string;
   /** 登录页版式（≡ oauth21 主题包名），透传为 iframe 的 `?th=` */
   readonly VITE_SSO_THEME_VIEW?: string;

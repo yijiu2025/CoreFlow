@@ -65,6 +65,8 @@ export default defineConfig(({ mode }) => {
     plugins: [themeAssets({ eagerPages: ['login', 'admin'] }) as unknown as PluginOption, vue()],
     resolve: {
       alias: {
+        // 应用专有管理面板（与 src/ 平级，物理分离；必须排在 '@' 之前避免前缀抢占）
+        '@app-panels': fileURLToPath(new URL('./app-panels', import.meta.url)),
         '@': fileURLToPath(new URL('./src', import.meta.url)),
         // 共享库源码直供（本仓约定：packages/* 在→源码，发布后走包）
         'stable-deviceid': fileURLToPath(new URL('../packages/shared-device/src/index.ts', import.meta.url)),

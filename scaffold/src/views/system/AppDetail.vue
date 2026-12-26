@@ -28,42 +28,30 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-12-07
  */
-import { computed, ref, watch, type Component } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  Activity,
   AlertTriangle,
   AppWindow,
   ArrowUpRight,
-  Bell,
-  BookOpen,
-  ChartLine,
   ChevronRight,
-  Database,
   ExternalLink,
-  Gauge,
-  KeyRound,
-  List,
   Lock,
   LockKeyhole,
   PackagePlus,
   Pencil,
-  Plug,
   Power,
   RefreshCw,
-  ScrollText,
-  Settings,
-  Shield,
   SlidersHorizontal,
-  Terminal,
-  Trash2,
-  Users
+  Trash2
 } from 'lucide-vue-next';
-import { getApp, type AppConsoleAction, type AppDetail } from '@/api/system';
+import { getApp, type AppDetail } from '@/api/system';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import AppStateTag from '@/components/business/AppStateTag.vue';
 import AppEditDialog from '@/components/business/AppEditDialog.vue';
 import { useAppActions } from '@/composables/useAppActions';
+import { getAppPanel } from '@/app-panels/registry';
+import { useAuthStore } from '@/stores/auth';
 import { accessSummary, apisOf, appStatusOf, canAct, lockReason, metricsOf } from '@/utils/appMeta';
 import { appVisual } from '@/utils/appVisual';
 import { invalidateCache } from '@/utils/requestCache';
@@ -72,6 +60,7 @@ const route = useRoute();
 const router = useRouter();
 const device = useRenderDevice();
 const actions = useAppActions();
+const auth = useAuthStore();
 
 /** 路由里的应用标识（`system/app/:appId`） */
 const appId = computed(() => String(route.params.appId || ''));
@@ -133,9 +122,6 @@ const modulePaths = computed(() => {
   ];
 });
 
-/** 应用声明的入口（`web.console.actions`，服务端已按权限过滤） */
-const consoleActions = computed<AppConsoleAction[]>(() => app.value?.console?.actions ?? []);
-
 /* ── 取数 ───────────────────────────────────────────────────── */
 
 /**
@@ -182,10 +168,34 @@ function goApis(): void {
   void router.push({ name: 'system-app-apis', params: { appId: appId.value } });
 }
 
-/** 进入该应用自带的管理控制台（容器页，iframe 或跳转由服务端决定） */
-function goConsole(): void {
-  if (!appId.value) return;
-  void router.push({ name: 'system-app-console', params: { appId: appId.value } });
+/** 当前应用是否注册了专有管理面板（通用代码不认识具体应用） */
+const appPanel = computed(() => getAppPanel(appId.value));
+/** 面板准入结果：面板自带 checkAccess 时按其应用命名空间向后端确认，否则用会话权限码 */
+const panelAllowed = ref(false);
+watch(
+  appPanel,
+  async panel => {
+    if (!panel) {
+      panelAllowed.value = false;
+      return;
+    }
+    try {
+      panelAllowed.value = panel.checkAccess
+        ? await panel.checkAccess()
+        : auth.hasPermission(panel.permission);
+    } catch {
+      panelAllowed.value = false;
+    }
+  },
+  { immediate: true }
+);
+const hasAppPanel = computed(() => Boolean(appPanel.value) && panelAllowed.value);
+
+/** 进入应用专有管理面板（无换签、不嵌 iframe） */
+function goAppPanel(): void {
+  const panel = appPanel.value;
+  if (!panel) return;
+  void router.push({ name: `app-panel-${panel.appId}` });
 }
 
 /**
@@ -214,10 +224,8 @@ const appWebUrl = computed(() => {
   }
 });
 
-/** 应用入口卡片是否该出现（前端页面 / 控制台 / 应用自带动作，任一有就显示） */
-const hasEntry = computed(
-  () => Boolean(appWebUrl.value) || Boolean(app.value?.console?.reachable) || consoleActions.value.length > 0
-);
+/** 应用入口卡片是否该出现（前端页面 / 专有管理面板，任一有就显示） */
+const hasEntry = computed(() => Boolean(appWebUrl.value) || hasAppPanel.value);
 
 /**
  * 新标签打开应用前端
@@ -230,57 +238,6 @@ function openApp(): void {
   const url = appWebUrl.value;
   if (!url) return;
   window.open(url, '_blank', 'noopener,noreferrer');
-}
-
-/**
- * 图标白名单 → lucide 组件
- *
- * 🔴 后端只下发**名字**（`shield` / `list` …），不下发 SVG：把任意标记塞进平台页面
- *    等于给每个装控制台的应用开一个跨应用 XSS 口子。名字不在表里时回落 `AppWindow`
- *    —— 未知图标要降级，不能让整个分区渲染失败。
- */
-const CONSOLE_ACTION_ICONS: Record<string, Component> = {
-  activity: Activity,
-  bell: Bell,
-  book: BookOpen,
-  chart: ChartLine,
-  database: Database,
-  gauge: Gauge,
-  key: KeyRound,
-  list: List,
-  lock: Lock,
-  plug: Plug,
-  scroll: ScrollText,
-  settings: Settings,
-  shield: Shield,
-  sliders: SlidersHorizontal,
-  terminal: Terminal,
-  users: Users
-};
-
-/** 动作图标（未知名字回落默认图标） */
-function actionIcon(action: AppConsoleAction): Component {
-  return CONSOLE_ACTION_ICONS[action.icon] || AppWindow;
-}
-
-/**
- * 执行应用声明的入口
- *
- * 🔴 只有两种去处，平台**不支持**「直接执行」类动作：详情页直接调写接口会绕过应用
- *    页面里的二次确认、字段校验与审批链。
- * 🔴 `to` 是控制台内相对路径（`/rules`），拆成 `section` 路由参数交给容器页拼到入口
- *    基址后面；前缀由服务端挂载表决定，前端不自己拼。
- */
-function runAction(action: AppConsoleAction): void {
-  if (action.url) {
-    window.open(action.url, '_blank', 'noopener,noreferrer');
-    return;
-  }
-  const section = action.to
-    .replace(/^\/+|\/+$/g, '')
-    .split('/')
-    .filter(Boolean);
-  void router.push({ name: 'system-app-console', params: { appId: appId.value, section } });
 }
 
 /* ── 危险操作：全部复用同一套 action + 失败不乐观更新 ─────────── */
@@ -458,7 +415,7 @@ function openEdit(): void {
             </div>
           </section>
 
-          <!-- ③ 应用入口：前端页面 + 控制台 + `web.console.actions`，服务端已过滤，前端不判权限 -->
+          <!-- ③ 应用入口：前端页面 + 注册的应用专有管理面板（无换签） -->
           <section v-if="hasEntry" class="appd-card">
             <h2 class="appd-card__title">
               {{ t('应用入口') }}
@@ -485,30 +442,16 @@ function openEdit(): void {
                 <ArrowUpRight class="appd-row__chev" :size="16" aria-hidden="true" />
               </button>
               <button
-                v-if="app.console?.reachable"
+                v-if="hasAppPanel"
                 class="appd-row appd-row--link"
                 type="button"
-                @click="goConsole"
+                @click="goAppPanel"
               >
                 <span class="appd-row__k">
                   <AppWindow :size="15" aria-hidden="true" />
-                  {{ app.console?.label || t('进入控制台') }}
+                  {{ appPanel?.label || t('进入管理') }}
                 </span>
                 <ChevronRight class="appd-row__chev" :size="16" aria-hidden="true" />
-              </button>
-              <button
-                v-for="action in consoleActions"
-                :key="action.id"
-                class="appd-row appd-row--link"
-                type="button"
-                :aria-label="action.label"
-                @click="runAction(action)"
-              >
-                <span class="appd-row__k">
-                  <component :is="actionIcon(action)" :size="15" aria-hidden="true" />
-                  {{ action.label }}
-                </span>
-                <component :is="action.url ? ArrowUpRight : ChevronRight" class="appd-row__chev" :size="16" aria-hidden="true" />
               </button>
             </div>
           </section>

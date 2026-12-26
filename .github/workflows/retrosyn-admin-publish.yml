@@ -1,0 +1,80 @@
+name: Publish RetroSyn admin bundle
+
+# 仅在 GitHub 发布正式 Release 时，按该 Release 的 tag 构建并回写到
+# retrosyn-backend 的 release/admin，再由后端仓库既有的 Webhook 自动部署。
+# 普通 push / 仅打 tag 不会触发同步。
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: retrosyn-admin-publish
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout CoreFlow
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+          submodules: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: scaffold/package-lock.json
+
+      - name: Install and build scaffold
+        working-directory: scaffold
+        env:
+          VITE_API_BASE: http://103.236.82.211:5005
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Inject base href
+        run: |
+          node -e "
+          const fs = require('node:fs');
+          const p = 'scaffold/dist/index.html';
+          let html = fs.readFileSync(p, 'utf8');
+          if (!html.includes('<base href=\"/\"')) {
+            html = html.replace('<head>', '<head>\n    <base href=\"/\" />');
+          }
+          fs.writeFileSync(p, html);
+          "
+
+      - name: Push bundle to retrosyn-backend release/admin
+        env:
+          TOKEN: ${{ secrets.RETROSYN_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ]; then echo "::error::RETROSYN_PUBLISH_TOKEN secret is missing"; exit 1; fi
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/yijiu2025/retrosyn-backend.git" .publish-target
+          rm -rf .publish-target/release/admin
+          cp -a scaffold/dist .publish-target/release/admin
+          cd .publish-target
+          git config user.name "retrosyn-publish-bot"
+          git config user.email "retrosyn-publish-bot@users.noreply.github.com"
+          git add -A release/admin
+          if git diff --cached --quiet; then
+            echo "release/admin is already up to date"
+            exit 0
+          fi
+          git commit -m "chore(release): sync scaffold admin bundle ${{ github.event.release.tag_name || github.ref_name }} [skip ci]"
+          for attempt in 1 2 3 4 5; do
+            if git push origin HEAD:main; then exit 0; fi
+            echo "push failed, retry $attempt/5"
+            git pull --rebase origin main
+            sleep 3
+          done
+          exit 1

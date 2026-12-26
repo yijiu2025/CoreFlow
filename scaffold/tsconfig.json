@@ -22,6 +22,9 @@
     ],
     "baseUrl": ".",
     "paths": {
+      "@app-panels/*": [
+        "app-panels/*"
+      ],
       "@/*": [
         "src/*"
       ],
@@ -53,6 +56,8 @@
     "vitest.config.ts",
     "env.d.ts",
     "../packages/challenge-client/src/**/*.ts",
-    "../packages/challenge-client/src/**/*.vue"
+    "../packages/challenge-client/src/**/*.vue",
+    "app-panels/**/*.ts",
+    "app-panels/**/*.vue"
   ]
 }

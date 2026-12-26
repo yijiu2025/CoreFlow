@@ -13,6 +13,7 @@
  */
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import { setUnauthorizedHandler } from '@/api/http';
+import { listAppPanels } from '@/app-panels/registry';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
 import { resolveAuthedLoginTarget } from '@/utils/redirect';
@@ -215,39 +216,27 @@ const routes: RouteRecordRaw[] = [
           }
         ]
       },
-      {
-        /*
-         * 应用自带的管理控制台（容器页）
-         *
-         * 🔴 这是**一条**静态路由，不随应用数量增长 —— 应用的控制台产物挂在自己的
-         *    `web.console.prefix` 上，这里只负责换签 + 嵌 iframe / 跳转。
-         *    也不做动态 addRoute（见文件头 L8-10 的约定）。
-         *
-         * 分区走**路径**不走查询串：控制台内部是前端路由，`/console/orders` 这种形式
-         * 才能被它自己的 router 命中（`?section=orders` 只会被当成当前页的查询参数）。
-         *
-         * 权限码与列表页相同：能看应用就能尝试进它的控制台；真正的准入在换签端点
-         * （`POST .../console/session`）按应用 `access` 再判一次，前端只是展示层。
-         *
-         * 🔴 `:section(.*)*` 是**可重复通配**，不是 `:section?`：控制台分区由应用声明
-         *    （`web.console.sections[].path`），可能是 `policy/rules` 这种两段路径，
-         *    单段参数装不下。可重复参数在 `route.params.section` 上给的是**数组**，
-         *    拼接由 `AppConsole.vue` 的 `sectionPath` 负责。零段（不带分区）同样命中。
-         */
-        path: 'system/app/:appId/console/:section(.*)*',
-        name: 'system-app-console',
-        component: () => import('@/views/system/AppConsole.vue'),
-        /*
-         * `backTo`：这一页的返回**不许走 history**（`AppShell` 的 `goBack` 会优先认它）。
-         *
-         * 页面里嵌了同源 iframe，而 iframe 的每一次导航都会进**联合会话历史**
-         * （joint session history）—— 控制台自己的页内链接、`src` 重设、SPA 深链
-         * 全都在里面留条目。于是 `history.go(-1)` 先在这些 iframe 条目里往回走，
-         * 外层页面纹丝不动，表现就是「点返回一直在返回上一步，永远退不出去」。
-         * 因此这里直接声明固定出口，由外壳 `replace` 到应用管理列表。
-         */
-        meta: { title: '应用控制台', permission: 'admin:app:read', stack: true, backTo: 'system-app' }
-      },
+      /*
+       * 应用专有管理面板：按注册表静态生成（启动期固定，不做动态 addRoute）。
+       * 面板源码在 `app-panels/<appId>/`，与 scaffold 通用架构物理分离；
+       * 入口由 `AppDetail.vue` 按 appId 查同一份注册表显示，权限码由面板自己声明。
+       * 不换签、不嵌 iframe、不另起端口。
+       */
+      ...listAppPanels().map(
+        (panel): RouteRecordRaw => ({
+          path: `system/app/${panel.appId}/console/:section(.*)*`,
+          name: `app-panel-${panel.appId}`,
+          component: panel.component,
+          /*
+           * 面板权限码归业务应用自己的命名空间，sid_admin 会话不直接携带它；
+           * 若面板声明了 checkAccess，由面板按自己应用的命名空间向后端确认准入。
+           */
+          beforeEnter: panel.checkAccess
+            ? async () => ((await panel.checkAccess!()) ? true : { name: 'access-denied' })
+            : undefined,
+          meta: { title: panel.label, permission: 'admin:app:read', stack: true, backTo: 'system-app' }
+        })
+      ),
       {
         /*
          * 通知配置：渠道 / 模板 / 事件订阅 / 发送记录。

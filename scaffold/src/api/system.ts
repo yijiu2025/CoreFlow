@@ -605,11 +605,7 @@ export interface AppConsoleInfo {
   /** 应用卡片上的操作（已按权限过滤；`reachable=false` 时为空数组） */
   actions: AppConsoleAction[];
   /**
-   * 🔴 唯一的放行判据 = available && 挂载存在 && 当前账号通过了应用的准入策略
-   * （服务端已判好，与换签闸门 `checkAppAccess` 同一份 `access`）
-   *
-   * 前端不得用 `available` 自己判断能否进入：前端只能决定按钮灰不灰，
-   * 不能决定能不能发券（换签端点在服务端会再判一次）。
+   * 放行判据 = available && 挂载存在 && 当前账号通过了应用的准入策略（服务端已判好）
    */
   reachable: boolean;
   /**
@@ -621,22 +617,6 @@ export interface AppConsoleInfo {
    * - `'no-mount'` 入口文件在，但挂载表里没有（前缀为空 / 与主挂载点同前缀 / 被别的应用抢占）
    */
   reason?: '' | 'not-declared' | 'missing-entry' | 'no-mount';
-}
-
-/** `GET /apps/:appId/console` 的返回：应用身份 + 入口信息 */
-export interface AppConsoleResult {
-  appId: string;
-  name: string;
-  /** 后端未升级 / 应用没声明 `web.console` 时为 null */
-  console: AppConsoleInfo | null;
-}
-
-/** `POST /apps/:appId/console/session` 的返回（此时 cookie 已落地） */
-export interface AppConsoleSessionResult {
-  appId: string;
-  mode: AppConsoleInfo['mode'];
-  /** 控制台入口 URL（带尾斜杠） */
-  url: string;
 }
 
 /** 可安装候选项 */
@@ -696,28 +676,6 @@ export function listAppCandidates(): Promise<{ apps: AppCandidate[]; total: numb
 /** 应用详情：身份带 + 模块构成 + 授权数据 + 最近变更 */
 export function getApp(appId: string): Promise<AppDetail> {
   return get(`${BASE}/apps/${encodeURIComponent(appId)}`);
-}
-
-/**
- * 取应用控制台入口信息（服务端已判好 reachable）
- *
- * 只回答"有没有入口、长什么样"；**能不能进**要调下面的换签端点。
- */
-export function fetchAppConsole(appId: string): Promise<AppConsoleResult> {
-  return get(`${BASE}/apps/${encodeURIComponent(appId)}/console`);
-}
-
-/**
- * 进入应用控制台前换签：服务端下发 `sid_<appId>` cookie
- *
- * 🔴 必须先调它再渲染 iframe —— 同源 iframe 里的应用请求走 `/api/<system>/...`，
- *    后端按路径前缀判归属、只认 `sid_<appId>`；没有这张 cookie 就是 401。
- *    顺序反过来（先渲染 iframe）用户会看到控制台一进去就 401，且刷新也不会自愈。
- *
- * 失败形态：403（换签被拒）/ 409（并发会话超限）/ 404（应用不存在）。
- */
-export function grantAppConsoleSession(appId: string): Promise<AppConsoleSessionResult> {
-  return post(`${BASE}/apps/${encodeURIComponent(appId)}/console/session`, {});
 }
 
 /** 启用 / 禁用（记录态；实际生效等重启） */

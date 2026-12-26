@@ -227,7 +227,9 @@ function handleChallengeRedirect(
 }
 
 const http: AxiosInstance = axios.create({
-  baseURL: '',
+  // 独立端口部署时由 VITE_API_BASE 指定后端绝对地址（如 http://103.236.82.211:5005）；
+  // 默认空串 = 同源，保持 dev / 同源部署行为不变。withCredentials 让跨域请求带上 sid_admin。
+  baseURL: import.meta.env.VITE_API_BASE || '',
   timeout: 15000,
   withCredentials: true,
   headers: { Accept: 'application/json' }
