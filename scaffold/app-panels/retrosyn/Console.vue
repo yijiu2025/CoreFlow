@@ -3,16 +3,37 @@
  * RetroSyn 专有管理界面（可插拔应用面板，构建进 scaffold，不独立部署）
  *
  * 入口：应用管理 → RetroSyn 应用详情 → 应用入口「RetroSyn 管理」。
- * 权限码：retrosyn:admin:read；接口：/api/admin/v1/retrosyn/overview（只读）。
+ * 权限码：retrosyn:admin:read（只读）、retrosyn:admin:config（积分配置 / 充值 / 公告）。
  * 不换签、不嵌 iframe、不另起端口；数据来自用户自建 retrosyn-infer 节点的上报。
  *
  * @author yijiu2025
  * @since 2026-12-26
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { RefreshCw } from 'lucide-vue-next';
-import { fetchRetrosynOverview, type RetrosynOverview } from './api';
+import {
+  fetchAnnouncements,
+  fetchCreditConfig,
+  fetchCreditEvents,
+  fetchCreditOverview,
+  fetchNoticeChannels,
+  fetchRetrosynAccess,
+  fetchRetrosynOverview,
+  publishAnnouncement,
+  revokeAnnouncement,
+  runCreditReconcile,
+  saveCreditConfig,
+  topupUserCredit,
+  type AccessInfo,
+  type Announcement,
+  type AnnouncementInput,
+  type CreditConfigDetail,
+  type CreditEvent,
+  type CreditOverview,
+  type NoticeChannel,
+  type RetrosynOverview
+} from './api';
 
 const route = useRoute();
 const router = useRouter();
@@ -21,7 +42,9 @@ const SECTIONS = [
   { key: 'overview', label: '总览' },
   { key: 'providers', label: '注册节点' },
   { key: 'jobs', label: '排队与运行' },
-  { key: 'models', label: '模型与账本' }
+  { key: 'models', label: '模型与账本' },
+  { key: 'credits', label: '积分与对账' },
+  { key: 'announcements', label: '公告与通知' }
 ] as const;
 
 type SectionKey = (typeof SECTIONS)[number]['key'];
@@ -31,36 +54,66 @@ const section = computed<SectionKey>(() => {
   return (SECTIONS.some(s => s.key === raw) ? raw : 'overview') as SectionKey;
 });
 
+const access = ref<AccessInfo>({ allowed: false, canConfig: false });
+const canConfig = computed(() => access.value.canConfig);
+
 const data = ref<RetrosynOverview | null>(null);
 const loading = ref(false);
 const errorMessage = ref('');
 const lastLoaded = ref('');
 
-async function load(): Promise<void> {
-  if (loading.value) return;
-  loading.value = true;
-  errorMessage.value = '';
-  try {
-    data.value = await fetchRetrosynOverview();
-    lastLoaded.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '加载失败';
-  } finally {
-    loading.value = false;
-  }
-}
+const creditOverview = ref<CreditOverview | null>(null);
+const creditConfig = ref<CreditConfigDetail | null>(null);
+const creditEvents = ref<CreditEvent[]>([]);
+const configDraft = reactive<Record<string, number>>({});
+const configSaving = ref(false);
+const configMessage = ref('');
+const reconcileRunning = ref(false);
+const topupForm = reactive({ userId: 0, amount: 0, note: '' });
+const topupMessage = ref('');
+const topupSaving = ref(false);
 
-function goSection(key: SectionKey): void {
-  void router.push({
-    name: route.name as string,
-    params: { section: key === 'overview' ? [] : [key] }
-  });
-}
+const announcementList = ref<Announcement[]>([]);
+const noticeChannels = ref<NoticeChannel[]>([]);
+const announceForm = reactive({
+  title: '',
+  content: '',
+  level: 'info',
+  channels: ['inapp'] as string[],
+  tier: 'normal',
+  audience: 'all',
+  userIds: '',
+  startAt: '',
+  endAt: ''
+});
+const announceSaving = ref(false);
+const announceMessage = ref('');
+const tierLabels: Record<string, string> = {
+  normal: '普通提醒（角标 + 站内）',
+  critical: '必达（不受偏好与免打扰限制）',
+  popup: '强制弹窗（全屏遮罩，必须确认）'
+};
+const levelLabels: Record<string, string> = {
+  info: '信息',
+  success: '成功',
+  warning: '警告',
+  danger: '重要'
+};
+const tierShort: Record<string, string> = {
+  normal: '普通',
+  critical: '必达',
+  popup: '强制弹窗'
+};
 
 function formatTime(value: string | null | undefined): string {
   if (!value) return '—';
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString('zh-CN', { hour12: false });
+}
+
+function fmtNum(value: unknown): string {
+  const n = Number(value || 0);
+  return Number.isFinite(n) ? n.toFixed(2) : '0.00';
 }
 
 function modelNames(models: unknown[]): string {
@@ -80,6 +133,172 @@ function jobModel(row: { params: Record<string, unknown>; kind: string | null })
   return String(p.model || p.model_name || p.modelName || row.kind || '—');
 }
 
+function syncConfigDraft(detail: CreditConfigDetail): void {
+  for (const item of detail.spec) configDraft[item.key] = item.value;
+}
+
+async function loadCredits(): Promise<void> {
+  try {
+    const [overview, events] = await Promise.all([
+      fetchCreditOverview(),
+      fetchCreditEvents({ limit: 60 })
+    ]);
+    creditOverview.value = overview;
+    creditEvents.value = events.events || [];
+    if (canConfig.value) {
+      const cfg = await fetchCreditConfig();
+      creditConfig.value = cfg;
+      syncConfigDraft(cfg);
+    }
+  } catch (err) {
+    if (!errorMessage.value) errorMessage.value = err instanceof Error ? err.message : '积分数据加载失败';
+  }
+}
+
+async function loadAnnouncements(): Promise<void> {
+  try {
+    const [res, channels] = await Promise.all([fetchAnnouncements(), fetchNoticeChannels()]);
+    announcementList.value = res.items || [];
+    noticeChannels.value = channels.channels || [];
+  } catch (err) {
+    if (!errorMessage.value) errorMessage.value = err instanceof Error ? err.message : '公告加载失败';
+  }
+}
+
+async function load(): Promise<void> {
+  if (loading.value) return;
+  loading.value = true;
+  errorMessage.value = '';
+  try {
+    const [acc, overview] = await Promise.all([fetchRetrosynAccess(), fetchRetrosynOverview()]);
+    access.value = acc;
+    data.value = overview;
+    lastLoaded.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    if (canConfig.value || section.value === 'credits') await loadCredits();
+    if (canConfig.value || section.value === 'announcements') await loadAnnouncements();
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '加载失败';
+  } finally {
+    loading.value = false;
+  }
+}
+
+function goSection(key: SectionKey): void {
+  void router.push({
+    name: route.name as string,
+    params: { section: key === 'overview' ? [] : [key] }
+  });
+}
+
+async function saveConfig(): Promise<void> {
+  if (!creditConfig.value) return;
+  configSaving.value = true;
+  configMessage.value = '';
+  try {
+    const patch: Record<string, number> = {};
+    for (const item of creditConfig.value.spec) {
+      const v = Number(configDraft[item.key]);
+      if (Number.isFinite(v) && v !== item.value) patch[item.key] = v;
+    }
+    const res = await saveCreditConfig(patch);
+    configMessage.value = res.updated ? `已保存 ${res.updated} 项配置，立即生效` : '配置未变化';
+    await loadCredits();
+  } catch (err) {
+    configMessage.value = err instanceof Error ? err.message : '保存失败';
+  } finally {
+    configSaving.value = false;
+  }
+}
+
+async function doReconcile(): Promise<void> {
+  reconcileRunning.value = true;
+  configMessage.value = '';
+  try {
+    await runCreditReconcile();
+    await loadCredits();
+  } catch (err) {
+    configMessage.value = err instanceof Error ? err.message : '巡检失败';
+  } finally {
+    reconcileRunning.value = false;
+  }
+}
+
+async function doTopup(): Promise<void> {
+  topupSaving.value = true;
+  topupMessage.value = '';
+  try {
+    await topupUserCredit({ userId: Number(topupForm.userId), amount: Number(topupForm.amount), note: topupForm.note });
+    topupMessage.value = '充值成功（已计入购买池）';
+    topupForm.note = '';
+    await loadCredits();
+  } catch (err) {
+    topupMessage.value = err instanceof Error ? err.message : '充值失败';
+  } finally {
+    topupSaving.value = false;
+  }
+}
+
+function toggleChannel(id: string): void {
+  const idx = announceForm.channels.indexOf(id);
+  if (idx >= 0) announceForm.channels.splice(idx, 1);
+  else announceForm.channels.push(id);
+}
+
+function toLocalInput(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+async function doPublish(): Promise<void> {
+  announceSaving.value = true;
+  announceMessage.value = '';
+  try {
+    const payload: AnnouncementInput = {
+      title: announceForm.title,
+      content: announceForm.content,
+      level: announceForm.level,
+      channels: announceForm.channels,
+      tier: announceForm.tier,
+      audience: announceForm.audience,
+      userIds: announceForm.audience === 'specified'
+        ? announceForm.userIds.split(/[,，\s]+/).map(s => Number(s)).filter(n => Number.isInteger(n) && n > 0)
+        : [],
+      startAt: toLocalInput(announceForm.startAt),
+      endAt: toLocalInput(announceForm.endAt)
+    };
+    const res = await publishAnnouncement(payload);
+    announceMessage.value = `公告已发布并投递（${res.item.deliverySummary?.sent ?? 0} 条成功）`;
+    announceForm.title = '';
+    announceForm.content = '';
+    await loadAnnouncements();
+  } catch (err) {
+    announceMessage.value = err instanceof Error ? err.message : '发布失败';
+  } finally {
+    announceSaving.value = false;
+  }
+}
+
+async function doRevoke(id: number): Promise<void> {
+  try {
+    await revokeAnnouncement(id);
+    await loadAnnouncements();
+  } catch (err) {
+    announceMessage.value = err instanceof Error ? err.message : '撤回失败';
+  }
+}
+
+const configGroups = computed(() => {
+  if (!creditConfig.value) return [];
+  const groups = new Map<string, typeof creditConfig.value.spec>();
+  for (const item of creditConfig.value.spec) {
+    const list = groups.get(item.group) || [];
+    list.push(item);
+    groups.set(item.group, list);
+  }
+  return [...groups.entries()].map(([name, items]) => ({ name, items }));
+});
+
 const cards = computed(() => {
   const s = data.value?.summary;
   if (!s) return [];
@@ -93,6 +312,19 @@ const cards = computed(() => {
   ];
 });
 
+const creditCards = computed(() => {
+  const t = creditOverview.value?.totals;
+  if (!t) return [];
+  return [
+    { label: '算力总获取', value: fmtNum(t.totalEarn), sub: '贡献算力有效结算' },
+    { label: '任务总消耗', value: fmtNum(t.totalSpend), sub: '发布任务预扣积分' },
+    { label: '充值总购买', value: fmtNum(t.totalTopup), sub: '单独统计，不计入算力池' },
+    { label: '用户总余额', value: fmtNum(t.totalBalance), sub: `算力池 ${fmtNum(t.totalEarnBalance)} / 购买池 ${fmtNum(t.totalPurchasedBalance)}` },
+    { label: '守恒差值', value: fmtNum(t.conservationDelta), sub: '应恒为 0，非 0 即异常注入' },
+    { label: '产出/消耗比', value: `${t.earnToSpendRatio.toFixed(2)}`, sub: '算力产出 < 任务消耗' }
+  ];
+});
+
 let timer: ReturnType<typeof setInterval> | null = null;
 onMounted(() => {
   void load();
@@ -103,6 +335,8 @@ onBeforeUnmount(() => {
 });
 watch(section, () => {
   if (!data.value) void load();
+  else if (section.value === 'credits') void loadCredits();
+  else if (section.value === 'announcements') void loadAnnouncements();
 });
 </script>
 
@@ -111,7 +345,7 @@ watch(section, () => {
     <header class="rs-head">
       <div>
         <h1 class="rs-head__title">RetroSyn 管理</h1>
-        <p class="rs-head__desc">注册节点、排队请求、用户数与模型请求分布（只读）</p>
+        <p class="rs-head__desc">节点、作业、积分规则与守恒对账、公告通知统一配置</p>
       </div>
       <div class="rs-head__actions">
         <span v-if="lastLoaded" class="rs-head__time">更新于 {{ lastLoaded }}</span>
@@ -138,7 +372,14 @@ watch(section, () => {
     </nav>
 
     <template v-if="data">
-      <div class="rs-cards">
+      <div v-if="section === 'credits' && creditCards.length > 0" class="rs-cards">
+        <div v-for="card in creditCards" :key="card.label" class="rs-card">
+          <div class="rs-card__label">{{ card.label }}</div>
+          <div class="rs-card__value">{{ card.value }}</div>
+          <div class="rs-card__sub">{{ card.sub }}</div>
+        </div>
+      </div>
+      <div v-else class="rs-cards">
         <div v-for="card in cards" :key="card.label" class="rs-card">
           <div class="rs-card__label">{{ card.label }}</div>
           <div class="rs-card__value">{{ card.value }}</div>
@@ -279,6 +520,213 @@ watch(section, () => {
           </table>
         </div>
       </section>
+
+      <!-- 积分与对账 -->
+      <template v-if="section === 'credits'">
+        <section class="rs-panel">
+          <div class="rs-panel__head">
+            <h2 class="rs-panel__title">总量守恒对账（防刷分 / 异常注入监测）</h2>
+            <div class="rs-actions">
+              <span v-if="creditOverview?.latest" class="rs-badge" :class="creditOverview.latest.status === 'ok' ? 'rs-badge--on' : 'rs-badge--danger'">
+                {{ creditOverview.latest.status === 'ok' ? '守恒正常' : '检测到异常' }}
+              </span>
+              <button v-if="canConfig" class="rs-btn" type="button" :disabled="reconcileRunning" @click="doReconcile">
+                {{ reconcileRunning ? '巡检中…' : '立即巡检' }}
+              </button>
+            </div>
+          </div>
+          <p v-if="creditOverview?.latest" class="rs-note">
+            快照 {{ formatTime(creditOverview.latest.checkedAt) }} · 账户 {{ creditOverview.latest.accountCount }} · 流水 {{ creditOverview.latest.ledgerCount }} ·
+            守恒恒等式：总获取 + 总充值 + 总退费 − 总消耗 = 总余额；算力产出 / 任务消耗 ≤ 1（购买积分单独计算，不参与该比值）。
+          </p>
+          <p v-else class="rs-empty">暂无对账快照，巡检任务每小时自动执行一次</p>
+        </section>
+
+        <section v-if="canConfig && creditConfig" class="rs-panel">
+          <div class="rs-panel__head">
+            <h2 class="rs-panel__title">积分规则配置（每次获取 / 消耗，保存后立即生效）</h2>
+            <button class="rs-btn rs-btn--primary" type="button" :disabled="configSaving" @click="saveConfig">
+              {{ configSaving ? '保存中…' : '保存配置' }}
+            </button>
+          </div>
+          <p v-if="configMessage" class="rs-note">{{ configMessage }}</p>
+          <p class="rs-note">后台强制防倒挂：单任务收益 ≤ 预测基础消耗的一半，1 分钟算力收益 ≤ 单任务收益上限，搜索消耗 ≥ 预测消耗。</p>
+          <div v-for="group in configGroups" :key="group.name" class="rs-config-group">
+            <h3 class="rs-config-group__title">{{ group.name }}规则</h3>
+            <div class="rs-config-grid">
+              <label v-for="item in group.items" :key="item.key" class="rs-field">
+                <span class="rs-field__label">{{ item.label }} <em v-if="item.overridden" class="rs-field__mark">已自定义</em></span>
+                <span class="rs-field__input">
+                  <input
+                    v-model.number="configDraft[item.key]"
+                    class="rs-input"
+                    type="number"
+                    :min="item.min"
+                    :max="item.max"
+                    :step="item.step"
+                  />
+                  <span class="rs-field__unit">{{ item.unit }}</span>
+                </span>
+                <span class="rs-muted">{{ item.description }}（默认 {{ item.defaultValue }}，范围 {{ item.min }}~{{ item.max }}）</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section v-if="canConfig" class="rs-panel">
+          <h2 class="rs-panel__title">用户积分充值（唯一增发入口，单独计入购买池）</h2>
+          <p v-if="topupMessage" class="rs-note">{{ topupMessage }}</p>
+          <div class="rs-form-inline">
+            <label class="rs-field"><span class="rs-field__label">用户 ID</span><input v-model.number="topupForm.userId" class="rs-input" type="number" min="1" /></label>
+            <label class="rs-field"><span class="rs-field__label">积分</span><input v-model.number="topupForm.amount" class="rs-input" type="number" min="0.01" step="0.01" /></label>
+            <label class="rs-field rs-field--grow"><span class="rs-field__label">备注</span><input v-model="topupForm.note" class="rs-input" type="text" placeholder="充值原因，写入审计日志" /></label>
+            <button class="rs-btn rs-btn--primary" type="button" :disabled="topupSaving" @click="doTopup">{{ topupSaving ? '提交中…' : '充值' }}</button>
+          </div>
+        </section>
+
+        <section class="rs-panel">
+          <h2 class="rs-panel__title">积分与派单审计日志</h2>
+          <div v-if="creditEvents.length === 0" class="rs-empty">暂无审计事件</div>
+          <div v-else class="rs-table-wrap">
+            <table class="rs-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>事件</th>
+                  <th>级别</th>
+                  <th>用户</th>
+                  <th>作业 / 节点</th>
+                  <th>积分</th>
+                  <th>详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="e in creditEvents" :key="e.publicId">
+                  <td>{{ formatTime(e.createdAt) }}</td>
+                  <td class="rs-strong mono">{{ e.eventType }}</td>
+                  <td>
+                    <span class="rs-badge" :class="e.severity === 'error' ? 'rs-badge--danger' : (e.severity === 'warn' ? 'rs-badge--wait' : 'rs-badge--off')">
+                      {{ e.severity }}
+                    </span>
+                  </td>
+                  <td>{{ e.userId ?? '—' }}</td>
+                  <td class="mono">{{ e.jobPublicId || (e.providerId ? `#${e.providerId}` : '—') }}</td>
+                  <td>{{ e.amount === null ? '—' : fmtNum(e.amount) }}</td>
+                  <td class="rs-muted">{{ e.detail ? JSON.stringify(e.detail).slice(0, 160) : '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </template>
+
+      <!-- 公告与通知 -->
+      <template v-if="section === 'announcements'">
+        <section v-if="canConfig" class="rs-panel">
+          <h2 class="rs-panel__title">发布公告（支持后端全部通知模式）</h2>
+          <p v-if="announceMessage" class="rs-note">{{ announceMessage }}</p>
+          <div class="rs-form-grid">
+            <label class="rs-field rs-field--grow">
+              <span class="rs-field__label">标题</span>
+              <input v-model="announceForm.title" class="rs-input" type="text" maxlength="120" placeholder="例如：算力积分规则调整通知" />
+            </label>
+            <label class="rs-field">
+              <span class="rs-field__label">级别</span>
+              <select v-model="announceForm.level" class="rs-input">
+                <option v-for="(label, key) in levelLabels" :key="key" :value="key">{{ label }}</option>
+              </select>
+            </label>
+            <label class="rs-field rs-field--grow">
+              <span class="rs-field__label">正文</span>
+              <textarea v-model="announceForm.content" class="rs-input rs-textarea" rows="4" maxlength="4000" placeholder="公告正文，将同时用于站内信、邮件、飞书与 Webhook 投递"></textarea>
+            </label>
+            <div class="rs-field rs-field--grow">
+              <span class="rs-field__label">通知渠道（可多选）</span>
+              <div class="rs-checks">
+                <label v-for="ch in noticeChannels" :key="ch.id" class="rs-check">
+                  <input type="checkbox" :checked="announceForm.channels.includes(ch.id)" @change="toggleChannel(ch.id)" />
+                  <span>{{ ch.label }}<em class="rs-muted"> · {{ ch.description }}</em></span>
+                </label>
+              </div>
+            </div>
+            <label class="rs-field">
+              <span class="rs-field__label">送达等级</span>
+              <select v-model="announceForm.tier" class="rs-input">
+                <option v-for="(label, key) in tierLabels" :key="key" :value="key">{{ label }}</option>
+              </select>
+            </label>
+            <label class="rs-field">
+              <span class="rs-field__label">受众</span>
+              <select v-model="announceForm.audience" class="rs-input">
+                <option value="all">全部用户</option>
+                <option value="specified">指定用户 ID</option>
+              </select>
+            </label>
+            <label v-if="announceForm.audience === 'specified'" class="rs-field rs-field--grow">
+              <span class="rs-field__label">用户 ID 列表（逗号分隔，最多 200 人）</span>
+              <input v-model="announceForm.userIds" class="rs-input" type="text" placeholder="1, 2, 3" />
+            </label>
+            <label class="rs-field">
+              <span class="rs-field__label">生效开始（可选）</span>
+              <input v-model="announceForm.startAt" class="rs-input" type="datetime-local" />
+            </label>
+            <label class="rs-field">
+              <span class="rs-field__label">生效结束（可选）</span>
+              <input v-model="announceForm.endAt" class="rs-input" type="datetime-local" />
+            </label>
+          </div>
+          <div class="rs-actions">
+            <button class="rs-btn rs-btn--primary" type="button" :disabled="announceSaving" @click="doPublish">
+              {{ announceSaving ? '投递中…' : '发布并投递' }}
+            </button>
+          </div>
+        </section>
+
+        <section class="rs-panel">
+          <h2 class="rs-panel__title">公告记录</h2>
+          <div v-if="announcementList.length === 0" class="rs-empty">暂无公告</div>
+          <div v-else class="rs-table-wrap">
+            <table class="rs-table">
+              <thead>
+                <tr>
+                  <th>标题 / 内容</th>
+                  <th>级别</th>
+                  <th>通知渠道</th>
+                  <th>送达等级</th>
+                  <th>受众</th>
+                  <th>投递结果</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="a in announcementList" :key="a.id">
+                  <td>
+                    <div class="rs-strong">{{ a.title }}</div>
+                    <div class="rs-muted">{{ a.content.slice(0, 90) }}</div>
+                  </td>
+                  <td>{{ levelLabels[a.level] || a.level }}</td>
+                  <td>{{ a.channels.join(' / ') }}</td>
+                  <td>{{ tierShort[a.tier] || a.tier }}</td>
+                  <td>{{ a.audience === 'all' ? '全部用户' : `指定 ${a.userIds.length} 人` }}</td>
+                  <td class="rs-muted">
+                    {{ a.deliverySummary ? `成功 ${a.deliverySummary.sent ?? 0} / 失败 ${a.deliverySummary.failed ?? 0} / 跳过 ${a.deliverySummary.skipped ?? 0}` : '—' }}
+                  </td>
+                  <td>
+                    <span class="rs-badge" :class="a.status === 'published' ? 'rs-badge--on' : 'rs-badge--off'">
+                      {{ a.status === 'published' ? '已发布' : '已撤回' }}
+                    </span>
+                  </td>
+                  <td>
+                    <button v-if="canConfig && a.status === 'published'" class="rs-btn" type="button" @click="doRevoke(a.id)">撤回</button>
+                    <span v-else class="rs-muted">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </template>
     </template>
 
     <div v-else-if="!errorMessage" class="rs-empty">加载中…</div>
@@ -330,6 +778,11 @@ watch(section, () => {
   color: var(--mauth-primary);
   font-size: 13px;
   cursor: pointer;
+}
+.rs-btn--primary {
+  border-color: var(--mauth-accent);
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-accent);
 }
 .rs-btn:disabled {
   opacity: 0.6;
@@ -398,10 +851,35 @@ watch(section, () => {
   border-radius: var(--mauth-radius-lg);
   background: var(--mauth-surface);
 }
+.rs-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.rs-panel__head .rs-panel__title {
+  margin: 0;
+}
 .rs-panel__title {
   margin: 0 0 12px;
   font-size: 15px;
   font-weight: 500;
+}
+.rs-note {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--mauth-muted);
+  line-height: 1.6;
+}
+.rs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
 }
 .rs-table-wrap {
   overflow-x: auto;
@@ -448,6 +926,10 @@ watch(section, () => {
   background: var(--mauth-primary-soft);
   color: var(--mauth-accent);
 }
+.rs-badge--danger {
+  background: var(--mauth-danger-soft);
+  color: var(--mauth-danger);
+}
 .rs-empty {
   padding: 24px 0;
   color: var(--mauth-muted);
@@ -456,5 +938,82 @@ watch(section, () => {
 }
 .mono {
   font-family: var(--mauth-font-mono);
+}
+.rs-config-group {
+  margin-bottom: 18px;
+}
+.rs-config-group__title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mauth-accent);
+}
+.rs-config-grid,
+.rs-form-grid,
+.rs-form-inline {
+  display: grid;
+  gap: 12px;
+}
+.rs-config-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+.rs-form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+.rs-form-inline {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  align-items: end;
+}
+.rs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.rs-field--grow {
+  grid-column: 1 / -1;
+}
+.rs-field__label {
+  font-size: 12px;
+  color: var(--mauth-primary);
+}
+.rs-field__mark {
+  margin-left: 6px;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--mauth-accent);
+}
+.rs-field__input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rs-field__unit {
+  font-size: 11px;
+  color: var(--mauth-muted);
+  white-space: nowrap;
+}
+.rs-input {
+  width: 100%;
+  padding: 6px 10px;
+  border: 0.5px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-bg);
+  color: var(--mauth-primary);
+  font-size: 13px;
+}
+.rs-textarea {
+  resize: vertical;
+}
+.rs-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.rs-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
 }
 </style>
