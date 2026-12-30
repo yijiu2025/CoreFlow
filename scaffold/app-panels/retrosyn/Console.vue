@@ -41,6 +41,7 @@ import {
   Wallet,
   Wifi,
   WifiOff,
+  X,
   Zap
 } from 'lucide-vue-next';
 import {
@@ -52,13 +53,15 @@ import {
   fetchRetrosynOverview,
   runCreditReconcile,
   saveCreditConfig,
+  searchRetrosynUsers,
   topupUserCredit,
   type AccessInfo,
   type CreditConfigDetail,
   type CreditEvent,
   type CreditOverview,
   type RetrosynFeedbackItem,
-  type RetrosynOverview
+  type RetrosynOverview,
+  type RetrosynUserSearchItem
 } from './api';
 
 const route = useRoute();
@@ -95,9 +98,17 @@ const configDraft = reactive<Record<string, number>>({});
 const configSaving = ref(false);
 const configMessage = ref('');
 const reconcileRunning = ref(false);
-const topupForm = reactive({ userId: 0, amount: 0, note: '' });
+const topupForm = reactive({ amount: 0, note: '' });
 const topupMessage = ref('');
+const topupSuccess = ref(false);
 const topupSaving = ref(false);
+const topupKeyword = ref('');
+const topupSearching = ref(false);
+const topupSearched = ref(false);
+const topupUserResults = ref<RetrosynUserSearchItem[]>([]);
+const topupSelectedUser = ref<RetrosynUserSearchItem | null>(null);
+const topupSearchMessage = ref('');
+let topupSearchSeq = 0;
 
 const feedbackList = ref<RetrosynFeedbackItem[]>([]);
 const feedbackTotal = ref(0);
@@ -143,7 +154,10 @@ function syncConfigDraft(detail: CreditConfigDetail): void {
 
 async function loadCredits(): Promise<void> {
   try {
-    const [overview, events] = await Promise.all([fetchCreditOverview(), fetchCreditEvents({ limit: 60 })]);
+    const [overview, events] = await Promise.all([
+      fetchCreditOverview(),
+      fetchCreditEvents({ limit: 60, exclude: 'reconcile.ok' })
+    ]);
     creditOverview.value = overview;
     creditEvents.value = events.events || [];
     if (canConfig.value) {
@@ -253,15 +267,79 @@ async function doReconcile(): Promise<void> {
   }
 }
 
+async function searchTopupUsers(): Promise<void> {
+  const keyword = topupKeyword.value.trim();
+  const seq = ++topupSearchSeq;
+  topupSearchMessage.value = '';
+  if (!keyword) {
+    topupUserResults.value = [];
+    topupSearched.value = false;
+    topupSearchMessage.value = '请输入用户名、邮箱或用户 ID';
+    return;
+  }
+  topupSearching.value = true;
+  try {
+    const res = await searchRetrosynUsers(keyword);
+    if (seq !== topupSearchSeq) return;
+    topupUserResults.value = res.users || [];
+    topupSearched.value = true;
+    if (topupUserResults.value.length === 0) topupSearchMessage.value = '未找到匹配的已注册用户';
+  } catch (err) {
+    if (seq !== topupSearchSeq) return;
+    topupUserResults.value = [];
+    topupSearched.value = true;
+    topupSearchMessage.value = err instanceof Error ? err.message : '搜索用户失败';
+  } finally {
+    if (seq === topupSearchSeq) topupSearching.value = false;
+  }
+}
+
+function clearTopupSearch(): void {
+  topupSearchSeq++;
+  topupKeyword.value = '';
+  topupUserResults.value = [];
+  topupSearched.value = false;
+  topupSearching.value = false;
+  topupSearchMessage.value = '';
+}
+
+function selectTopupUser(user: RetrosynUserSearchItem): void {
+  topupSelectedUser.value = user;
+  topupMessage.value = '';
+  topupUserResults.value = [];
+  topupSearched.value = false;
+  topupSearchMessage.value = '';
+}
+
+function clearTopupUser(): void {
+  topupSelectedUser.value = null;
+  topupMessage.value = '';
+}
+
 async function doTopup(): Promise<void> {
+  const user = topupSelectedUser.value;
+  if (!user) {
+    topupSuccess.value = false;
+    topupMessage.value = '请先搜索并选择充值用户';
+    return;
+  }
   topupSaving.value = true;
   topupMessage.value = '';
   try {
-    await topupUserCredit({ userId: Number(topupForm.userId), amount: Number(topupForm.amount), note: topupForm.note });
-    topupMessage.value = '充值成功（已计入购买池）';
+    const res = await topupUserCredit({ userId: user.id, amount: Number(topupForm.amount), note: topupForm.note.trim() });
+    topupSuccess.value = true;
+    topupMessage.value = `已为 ${user.username || `#${user.id}`} 充值 ${fmtNum(Number(topupForm.amount) || 0)} 积分（已计入购买池）`;
+    topupSelectedUser.value = {
+      ...user,
+      balance: Number(res?.balance ?? user.balance),
+      earnBalance: Number(res?.earnBalance ?? user.earnBalance),
+      purchasedBalance: Number(res?.purchasedBalance ?? user.purchasedBalance),
+      hasAccount: true
+    };
     topupForm.note = '';
     await loadCredits();
   } catch (err) {
+    topupSuccess.value = false;
     topupMessage.value = err instanceof Error ? err.message : '充值失败';
   } finally {
     topupSaving.value = false;
@@ -677,40 +755,119 @@ watch(section, () => {
             <h2 class="rs-group__title">用户积分充值</h2>
             <span class="rs-group__meta">唯一增发入口，单独计入购买池</span>
           </div>
-          <div class="rs-card rs-card--pad">
-            <p v-if="topupMessage" class="rs-banner rs-banner--info">
-              <Info :size="15" aria-hidden="true" />
+          <div class="rs-card rs-card--pad rs-topup">
+            <p v-if="topupMessage" class="rs-banner" :class="topupSuccess ? 'rs-banner--info' : 'rs-banner--error'">
+              <component :is="topupSuccess ? Info : AlertTriangle" :size="15" aria-hidden="true" />
               <span>{{ topupMessage }}</span>
             </p>
-            <div class="rs-form-inline">
-              <label class="rs-field">
-                <span class="rs-field__label">用户 ID</span>
-                <input v-model.number="topupForm.userId" class="rs-input mono" type="number" min="1" />
-              </label>
-              <label class="rs-field">
-                <span class="rs-field__label">积分</span>
-                <input v-model.number="topupForm.amount" class="rs-input mono" type="number" min="0.01" step="0.01" />
-              </label>
-              <label class="rs-field rs-field--grow">
-                <span class="rs-field__label">备注</span>
-                <input v-model="topupForm.note" class="rs-input" type="text" placeholder="充值原因，写入审计日志" />
-              </label>
-              <button class="rs-btn rs-btn--primary rs-form-inline__submit" type="button" :disabled="topupSaving" @click="doTopup">
-                {{ topupSaving ? '提交中…' : '充值' }}
-              </button>
+
+            <!-- 第一步：按用户名 / 邮箱 / ID 搜索已注册用户 -->
+            <div v-if="!topupSelectedUser" class="rs-topup__pick">
+              <div class="rs-topup__search">
+                <label class="rs-search rs-topup__search-field">
+                  <span class="rs-field__label">搜索已注册用户</span>
+                  <span class="rs-search__box">
+                    <Search :size="15" aria-hidden="true" />
+                    <input
+                      v-model="topupKeyword"
+                      class="rs-input rs-input--search"
+                      type="text"
+                      placeholder="用户名 / 邮箱 / 用户 ID"
+                      autocomplete="off"
+                      @keyup.enter="searchTopupUsers"
+                    />
+                  </span>
+                </label>
+                <button
+                  class="rs-btn rs-btn--tinted rs-topup__search-btn"
+                  type="button"
+                  :disabled="topupSearching"
+                  @click="searchTopupUsers"
+                >
+                  {{ topupSearching ? '搜索中…' : '搜索' }}
+                </button>
+              </div>
+              <p v-if="topupSearchMessage" class="rs-muted rs-topup__hint">{{ topupSearchMessage }}</p>
+              <div v-if="topupUserResults.length > 0" class="rs-picker" role="listbox" aria-label="匹配的注册用户">
+                <button
+                  v-for="u in topupUserResults"
+                  :key="u.id"
+                  class="rs-picker__item"
+                  type="button"
+                  role="option"
+                  @click="selectTopupUser(u)"
+                >
+                  <span class="rs-picker__avatar" aria-hidden="true">{{ (u.username || '?').slice(0, 1).toUpperCase() }}</span>
+                  <span class="rs-picker__main">
+                    <span class="rs-picker__name">{{ u.username || `用户 #${u.id}` }}</span>
+                    <span class="rs-picker__sub">{{ u.email || '未绑定邮箱' }} · #{{ u.id }}</span>
+                  </span>
+                  <span class="rs-picker__side">
+                    <span class="rs-picker__balance mono">{{ fmtNum(u.balance) }} 积分</span>
+                    <span v-if="u.status !== 1" class="rs-pill rs-pill--gray">已停用</span>
+                  </span>
+                </button>
+              </div>
             </div>
+
+            <!-- 第二步：确认已选用户并填写充值 -->
+            <template v-else>
+              <div class="rs-picked">
+                <span class="rs-picker__avatar" aria-hidden="true">{{ (topupSelectedUser.username || '?').slice(0, 1).toUpperCase() }}</span>
+                <span class="rs-picker__main">
+                  <span class="rs-picker__name">{{ topupSelectedUser.username || `用户 #${topupSelectedUser.id}` }}</span>
+                  <span class="rs-picker__sub">{{ topupSelectedUser.email || '未绑定邮箱' }} · #{{ topupSelectedUser.id }}</span>
+                </span>
+                <button class="rs-btn rs-btn--tinted rs-picked__change" type="button" @click="clearTopupUser">
+                  <X :size="14" aria-hidden="true" />
+                  更换用户
+                </button>
+              </div>
+              <div class="rs-inline rs-topup__balance">
+                <div class="rs-inline__item">
+                  <span class="rs-inline__k">当前总余额</span>
+                  <span class="rs-inline__v mono">{{ fmtNum(topupSelectedUser.balance) }}</span>
+                </div>
+                <div class="rs-inline__item">
+                  <span class="rs-inline__k">算力池</span>
+                  <span class="rs-inline__v mono">{{ fmtNum(topupSelectedUser.earnBalance) }}</span>
+                </div>
+                <div class="rs-inline__item">
+                  <span class="rs-inline__k">购买池</span>
+                  <span class="rs-inline__v mono">{{ fmtNum(topupSelectedUser.purchasedBalance) }}</span>
+                </div>
+              </div>
+              <div class="rs-topup__form">
+                <label class="rs-field rs-topup__amount">
+                  <span class="rs-field__label">充值积分</span>
+                  <input v-model.number="topupForm.amount" class="rs-input mono" type="number" min="0.01" step="0.01" placeholder="例如 100" />
+                </label>
+                <label class="rs-field rs-topup__note">
+                  <span class="rs-field__label">备注</span>
+                  <input v-model="topupForm.note" class="rs-input" type="text" placeholder="充值原因，写入审计日志" />
+                </label>
+                <button
+                  class="rs-btn rs-btn--primary rs-topup__submit"
+                  type="button"
+                  :disabled="topupSaving || !(Number(topupForm.amount) > 0)"
+                  @click="doTopup"
+                >
+                  {{ topupSaving ? '提交中…' : '确认充值' }}
+                </button>
+              </div>
+            </template>
           </div>
         </section>
 
         <section class="rs-group">
           <div class="rs-group__head">
             <h2 class="rs-group__title">积分与派单审计日志</h2>
-            <span class="rs-group__meta">{{ creditEvents.length }} 条事件</span>
+            <span class="rs-group__meta">{{ creditEvents.length }} 条事件 · 已隐藏每小时巡检</span>
           </div>
           <div class="rs-card">
             <div v-if="creditEvents.length === 0" class="rs-empty">
               <Activity :size="20" aria-hidden="true" />
-              <span>暂无审计事件</span>
+              <span>暂无可展示的审计事件（每小时自动守恒巡检的快照不在此列出，见上方「总量守恒对账」）</span>
             </div>
             <div v-else class="rs-list">
               <div v-for="e in creditEvents" :key="e.publicId" class="rs-row rs-row--stack">
@@ -1725,6 +1882,150 @@ watch(section, () => {
   justify-self: start;
 }
 
+/* ── 充值选人（搜索已注册用户 → 确认 → 充值）──────────────── */
+.rs-topup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rs-topup__pick {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rs-topup__search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.rs-topup__search-field {
+  flex: 1 1 240px;
+}
+
+.rs-topup__search-btn {
+  height: 36px;
+  flex: none;
+}
+
+.rs-topup__hint {
+  margin: 0;
+}
+
+/* iOS 列表选择器：圆角卡片 + 发丝线分隔 */
+.rs-picker {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm, 12px);
+  background: var(--mauth-surface-2);
+  overflow: hidden;
+}
+
+.rs-picker__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 82%, transparent);
+  background: transparent;
+  color: var(--mauth-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s var(--ease);
+}
+
+.rs-picker__item:last-child {
+  border-bottom: 0;
+}
+
+.rs-picker__item:hover {
+  background: var(--mauth-hover);
+}
+
+.rs-picker__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-text) 8%, transparent);
+  color: var(--mauth-text-mid);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rs-picker__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rs-picker__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mauth-text);
+  overflow-wrap: anywhere;
+}
+
+.rs-picker__sub {
+  font-size: 12px;
+  color: var(--mauth-text-soft);
+  overflow-wrap: anywhere;
+}
+
+.rs-picker__side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.rs-picker__balance {
+  font-size: 12.5px;
+  color: var(--mauth-text-mid);
+  white-space: nowrap;
+}
+
+.rs-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm, 12px);
+  background: var(--mauth-surface-2);
+}
+
+.rs-picked__change {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.rs-topup__form {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(180px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.rs-topup__submit {
+  height: 36px;
+}
+
 /* ── 反馈详情展开 ───────────────────────────────────────────── */
 .rs-detail {
   margin-top: 12px;
@@ -1826,6 +2127,19 @@ watch(section, () => {
   .rs-form-inline,
   .rs-filter-grid {
     grid-template-columns: 1fr;
+  }
+
+  .rs-topup__form {
+    grid-template-columns: 1fr;
+  }
+
+  .rs-topup__search-btn,
+  .rs-topup__submit {
+    width: 100%;
+  }
+
+  .rs-picked {
+    flex-wrap: wrap;
   }
 
   .rs-form-inline__submit,

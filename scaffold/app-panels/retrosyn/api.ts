@@ -223,8 +223,10 @@ export function runCreditReconcile(): Promise<ReconcileSnapshot> {
   return post<ReconcileSnapshot>(`${BASE}/credits/reconcile/run`, {});
 }
 
-/** 审计事件日志 */
-export function fetchCreditEvents(params: { limit?: number; eventType?: string; severity?: string } = {}): Promise<{ events: CreditEvent[] }> {
+/** 审计事件日志（exclude 支持逗号分隔的事件类型，例如 reconcile.ok） */
+export function fetchCreditEvents(
+  params: { limit?: number; eventType?: string; severity?: string; exclude?: string } = {}
+): Promise<{ events: CreditEvent[] }> {
   return get<{ events: CreditEvent[] }>(`${BASE}/credits/events`, params);
 }
 
@@ -235,6 +237,24 @@ export function fetchCreditConfig(): Promise<CreditConfigDetail> {
 
 export function saveCreditConfig(patch: Record<string, number>): Promise<{ updated: number; values: Record<string, number> }> {
   return put<{ updated: number; values: Record<string, number> }>(`${BASE}/credits/config`, patch);
+}
+
+/** 搜索已注册用户（充值选人；按用户名 / 邮箱 / 用户 ID 匹配，带当前积分余额） */
+export interface RetrosynUserSearchItem {
+  id: number;
+  uid: string | null;
+  username: string;
+  email: string;
+  status: number;
+  personalId: string | null;
+  balance: number;
+  earnBalance: number;
+  purchasedBalance: number;
+  hasAccount: boolean;
+}
+
+export function searchRetrosynUsers(keyword: string): Promise<{ users: RetrosynUserSearchItem[]; keyword: string }> {
+  return get<{ users: RetrosynUserSearchItem[]; keyword: string }>(`${BASE}/credits/users`, { keyword });
 }
 
 /** 查询指定用户积分余额 */
