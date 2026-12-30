@@ -208,6 +208,29 @@ export interface Announcement {
   createdAt: string;
 }
 
+export interface RetrosynFeedbackItem {
+  id: string;
+  node_id: string;
+  device_code: string | null;
+  version: string;
+  kind: 'feedback' | 'error' | 'crash' | string;
+  message: string;
+  stack: string;
+  platform: Record<string, unknown>;
+  recent_errors: Array<{ level?: string; source?: string; message?: string }>;
+  extras: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface RetrosynFeedbackList {
+  items: RetrosynFeedbackItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: { feedback: number; error: number; crash: number };
+  generated_at: string;
+}
+
 export interface AnnouncementInput {
   title: string;
   content: string;
@@ -267,6 +290,19 @@ export function topupUserCredit(payload: { userId: number; amount: number; note?
 /** 后端已接入的全部通知渠道 */
 export function fetchNoticeChannels(): Promise<{ channels: NoticeChannel[] }> {
   return get<{ channels: NoticeChannel[] }>(`${BASE}/notice-channels`);
+}
+
+/** 问题反馈 / 异常 / 崩溃上报（只读，管理后台查看本机模型服务主动上报的反馈） */
+export function fetchRetrosynFeedback(
+  params: { kind?: string; deviceCode?: string; keyword?: string; limit?: number; offset?: number } = {}
+): Promise<RetrosynFeedbackList> {
+  const query: Record<string, string | number> = {};
+  if (params.kind) query.kind = params.kind;
+  if (params.deviceCode) query.device_code = params.deviceCode;
+  if (params.keyword) query.keyword = params.keyword;
+  if (params.limit != null) query.limit = params.limit;
+  if (params.offset != null) query.offset = params.offset;
+  return get<RetrosynFeedbackList>(`${BASE}/feedback`, query);
 }
 
 /** 公告列表 */

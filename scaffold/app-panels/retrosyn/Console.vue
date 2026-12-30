@@ -19,6 +19,7 @@ import {
   fetchCreditOverview,
   fetchNoticeChannels,
   fetchRetrosynAccess,
+  fetchRetrosynFeedback,
   fetchRetrosynOverview,
   publishAnnouncement,
   revokeAnnouncement,
@@ -32,6 +33,7 @@ import {
   type CreditEvent,
   type CreditOverview,
   type NoticeChannel,
+  type RetrosynFeedbackItem,
   type RetrosynOverview
 } from './api';
 
@@ -44,7 +46,8 @@ const SECTIONS = [
   { key: 'jobs', label: '排队与运行' },
   { key: 'models', label: '模型与账本' },
   { key: 'credits', label: '积分与对账' },
-  { key: 'announcements', label: '公告与通知' }
+  { key: 'announcements', label: '公告与通知' },
+  { key: 'feedback', label: '问题反馈' }
 ] as const;
 
 type SectionKey = (typeof SECTIONS)[number]['key'];
@@ -88,6 +91,14 @@ const announceForm = reactive({
 });
 const announceSaving = ref(false);
 const announceMessage = ref('');
+
+const feedbackList = ref<RetrosynFeedbackItem[]>([]);
+const feedbackTotal = ref(0);
+const feedbackCounts = reactive({ feedback: 0, error: 0, crash: 0 });
+const feedbackFilter = reactive({ kind: 'feedback', deviceCode: '', keyword: '' });
+const feedbackLoading = ref(false);
+const feedbackMessage = ref('');
+const feedbackExpanded = ref<Record<string, boolean>>({});
 const tierLabels: Record<string, string> = {
   normal: '普通提醒（角标 + 站内）',
   critical: '必达（不受偏好与免打扰限制）',
@@ -165,6 +176,45 @@ async function loadAnnouncements(): Promise<void> {
   }
 }
 
+async function loadFeedback(): Promise<void> {
+  feedbackLoading.value = true;
+  feedbackMessage.value = '';
+  try {
+    const res = await fetchRetrosynFeedback({
+      kind: feedbackFilter.kind || undefined,
+      deviceCode: feedbackFilter.deviceCode.trim() || undefined,
+      keyword: feedbackFilter.keyword.trim() || undefined,
+      limit: 60
+    });
+    feedbackList.value = res.items || [];
+    feedbackTotal.value = Number(res.total) || 0;
+    feedbackCounts.feedback = Number(res.counts?.feedback) || 0;
+    feedbackCounts.error = Number(res.counts?.error) || 0;
+    feedbackCounts.crash = Number(res.counts?.crash) || 0;
+  } catch (err) {
+    feedbackMessage.value = err instanceof Error ? err.message : '问题反馈加载失败';
+  } finally {
+    feedbackLoading.value = false;
+  }
+}
+
+function feedbackKindLabel(kind: string): string {
+  if (kind === 'feedback') return '问题反馈';
+  if (kind === 'crash') return '崩溃';
+  return '异常';
+}
+
+function toggleFeedbackRow(id: string): void {
+  feedbackExpanded.value[id] = !feedbackExpanded.value[id];
+}
+
+function platformText(platform: Record<string, unknown>): string {
+  const os = String(platform.os || '');
+  const py = String(platform.python || '');
+  const cpu = Number(platform.cpu_count || 0);
+  return [os, py ? `Python ${py}` : '', cpu ? `${cpu} 核` : ''].filter(Boolean).join(' · ') || '—';
+}
+
 async function load(): Promise<void> {
   if (loading.value) return;
   loading.value = true;
@@ -176,6 +226,7 @@ async function load(): Promise<void> {
     lastLoaded.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     if (canConfig.value || section.value === 'credits') await loadCredits();
     if (canConfig.value || section.value === 'announcements') await loadAnnouncements();
+    if (section.value === 'feedback') await loadFeedback();
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '加载失败';
   } finally {
@@ -337,6 +388,7 @@ watch(section, () => {
   if (!data.value) void load();
   else if (section.value === 'credits') void loadCredits();
   else if (section.value === 'announcements') void loadAnnouncements();
+  else if (section.value === 'feedback') void loadFeedback();
 });
 </script>
 
@@ -620,6 +672,133 @@ watch(section, () => {
         </section>
       </template>
 
+      <!-- 问题反馈（本机模型服务主动上报的反馈 / 异常 / 崩溃） -->
+      <template v-if="section === 'feedback'">
+        <section class="rs-panel">
+          <div class="rs-panel__head">
+            <h2 class="rs-panel__title">问题反馈与异常上报</h2>
+            <button class="rs-btn" type="button" :disabled="feedbackLoading" @click="loadFeedback">
+              <RefreshCw :size="14" :class="{ 'rs-spin': feedbackLoading }" aria-hidden="true" />
+              刷新
+            </button>
+          </div>
+          <p class="rs-note">
+            本机模型服务（retrosyn-infer）默认始终开启异常自动上报与匿名存在上报；用户提交的问题反馈也会出现在这里。
+            只读查看，不在这里修改或删除。
+          </p>
+          <div class="rs-form-inline rs-feedback-filters">
+            <div class="rs-seg">
+              <button
+                class="rs-seg__btn"
+                :class="{ 'rs-seg__btn--active': feedbackFilter.kind === 'feedback' }"
+                type="button"
+                @click="feedbackFilter.kind = 'feedback'; loadFeedback()"
+              >问题反馈 ({{ feedbackCounts.feedback }})</button>
+              <button
+                class="rs-seg__btn"
+                :class="{ 'rs-seg__btn--active': feedbackFilter.kind === 'error' }"
+                type="button"
+                @click="feedbackFilter.kind = 'error'; loadFeedback()"
+              >异常 ({{ feedbackCounts.error }})</button>
+              <button
+                class="rs-seg__btn"
+                :class="{ 'rs-seg__btn--active': feedbackFilter.kind === 'crash' }"
+                type="button"
+                @click="feedbackFilter.kind = 'crash'; loadFeedback()"
+              >崩溃 ({{ feedbackCounts.crash }})</button>
+              <button
+                class="rs-seg__btn"
+                :class="{ 'rs-seg__btn--active': feedbackFilter.kind === '' }"
+                type="button"
+                @click="feedbackFilter.kind = ''; loadFeedback()"
+              >全部</button>
+            </div>
+            <label class="rs-field rs-field--grow">
+              <span class="rs-field__label">设备码</span>
+              <input v-model="feedbackFilter.deviceCode" class="rs-input" type="text" placeholder="RS-XXXX-XXXX-XXXX（可只填前几位）" @keyup.enter="loadFeedback" />
+            </label>
+            <label class="rs-field rs-field--grow">
+              <span class="rs-field__label">内容关键词</span>
+              <input v-model="feedbackFilter.keyword" class="rs-input" type="text" placeholder="按问题描述搜索" @keyup.enter="loadFeedback" />
+            </label>
+            <button class="rs-btn rs-btn--primary" type="button" :disabled="feedbackLoading" @click="loadFeedback">查询</button>
+          </div>
+          <p v-if="feedbackMessage" class="rs-error">{{ feedbackMessage }}</p>
+          <div v-if="feedbackList.length === 0" class="rs-empty">
+            {{ feedbackLoading ? '加载中…' : '暂无记录。用户在账号与反馈中提交问题后，会自动出现在这里。' }}
+          </div>
+          <div v-else class="rs-table-wrap">
+            <table class="rs-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>类型</th>
+                  <th>内容</th>
+                  <th>设备码</th>
+                  <th>版本 / 环境</th>
+                  <th>详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                <template v-for="f in feedbackList" :key="f.id">
+                  <tr>
+                    <td class="rs-muted">{{ formatTime(f.created_at) }}</td>
+                    <td>
+                      <span class="rs-badge" :class="f.kind === 'feedback' ? 'rs-badge--on' : (f.kind === 'crash' ? 'rs-badge--danger' : 'rs-badge--wait')">
+                        {{ feedbackKindLabel(f.kind) }}
+                      </span>
+                    </td>
+                    <td>
+                      <div class="rs-strong">{{ f.message }}</div>
+                      <div v-if="f.extras?.source" class="rs-muted">来源：{{ f.extras.source }}<span v-if="f.extras?.node_name"> · 节点 {{ f.extras.node_name }}</span></div>
+                    </td>
+                    <td class="mono rs-muted">{{ f.device_code || '—' }}</td>
+                    <td class="rs-muted">
+                      <div>{{ f.version || '—' }}</div>
+                      <div class="rs-small">{{ platformText(f.platform) }}</div>
+                    </td>
+                    <td>
+                      <button class="rs-btn" type="button" @click="toggleFeedbackRow(f.id)">
+                        {{ feedbackExpanded[f.id] ? '收起' : '展开' }}
+                      </button>
+                    </td>
+                  </tr>
+                  <tr v-if="feedbackExpanded[f.id]" class="rs-feedback-detail">
+                    <td colspan="6">
+                      <div v-if="f.stack" class="rs-detail-block">
+                        <div class="rs-detail-title">堆栈</div>
+                        <pre class="rs-pre">{{ f.stack }}</pre>
+                      </div>
+                      <div v-if="f.recent_errors.length" class="rs-detail-block">
+                        <div class="rs-detail-title">最近错误（本机事件日志）</div>
+                        <ul class="rs-detail-list">
+                          <li v-for="(e, idx) in f.recent_errors" :key="idx">
+                            <span class="rs-muted">[{{ e.level || 'info' }}]</span>
+                            {{ e.source ? `(${e.source}) ` : '' }}{{ e.message || '' }}
+                          </li>
+                        </ul>
+                      </div>
+                      <div v-if="f.extras && Object.keys(f.extras).length" class="rs-detail-block">
+                        <div class="rs-detail-title">附加信息</div>
+                        <div class="rs-detail-kv">
+                          <span v-for="(v, k) in f.extras" :key="k" class="rs-kv"><em>{{ k }}</em>：{{ v }}</span>
+                        </div>
+                      </div>
+                      <div v-if="!f.stack && !f.recent_errors.length && !(f.extras && Object.keys(f.extras).length)" class="rs-muted">
+                        无更多附带信息（仅问题描述与设备信息）。
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p v-if="feedbackTotal > feedbackList.length" class="rs-note">
+            共 {{ feedbackTotal }} 条，当前显示最近 {{ feedbackList.length }} 条（可按设备码或关键词缩小范围）。
+          </p>
+        </section>
+      </template>
+
       <!-- 公告与通知 -->
       <template v-if="section === 'announcements'">
         <section v-if="canConfig" class="rs-panel">
@@ -815,6 +994,76 @@ watch(section, () => {
   color: var(--mauth-muted);
   font-size: 13px;
   cursor: pointer;
+}
+.rs-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 0.5px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
+  background: var(--mauth-surface);
+}
+.rs-seg__btn {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mauth-muted);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rs-seg__btn--active {
+  background: var(--mauth-primary-soft);
+  color: var(--mauth-primary);
+}
+.rs-feedback-filters {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.rs-feedback-detail td {
+  background: var(--mauth-surface);
+}
+.rs-detail-block + .rs-detail-block {
+  margin-top: 10px;
+}
+.rs-detail-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--mauth-muted);
+}
+.rs-pre {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px;
+  border: 0.5px solid var(--mauth-border);
+  border-radius: 8px;
+  background: var(--mauth-surface-2, rgba(127, 127, 127, 0.06));
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rs-detail-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.rs-detail-kv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+}
+.rs-kv em {
+  font-style: normal;
+  color: var(--mauth-muted);
+}
+.rs-small {
+  font-size: 12px;
 }
 .rs-tab--active {
   border-color: var(--mauth-accent);
