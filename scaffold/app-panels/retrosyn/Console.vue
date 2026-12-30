@@ -1,18 +1,48 @@
 <script setup lang="ts">
 /**
- * RetroSyn 专有管理界面（可插拔应用面板，构建进 scaffold，不独立部署）
+ * RetroSyn 管理 — 独立 iOS 风格控制台
  *
  * 入口：应用管理 → RetroSyn 应用详情 → 应用入口「RetroSyn 管理」。
  * 权限码：retrosyn:admin:read（只读）、retrosyn:admin:config（积分配置 / 充值）。
  * 不换签、不嵌 iframe、不另起端口；数据来自用户自建 retrosyn-infer 节点的上报。
  * 公告与通知统一由通用管理后台「通知中心」（/system/notice）承载，本面板不再重复实现。
  *
+ * 设计语言（iOS / iPadOS 系统应用）：
+ *   · 无主色文字：正文一律系统深墨 `--mauth-text`，次要信息用 `--mauth-text-mid / soft / faint`；
+ *     蓝（`--mauth-primary`）只允许出现在主操作按钮、输入框焦点环与分段控件选中项；
+ *   · iOS 分组列表（Inset Grouped）：分组标题在卡片外，卡片内部用发丝线分隔，圆角 14–22px；
+ *   · 分段控件（Segmented Control）承载一级导航，胶囊底 + 滑块 + 灰色未选中文字；
+ *   · 系统色语义胶囊（绿色在线 / 琥珀排队 / 红色异常 / 灰色离线），浅底 + 深字；
+ *   · 大标题 + 次级说明 + 小工具按钮；支持浅色 / 深色（全部走主题令牌，不写死颜色）。
+ *
  * @author yijiu2025
  * @since 2026-12-26
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { RefreshCw } from 'lucide-vue-next';
+import {
+  Activity,
+  AlertTriangle,
+  Bug,
+  ChevronDown,
+  Clock3,
+  Coins,
+  CreditCard,
+  Info,
+  Layers,
+  MessageSquare,
+  PlayCircle,
+  RefreshCw,
+  Scale,
+  Search,
+  Server,
+  ShieldCheck,
+  Users,
+  Wallet,
+  Wifi,
+  WifiOff,
+  Zap
+} from 'lucide-vue-next';
 import {
   fetchCreditConfig,
   fetchCreditEvents,
@@ -253,12 +283,26 @@ const cards = computed(() => {
   const s = data.value?.summary;
   if (!s) return [];
   return [
-    { label: '注册用户', value: s.users, sub: `近 7 日新增 ${s.usersRecent7d}` },
-    { label: '在线节点', value: `${s.providersOnline} / ${s.providersTotal}`, sub: '90 秒心跳窗口' },
-    { label: '上报模型', value: s.modelsReported, sub: '来自所有节点' },
-    { label: '排队中', value: s.jobsQueued, sub: '等待节点接单' },
-    { label: '运行中', value: s.jobsRunning, sub: '节点已领取' },
-    { label: '累计请求', value: s.ledgerRequests, sub: `算力 ${s.ledgerCredits}` }
+    { key: 'users', label: '注册用户', value: s.users, sub: `近 7 日新增 ${s.usersRecent7d}`, icon: Users, tone: 'ink' },
+    {
+      key: 'online',
+      label: '在线节点',
+      value: `${s.providersOnline} / ${s.providersTotal}`,
+      sub: '90 秒心跳窗口',
+      icon: Wifi,
+      tone: 'green'
+    },
+    { key: 'models', label: '上报模型', value: s.modelsReported, sub: '来自所有节点', icon: Layers, tone: 'ink' },
+    { key: 'queued', label: '排队中', value: s.jobsQueued, sub: '等待节点接单', icon: Clock3, tone: 'orange' },
+    { key: 'running', label: '运行中', value: s.jobsRunning, sub: '节点已领取', icon: PlayCircle, tone: 'green' },
+    {
+      key: 'ledger',
+      label: '累计请求',
+      value: s.ledgerRequests,
+      sub: `算力 ${s.ledgerCredits}`,
+      icon: Zap,
+      tone: 'ink'
+    }
   ];
 });
 
@@ -266,16 +310,33 @@ const creditCards = computed(() => {
   const t = creditOverview.value?.totals;
   if (!t) return [];
   return [
-    { label: '算力总获取', value: fmtNum(t.totalEarn), sub: '贡献算力有效结算' },
-    { label: '任务总消耗', value: fmtNum(t.totalSpend), sub: '发布任务预扣积分' },
-    { label: '充值总购买', value: fmtNum(t.totalTopup), sub: '单独统计，不计入算力池' },
+    { key: 'earn', label: '算力总获取', value: fmtNum(t.totalEarn), sub: '贡献算力有效结算', icon: Zap, tone: 'green' },
+    { key: 'spend', label: '任务总消耗', value: fmtNum(t.totalSpend), sub: '发布任务预扣积分', icon: Coins, tone: 'orange' },
+    { key: 'topup', label: '充值总购买', value: fmtNum(t.totalTopup), sub: '单独统计，不计入算力池', icon: CreditCard, tone: 'ink' },
     {
+      key: 'balance',
       label: '用户总余额',
       value: fmtNum(t.totalBalance),
-      sub: `算力池 ${fmtNum(t.totalEarnBalance)} / 购买池 ${fmtNum(t.totalPurchasedBalance)}`
+      sub: `算力池 ${fmtNum(t.totalEarnBalance)} / 购买池 ${fmtNum(t.totalPurchasedBalance)}`,
+      icon: Wallet,
+      tone: 'green'
     },
-    { label: '守恒差值', value: fmtNum(t.conservationDelta), sub: '应恒为 0，非 0 即异常注入' },
-    { label: '产出/消耗比', value: `${t.earnToSpendRatio.toFixed(2)}`, sub: '算力产出 < 任务消耗' }
+    {
+      key: 'delta',
+      label: '守恒差值',
+      value: fmtNum(t.conservationDelta),
+      sub: '应恒为 0，非 0 即异常注入',
+      icon: Scale,
+      tone: 'red'
+    },
+    {
+      key: 'ratio',
+      label: '产出/消耗比',
+      value: `${t.earnToSpendRatio.toFixed(2)}`,
+      sub: '算力产出 < 任务消耗',
+      icon: Activity,
+      tone: 'ink'
+    }
   ];
 });
 
@@ -296,324 +357,412 @@ watch(section, () => {
 
 <template>
   <div class="rs-console">
+    <!-- iOS 大标题 + 右上角工具按钮 -->
     <header class="rs-head">
       <div class="rs-head__main">
+        <div class="rs-head__eyebrow">RETROSYN CONSOLE</div>
         <h1 class="rs-head__title">RetroSyn 管理</h1>
         <p class="rs-head__desc">节点、作业、积分规则与守恒对账</p>
       </div>
       <div class="rs-head__actions">
         <span v-if="lastLoaded" class="rs-head__time">更新于 {{ lastLoaded }}</span>
-        <button class="rs-btn" type="button" :disabled="loading" @click="load">
-          <RefreshCw :size="14" :class="{ 'rs-spin': loading }" aria-hidden="true" />
-          刷新
+        <button class="rs-icon-btn" type="button" aria-label="刷新数据" :disabled="loading" @click="load">
+          <RefreshCw :size="16" :class="{ 'rs-spin': loading }" aria-hidden="true" />
         </button>
       </div>
     </header>
 
-    <p v-if="errorMessage" class="rs-error">{{ errorMessage }}</p>
-
-    <nav class="rs-tabs" aria-label="RetroSyn 管理分区">
+    <!-- iOS 分段控件：一级导航 -->
+    <nav class="rs-seg rs-seg--nav" aria-label="RetroSyn 管理分区">
       <button
         v-for="item in SECTIONS"
         :key="item.key"
-        class="rs-tab"
-        :class="{ 'rs-tab--active': section === item.key }"
+        class="rs-seg__btn"
+        :class="{ 'rs-seg__btn--active': section === item.key }"
         type="button"
+        :aria-current="section === item.key ? 'page' : undefined"
         @click="goSection(item.key)"
       >
         {{ item.label }}
       </button>
     </nav>
 
+    <p v-if="errorMessage" class="rs-banner rs-banner--error">
+      <AlertTriangle :size="15" aria-hidden="true" />
+      <span>{{ errorMessage }}</span>
+    </p>
+
     <template v-if="data">
-      <div v-if="section === 'credits' && creditCards.length > 0" class="rs-cards">
-        <div v-for="card in creditCards" :key="card.label" class="rs-card">
-          <div class="rs-card__label">{{ card.label }}</div>
-          <div class="rs-card__value mono">{{ card.value }}</div>
-          <div class="rs-card__sub">{{ card.sub }}</div>
+      <!-- 读数卡片 -->
+      <div class="rs-tiles">
+        <div v-for="card in section === 'credits' && creditCards.length > 0 ? creditCards : cards" :key="card.key" class="rs-tile">
+          <div class="rs-tile__top">
+            <span class="rs-glyph" :class="`rs-glyph--${card.tone}`">
+              <component :is="card.icon" :size="15" aria-hidden="true" />
+            </span>
+            <span class="rs-tile__label">{{ card.label }}</span>
+          </div>
+          <div class="rs-tile__value">{{ card.value }}</div>
+          <div class="rs-tile__sub">{{ card.sub }}</div>
         </div>
       </div>
-      <div v-else class="rs-cards">
-        <div v-for="card in cards" :key="card.label" class="rs-card">
-          <div class="rs-card__label">{{ card.label }}</div>
-          <div class="rs-card__value mono">{{ card.value }}</div>
-          <div class="rs-card__sub">{{ card.sub }}</div>
-        </div>
-      </div>
 
-      <section v-if="section === 'overview' || section === 'providers'" class="rs-panel">
-        <h2 class="rs-panel__title">注册的模型服务器</h2>
-        <div v-if="data.providers.length === 0" class="rs-empty">暂无节点注册，由用户自建 retrosyn-infer 出站接入</div>
-        <div v-else class="rs-table-wrap">
-          <table class="rs-table">
-            <thead>
-              <tr>
-                <th>节点</th>
-                <th>归属用户</th>
-                <th>状态</th>
-                <th>上报模型</th>
-                <th>并发</th>
-                <th>今日用量</th>
-                <th>最近心跳</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="p in data.providers" :key="p.id">
-                <td>
-                  <div class="rs-strong">{{ p.name }}</div>
-                  <div class="rs-muted mono">{{ p.publicId }}</div>
-                </td>
-                <td>{{ p.ownerUsername || `#${p.ownerUserId}` }}</td>
-                <td>
-                  <span class="rs-badge" :class="p.online ? 'rs-badge--on' : 'rs-badge--off'">
-                    {{ p.online ? '在线' : '离线' }}
-                  </span>
-                </td>
-                <td>{{ modelNames(p.models) }}</td>
-                <td>{{ p.maxConcurrency ?? '—' }}</td>
-                <td>{{ p.dailyUsed ?? 0 }} / {{ p.dailyJobLimit ?? '—' }}</td>
-                <td>{{ formatTime(p.lastHeartbeatAt) }}</td>
-              </tr>
-            </tbody>
-          </table>
+      <!-- 注册的模型服务器 -->
+      <section v-if="section === 'overview' || section === 'providers'" class="rs-group">
+        <div class="rs-group__head">
+          <h2 class="rs-group__title">注册的模型服务器</h2>
+          <span class="rs-group__meta">{{ data.providers.length }} 个节点</span>
         </div>
-      </section>
-
-      <section v-if="section === 'overview' || section === 'jobs'" class="rs-panel">
-        <h2 class="rs-panel__title">排队与运行中的请求</h2>
-        <div v-if="data.jobs.length === 0" class="rs-empty">当前无排队或运行中的作业</div>
-        <div v-else class="rs-table-wrap">
-          <table class="rs-table">
-            <thead>
-              <tr>
-                <th>作业</th>
-                <th>用户</th>
-                <th>状态</th>
-                <th>模型</th>
-                <th>节点</th>
-                <th>等待</th>
-                <th>创建时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="j in data.jobs" :key="j.id">
-                <td>
-                  <div class="rs-strong">{{ j.kind || '—' }}</div>
-                  <div class="rs-muted mono">{{ j.publicId }}</div>
-                </td>
-                <td>{{ j.username || `#${j.userId}` }}</td>
-                <td>
-                  <span class="rs-badge" :class="j.status === 'running' ? 'rs-badge--on' : 'rs-badge--wait'">
-                    {{ j.status === 'running' ? '运行中' : '排队中' }}
-                  </span>
-                </td>
-                <td>{{ jobModel(j) }}</td>
-                <td>{{ j.providerId ? `#${j.providerId}` : (j.provider || '待分配') }}</td>
-                <td>{{ j.waitSeconds }}s</td>
-                <td>{{ formatTime(j.createdAt) }}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="rs-card">
+          <div v-if="data.providers.length === 0" class="rs-empty">
+            <Server :size="20" aria-hidden="true" />
+            <span>暂无节点注册，由用户自建 retrosyn-infer 出站接入</span>
+          </div>
+          <div v-else class="rs-list">
+            <div v-for="p in data.providers" :key="p.id" class="rs-row rs-row--stack">
+              <div class="rs-row__caption">
+                <div class="rs-row__identity">
+                  <span class="rs-row__name">{{ p.name }}</span>
+                  <span class="rs-row__id">{{ p.publicId }}</span>
+                </div>
+                <span class="rs-pill" :class="p.online ? 'rs-pill--green' : 'rs-pill--gray'">
+                  <component :is="p.online ? Wifi : WifiOff" :size="12" aria-hidden="true" />
+                  {{ p.online ? '在线' : '离线' }}
+                </span>
+              </div>
+              <dl class="rs-fields">
+                <div class="rs-fields__item">
+                  <dt>归属用户</dt>
+                  <dd>{{ p.ownerUsername || `#${p.ownerUserId}` }}</dd>
+                </div>
+                <div class="rs-fields__item rs-fields__item--wide">
+                  <dt>上报模型</dt>
+                  <dd>{{ modelNames(p.models) }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>并发</dt>
+                  <dd class="mono">{{ p.maxConcurrency ?? '—' }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>今日用量</dt>
+                  <dd class="mono">{{ p.dailyUsed ?? 0 }} / {{ p.dailyJobLimit ?? '—' }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>最近心跳</dt>
+                  <dd class="mono">{{ formatTime(p.lastHeartbeatAt) }}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section v-if="section === 'overview' || section === 'models'" class="rs-panel">
-        <h2 class="rs-panel__title">模型请求分布</h2>
-        <div v-if="data.models.length === 0" class="rs-empty">暂无算力账本记录</div>
-        <div v-else class="rs-table-wrap">
-          <table class="rs-table">
-            <thead>
-              <tr>
-                <th>模型</th>
-                <th>请求数</th>
-                <th>成功</th>
-                <th>失败</th>
-                <th>平均耗时</th>
-                <th>算力</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="m in data.models" :key="m.model">
-                <td class="rs-strong">{{ m.model }}</td>
-                <td>{{ m.requests }}</td>
-                <td>{{ m.succeeded }}</td>
-                <td>{{ m.failed }}</td>
-                <td>{{ m.avgDurationMs }} ms</td>
-                <td>{{ m.credits }}</td>
-              </tr>
-            </tbody>
-          </table>
+      <!-- 排队与运行中的请求 -->
+      <section v-if="section === 'overview' || section === 'jobs'" class="rs-group">
+        <div class="rs-group__head">
+          <h2 class="rs-group__title">排队与运行中的请求</h2>
+          <span class="rs-group__meta">{{ data.jobs.length }} 条</span>
+        </div>
+        <div class="rs-card">
+          <div v-if="data.jobs.length === 0" class="rs-empty">
+            <Activity :size="20" aria-hidden="true" />
+            <span>当前无排队或运行中的作业</span>
+          </div>
+          <div v-else class="rs-list">
+            <div v-for="j in data.jobs" :key="j.id" class="rs-row rs-row--stack">
+              <div class="rs-row__caption">
+                <div class="rs-row__identity">
+                  <span class="rs-row__name">{{ j.kind || '—' }}</span>
+                  <span class="rs-row__id">{{ j.publicId }}</span>
+                </div>
+                <span class="rs-pill" :class="j.status === 'running' ? 'rs-pill--green' : 'rs-pill--orange'">
+                  {{ j.status === 'running' ? '运行中' : '排队中' }}
+                </span>
+              </div>
+              <dl class="rs-fields">
+                <div class="rs-fields__item">
+                  <dt>用户</dt>
+                  <dd>{{ j.username || `#${j.userId}` }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>模型</dt>
+                  <dd>{{ jobModel(j) }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>节点</dt>
+                  <dd>{{ j.providerId ? `#${j.providerId}` : (j.provider || '待分配') }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>等待</dt>
+                  <dd class="mono">{{ j.waitSeconds }}s</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>创建时间</dt>
+                  <dd class="mono">{{ formatTime(j.createdAt) }}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section v-if="section === 'models'" class="rs-panel">
-        <h2 class="rs-panel__title">最近算力账本</h2>
-        <div v-if="data.recentLedger.length === 0" class="rs-empty">暂无记录</div>
-        <div v-else class="rs-table-wrap">
-          <table class="rs-table">
-            <thead>
-              <tr>
-                <th>模型</th>
-                <th>类型</th>
-                <th>状态</th>
-                <th>耗时</th>
-                <th>算力</th>
-                <th>时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="l in data.recentLedger" :key="l.id">
-                <td>{{ l.model || '—' }}</td>
-                <td>{{ l.kind || '—' }}</td>
-                <td>{{ l.status || '—' }}</td>
-                <td>{{ l.durationMs }} ms</td>
-                <td>{{ l.credits }}</td>
-                <td>{{ formatTime(l.createdAt) }}</td>
-              </tr>
-            </tbody>
-          </table>
+      <!-- 模型请求分布 -->
+      <section v-if="section === 'overview' || section === 'models'" class="rs-group">
+        <div class="rs-group__head">
+          <h2 class="rs-group__title">模型请求分布</h2>
+          <span class="rs-group__meta">{{ data.models.length }} 个模型</span>
+        </div>
+        <div class="rs-card">
+          <div v-if="data.models.length === 0" class="rs-empty">
+            <Layers :size="20" aria-hidden="true" />
+            <span>暂无算力账本记录</span>
+          </div>
+          <div v-else class="rs-list">
+            <div v-for="m in data.models" :key="m.model" class="rs-row rs-row--stack">
+              <div class="rs-row__caption">
+                <span class="rs-row__name">{{ m.model }}</span>
+                <span class="rs-row__metric mono">{{ m.requests }} 请求</span>
+              </div>
+              <dl class="rs-fields">
+                <div class="rs-fields__item">
+                  <dt>成功</dt>
+                  <dd class="mono">{{ m.succeeded }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>失败</dt>
+                  <dd class="mono" :class="{ 'rs-text--danger': m.failed > 0 }">{{ m.failed }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>平均耗时</dt>
+                  <dd class="mono">{{ m.avgDurationMs }} ms</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>算力</dt>
+                  <dd class="mono">{{ m.credits }}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="section === 'models'" class="rs-group">
+        <div class="rs-group__head">
+          <h2 class="rs-group__title">最近算力账本</h2>
+          <span class="rs-group__meta">{{ data.recentLedger.length }} 条</span>
+        </div>
+        <div class="rs-card">
+          <div v-if="data.recentLedger.length === 0" class="rs-empty">
+            <Coins :size="20" aria-hidden="true" />
+            <span>暂无记录</span>
+          </div>
+          <div v-else class="rs-list">
+            <div v-for="l in data.recentLedger" :key="l.id" class="rs-row rs-row--stack">
+              <div class="rs-row__caption">
+                <span class="rs-row__name">{{ l.model || '—' }}</span>
+                <span class="rs-pill" :class="l.status === 'succeeded' || l.status === 'ok' ? 'rs-pill--green' : l.status === 'failed' ? 'rs-pill--red' : 'rs-pill--gray'">
+                  {{ l.status || '—' }}
+                </span>
+              </div>
+              <dl class="rs-fields">
+                <div class="rs-fields__item">
+                  <dt>类型</dt>
+                  <dd>{{ l.kind || '—' }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>耗时</dt>
+                  <dd class="mono">{{ l.durationMs }} ms</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>算力</dt>
+                  <dd class="mono">{{ l.credits }}</dd>
+                </div>
+                <div class="rs-fields__item">
+                  <dt>时间</dt>
+                  <dd class="mono">{{ formatTime(l.createdAt) }}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
         </div>
       </section>
 
       <!-- 积分与对账 -->
       <template v-if="section === 'credits'">
-        <section class="rs-panel">
-          <div class="rs-panel__head">
-            <h2 class="rs-panel__title">总量守恒对账（防刷分 / 异常注入监测）</h2>
-            <div class="rs-actions">
+        <section class="rs-group">
+          <div class="rs-group__head">
+            <h2 class="rs-group__title">总量守恒对账</h2>
+            <div class="rs-group__actions">
               <span
                 v-if="creditOverview?.latest"
-                class="rs-badge"
-                :class="creditOverview.latest.status === 'ok' ? 'rs-badge--on' : 'rs-badge--danger'"
+                class="rs-pill"
+                :class="creditOverview.latest.status === 'ok' ? 'rs-pill--green' : 'rs-pill--red'"
               >
+                <ShieldCheck :size="12" aria-hidden="true" />
                 {{ creditOverview.latest.status === 'ok' ? '守恒正常' : '检测到异常' }}
               </span>
-              <button v-if="canConfig" class="rs-btn" type="button" :disabled="reconcileRunning" @click="doReconcile">
+              <button v-if="canConfig" class="rs-btn rs-btn--tinted" type="button" :disabled="reconcileRunning" @click="doReconcile">
                 {{ reconcileRunning ? '巡检中…' : '立即巡检' }}
               </button>
             </div>
           </div>
-          <p v-if="creditOverview?.latest" class="rs-note">
-            快照 {{ formatTime(creditOverview.latest.checkedAt) }} · 账户 {{ creditOverview.latest.accountCount }} · 流水
-            {{ creditOverview.latest.ledgerCount }} · 守恒恒等式：总获取 + 总充值 + 总退费 − 总消耗 = 总余额；算力产出 /
-            任务消耗 ≤ 1（购买积分单独计算，不参与该比值）。
-          </p>
-          <p v-else class="rs-empty">暂无对账快照，巡检任务每小时自动执行一次</p>
-        </section>
-
-        <section v-if="canConfig && creditConfig" class="rs-panel">
-          <div class="rs-panel__head">
-            <h2 class="rs-panel__title">积分规则配置（每次获取 / 消耗，保存后立即生效）</h2>
-            <button class="rs-btn rs-btn--primary" type="button" :disabled="configSaving" @click="saveConfig">
-              {{ configSaving ? '保存中…' : '保存配置' }}
-            </button>
-          </div>
-          <p v-if="configMessage" class="rs-note">{{ configMessage }}</p>
-          <p class="rs-note">
-            后台强制防倒挂：单任务收益 ≤ 预测基础消耗的一半，1 分钟算力收益 ≤ 单任务收益上限，搜索消耗 ≥ 预测消耗。
-          </p>
-          <div v-for="group in configGroups" :key="group.name" class="rs-config-group">
-            <h3 class="rs-config-group__title">{{ group.name }}规则</h3>
-            <div class="rs-config-grid">
-              <label v-for="item in group.items" :key="item.key" class="rs-field">
-                <span class="rs-field__label">
-                  {{ item.label }}
-                  <em v-if="item.overridden" class="rs-field__mark">已自定义</em>
-                </span>
-                <span class="rs-field__input">
-                  <input
-                    v-model.number="configDraft[item.key]"
-                    class="rs-input"
-                    type="number"
-                    :min="item.min"
-                    :max="item.max"
-                    :step="item.step"
-                  />
-                  <span class="rs-field__unit">{{ item.unit }}</span>
-                </span>
-                <span class="rs-muted">{{ item.description }}（默认 {{ item.defaultValue }}，范围 {{ item.min }}~{{ item.max }}）</span>
-              </label>
+          <div class="rs-card rs-card--pad">
+            <div v-if="creditOverview?.latest" class="rs-inline">
+              <div class="rs-inline__item">
+                <span class="rs-inline__k">快照</span>
+                <span class="rs-inline__v mono">{{ formatTime(creditOverview.latest.checkedAt) }}</span>
+              </div>
+              <div class="rs-inline__item">
+                <span class="rs-inline__k">账户</span>
+                <span class="rs-inline__v mono">{{ creditOverview.latest.accountCount }}</span>
+              </div>
+              <div class="rs-inline__item">
+                <span class="rs-inline__k">流水</span>
+                <span class="rs-inline__v mono">{{ creditOverview.latest.ledgerCount }}</span>
+              </div>
+            </div>
+            <p v-if="creditOverview?.latest" class="rs-note">
+              守恒恒等式：总获取 + 总充值 + 总退费 − 总消耗 = 总余额；算力产出 / 任务消耗 ≤ 1（购买积分单独计算，不参与该比值）。
+            </p>
+            <div v-else class="rs-empty">
+              <Scale :size="20" aria-hidden="true" />
+              <span>暂无对账快照，巡检任务每小时自动执行一次</span>
             </div>
           </div>
         </section>
 
-        <section v-if="canConfig" class="rs-panel">
-          <h2 class="rs-panel__title">用户积分充值（唯一增发入口，单独计入购买池）</h2>
-          <p v-if="topupMessage" class="rs-note">{{ topupMessage }}</p>
-          <div class="rs-form-inline">
-            <label class="rs-field"
-              ><span class="rs-field__label">用户 ID</span
-              ><input v-model.number="topupForm.userId" class="rs-input" type="number" min="1"
-            /></label>
-            <label class="rs-field"
-              ><span class="rs-field__label">积分</span
-              ><input v-model.number="topupForm.amount" class="rs-input" type="number" min="0.01" step="0.01"
-            /></label>
-            <label class="rs-field rs-field--grow"
-              ><span class="rs-field__label">备注</span
-              ><input v-model="topupForm.note" class="rs-input" type="text" placeholder="充值原因，写入审计日志"
-            /></label>
-            <button class="rs-btn rs-btn--primary" type="button" :disabled="topupSaving" @click="doTopup">
-              {{ topupSaving ? '提交中…' : '充值' }}
+        <section v-if="canConfig && creditConfig" class="rs-group">
+          <div class="rs-group__head">
+            <h2 class="rs-group__title">积分规则配置</h2>
+            <button class="rs-btn rs-btn--primary" type="button" :disabled="configSaving" @click="saveConfig">
+              {{ configSaving ? '保存中…' : '保存配置' }}
             </button>
+          </div>
+          <div class="rs-card rs-card--pad">
+            <p v-if="configMessage" class="rs-banner rs-banner--info">
+              <Info :size="15" aria-hidden="true" />
+              <span>{{ configMessage }}</span>
+            </p>
+            <p class="rs-note">
+              每次获取 / 消耗，保存后立即生效。后台强制防倒挂：单任务收益 ≤ 预测基础消耗的一半，1 分钟算力收益 ≤ 单任务收益上限，搜索消耗 ≥ 预测消耗。
+            </p>
+            <div v-for="group in configGroups" :key="group.name" class="rs-config-group">
+              <h3 class="rs-config-group__title">{{ group.name }}规则</h3>
+              <div class="rs-config-grid">
+                <label v-for="item in group.items" :key="item.key" class="rs-field">
+                  <span class="rs-field__label">
+                    {{ item.label }}
+                    <em v-if="item.overridden" class="rs-field__mark">已自定义</em>
+                  </span>
+                  <span class="rs-field__input">
+                    <input
+                      v-model.number="configDraft[item.key]"
+                      class="rs-input mono"
+                      type="number"
+                      :min="item.min"
+                      :max="item.max"
+                      :step="item.step"
+                    />
+                    <span class="rs-field__unit">{{ item.unit }}</span>
+                  </span>
+                  <span class="rs-field__hint">{{ item.description }}（默认 {{ item.defaultValue }}，范围 {{ item.min }}~{{ item.max }}）</span>
+                </label>
+              </div>
+            </div>
           </div>
         </section>
 
-        <section class="rs-panel">
-          <h2 class="rs-panel__title">积分与派单审计日志</h2>
-          <div v-if="creditEvents.length === 0" class="rs-empty">暂无审计事件</div>
-          <div v-else class="rs-table-wrap">
-            <table class="rs-table">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>事件</th>
-                  <th>级别</th>
-                  <th>用户</th>
-                  <th>作业 / 节点</th>
-                  <th>积分</th>
-                  <th>详情</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="e in creditEvents" :key="e.publicId">
-                  <td>{{ formatTime(e.createdAt) }}</td>
-                  <td class="rs-strong mono">{{ e.eventType }}</td>
-                  <td>
-                    <span
-                      class="rs-badge"
-                      :class="e.severity === 'error' ? 'rs-badge--danger' : (e.severity === 'warn' ? 'rs-badge--wait' : 'rs-badge--off')"
-                    >
-                      {{ e.severity }}
-                    </span>
-                  </td>
-                  <td>{{ e.userId ?? '—' }}</td>
-                  <td class="mono">{{ e.jobPublicId || (e.providerId ? `#${e.providerId}` : '—') }}</td>
-                  <td>{{ e.amount === null ? '—' : fmtNum(e.amount) }}</td>
-                  <td class="rs-muted">{{ e.detail ? JSON.stringify(e.detail).slice(0, 160) : '—' }}</td>
-                </tr>
-              </tbody>
-            </table>
+        <section v-if="canConfig" class="rs-group">
+          <div class="rs-group__head">
+            <h2 class="rs-group__title">用户积分充值</h2>
+            <span class="rs-group__meta">唯一增发入口，单独计入购买池</span>
+          </div>
+          <div class="rs-card rs-card--pad">
+            <p v-if="topupMessage" class="rs-banner rs-banner--info">
+              <Info :size="15" aria-hidden="true" />
+              <span>{{ topupMessage }}</span>
+            </p>
+            <div class="rs-form-inline">
+              <label class="rs-field">
+                <span class="rs-field__label">用户 ID</span>
+                <input v-model.number="topupForm.userId" class="rs-input mono" type="number" min="1" />
+              </label>
+              <label class="rs-field">
+                <span class="rs-field__label">积分</span>
+                <input v-model.number="topupForm.amount" class="rs-input mono" type="number" min="0.01" step="0.01" />
+              </label>
+              <label class="rs-field rs-field--grow">
+                <span class="rs-field__label">备注</span>
+                <input v-model="topupForm.note" class="rs-input" type="text" placeholder="充值原因，写入审计日志" />
+              </label>
+              <button class="rs-btn rs-btn--primary rs-form-inline__submit" type="button" :disabled="topupSaving" @click="doTopup">
+                {{ topupSaving ? '提交中…' : '充值' }}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="rs-group">
+          <div class="rs-group__head">
+            <h2 class="rs-group__title">积分与派单审计日志</h2>
+            <span class="rs-group__meta">{{ creditEvents.length }} 条事件</span>
+          </div>
+          <div class="rs-card">
+            <div v-if="creditEvents.length === 0" class="rs-empty">
+              <Activity :size="20" aria-hidden="true" />
+              <span>暂无审计事件</span>
+            </div>
+            <div v-else class="rs-list">
+              <div v-for="e in creditEvents" :key="e.publicId" class="rs-row rs-row--stack">
+                <div class="rs-row__caption">
+                  <span class="rs-row__name rs-mono-strong">{{ e.eventType }}</span>
+                  <span
+                    class="rs-pill"
+                    :class="e.severity === 'error' ? 'rs-pill--red' : e.severity === 'warn' ? 'rs-pill--orange' : 'rs-pill--gray'"
+                  >
+                    {{ e.severity }}
+                  </span>
+                </div>
+                <dl class="rs-fields">
+                  <div class="rs-fields__item">
+                    <dt>时间</dt>
+                    <dd class="mono">{{ formatTime(e.createdAt) }}</dd>
+                  </div>
+                  <div class="rs-fields__item">
+                    <dt>用户</dt>
+                    <dd>{{ e.userId ?? '—' }}</dd>
+                  </div>
+                  <div class="rs-fields__item">
+                    <dt>作业 / 节点</dt>
+                    <dd class="mono">{{ e.jobPublicId || (e.providerId ? `#${e.providerId}` : '—') }}</dd>
+                  </div>
+                  <div class="rs-fields__item">
+                    <dt>积分</dt>
+                    <dd class="mono">{{ e.amount === null ? '—' : fmtNum(e.amount) }}</dd>
+                  </div>
+                  <div v-if="e.detail" class="rs-fields__item rs-fields__item--wide">
+                    <dt>详情</dt>
+                    <dd class="rs-fields__detail">{{ JSON.stringify(e.detail).slice(0, 160) }}</dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
           </div>
         </section>
       </template>
 
-      <!-- 问题反馈（本机模型服务主动上报的反馈 / 异常 / 崩溃） -->
+      <!-- 问题反馈 -->
       <template v-if="section === 'feedback'">
-        <section class="rs-panel">
-          <div class="rs-panel__head">
-            <h2 class="rs-panel__title">问题反馈与异常上报</h2>
-            <button class="rs-btn" type="button" :disabled="feedbackLoading" @click="loadFeedback">
-              <RefreshCw :size="14" :class="{ 'rs-spin': feedbackLoading }" aria-hidden="true" />
-              刷新
-            </button>
+        <section class="rs-group">
+          <div class="rs-group__head">
+            <h2 class="rs-group__title">问题反馈与异常上报</h2>
+            <span class="rs-group__meta">{{ feedbackTotal }} 条</span>
           </div>
-          <p class="rs-note">
-            本机模型服务（retrosyn-infer）默认始终开启异常自动上报与匿名存在上报；用户提交的问题反馈也会出现在这里。
-            只读查看，不在这里修改或删除。
-          </p>
-          <div class="rs-form-inline rs-feedback-filters">
-            <div class="rs-seg">
+          <div class="rs-card rs-card--pad">
+            <p class="rs-note">
+              本机模型服务（retrosyn-infer）默认始终开启异常自动上报与匿名存在上报；用户提交的问题反馈也会出现在这里。只读查看，不在这里修改或删除。
+            </p>
+            <div class="rs-seg rs-seg--filter" aria-label="问题类型筛选">
               <button
                 class="rs-seg__btn"
                 :class="{ 'rs-seg__btn--active': feedbackFilter.kind === 'feedback' }"
@@ -647,210 +796,229 @@ watch(section, () => {
                 全部
               </button>
             </div>
-            <label class="rs-field rs-field--grow">
-              <span class="rs-field__label">设备码</span>
-              <input
-                v-model="feedbackFilter.deviceCode"
-                class="rs-input"
-                type="text"
-                placeholder="RS-XXXX-XXXX-XXXX（可只填前几位）"
-                @keyup.enter="loadFeedback"
-              />
-            </label>
-            <label class="rs-field rs-field--grow">
-              <span class="rs-field__label">内容关键词</span>
-              <input
-                v-model="feedbackFilter.keyword"
-                class="rs-input"
-                type="text"
-                placeholder="按问题描述搜索"
-                @keyup.enter="loadFeedback"
-              />
-            </label>
-            <button class="rs-btn rs-btn--primary" type="button" :disabled="feedbackLoading" @click="loadFeedback">查询</button>
+            <div class="rs-filter-grid">
+              <label class="rs-search">
+                <span class="rs-field__label">设备码</span>
+                <span class="rs-search__box">
+                  <Search :size="15" aria-hidden="true" />
+                  <input
+                    v-model="feedbackFilter.deviceCode"
+                    class="rs-input rs-input--search"
+                    type="text"
+                    placeholder="RS-XXXX-XXXX-XXXX（可只填前几位）"
+                    @keyup.enter="loadFeedback"
+                  />
+                </span>
+              </label>
+              <label class="rs-search">
+                <span class="rs-field__label">内容关键词</span>
+                <span class="rs-search__box">
+                  <Search :size="15" aria-hidden="true" />
+                  <input
+                    v-model="feedbackFilter.keyword"
+                    class="rs-input rs-input--search"
+                    type="text"
+                    placeholder="按问题描述搜索"
+                    @keyup.enter="loadFeedback"
+                  />
+                </span>
+              </label>
+              <button class="rs-btn rs-btn--primary rs-filter-grid__submit" type="button" :disabled="feedbackLoading" @click="loadFeedback">
+                {{ feedbackLoading ? '查询中…' : '查询' }}
+              </button>
+            </div>
           </div>
-          <p v-if="feedbackMessage" class="rs-error">{{ feedbackMessage }}</p>
-          <div v-if="feedbackList.length === 0" class="rs-empty">
-            {{ feedbackLoading ? '加载中…' : '暂无记录。用户在账号与反馈中提交问题后，会自动出现在这里。' }}
+        </section>
+
+        <p v-if="feedbackMessage" class="rs-banner rs-banner--error">
+          <AlertTriangle :size="15" aria-hidden="true" />
+          <span>{{ feedbackMessage }}</span>
+        </p>
+
+        <section class="rs-group">
+          <div class="rs-card">
+            <div v-if="feedbackList.length === 0" class="rs-empty">
+              <MessageSquare :size="20" aria-hidden="true" />
+              <span>{{ feedbackLoading ? '加载中…' : '暂无记录。用户在账号与反馈中提交问题后，会自动出现在这里。' }}</span>
+            </div>
+            <div v-else class="rs-list">
+              <template v-for="f in feedbackList" :key="f.id">
+                <div class="rs-row rs-row--stack">
+                  <div class="rs-row__caption">
+                    <span class="rs-pill" :class="f.kind === 'feedback' ? 'rs-pill--green' : (f.kind === 'crash' ? 'rs-pill--red' : 'rs-pill--orange')">
+                      <component :is="f.kind === 'feedback' ? MessageSquare : Bug" :size="12" aria-hidden="true" />
+                      {{ feedbackKindLabel(f.kind) }}
+                    </span>
+                    <span class="rs-row__time mono">{{ formatTime(f.created_at) }}</span>
+                  </div>
+                  <p class="rs-row__message">{{ f.message }}</p>
+                  <div v-if="f.extras?.source" class="rs-row__sub">
+                    来源：{{ f.extras.source }}<span v-if="f.extras?.node_name"> · 节点 {{ f.extras.node_name }}</span>
+                  </div>
+                  <dl class="rs-fields">
+                    <div class="rs-fields__item">
+                      <dt>设备码</dt>
+                      <dd class="mono">{{ f.device_code || '—' }}</dd>
+                    </div>
+                    <div class="rs-fields__item">
+                      <dt>版本</dt>
+                      <dd class="mono">{{ f.version || '—' }}</dd>
+                    </div>
+                    <div class="rs-fields__item rs-fields__item--wide">
+                      <dt>环境</dt>
+                      <dd>{{ platformText(f.platform) }}</dd>
+                    </div>
+                  </dl>
+                  <button class="rs-link" type="button" :aria-expanded="!!feedbackExpanded[f.id]" @click="toggleFeedbackRow(f.id)">
+                    {{ feedbackExpanded[f.id] ? '收起详情' : '展开详情' }}
+                    <ChevronDown :size="15" :class="{ 'rs-chevron--open': feedbackExpanded[f.id] }" aria-hidden="true" />
+                  </button>
+                  <div v-if="feedbackExpanded[f.id]" class="rs-detail">
+                    <div v-if="f.stack" class="rs-detail-block">
+                      <div class="rs-detail-title">堆栈</div>
+                      <pre class="rs-pre">{{ f.stack }}</pre>
+                    </div>
+                    <div v-if="f.recent_errors.length" class="rs-detail-block">
+                      <div class="rs-detail-title">最近错误（本机事件日志）</div>
+                      <ul class="rs-detail-list">
+                        <li v-for="(e, idx) in f.recent_errors" :key="idx">
+                          <span class="rs-muted">[{{ e.level || 'info' }}]</span>
+                          {{ e.source ? `(${e.source}) ` : '' }}{{ e.message || '' }}
+                        </li>
+                      </ul>
+                    </div>
+                    <div v-if="f.extras && Object.keys(f.extras).length" class="rs-detail-block">
+                      <div class="rs-detail-title">附加信息</div>
+                      <div class="rs-detail-kv">
+                        <span v-for="(v, k) in f.extras" :key="k" class="rs-kv">
+                          <em>{{ k }}</em>：{{ v }}
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      v-if="!f.stack && !f.recent_errors.length && !(f.extras && Object.keys(f.extras).length)"
+                      class="rs-muted"
+                    >
+                      无更多附带信息（仅问题描述与设备信息）。
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
           </div>
-          <div v-else class="rs-table-wrap">
-            <table class="rs-table">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>类型</th>
-                  <th>内容</th>
-                  <th>设备码</th>
-                  <th>版本 / 环境</th>
-                  <th>详情</th>
-                </tr>
-              </thead>
-              <tbody>
-                <template v-for="f in feedbackList" :key="f.id">
-                  <tr>
-                    <td class="rs-muted">{{ formatTime(f.created_at) }}</td>
-                    <td>
-                      <span
-                        class="rs-badge"
-                        :class="f.kind === 'feedback' ? 'rs-badge--on' : (f.kind === 'crash' ? 'rs-badge--danger' : 'rs-badge--wait')"
-                      >
-                        {{ feedbackKindLabel(f.kind) }}
-                      </span>
-                    </td>
-                    <td>
-                      <div class="rs-strong">{{ f.message }}</div>
-                      <div v-if="f.extras?.source" class="rs-muted">
-                        来源：{{ f.extras.source }}<span v-if="f.extras?.node_name"> · 节点 {{ f.extras.node_name }}</span>
-                      </div>
-                    </td>
-                    <td class="mono rs-muted">{{ f.device_code || '—' }}</td>
-                    <td class="rs-muted">
-                      <div>{{ f.version || '—' }}</div>
-                      <div class="rs-small">{{ platformText(f.platform) }}</div>
-                    </td>
-                    <td>
-                      <button class="rs-btn" type="button" @click="toggleFeedbackRow(f.id)">
-                        {{ feedbackExpanded[f.id] ? '收起' : '展开' }}
-                      </button>
-                    </td>
-                  </tr>
-                  <tr v-if="feedbackExpanded[f.id]" class="rs-feedback-detail">
-                    <td colspan="6">
-                      <div v-if="f.stack" class="rs-detail-block">
-                        <div class="rs-detail-title">堆栈</div>
-                        <pre class="rs-pre">{{ f.stack }}</pre>
-                      </div>
-                      <div v-if="f.recent_errors.length" class="rs-detail-block">
-                        <div class="rs-detail-title">最近错误（本机事件日志）</div>
-                        <ul class="rs-detail-list">
-                          <li v-for="(e, idx) in f.recent_errors" :key="idx">
-                            <span class="rs-muted">[{{ e.level || 'info' }}]</span>
-                            {{ e.source ? `(${e.source}) ` : '' }}{{ e.message || '' }}
-                          </li>
-                        </ul>
-                      </div>
-                      <div v-if="f.extras && Object.keys(f.extras).length" class="rs-detail-block">
-                        <div class="rs-detail-title">附加信息</div>
-                        <div class="rs-detail-kv">
-                          <span v-for="(v, k) in f.extras" :key="k" class="rs-kv">
-                            <em>{{ k }}</em>：{{ v }}
-                          </span>
-                        </div>
-                      </div>
-                      <div
-                        v-if="!f.stack && !f.recent_errors.length && !(f.extras && Object.keys(f.extras).length)"
-                        class="rs-muted"
-                      >
-                        无更多附带信息（仅问题描述与设备信息）。
-                      </div>
-                    </td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-          </div>
-          <p v-if="feedbackTotal > feedbackList.length" class="rs-note">
+          <p v-if="feedbackTotal > feedbackList.length" class="rs-group__foot">
             共 {{ feedbackTotal }} 条，当前显示最近 {{ feedbackList.length }} 条（可按设备码或关键词缩小范围）。
           </p>
         </section>
       </template>
     </template>
 
-    <div v-else-if="!errorMessage" class="rs-empty">加载中…</div>
+    <div v-else-if="!errorMessage" class="rs-loading">
+      <RefreshCw :size="16" class="rs-spin" aria-hidden="true" />
+      <span>加载中…</span>
+    </div>
   </div>
 </template>
 
 <style scoped>
-/* ── 页面骨架：中性配色（珍珠玻璃），主色只留给主操作按钮与焦点态 ── */
+/* ─────────────────────────────────────────────────────────────
+   iOS 风格控制台
+   色值全部来自主题令牌（--mauth-*）与 --e1 / --e2 阴影；
+   蓝（--mauth-primary）仅用于主按钮、焦点环与分段选中态。
+   ───────────────────────────────────────────────────────────── */
+
 .rs-console {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 4px 4px 32px;
+  gap: 20px;
+  padding: 2px 2px 36px;
   color: var(--mauth-text);
+  /* iOS 系统字体栈：正文跟随系统，数字等宽 */
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC',
+    'Helvetica Neue', 'Noto Sans SC', sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
+/* ── 大标题区 ───────────────────────────────────────────────── */
 .rs-head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
+  padding: 4px 2px 0;
+}
+
+.rs-head__eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--mauth-text-faint);
 }
 
 .rs-head__title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  margin: 4px 0 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
   color: var(--mauth-text);
 }
 
 .rs-head__desc {
-  margin: 4px 0 0;
-  font-size: 13px;
+  margin: 6px 0 0;
+  font-size: 14px;
   color: var(--mauth-text-soft);
 }
 
 .rs-head__actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .rs-head__time {
   font-size: 12px;
   color: var(--mauth-text-faint);
+  font-variant-numeric: tabular-nums;
 }
 
-/* ── 按钮：中性描边；只有 .rs-btn--primary 使用主色 ── */
-.rs-btn {
+/* iOS 圆形工具按钮：浅灰玻璃底 + 发丝边 */
+.rs-icon-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: var(--control-h);
-  padding: 0 14px;
-  border: 1px solid var(--mauth-border-strong);
-  border-radius: var(--mauth-radius-sm);
-  background: var(--mauth-btn-bg, var(--mauth-surface));
-  color: var(--mauth-text);
-  font-size: 13px;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 999px;
+  background: var(--mauth-surface);
+  color: var(--mauth-text-mid);
   cursor: pointer;
+  box-shadow: var(--e1);
   transition:
     background 0.16s var(--ease),
-    border-color 0.16s var(--ease),
-    box-shadow 0.18s var(--ease);
+    color 0.16s var(--ease),
+    transform 0.12s var(--ease);
 }
 
-.rs-btn:hover {
+.rs-icon-btn:hover {
   background: var(--mauth-hover);
+  color: var(--mauth-text);
 }
 
-.rs-btn:focus-visible {
+.rs-icon-btn:active {
+  transform: scale(0.96);
+}
+
+.rs-icon-btn:focus-visible {
   outline: none;
-  border-color: var(--mauth-primary);
   box-shadow: 0 0 0 3px var(--mauth-primary-soft);
 }
 
-.rs-btn--primary {
-  border-color: var(--mauth-primary);
-  background: var(--mauth-primary);
-  color: var(--mauth-on-primary);
-  font-weight: 600;
-}
-
-.rs-btn--primary:hover {
-  border-color: var(--mauth-primary-hover);
-  background: var(--mauth-primary-hover);
-}
-
-.rs-btn--primary:focus-visible {
-  box-shadow: 0 0 0 3px var(--mauth-primary-soft);
-}
-
-.rs-btn:disabled {
+.rs-icon-btn:disabled {
   opacity: 0.55;
-  cursor: not-allowed;
+  cursor: default;
 }
 
 .rs-spin {
@@ -863,265 +1031,48 @@ watch(section, () => {
   }
 }
 
-/* ── 错误提示 ── */
-.rs-error {
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--mauth-danger);
-  border-radius: var(--mauth-radius-sm);
-  background: var(--mauth-danger-soft);
-  color: var(--mauth-danger);
-  font-size: 13px;
-}
-
-/* ── 分区导航：中性分段胶囊，选中用深墨字 + 浅底，不染蓝 ── */
-.rs-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-self: flex-start;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--mauth-border-strong);
-  border-radius: var(--mauth-radius-sm);
-  background: var(--mauth-tabbar-bg, var(--mauth-surface-2));
-}
-
-.rs-tab {
-  height: calc(var(--control-h) - 8px);
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--mauth-radius-xs);
-  background: transparent;
-  color: var(--mauth-text-mid);
-  font-size: 13px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background 0.15s var(--ease),
-    color 0.15s var(--ease);
-}
-
-.rs-tab:hover {
-  background: var(--mauth-hover);
-  color: var(--mauth-text);
-}
-
-.rs-tab--active {
-  background: var(--mauth-surface);
-  color: var(--mauth-text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--mauth-text) 10%, transparent);
-}
-
-/* ── 读数卡片 ── */
-.rs-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-}
-
-.rs-card {
-  padding: 14px 16px;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-md);
-  background: var(--mauth-surface);
-  box-shadow: var(--e1);
-}
-
-.rs-card__label {
-  font-size: 12px;
-  letter-spacing: var(--mauth-track-eyebrow);
-  color: var(--mauth-text-faint);
-}
-
-.rs-card__value {
-  margin: 6px 0 2px;
-  font-size: 24px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  color: var(--mauth-text);
-}
-
-.rs-card__sub {
-  font-size: 12px;
-  color: var(--mauth-text-soft);
-}
-
-/* ── 内容面板 ── */
-.rs-panel {
-  padding: 16px 18px;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-md);
-  background: var(--mauth-surface);
-  box-shadow: var(--e1);
-}
-
-.rs-panel__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.rs-panel__head .rs-panel__title {
-  margin: 0;
-}
-
-.rs-panel__title {
-  margin: 0 0 12px;
-  font-size: 14px;
-  font-weight: 620;
-  letter-spacing: -0.01em;
-  color: var(--mauth-text);
-}
-
-.rs-note {
-  margin: 0 0 12px;
-  font-size: 12px;
-  color: var(--mauth-text-soft);
-  line-height: 1.6;
-}
-
-.rs-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.rs-panel > .rs-actions {
-  margin-top: 12px;
-}
-
-/* ── 表格 ── */
-.rs-table-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-sm);
-}
-
-.rs-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.rs-table th,
-.rs-table td {
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--mauth-border);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.rs-table th {
-  background: var(--mauth-table-head-bg, var(--mauth-surface-2));
-  color: var(--mauth-text-soft);
-  font-size: 11.5px;
-  font-weight: 550;
-  letter-spacing: var(--mauth-track-eyebrow);
-}
-
-.rs-table tbody tr {
-  transition: background 0.14s var(--ease);
-}
-
-.rs-table tbody tr:hover {
-  background: var(--mauth-table-row-hover, var(--mauth-hover));
-}
-
-.rs-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.rs-table td {
-  font-variant-numeric: tabular-nums;
-  color: var(--mauth-text);
-}
-
-.rs-strong {
-  font-weight: 550;
-}
-
-.rs-muted {
-  color: var(--mauth-text-soft);
-  font-size: 12px;
-}
-
-.mono {
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-/* ── 状态徽标：语义色 + 中性 ── */
-.rs-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  background: var(--mauth-tag-bg, var(--mauth-hover));
-  color: var(--mauth-tag-ink, var(--mauth-text-mid));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
-}
-
-.rs-badge--on {
-  background: var(--mauth-tag-ok-bg, var(--mauth-success-soft));
-  color: var(--mauth-tag-ok-ink, var(--mauth-success));
-}
-
-.rs-badge--off {
-  background: var(--mauth-tag-bg, var(--mauth-hover));
-  color: var(--mauth-tag-ink, var(--mauth-text-mid));
-}
-
-.rs-badge--wait {
-  background: var(--mauth-warning-soft);
-  color: var(--mauth-warning);
-}
-
-.rs-badge--danger {
-  background: var(--mauth-tag-off-bg, var(--mauth-danger-soft));
-  color: var(--mauth-tag-off-ink, var(--mauth-danger));
-}
-
-.rs-empty {
-  padding: 32px 12px;
-  color: var(--mauth-text-faint);
-  font-size: 13px;
-  text-align: center;
-}
-
-/* ── 分段筛选（问题反馈类型） ── */
+/* ── 分段控件（Segmented Control） ─────────────────────────── */
 .rs-seg {
   display: inline-flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 2px;
+  max-width: 100%;
   padding: 3px;
-  border: 1px solid var(--mauth-border-strong);
-  border-radius: var(--mauth-radius-sm);
-  background: var(--mauth-tabbar-bg, var(--mauth-surface-2));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--mauth-text) 6%, var(--mauth-bg));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rs-seg::-webkit-scrollbar {
+  display: none;
+}
+
+.rs-seg--nav {
+  align-self: flex-start;
 }
 
 .rs-seg__btn {
-  height: calc(var(--control-h) - 8px);
-  padding: 0 12px;
+  position: relative;
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
   border: 0;
-  border-radius: var(--mauth-radius-xs);
+  border-radius: 8px;
   background: transparent;
   color: var(--mauth-text-mid);
-  font-size: 12.5px;
-  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.18s var(--ease),
+    color 0.18s var(--ease),
+    box-shadow 0.18s var(--ease);
 }
 
 .rs-seg__btn:hover {
-  background: var(--mauth-hover);
   color: var(--mauth-text);
 }
 
@@ -1129,19 +1080,658 @@ watch(section, () => {
   background: var(--mauth-surface);
   color: var(--mauth-text);
   font-weight: 600;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--mauth-text) 10%, transparent);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--mauth-text) 12%, transparent),
+    0 0 0 0.5px color-mix(in srgb, var(--mauth-text) 6%, transparent);
 }
 
-/* ── 问题反馈详情 ── */
-.rs-feedback-filters {
-  align-items: end;
-  gap: 10px;
+.rs-seg--filter {
+  margin-bottom: 14px;
+}
+
+/* ── 提示条 ─────────────────────────────────────────────────── */
+.rs-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.rs-banner--error {
+  border: 1px solid color-mix(in srgb, var(--mauth-danger) 30%, transparent);
+  background: var(--mauth-danger-soft);
+  color: var(--mauth-danger);
+}
+
+.rs-banner--info {
+  border: 1px solid color-mix(in srgb, var(--mauth-success) 28%, transparent);
+  background: var(--mauth-success-soft);
+  color: var(--mauth-text);
+}
+
+.rs-banner svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ── 读数瓷砖 ───────────────────────────────────────────────── */
+.rs-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(164px, 1fr));
+  gap: 12px;
+}
+
+.rs-tile {
+  padding: 14px 16px 15px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 18px;
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+  transition:
+    box-shadow 0.2s var(--ease),
+    transform 0.2s var(--ease);
+}
+
+.rs-tile:hover {
+  box-shadow: var(--e1-lift);
+  transform: translateY(-1px);
+}
+
+.rs-tile__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rs-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  flex: none;
+}
+
+/* 图标底色只用中性墨阶与语义色（成功 / 警告 / 危险），不引入主色文字 */
+.rs-glyph--ink {
+  background: color-mix(in srgb, var(--mauth-text) 7%, transparent);
+  color: var(--mauth-text-mid);
+}
+
+.rs-glyph--green {
+  background: var(--mauth-success-soft);
+  color: var(--mauth-success);
+}
+
+.rs-glyph--orange {
+  background: var(--mauth-warning-soft);
+  color: var(--mauth-warning);
+}
+
+.rs-glyph--red {
+  background: var(--mauth-danger-soft);
+  color: var(--mauth-danger);
+}
+
+.rs-tile__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mauth-text-soft);
+  letter-spacing: 0.01em;
+}
+
+.rs-tile__value {
+  margin: 10px 0 2px;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--mauth-text);
+}
+
+.rs-tile__sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--mauth-text-soft);
+}
+
+/* ── 分组（Inset Grouped） ─────────────────────────────────── */
+.rs-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rs-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 14px;
+}
+
+.rs-group__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--mauth-text);
+}
+
+.rs-group__meta {
+  font-size: 12px;
+  color: var(--mauth-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.rs-group__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rs-group__foot {
+  margin: 0;
+  padding: 0 14px;
+  font-size: 12px;
+  color: var(--mauth-text-soft);
+}
+
+/* ── 卡片 ───────────────────────────────────────────────────── */
+.rs-card {
+  border: 1px solid var(--mauth-border);
+  border-radius: 18px;
+  background: var(--mauth-surface);
+  box-shadow: var(--e1);
+  overflow: hidden;
+}
+
+.rs-card--pad {
+  padding: 16px;
+  overflow: visible;
+}
+
+/* ── 行（Grouped List Row） ─────────────────────────────────── */
+.rs-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.rs-row {
+  padding: 14px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--mauth-border) 82%, transparent);
+}
+
+.rs-row:last-child {
+  border-bottom: 0;
+}
+
+.rs-row__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rs-row__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rs-row__name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--mauth-text);
+  overflow-wrap: anywhere;
+}
+
+.rs-row__id {
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  color: var(--mauth-text-faint);
+  overflow-wrap: anywhere;
+}
+
+.rs-row__metric {
+  font-size: 13px;
+  color: var(--mauth-text-mid);
+}
+
+.rs-row__time {
+  font-size: 12px;
+  color: var(--mauth-text-faint);
+}
+
+.rs-row__message {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--mauth-text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.rs-row__sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--mauth-text-soft);
+}
+
+/* 字段栅格：浅灰底圆角小格（iOS 表单的「值区」） */
+.rs-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px 16px;
+  margin: 12px 0 0;
+}
+
+.rs-fields__item {
+  min-width: 0;
+}
+
+.rs-fields__item--wide {
+  grid-column: span 2;
+}
+
+.rs-fields__item dt {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--mauth-text-faint);
+  text-transform: uppercase;
+}
+
+.rs-fields__item dd {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mauth-text);
+  overflow-wrap: anywhere;
+}
+
+.rs-fields__detail {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--mauth-text-soft);
+}
+
+/* ── 系统色胶囊 ─────────────────────────────────────────────── */
+.rs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.rs-pill--green {
+  background: var(--mauth-success-soft);
+  color: var(--mauth-success);
+}
+
+.rs-pill--orange {
+  background: var(--mauth-warning-soft);
+  color: var(--mauth-warning);
+}
+
+.rs-pill--red {
+  background: var(--mauth-danger-soft);
+  color: var(--mauth-danger);
+}
+
+.rs-pill--gray {
+  background: color-mix(in srgb, var(--mauth-text) 6%, transparent);
+  color: var(--mauth-text-mid);
+}
+
+/* ── 按钮 ───────────────────────────────────────────────────── */
+.rs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: 10px;
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.16s var(--ease),
+    border-color 0.16s var(--ease),
+    transform 0.1s var(--ease),
+    box-shadow 0.18s var(--ease);
+}
+
+.rs-btn:hover {
+  background: var(--mauth-hover);
+}
+
+.rs-btn:active {
+  transform: scale(0.98);
+}
+
+.rs-btn:focus-visible {
+  outline: none;
+  border-color: var(--mauth-primary);
+  box-shadow: 0 0 0 3px var(--mauth-primary-soft);
+}
+
+.rs-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.rs-btn--primary {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mauth-primary) 34%, transparent);
+}
+
+.rs-btn--primary:hover {
+  border-color: var(--mauth-primary-hover);
+  background: var(--mauth-primary-hover);
+}
+
+/* iOS 浅色 tinted 按钮：灰色浅底 + 深墨文字（不染蓝） */
+.rs-btn--tinted {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--mauth-text) 7%, transparent);
+  color: var(--mauth-text);
+  font-weight: 600;
+}
+
+.rs-btn--tinted:hover {
+  background: color-mix(in srgb, var(--mauth-text) 11%, transparent);
+}
+
+/* 行内文字按钮：纯文字无底，用于「展开详情」（深墨文字 + 图标，不染蓝） */
+.rs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rs-link:hover {
+  color: var(--mauth-text);
+}
+
+.rs-link svg {
+  transition: transform 0.18s var(--ease);
+}
+
+.rs-chevron--open {
+  transform: rotate(180deg);
+}
+
+/* ── 空态 / 加载 ────────────────────────────────────────────── */
+.rs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 34px 16px;
+  color: var(--mauth-text-soft);
+  font-size: 13px;
+  text-align: center;
+}
+
+.rs-empty svg {
+  color: var(--mauth-text-faint);
+}
+
+.rs-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 48px 16px;
+  color: var(--mauth-text-soft);
+  font-size: 13px;
+}
+
+/* ── 文本工具 ───────────────────────────────────────────────── */
+.rs-muted {
+  color: var(--mauth-text-soft);
+  font-size: 12px;
+}
+
+.rs-mono-strong {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.rs-text--danger {
+  color: var(--mauth-danger);
+  font-weight: 600;
+}
+
+.rs-note {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mauth-text-soft);
+}
+
+/* ── 内联读数（对账快照） ──────────────────────────────────── */
+.rs-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
   margin-bottom: 12px;
 }
 
-.rs-feedback-detail td {
+.rs-inline__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rs-inline__k {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mauth-text-faint);
+  text-transform: uppercase;
+}
+
+.rs-inline__v {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mauth-text);
+}
+
+/* ── 表单 ───────────────────────────────────────────────────── */
+.rs-config-group {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--mauth-border);
+}
+
+.rs-config-group:first-of-type {
+  border-top: 0;
+  padding-top: 4px;
+  margin-top: 4px;
+}
+
+.rs-config-group__title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mauth-text);
+}
+
+.rs-config-grid,
+.rs-form-inline,
+.rs-filter-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.rs-config-grid {
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+}
+
+.rs-form-inline {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  align-items: end;
+}
+
+.rs-filter-grid {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  align-items: end;
+}
+
+.rs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rs-field--grow {
+  grid-column: 1 / -1;
+}
+
+.rs-field__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mauth-text-soft);
+}
+
+.rs-field__mark {
+  margin-left: 6px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mauth-warning);
+}
+
+.rs-field__input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rs-field__unit {
+  font-size: 11px;
+  color: var(--mauth-text-faint);
+  white-space: nowrap;
+}
+
+.rs-field__hint {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--mauth-text-faint);
+}
+
+.rs-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: 10px;
   background: var(--mauth-surface-2);
-  white-space: normal;
+  color: var(--mauth-text);
+  font: inherit;
+  font-size: 14px;
+  transition:
+    border-color 0.16s var(--ease),
+    background 0.16s var(--ease),
+    box-shadow 0.16s var(--ease);
+}
+
+.rs-input:hover {
+  border-color: color-mix(in srgb, var(--mauth-border-strong) 45%, var(--mauth-text-faint));
+}
+
+.rs-input:focus {
+  border-color: var(--mauth-primary);
+  background: var(--mauth-surface);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--mauth-primary-soft);
+}
+
+.rs-input::placeholder {
+  color: var(--mauth-text-faint);
+  opacity: 1;
+}
+
+/* iOS 搜索框：圆角胶囊 + 内置放大镜 */
+.rs-search {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rs-search__box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.rs-search__box svg {
+  position: absolute;
+  left: 11px;
+  color: var(--mauth-text-faint);
+  pointer-events: none;
+}
+
+.rs-input--search {
+  padding-left: 34px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mauth-text) 5%, var(--mauth-surface));
+}
+
+.rs-form-inline__submit,
+.rs-filter-grid__submit {
+  justify-self: start;
+}
+
+/* ── 反馈详情展开 ───────────────────────────────────────────── */
+.rs-detail {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--mauth-border);
+  border-radius: 12px;
+  background: var(--mauth-surface-2);
 }
 
 .rs-detail-block + .rs-detail-block {
@@ -1161,7 +1751,7 @@ watch(section, () => {
   overflow: auto;
   padding: 12px;
   border: 1px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-sm);
+  border-radius: 10px;
   background: var(--mauth-surface);
   color: var(--mauth-text);
   font-family: var(--font-mono);
@@ -1191,158 +1781,81 @@ watch(section, () => {
   color: var(--mauth-text-soft);
 }
 
-.rs-small {
-  font-size: 12px;
-}
-
-/* ── 表单 ── */
-.rs-config-group {
-  margin-bottom: 18px;
-}
-
-.rs-config-group:last-child {
-  margin-bottom: 0;
-}
-
-.rs-config-group__title {
-  margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--mauth-text);
-}
-
-.rs-config-grid,
-.rs-form-grid,
-.rs-form-inline {
-  display: grid;
-  gap: 12px;
-}
-
-.rs-config-grid {
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-}
-
-.rs-form-grid {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-}
-
-.rs-form-inline {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  align-items: end;
-}
-
-.rs-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.rs-field--grow {
-  grid-column: 1 / -1;
-}
-
-.rs-field__label {
-  font-size: 12px;
-  color: var(--mauth-text-soft);
-}
-
-.rs-field__mark {
-  margin-left: 6px;
-  font-style: normal;
-  font-size: 11px;
-  color: var(--mauth-warning);
-}
-
-.rs-field__input {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.rs-field__unit {
-  font-size: 11px;
-  color: var(--mauth-text-faint);
-  white-space: nowrap;
-}
-
-.rs-input {
-  width: 100%;
-  height: var(--control-h);
-  padding: 0 10px;
-  border: 1px solid var(--mauth-border-strong);
-  border-radius: var(--mauth-radius-sm);
-  background: var(--mauth-input-bg, var(--mauth-surface));
-  color: var(--mauth-text);
-  font: inherit;
-  font-size: 13px;
-  transition: border-color 0.16s var(--ease);
-}
-
-.rs-input:hover {
-  border-color: color-mix(in srgb, var(--mauth-border-strong) 45%, var(--mauth-text-faint));
-}
-
-.rs-input:focus {
-  border-color: var(--mauth-primary);
-  outline: none;
-  box-shadow: 0 0 0 3px var(--mauth-primary-soft);
-}
-
-.rs-input::placeholder {
-  color: var(--mauth-text-faint);
-  opacity: 1;
-}
-
-.rs-textarea {
-  height: auto;
-  padding: 8px 10px;
-  resize: vertical;
-}
-
-/* ── 响应式：窄屏卡片收成单列，按钮不溢出 ── */
+/* ── 响应式：窄屏（iPhone 尺寸）───────────────────────────── */
 @media (max-width: 820px) {
   .rs-console {
-    gap: 12px;
-    padding-bottom: 24px;
+    gap: 16px;
+    padding-bottom: 28px;
   }
 
-  .rs-panel {
-    padding: 14px;
+  .rs-head__title {
+    font-size: 26px;
   }
 
-  .rs-cards {
+  .rs-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
 
-  .rs-card {
-    padding: 12px;
+  .rs-tile {
+    padding: 12px 13px;
+    border-radius: 16px;
   }
 
-  .rs-card__value {
-    font-size: 20px;
+  .rs-tile__value {
+    font-size: 24px;
   }
 
-  .rs-tabs {
-    display: flex;
+  .rs-seg--nav {
+    align-self: stretch;
     width: 100%;
-    overflow-x: auto;
-    flex-wrap: nowrap;
   }
 
-  .rs-form-inline {
+  .rs-row {
+    padding: 12px 14px;
+  }
+
+  .rs-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rs-fields__item--wide {
+    grid-column: 1 / -1;
+  }
+
+  .rs-form-inline,
+  .rs-filter-grid {
     grid-template-columns: 1fr;
   }
 
-  .rs-form-inline .rs-btn {
+  .rs-form-inline__submit,
+  .rs-filter-grid__submit {
     width: 100%;
   }
+}
 
-  .rs-feedback-filters .rs-seg {
-    width: 100%;
-    overflow-x: auto;
-    flex-wrap: nowrap;
+@media (max-width: 460px) {
+  .rs-tiles {
+    grid-template-columns: 1fr;
   }
+}
+
+/* 深色模式：卡片靠描边与微亮表面区分，阴影减弱（iOS 深色分组列表） */
+.dark .rs-tile,
+.dark .rs-card {
+  background: var(--mauth-surface);
+  box-shadow: none;
+}
+
+.dark .rs-seg {
+  background: color-mix(in srgb, var(--mauth-text) 8%, var(--mauth-bg));
+}
+
+.dark .rs-seg__btn--active {
+  background: color-mix(in srgb, var(--mauth-text) 14%, var(--mauth-surface));
+}
+
+.dark .rs-input {
+  background: var(--mauth-surface);
 }
 </style>
