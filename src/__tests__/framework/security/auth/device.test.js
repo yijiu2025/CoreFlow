@@ -10,7 +10,11 @@
  */
 
 import { describe, test, expect } from '@jest/globals';
-import { getDeviceId } from '../../../../framework/security/auth/device/device.js';
+import {
+  getDeviceId,
+  resolveLoginClient,
+  resolveLoginDeviceCode
+} from '../../../../framework/security/auth/device/device.js';
 import { generateServerSideDeviceId } from '../../../../framework/security/auth/device/device-id-service.js';
 import { encodeTimestamp as feEncode } from '../../../../../packages/shared-device/src/base62-timestamp.js';
 
@@ -189,5 +193,39 @@ describe('getDeviceId：登录态恢复（session → DB 兜底）', () => {
       }
     });
     expect(deviceId).toMatch(/^(WEB|IOS|ANDROID)-[0-9A-Za-z]{11}-[0-9A-Za-z]{6}$/);
+  });
+});
+
+describe('resolveLoginClient / resolveLoginDeviceCode：登录来源解析', () => {
+  test('无任何标记 → 默认 web', () => {
+    expect(resolveLoginClient({ headers: {} })).toBe('web');
+    expect(resolveLoginClient({})).toBe('web');
+    expect(resolveLoginClient(null)).toBe('web');
+  });
+
+  test('显式标记优先：X-RetroSyn-Client 与 body.client 均可，非法值退回兜底', () => {
+    expect(resolveLoginClient({ headers: { 'x-retrosyn-client': 'model-service' } })).toBe('model-service');
+    expect(resolveLoginClient({ headers: { 'x-retrosyn-client': 'MODEL-SERVICE' } })).toBe('model-service');
+    expect(resolveLoginClient({ headers: {}, body: { client: 'model-service' } })).toBe('model-service');
+    expect(resolveLoginClient({ headers: {}, body: { client: 'web' } })).toBe('web');
+    expect(resolveLoginClient({ headers: { 'x-retrosyn-client': 'unknown' } })).toBe('web');
+  });
+
+  test('只带合法 RS 设备码（旧版模型服务）→ 识别为 model-service', () => {
+    const req = { headers: { 'x-retrosyn-device-code': 'RS-26C9-1818-7F78' } };
+    expect(resolveLoginClient(req)).toBe('model-service');
+    expect(resolveLoginDeviceCode(req)).toBe('RS-26C9-1818-7F78');
+    expect(
+      resolveLoginClient({ headers: { 'x-retrosyn-client': 'web', 'x-retrosyn-device-code': 'RS-26C9-1818-7F78' } })
+    ).toBe('web');
+  });
+
+  test('非法设备码不采用（不作为来源兜底，也不写入详情）', () => {
+    const req = { headers: { 'x-retrosyn-device-code': 'RS-ZZZZ' } };
+    expect(resolveLoginClient(req)).toBe('web');
+    expect(resolveLoginDeviceCode(req)).toBe('');
+    expect(resolveLoginDeviceCode({ headers: {}, body: { device_code: 'rs-26c9-1818-7f78' } })).toBe(
+      'RS-26C9-1818-7F78'
+    );
   });
 });

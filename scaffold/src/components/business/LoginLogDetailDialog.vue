@@ -25,7 +25,13 @@ const { t: t } = useI18n();
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Check, Code2, Copy, X } from 'lucide-vue-next';
-import { describeLoginEvent, loginEventLabel, shortUserAgent } from '@/utils/loginLogSummary';
+import {
+  describeLoginEvent,
+  loginClientText,
+  loginDeviceCode,
+  loginEventLabel,
+  shortUserAgent
+} from '@/utils/loginLogSummary';
 import { payloadLabelOf } from '@/utils/operLogSummary';
 import type { LoginLogRow } from '@/api/types';
 
@@ -56,6 +62,12 @@ const locationText = computed(() => {
   if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return '本地';
   return '未解析';
 });
+
+/** 登录来源（网页端 / 本地模型服务） */
+const clientText = computed(() => loginClientText(props.row?.details));
+
+/** 本机模型服务设备码（RS-xxxx）：仅模型服务登录记录携带 */
+const deviceCodeText = computed(() => loginDeviceCode(props.row?.details));
 
 /** 操作者（谁发起了这条事件）：会话流水里另存的字段，缺省说明没有第二方 */
 const operator = computed(() => {
@@ -304,6 +316,28 @@ watch(
         <!-- ② 会话：这条记录能定位到的客户端信息 -->
         <section class="sess-block">
           <h3 class="sess-block__title">会话</h3>
+          <dl class="sess-kv">
+            <div>
+              <dt>登录来源</dt>
+              <dd>{{ clientText }}</dd>
+            </div>
+            <div v-if="deviceCodeText" class="is-wide">
+              <dt>本机设备码</dt>
+              <dd class="mono sess-ua-cell" :title="deviceCodeText">
+                <span class="sess-ua-text">{{ deviceCodeText }}</span>
+                <button
+                  class="sess-copy sess-copy--inline"
+                  type="button"
+                  :title="copiedKey === 'deviceCode' ? '已复制' : '复制设备码'"
+                  aria-label="复制本机设备码"
+                  @click="copyField('deviceCode', deviceCodeText)"
+                >
+                  <Check v-if="copiedKey === 'deviceCode'" :size="12" />
+                  <Copy v-else :size="12" />
+                </button>
+              </dd>
+            </div>
+          </dl>
           <dl class="sess-kv">
             <div>
               <dt>来源 IP</dt>

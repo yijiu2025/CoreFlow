@@ -59,6 +59,8 @@ import { checkDisable, isDisable, BAN_SERVICE_LOGIN, BAN_SERVICE_ACCESS } from '
 // 认证事件总线（登录/登出广播给审计、推送等监听者）
 import { emitAuthEvent, AUTH_EVENTS } from '../audit/events.js';
 import { refreshSessionCore } from './session-refresh.js';
+// updateRememberMe 随刷新/记住我逻辑一并归位到 session-refresh.js，此处按原公开面转发
+export { updateRememberMe } from './session-refresh.js';
 import { runSessionSaga, withSessionTransaction } from './session-saga.js';
 
 const log = createLogger('framework.auth.session');
@@ -102,6 +104,7 @@ function getSingleDeviceTypes() {
  * @param {string} params.deviceType 设备类型（browser/app/desktop/miniapp/api）
  * @param {string} params.userAgent User-Agent
  * @param {boolean} params.rememberMe 是否长期登录
+ * @param {string} [params.loginClient='web'] 登录来源（web / model-service）；[params.deviceCode] 设备码（RS-xxxx）
  * @param {boolean} [params.multiDevice=false] 是否允许多设备登录，true=不踢旧会话，false=同设备类型只允许一个
  * @param {import('fastify').FastifyReply} params.reply Fastify Reply 对象
  * @returns {Promise<{sessionId: string, refreshToken: string|null, familyId: string}>} 会话标识与刷新令牌
@@ -356,7 +359,9 @@ async function createSession(params) {
             details: {
               rememberMe,
               deviceId,
-              deviceType: deviceType || DEVICE_TYPE.BROWSER
+              deviceType: deviceType || DEVICE_TYPE.BROWSER,
+              client: params.loginClient || 'web', // web / model-service；缺省按 web
+              ...(params.deviceCode ? { deviceCode: params.deviceCode } : {})
             }
           },
           { transaction }
@@ -754,71 +759,6 @@ async function switchSessionByRefreshToken(refreshToken, request, reply) {
 }
 
 /**
- * 动态切换当前会话的"记住我"状态（update-remember-me 路由调用）
- * - 开启：session TTL→长期，新增长期 refreshToken（入 family）
- * - 关闭：session TTL→30min，删除该 session 的所有 refreshToken
- * Redis 与 cookie 由本函数 + 调用方分别负责：本函数管 Redis，调用方管 cookie
- * @param {number} userId 用户 ID
- * @param {string} sessionId 会话 ID
- * @param {boolean} rememberMe 是否长期登录
- * @returns {Promise<{refreshToken: string|null}>} 开启时返回新 refreshToken（供设 sid_r cookie）
- */
-async function updateRememberMe(userId, sessionId, rememberMe) {
-  const sessionData = await sessionStore.get(sessionId);
-  if (!sessionData) {
-    // 控制流判据用 err.code 而非 message（调用方 session-api.service.js 判 code）——
-    // message 是给人看的文案，改文案不应影响分支判定（AUDIT-REPORT-2026-09-12.md 🟡-2；
-    // 批次 B 只改了 message 未落 code，导致 401 分支永不命中、退化成 500，本次补齐）
-    const err = new Error('会话已失效，请重新登录');
-    err.code = 'SESSION_NOT_FOUND';
-    throw err;
-  }
-  const familyId = sessionData.familyId || crypto.randomBytes(16).toString('hex');
-  sessionData.familyId = familyId;
-  sessionData.rememberMe = !!rememberMe;
-
-  // 同步 DB session_tokens 的 remember_me + family_id（按 token=sha256(sessionId) 定位行）
-  // 与 updateSessionBaseline 同模式：用 token 锚定，不按 device_id（防 device_id 变更后误定位）。
-  // family_id：sessionData 缺失时新建的链标识（DB 重建旧数据）也落库，后续轮转不再孤儿化
-  const SessionToken = getModel('SessionToken');
-  if (SessionToken) {
-    try {
-      await SessionToken.update(
-        { remember_me: !!rememberMe, family_id: familyId },
-        { where: { user_id: userId, token: sidHash(sessionId) } }
-      );
-    } catch (err) {
-      log.warn('[Session] 同步 DB remember_me/family_id 失败:', err);
-    }
-  }
-
-  if (rememberMe) {
-    // 缓存转长期
-    await sessionStore.set(sessionId, sessionData, LONG_SESSION_TTL);
-    // 🔴 先清掉本会话已有的长期 refresh token，再发新的（2026-11-08 修复）
-    //
-    // 旧实现只做"新增"：每调用一次 `/api/auth/v1/update-remember-me`（可无限次、该路由原本也没有限流）
-    // 就多一枚 30 天有效期的 refresh token，`userRefreshStore` 与 `familyStore` 里无限累积。
-    // 同一 sessionId 只需要**一枚**长期凭证，替换而不是叠加 —— 既限制凭证面，
-    // 也避免"任一登录用户循环调用即可放大 Redis 键"。
-    await deleteRefreshTokensForSession(userId, sessionId, familyId);
-    // 新增长期 refresh token（入 family）
-    const refreshToken = crypto.randomBytes(32).toString('hex');
-    await refreshStore.set(refreshToken, sessionId, USER_COOKIE_TTL);
-    await userRefreshStore.zAdd(String(userId), Date.now(), refreshToken);
-    await userRefreshStore.expire(String(userId), USER_COOKIE_TTL);
-    await familyStore.zAdd(familyId, Date.now(), refreshToken);
-    await familyStore.expire(familyId, USER_COOKIE_TTL);
-    return { refreshToken };
-  }
-
-  // 关闭：缓存转 30min + 删长期 refresh
-  await sessionStore.set(sessionId, sessionData, SHORT_SESSION_TTL);
-  await deleteRefreshTokensForSession(userId, sessionId, familyId);
-  return { refreshToken: null };
-}
-
-/**
  * 销毁会话 (登出)
  * @param {object} params
  * @param {string} params.sessionId 会话 ID
@@ -1002,7 +942,6 @@ export {
   switchSessionByRefreshToken,
   destroySession,
   revokeRememberMe,
-  updateRememberMe,
   updateSessionBaseline,
   getSessionTokenDevice,
   // 设备类型透传（自 ./device.js 导入的本地绑定，原 session.js 即如此对外暴露）

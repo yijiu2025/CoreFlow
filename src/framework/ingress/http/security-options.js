@@ -32,7 +32,12 @@ const CORS_ALLOWED_HEADERS = [
   // 漏了这一项不是"少一个头"，而是**整个登录链路在跨域直连时全灭**：
   // 浏览器预检直接拒绝（Request header field x-csrf-token is not allowed），
   // 请求根本发不出去，前端只看到 Network Error。
-  'x-csrf-token'
+  'x-csrf-token',
+  // 登录来源标记：本地模型服务（retrosyn-infer）经服务端换绑会话时显式声明来源，
+  // 管理后台登录日志据此区分「模型服务登录」与「网页端登录」。
+  'X-RetroSyn-Client',
+  // 本机模型服务设备码（RS-xxxx）：老版本客户端只带这个头时也能被识别为模型服务登录
+  'X-RetroSyn-Device-Code'
 ];
 
 /** 允许方法 */

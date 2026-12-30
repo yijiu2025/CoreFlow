@@ -317,6 +317,52 @@ async function getClientDeviceId(request) {
   }
 }
 
+// ── 3.1 登录来源（客户端类型）解析 ──
+
+/** 登录来源合法值：web = 网页端；model-service = 本地模型服务（retrosyn-infer） */
+const LOGIN_CLIENT = {
+  WEB: 'web',
+  MODEL_SERVICE: 'model-service'
+};
+
+/** 本机模型服务设备码（与 retrosyn/node-report 的 DEVICE_CODE_RE 同口径） */
+const LOGIN_DEVICE_CODE_RE = /^RS-(?:[0-9A-F]{8}-){2}[0-9A-F]{8}$|^RS-(?:[0-9A-F]{4}-){2}[0-9A-F]{4}$/;
+
+/**
+ * 解析请求声明的登录来源
+ *
+ * 优先取显式标记（body.client / X-RetroSyn-Client）；其次兜底：带合法本机设备码
+ * （X-RetroSyn-Device-Code: RS-...）的绑定请求一律视为模型服务（兼容只带设备码的
+ * 旧版模型服务）；其余默认 web（网页端）。
+ *
+ * @param {import('fastify').FastifyRequest} request 请求
+ * @returns {'web'|'model-service'} 登录来源
+ */
+function resolveLoginClient(request) {
+  const raw = String(request?.body?.client ?? request?.headers?.['x-retrosyn-client'] ?? '')
+    .trim()
+    .toLowerCase();
+  if (raw === LOGIN_CLIENT.WEB || raw === LOGIN_CLIENT.MODEL_SERVICE) return raw;
+  const code = String(request?.headers?.['x-retrosyn-device-code'] ?? '')
+    .trim()
+    .toUpperCase();
+  if (LOGIN_DEVICE_CODE_RE.test(code)) return LOGIN_CLIENT.MODEL_SERVICE;
+  return LOGIN_CLIENT.WEB;
+}
+
+/**
+ * 读取请求携带的本机模型服务设备码（格式合法才保留）
+ *
+ * @param {import('fastify').FastifyRequest} request 请求
+ * @returns {string} 大写设备码；缺失或非法时为空串
+ */
+function resolveLoginDeviceCode(request) {
+  const raw =
+    request?.headers?.['x-retrosyn-device-code'] ?? request?.body?.device_code ?? request?.body?.deviceCode ?? '';
+  const code = String(raw).trim().toUpperCase();
+  return LOGIN_DEVICE_CODE_RE.test(code) ? code : '';
+}
+
 // ── 4. 导出 ──
 
 // prettier-ignore
@@ -326,5 +372,8 @@ export {
   getDeviceId,
   getDeviceIdAndWrapResponse,
   getClientDeviceId,
-  computeDeviceFingerprint
+  computeDeviceFingerprint,
+  LOGIN_CLIENT,
+  resolveLoginClient,
+  resolveLoginDeviceCode
 };

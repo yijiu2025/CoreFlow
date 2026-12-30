@@ -15,6 +15,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { exportLoginLogs, listLoginLogs, loginCalendar, loginHeatmap, loginLogStats } from '@/api/monitor';
 import { hasLogFilter, pickLogFilters } from '@/utils/logFilters';
 import type { LogFilters, LogStats, LoginLogRow } from '@/api/types';
+import { loginClientText } from '@/utils/loginLogSummary';
 import { useRenderDevice } from '@/views/device/useRenderDevice';
 import { useActivatedRefresh } from '@/composables/useActivatedRefresh';
 import { useAuthStore } from '@/stores/auth';
@@ -82,6 +83,8 @@ const query = reactive({
   // 以下是筛选条件（独立维度，与列表 / 导出 / 清除共用）
   username: '',
   ip: '',
+  deviceId: '',
+  client: '' as '' | 'web' | 'model-service',
   startTime: '',
   endTime: ''
 });
@@ -98,7 +101,7 @@ const advancedOpen = ref(false);
 
 /** 高级面板里有几项在生效（收起时用徽标提示） */
 const advancedCount = computed(
-  () => [query.username, query.ip, query.startTime, query.endTime].filter(v => v !== '').length
+  () => [query.username, query.ip, query.deviceId, query.startTime, query.endTime].filter(v => v !== '').length
 );
 
 /** 清除弹窗用的条件快照（与列表不是同一个引用：打开后就固定） */
@@ -134,6 +137,21 @@ const activeRow = ref<LoginLogRow | null>(null);
  * @param row 登录日志行
  * @returns 展示文本
  */
+/**
+ * 设备码缩写（与操作日志 `OperLog.vue` 的 `shortDevice` 同一口径）
+ *
+ * 列表里给固定宽度 + 省略号，完整值在 title 与详情弹窗里。
+ *
+ * @param code 完整设备码
+ * @returns 缩写（空串表示没有记录）
+ */
+function shortDevice(code: string): string {
+  if (!code) return '';
+  const parts = code.split('-');
+  if (parts.length >= 3) return `${parts[0]}-…-${parts[parts.length - 1]}`;
+  return code.length > 16 ? `${code.slice(0, 6)}…${code.slice(-4)}` : code;
+}
+
 function locationText(row: LoginLogRow): string {
   if (row.location) return row.location;
   const ip = String(row.ip || '').trim();
@@ -325,6 +343,8 @@ function resetFilters(): void {
   query.event = '';
   query.username = '';
   query.ip = '';
+  query.deviceId = '';
+  query.client = '';
   query.startTime = '';
   query.endTime = '';
   search();
@@ -384,6 +404,8 @@ const ctx: LoginLogViewContext = {
   seriesFailed,
   seriesLabels,
   locationText,
+  loginClientText,
+  shortDevice,
   timeParts,
   load,
   search,

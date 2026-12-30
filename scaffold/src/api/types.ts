@@ -121,8 +121,10 @@ export interface LogFilters {
   username?: string;
   /** 来源 IP（前缀匹配） */
   ip?: string;
-  /** 设备码（子串匹配；audit_logs.device_id） */
+  /** 设备码（子串匹配；audit_logs.device_id，登录日志匹配 details.deviceCode / details.deviceId） */
   deviceId?: string;
+  /** 登录来源（登录日志专用：web = 网页端，model-service = 本地模型服务） */
+  client?: 'web' | 'model-service';
   /** 事件码（登录日志） */
   event?: string;
   /** 事件码（操作日志） */

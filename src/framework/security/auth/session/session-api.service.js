@@ -14,6 +14,7 @@ import { getModel } from '../../../persistence/db/index.js';
 import { getStore } from '../../../persistence/redis/index.js';
 import { userRefreshStore } from './session-store.js';
 import { checkAppAccess } from '../permission/app-access.js';
+import { resolveLoginClient, resolveLoginDeviceCode } from '../device/device.js';
 // 审计直连权威源文件（不走 ./index.js 门面）：门面已 re-export 本文件，
 // 反向 import 会成环；audit-logger 只依赖 persistence/support/request-context，无回边。
 import { logAuditEvent } from '../audit/audit-logger.js';
@@ -140,6 +141,8 @@ async function bindSessionToCookie(sessionToken, request, reply) {
       deviceType: sessionData.deviceType,
       userAgent: request.headers['user-agent'] || '',
       rememberMe: sessionData.rememberMe,
+      loginClient: resolveLoginClient(request),
+      deviceCode: resolveLoginDeviceCode(request),
       reply
     });
     // sid/sid_r cookie 由 createSession 下发；仅 rememberMe=true 时写凭证 cookie 供免切

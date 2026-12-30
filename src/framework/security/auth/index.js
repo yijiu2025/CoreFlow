@@ -136,7 +136,10 @@ export {
   getDeviceId,
   getDeviceIdAndWrapResponse,
   getClientDeviceId,
-  computeDeviceFingerprint
+  computeDeviceFingerprint,
+  LOGIN_CLIENT,
+  resolveLoginClient,
+  resolveLoginDeviceCode
 } from './device/device.js';
 export {
   validateDeviceId,

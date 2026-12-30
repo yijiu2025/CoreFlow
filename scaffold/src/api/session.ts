@@ -175,7 +175,7 @@ export function bindSession(sessionToken: string): Promise<{
   rememberMe?: boolean;
   user?: Partial<CurrentUser>;
 }> {
-  return post('/api/auth/v1/bind-session', { session_token: sessionToken });
+  return post('/api/auth/v1/bind-session', { session_token: sessionToken, client: 'web' });
 }
 
 /* ── 我的操作日志（自助） ───────────────────────────────────────

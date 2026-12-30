@@ -438,14 +438,47 @@ function buildOperFilter(filters = {}) {
  * @returns {{whereSql: string, replacements: object}} where 片段与占位值
  */
 function buildLoginFilter(filters = {}) {
-  const { keyword = '', event = '', startTime = '', endTime = '', username = '', ip = '', scopeSql = '' } = filters;
+  const {
+    keyword = '',
+    event = '',
+    startTime = '',
+    endTime = '',
+    username = '',
+    ip = '',
+    client = '',
+    deviceId = '',
+    scopeSql = ''
+  } = filters;
   const conditions = ['1 = 1'];
   const replacements = {};
   // 行级数据范围（角色数据权限），由路由层算好传进来
   if (scopeSql) conditions.push(scopeSql.replace(/^\s*AND\s+/i, ''));
   if (keyword) {
-    conditions.push('(l.ip LIKE :keyword OR u.username LIKE :keyword OR l.location LIKE :keyword)');
+    // 关键词同时匹配登录来源与设备码（details JSON），与列表里的「来源」列口径一致
+    conditions.push(
+      `(l.ip LIKE :keyword OR u.username LIKE :keyword OR l.location LIKE :keyword
+        OR JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.client')) LIKE :keyword
+        OR JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.deviceCode')) LIKE :keyword)`
+    );
     replacements.keyword = `%${keyword}%`;
+  }
+  // 登录来源：web（网页端）/ model-service（本地模型服务）；旧记录没有该字段按 web 看
+  if (client) {
+    if (client === 'web') {
+      conditions.push(
+        "(JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.client')) = 'web' OR JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.client')) IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.client')) = '')"
+      );
+    } else {
+      conditions.push("JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.client')) = :client");
+      replacements.client = client;
+    }
+  }
+  // 设备码：匹配本机模型服务设备码（details.deviceCode，RS-xxxx）或网页端设备标识（details.deviceId，WEB-xxxx），子串匹配
+  if (deviceId) {
+    conditions.push(
+      "(JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.deviceCode')) LIKE :deviceId OR JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.deviceId')) LIKE :deviceId)"
+    );
+    replacements.deviceId = `%${deviceId}%`;
   }
   if (event) {
     conditions.push('l.event = :event');

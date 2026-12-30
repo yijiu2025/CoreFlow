@@ -19,8 +19,9 @@ import TrendChart from '@/components/charts/TrendChart.vue';
 import LoginLogDetailDialog from '@/components/business/LoginLogDetailDialog.vue';
 import LogPurgeDialog from '@/components/business/LogPurgeDialog.vue';
 import { hasLogFilter } from '@/utils/logFilters';
-import { describeLoginEvent, loginEventLabel } from '@/utils/loginLogSummary';
+import { describeLoginEvent, loginDeviceCode, loginEventLabel, loginWebDeviceId } from '@/utils/loginLogSummary';
 import type { LoginLogViewContext } from '@/theme/views/login-log';
+import type { LoginLogRow } from '@/api/types';
 
 const props = defineProps<{ ctx: LoginLogViewContext }>();
 
@@ -58,6 +59,8 @@ const {
   seriesFailed,
   seriesLabels,
   locationText,
+  loginClientText,
+  shortDevice,
   timeParts,
   load,
   search,
@@ -71,6 +74,27 @@ const {
   resetFilters,
   onPurged
 } = props.ctx;
+
+/**
+ * 该行的设备码：本地模型服务优先用 RS- 设备码，网页端用 WEB- 设备标识
+ *
+ * @param row 登录日志行
+ * @returns 完整设备码；旧记录没有时为空串
+ */
+function originCode(row: LoginLogRow): string {
+  return loginDeviceCode(row.details) || loginWebDeviceId(row.details);
+}
+
+/**
+ * 来源列的悬停说明：渠道 + 代码（没有代码时不拼空段）
+ *
+ * @param row 登录日志行
+ * @returns 说明文本
+ */
+function originTitle(row: LoginLogRow): string {
+  const code = originCode(row);
+  return code ? `${loginClientText(row.details)} · ${code}` : loginClientText(row.details);
+}
 </script>
 
 <template>
@@ -220,9 +244,15 @@ const {
         v-model="query.keyword"
         class="input"
         style="width: 190px"
-        :placeholder="t('账号 / IP / 归属地')"
+        :placeholder="t('账号 / IP / 归属地 / 设备码')"
         @keyup.enter="search"
       />
+      <!-- 登录来源：网页端（RetroSyn 前端 / 管理后台）vs 本地模型服务（retrosyn-infer） -->
+      <select v-model="query.client" class="select" style="width: 150px" @change="search">
+        <option value="">{{ t('全部来源') }}</option>
+        <option value="web">{{ t('网页端') }}</option>
+        <option value="model-service">{{ t('本地模型服务') }}</option>
+      </select>
       <!-- 选项 = `models/session/SessionLog.js` 里 event 字段注释列出的全集。
              以前只写了 LOGIN / LOGIN_FAILED / LOGOUT，而库里最多的是 KICK（41/96），
              等于把最常见的一类事件从筛选里漏掉了 —— 用户在列表里看到 KICK，
@@ -298,6 +328,13 @@ const {
         :placeholder="t('IP 前缀，如 192.168')"
         @keyup.enter="search"
       />
+      <input
+        v-model="query.deviceId"
+        class="input"
+        style="width: 200px"
+        :placeholder="t('设备码（RS-… / WEB-…，含片段即可）')"
+        @keyup.enter="search"
+      />
       <span class="filter-sep"></span>
       <input v-model="query.startTime" class="input" style="width: 180px" type="datetime-local" @change="search" />
       <span class="filter-tilde">~</span>
@@ -315,6 +352,8 @@ const {
             <col style="width: 76px" />
             <col style="width: 100px" />
             <col style="width: 80px" />
+            <!-- 来源：登录渠道（网页端 / 本地模型服务）+ 设备码缩写两行；与操作日志的「来源」列同一写法 -->
+            <col style="width: 128px" />
             <col style="width: 150px" />
             <col style="width: 56px" />
             <col style="width: 118px" />
@@ -332,6 +371,11 @@ const {
               </th>
               <th>{{ t('事件') }}</th>
               <th>{{ t('应用') }}</th>
+              <!-- 来源：从哪条登录链路进来的。网页端 = RetroSyn 前端 / 管理后台（浏览器直连绑定），
+                   本地模型服务 = retrosyn-infer 服务端换绑（带 RS- 设备码）。 -->
+              <th :title="t('登录来源：网页端（浏览器）或本地模型服务（retrosyn-infer）；下方为设备码缩写，完整值见详情')">
+                {{ t('来源') }}
+              </th>
               <!-- IP 与归属地合并成一列：9 列在 800px 内容区里放不下，
                    单独一列"归属地"只能显示"本地/北京"两三个字却占 70px，
                    并把说明列压到只剩 3 个字。合并后说明列回到 118px。 -->
@@ -373,6 +417,12 @@ const {
                 <span class="mono log-code">{{ row.event }}</span>
               </td>
               <td>{{ row.app_id || '—' }}</td>
+              <td class="log-origin" :title="originTitle(row)">
+                <span>{{ loginClientText(row.details) }}</span>
+                <span v-if="originCode(row)" class="mono log-origin__dev" :title="originCode(row)">{{
+                  shortDevice(originCode(row))
+                }}</span>
+              </td>
               <td class="mono log-net" :title="`${row.ip || '—'} ${locationText(row)}`">
                 <span>{{ row.ip || '—' }}</span>
                 <span v-if="locationText(row) !== '—'" class="log-net__region">{{ locationText(row) }}</span>
@@ -395,7 +445,7 @@ const {
               </td>
             </tr>
             <tr v-if="!loading && rows.length === 0">
-              <td colspan="8"><div class="empty">该条件下没有登录记录</div></td>
+              <td colspan="9"><div class="empty">该条件下没有登录记录</div></td>
             </tr>
           </tbody>
         </table>
@@ -432,6 +482,7 @@ const {
                 <span class="mono">{{ row.ip || '无 IP' }}</span>
                 <span v-if="locationText(row) !== '—'">{{ locationText(row) }}</span>
                 <span>{{ row.app_id || '—' }}</span>
+                <span>{{ loginClientText(row.details) }}</span>
               </span>
             </div>
             <span class="tag" :class="row.status === 1 ? 'tag--ok' : 'login-tag--fail'">
@@ -501,6 +552,25 @@ const {
  * 全文由模板上的 `:title` 提供（悬停可看）。
  */
 /* IP 与归属地同格：归属地用弱化小字跟在 IP 后面，扫读时先看 IP、需要时再看地区 */
+/* 来源列两行：渠道在上、设备码缩写在下（与操作日志 `.oper-origin` 同一写法） */
+.log-origin {
+  vertical-align: middle;
+}
+
+.log-origin > span {
+  display: block;
+  white-space: nowrap;
+}
+
+.log-origin__dev {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--mauth-text-faint);
+}
+
 .log-net__region {
   margin-left: 8px;
   font-size: 11.5px;

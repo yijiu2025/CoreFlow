@@ -44,6 +44,8 @@ const listQuerySchema = {
     ip: { type: 'string', maxLength: 50 },
     // 设备码：设备码是客户端自报的字符串（WEB-xxxx / MOB-xxxx），按子串匹配
     deviceId: { type: 'string', maxLength: 100 },
+    // 登录来源：web（网页端）/ model-service（本地模型服务）；登录日志专用
+    client: { type: 'string', enum: ['web', 'model-service'] },
     event: { type: 'string', maxLength: 50 },
     action: { type: 'string', maxLength: 50 },
     startTime: { type: 'string', maxLength: 32 },
@@ -52,7 +54,21 @@ const listQuerySchema = {
 };
 
 /** 清除操作允许的筛选键（白名单：前端传别的键一律忽略，不进 where 也不进留痕） */
-const FILTER_KEYS = ['keyword', 'status', 'startTime', 'endTime', 'username', 'ip', 'deviceId', 'event', 'action'];
+const FILTER_KEYS = [
+  'keyword',
+  'status',
+  'startTime',
+  'endTime',
+  'username',
+  'ip',
+  'deviceId',
+  'client',
+  'event',
+  'action'
+];
+
+/** 登录来源 → 导出文案（旧记录无 client 字段按网页端看） */
+const LOGIN_CLIENT_TEXT = { web: '网页端', 'model-service': '本地模型服务' };
 
 /**
  * 从请求体里取筛选条件
@@ -502,9 +518,19 @@ async function registerLogRoutes(fastify) {
       const { pageNum, pageSize, ...filters } = request.query;
       const scopeSql = logScopeSql(await resolveDataScope(request.state.user?.userId), request.state.user?.userId, 'l');
       const { rows } = await logDao.loginPage({ pageNum: 1, pageSize: 5000, ...pickFilters(filters), scopeSql });
-      const header = ['ID', '时间', '账号', '事件', '应用', 'IP', '归属地', '结果'];
+      const header = ['ID', '时间', '账号', '事件', '应用', 'IP', '归属地', '来源', '结果'];
       const lines = rows.map(r =>
-        [r.id, r.created_at, r.username, r.event, r.app_id, r.ip, r.location, r.status === 1 ? '成功' : '失败']
+        [
+          r.id,
+          r.created_at,
+          r.username,
+          r.event,
+          r.app_id,
+          r.ip,
+          r.location,
+          LOGIN_CLIENT_TEXT[r.details?.client] || LOGIN_CLIENT_TEXT.web,
+          r.status === 1 ? '成功' : '失败'
+        ]
           .map(csvCell)
           .join(',')
       );

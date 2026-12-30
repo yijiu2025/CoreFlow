@@ -6,6 +6,7 @@ import {
   COOKIE_OPTIONS,
   COOKIE_SID_R,
   LONG_SESSION_TTL,
+  SHORT_SESSION_TTL,
   REFRESH_TOKEN_TTL,
   USER_COOKIE_TTL,
   ROTATED_RETENTION
@@ -19,6 +20,7 @@ import {
   familyStore,
   userSessionsStore,
   sidHash,
+  deleteRefreshTokensForSession,
   revokeFamily,
   isSessionUserActive
 } from './session-store.js';
@@ -296,4 +298,69 @@ async function refreshSessionCore(refreshToken, request, reply) {
   return { sessionData, newSessionId, newRefreshToken };
 }
 
-export { refreshSessionCore };
+/**
+ * 动态切换当前会话的"记住我"状态（update-remember-me 路由调用）
+ * - 开启：session TTL→长期，新增长期 refreshToken（入 family）
+ * - 关闭：session TTL→30min，删除该 session 的所有 refreshToken
+ * Redis 与 cookie 由本函数 + 调用方分别负责：本函数管 Redis，调用方管 cookie
+ * @param {number} userId 用户 ID
+ * @param {string} sessionId 会话 ID
+ * @param {boolean} rememberMe 是否长期登录
+ * @returns {Promise<{refreshToken: string|null}>} 开启时返回新 refreshToken（供设 sid_r cookie）
+ */
+async function updateRememberMe(userId, sessionId, rememberMe) {
+  const sessionData = await sessionStore.get(sessionId);
+  if (!sessionData) {
+    // 控制流判据用 err.code 而非 message（调用方 session-api.service.js 判 code）——
+    // message 是给人看的文案，改文案不应影响分支判定（AUDIT-REPORT-2026-09-12.md 🟡-2；
+    // 批次 B 只改了 message 未落 code，导致 401 分支永不命中、退化成 500，本次补齐）
+    const err = new Error('会话已失效，请重新登录');
+    err.code = 'SESSION_NOT_FOUND';
+    throw err;
+  }
+  const familyId = sessionData.familyId || crypto.randomBytes(16).toString('hex');
+  sessionData.familyId = familyId;
+  sessionData.rememberMe = !!rememberMe;
+
+  // 同步 DB session_tokens 的 remember_me + family_id（按 token=sha256(sessionId) 定位行）
+  // 与 updateSessionBaseline 同模式：用 token 锚定，不按 device_id（防 device_id 变更后误定位）。
+  // family_id：sessionData 缺失时新建的链标识（DB 重建旧数据）也落库，后续轮转不再孤儿化
+  const SessionToken = getModel('SessionToken');
+  if (SessionToken) {
+    try {
+      await SessionToken.update(
+        { remember_me: !!rememberMe, family_id: familyId },
+        { where: { user_id: userId, token: sidHash(sessionId) } }
+      );
+    } catch (err) {
+      log.warn('[Session] 同步 DB remember_me/family_id 失败:', err);
+    }
+  }
+
+  if (rememberMe) {
+    // 缓存转长期
+    await sessionStore.set(sessionId, sessionData, LONG_SESSION_TTL);
+    // 🔴 先清掉本会话已有的长期 refresh token，再发新的（2026-11-08 修复）
+    //
+    // 旧实现只做"新增"：每调用一次 `/api/auth/v1/update-remember-me`（可无限次、该路由原本也没有限流）
+    // 就多一枚 30 天有效期的 refresh token，`userRefreshStore` 与 `familyStore` 里无限累积。
+    // 同一 sessionId 只需要**一枚**长期凭证，替换而不是叠加 —— 既限制凭证面，
+    // 也避免"任一登录用户循环调用即可放大 Redis 键"。
+    await deleteRefreshTokensForSession(userId, sessionId, familyId);
+    // 新增长期 refresh token（入 family）
+    const refreshToken = crypto.randomBytes(32).toString('hex');
+    await refreshStore.set(refreshToken, sessionId, USER_COOKIE_TTL);
+    await userRefreshStore.zAdd(String(userId), Date.now(), refreshToken);
+    await userRefreshStore.expire(String(userId), USER_COOKIE_TTL);
+    await familyStore.zAdd(familyId, Date.now(), refreshToken);
+    await familyStore.expire(familyId, USER_COOKIE_TTL);
+    return { refreshToken };
+  }
+
+  // 关闭：缓存转 30min + 删长期 refresh
+  await sessionStore.set(sessionId, sessionData, SHORT_SESSION_TTL);
+  await deleteRefreshTokensForSession(userId, sessionId, familyId);
+  return { refreshToken: null };
+}
+
+export { refreshSessionCore, updateRememberMe };

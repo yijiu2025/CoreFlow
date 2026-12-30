@@ -152,6 +152,7 @@ jest.unstable_mockModule('../../../../framework/security/auth/session/session-pe
 }));
 jest.unstable_mockModule('../../../../framework/security/auth/session/session-governance.js', () => ({
   checkMaxSessions: async () => null,
+  evictOldestSessions: async () => [],
   pruneActiveDevices: async () => 0,
   pruneStaleSessionTokens: async () => 0,
   getSessionStats: async () => ({}),

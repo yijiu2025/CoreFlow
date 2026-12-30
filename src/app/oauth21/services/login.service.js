@@ -32,7 +32,11 @@ import deactivationService from '../../user/services/deactivation.service.js';
 import tempPasswordService from '../../user/services/temp-password.service.js';
 import { checkScopeSubset, resolveScopeDetails } from '../config/scope-registry.js';
 import { detectLoginEnvironmentAnomaly } from '../../../framework/security/auth/index.js';
-import { computeDeviceFingerprint, getDeviceIdAndWrapResponse } from '../../../framework/security/auth/index.js';
+import {
+  computeDeviceFingerprint,
+  getDeviceIdAndWrapResponse,
+  resolveLoginClient
+} from '../../../framework/security/auth/index.js';
 import { isAccountLocked } from '../../../framework/ingress/firewall/engine/detectors/brute-force.js';
 import { createLogger } from '../../../framework/support/log/index.js';
 
@@ -227,7 +231,8 @@ async function directLogin(request, reply, fastify) {
         appId: 'oauth21',
         ip: request.ip,
         userAgent: request.headers['user-agent'] || '',
-        reason: '邮箱未注册'
+        reason: '邮箱未注册',
+        client: resolveLoginClient(request)
       });
       return reply.code(404).send({
         code: 404,
@@ -262,7 +267,8 @@ async function directLogin(request, reply, fastify) {
         appId: 'oauth21',
         ip: request.ip,
         userAgent: request.headers['user-agent'] || '',
-        reason: '密码错误'
+        reason: '密码错误',
+        client: resolveLoginClient(request)
       });
       return reply.code(401).send({
         code: 401,

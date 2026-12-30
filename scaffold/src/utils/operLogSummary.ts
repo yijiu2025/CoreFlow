@@ -32,7 +32,9 @@ export interface OperSummaryInput {
 const PAYLOAD_LABELS: Record<string, string> = {
   rememberMe: '记住登录',
   deviceId: '设备标识',
+  deviceCode: '本机设备码',
   deviceType: '设备类型',
+  client: '登录来源',
   reason: '原因',
   method: '验证方式',
   costMs: '耗时(ms)',
@@ -71,7 +73,8 @@ const APP_LABEL: Record<string, string> = {
   posecraft: 'Posecraft',
   retroweb: 'RetroWeb',
   notice: '通知',
-  vault: '藏宝阁'
+  vault: '藏宝阁',
+  retrosyn: 'RetroSyn'
 };
 
 /**

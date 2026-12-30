@@ -37,6 +37,48 @@ const KICK_REASONS: Record<string, string> = {
   kick_all: '该用户全部会话被清空（改密 / 注销 / 管理员操作）'
 };
 
+/** 登录来源 → 中文名（details.client：web = 网页端，model-service = 本地模型服务） */
+const LOGIN_CLIENTS: Record<string, string> = {
+  web: '网页端',
+  'model-service': '本地模型服务'
+};
+
+/**
+ * 登录来源的展示文案
+ *
+ * 旧记录没有 `details.client` 字段（该字段上线前写入的日志）按网页端处理 ——
+ * 与后端筛选 `client=web` 的口径一致，避免列表里凭空出现「未知来源」。
+ *
+ * @param details 事件载荷
+ * @returns 中文文案
+ */
+export function loginClientText(details: Record<string, unknown> | null | undefined): string {
+  const value = str(details || {}, 'client');
+  return LOGIN_CLIENTS[value] || LOGIN_CLIENTS.web;
+}
+
+/**
+ * 本机模型服务设备码（details.deviceCode，RS-xxxx）
+ *
+ * @param details 事件载荷
+ * @returns 设备码；不是模型服务登录或旧记录时为空串
+ */
+export function loginDeviceCode(details: Record<string, unknown> | null | undefined): string {
+  const value = str(details || {}, 'deviceCode');
+  return value ? value : '';
+}
+
+/**
+ * 网页端设备标识（details.deviceId，WEB-xxxx）
+ *
+ * @param details 事件载荷
+ * @returns 设备标识；旧记录缺失时为空串
+ */
+export function loginWebDeviceId(details: Record<string, unknown> | null | undefined): string {
+  const value = str(details || {}, 'deviceId');
+  return value ? value : '';
+}
+
 /** 设备类型 → 中文名 */
 const DEVICE_TYPES: Record<string, string> = {
   browser: '浏览器',
@@ -137,6 +179,8 @@ export function describeLoginEvent(row: LoginSummaryInput): string {
      * 措辞用陈述句（"已勾选"而非"勾选了"），这是运维文档的口径，不是聊天。
      */
     const bits = ['登录成功，已创建新会话'];
+    // 来源先于客户端类型：先回答「从哪来」（网页端 / 本地模型服务），再说设备种类
+    bits.push(`来源：${loginClientText(details)}`);
     const device = str(details, 'deviceType');
     if (device) bits.push(`客户端：${DEVICE_TYPES[device] || device}`);
     if (details.rememberMe === true) bits.push('记住登录已勾选');
@@ -152,7 +196,7 @@ export function describeLoginEvent(row: LoginSummaryInput): string {
       captcha_invalid: '验证码错误',
       mfa_invalid: '二次验证码错误'
     };
-    return `登录失败（${map[reason] || reason || '原因未记录'}）。`;
+    return `登录失败（${map[reason] || reason || '原因未记录'}）· 来源：${loginClientText(details)}。`;
   }
 
   if (event === 'LOGOUT') return '主动退出，会话已注销。';
