@@ -2,7 +2,7 @@
  * RetroSyn 管理看板接口
  *
  * 路径 `/api/admin/v1/retrosyn/*`，凭 sid_admin 会话调用，
- * 后端按独立权限码 `retrosyn:admin:read`（只读）与 `retrosyn:admin:config`（配置/充值/公告）授权。
+ * 后端按独立权限码 `retrosyn:admin:read`（只读）与 `retrosyn:admin:config`（积分配置 / 充值）授权。
  * 不换签、不嵌 iframe、不另起端口。
  *
  * @author yijiu2025
@@ -180,34 +180,6 @@ export interface CreditEvent {
   createdAt: string;
 }
 
-export interface NoticeChannel {
-  id: string;
-  label: string;
-  description: string;
-  personalBinding: boolean;
-}
-
-export interface Announcement {
-  id: number;
-  publicId: string;
-  title: string;
-  content: string;
-  level: 'info' | 'success' | 'warning' | 'danger';
-  channels: string[];
-  tier: 'normal' | 'critical' | 'popup';
-  audience: 'all' | 'specified';
-  userIds: number[];
-  forcePopup: boolean;
-  startAt: string | null;
-  endAt: string | null;
-  status: 'published' | 'revoked';
-  deliverySummary: Record<string, unknown> | null;
-  createdBy: number | null;
-  publishedAt: string | null;
-  revokedAt: string | null;
-  createdAt: string;
-}
-
 export interface RetrosynFeedbackItem {
   id: string;
   node_id: string;
@@ -229,18 +201,6 @@ export interface RetrosynFeedbackList {
   offset: number;
   counts: { feedback: number; error: number; crash: number };
   generated_at: string;
-}
-
-export interface AnnouncementInput {
-  title: string;
-  content: string;
-  level: string;
-  channels: string[];
-  tier: string;
-  audience: string;
-  userIds?: number[];
-  startAt?: string | null;
-  endAt?: string | null;
 }
 
 /** 当前账号是否具备 RetroSyn 看板只读 / 配置权限（按 retrosyn 命名空间判定） */
@@ -287,11 +247,6 @@ export function topupUserCredit(payload: { userId: number; amount: number; note?
   return post<Record<string, unknown>>(`${BASE}/credits/topup`, payload);
 }
 
-/** 后端已接入的全部通知渠道 */
-export function fetchNoticeChannels(): Promise<{ channels: NoticeChannel[] }> {
-  return get<{ channels: NoticeChannel[] }>(`${BASE}/notice-channels`);
-}
-
 /** 问题反馈 / 异常 / 崩溃上报（只读，管理后台查看本机模型服务主动上报的反馈） */
 export function fetchRetrosynFeedback(
   params: { kind?: string; deviceCode?: string; keyword?: string; limit?: number; offset?: number } = {}
@@ -305,17 +260,3 @@ export function fetchRetrosynFeedback(
   return get<RetrosynFeedbackList>(`${BASE}/feedback`, query);
 }
 
-/** 公告列表 */
-export function fetchAnnouncements(): Promise<{ items: Announcement[]; channels: NoticeChannel[] }> {
-  return get<{ items: Announcement[]; channels: NoticeChannel[] }>(`${BASE}/announcements`);
-}
-
-/** 发布公告并按所选模式投递 */
-export function publishAnnouncement(payload: AnnouncementInput): Promise<{ item: Announcement }> {
-  return post<{ item: Announcement }>(`${BASE}/announcements`, payload);
-}
-
-/** 撤回公告 */
-export function revokeAnnouncement(id: number): Promise<{ item: Announcement }> {
-  return post<{ item: Announcement }>(`${BASE}/announcements/${id}/revoke`, {});
-}

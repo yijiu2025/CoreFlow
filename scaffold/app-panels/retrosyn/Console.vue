@@ -3,8 +3,9 @@
  * RetroSyn 专有管理界面（可插拔应用面板，构建进 scaffold，不独立部署）
  *
  * 入口：应用管理 → RetroSyn 应用详情 → 应用入口「RetroSyn 管理」。
- * 权限码：retrosyn:admin:read（只读）、retrosyn:admin:config（积分配置 / 充值 / 公告）。
+ * 权限码：retrosyn:admin:read（只读）、retrosyn:admin:config（积分配置 / 充值）。
  * 不换签、不嵌 iframe、不另起端口；数据来自用户自建 retrosyn-infer 节点的上报。
+ * 公告与通知统一由通用管理后台「通知中心」（/system/notice）承载，本面板不再重复实现。
  *
  * @author yijiu2025
  * @since 2026-12-26
@@ -13,26 +14,19 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { RefreshCw } from 'lucide-vue-next';
 import {
-  fetchAnnouncements,
   fetchCreditConfig,
   fetchCreditEvents,
   fetchCreditOverview,
-  fetchNoticeChannels,
   fetchRetrosynAccess,
   fetchRetrosynFeedback,
   fetchRetrosynOverview,
-  publishAnnouncement,
-  revokeAnnouncement,
   runCreditReconcile,
   saveCreditConfig,
   topupUserCredit,
   type AccessInfo,
-  type Announcement,
-  type AnnouncementInput,
   type CreditConfigDetail,
   type CreditEvent,
   type CreditOverview,
-  type NoticeChannel,
   type RetrosynFeedbackItem,
   type RetrosynOverview
 } from './api';
@@ -46,7 +40,6 @@ const SECTIONS = [
   { key: 'jobs', label: '排队与运行' },
   { key: 'models', label: '模型与账本' },
   { key: 'credits', label: '积分与对账' },
-  { key: 'announcements', label: '公告与通知' },
   { key: 'feedback', label: '问题反馈' }
 ] as const;
 
@@ -76,22 +69,6 @@ const topupForm = reactive({ userId: 0, amount: 0, note: '' });
 const topupMessage = ref('');
 const topupSaving = ref(false);
 
-const announcementList = ref<Announcement[]>([]);
-const noticeChannels = ref<NoticeChannel[]>([]);
-const announceForm = reactive({
-  title: '',
-  content: '',
-  level: 'info',
-  channels: ['inapp'] as string[],
-  tier: 'normal',
-  audience: 'all',
-  userIds: '',
-  startAt: '',
-  endAt: ''
-});
-const announceSaving = ref(false);
-const announceMessage = ref('');
-
 const feedbackList = ref<RetrosynFeedbackItem[]>([]);
 const feedbackTotal = ref(0);
 const feedbackCounts = reactive({ feedback: 0, error: 0, crash: 0 });
@@ -99,22 +76,6 @@ const feedbackFilter = reactive({ kind: 'feedback', deviceCode: '', keyword: '' 
 const feedbackLoading = ref(false);
 const feedbackMessage = ref('');
 const feedbackExpanded = ref<Record<string, boolean>>({});
-const tierLabels: Record<string, string> = {
-  normal: '普通提醒（角标 + 站内）',
-  critical: '必达（不受偏好与免打扰限制）',
-  popup: '强制弹窗（全屏遮罩，必须确认）'
-};
-const levelLabels: Record<string, string> = {
-  info: '信息',
-  success: '成功',
-  warning: '警告',
-  danger: '重要'
-};
-const tierShort: Record<string, string> = {
-  normal: '普通',
-  critical: '必达',
-  popup: '强制弹窗'
-};
 
 function formatTime(value: string | null | undefined): string {
   if (!value) return '—';
@@ -129,14 +90,16 @@ function fmtNum(value: unknown): string {
 
 function modelNames(models: unknown[]): string {
   if (!Array.isArray(models) || models.length === 0) return '未上报';
-  return models
-    .map(m => {
-      if (typeof m === 'string') return m;
-      const obj = m as { name?: string; model?: string; id?: string };
-      return obj?.name || obj?.model || obj?.id || '';
-    })
-    .filter(Boolean)
-    .join(', ') || '未上报';
+  return (
+    models
+      .map(m => {
+        if (typeof m === 'string') return m;
+        const obj = m as { name?: string; model?: string; id?: string };
+        return obj?.name || obj?.model || obj?.id || '';
+      })
+      .filter(Boolean)
+      .join(', ') || '未上报'
+  );
 }
 
 function jobModel(row: { params: Record<string, unknown>; kind: string | null }): string {
@@ -150,10 +113,7 @@ function syncConfigDraft(detail: CreditConfigDetail): void {
 
 async function loadCredits(): Promise<void> {
   try {
-    const [overview, events] = await Promise.all([
-      fetchCreditOverview(),
-      fetchCreditEvents({ limit: 60 })
-    ]);
+    const [overview, events] = await Promise.all([fetchCreditOverview(), fetchCreditEvents({ limit: 60 })]);
     creditOverview.value = overview;
     creditEvents.value = events.events || [];
     if (canConfig.value) {
@@ -163,16 +123,6 @@ async function loadCredits(): Promise<void> {
     }
   } catch (err) {
     if (!errorMessage.value) errorMessage.value = err instanceof Error ? err.message : '积分数据加载失败';
-  }
-}
-
-async function loadAnnouncements(): Promise<void> {
-  try {
-    const [res, channels] = await Promise.all([fetchAnnouncements(), fetchNoticeChannels()]);
-    announcementList.value = res.items || [];
-    noticeChannels.value = channels.channels || [];
-  } catch (err) {
-    if (!errorMessage.value) errorMessage.value = err instanceof Error ? err.message : '公告加载失败';
   }
 }
 
@@ -225,7 +175,6 @@ async function load(): Promise<void> {
     data.value = overview;
     lastLoaded.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     if (canConfig.value || section.value === 'credits') await loadCredits();
-    if (canConfig.value || section.value === 'announcements') await loadAnnouncements();
     if (section.value === 'feedback') await loadFeedback();
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '加载失败';
@@ -289,56 +238,6 @@ async function doTopup(): Promise<void> {
   }
 }
 
-function toggleChannel(id: string): void {
-  const idx = announceForm.channels.indexOf(id);
-  if (idx >= 0) announceForm.channels.splice(idx, 1);
-  else announceForm.channels.push(id);
-}
-
-function toLocalInput(value: string): string | null {
-  if (!value) return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
-async function doPublish(): Promise<void> {
-  announceSaving.value = true;
-  announceMessage.value = '';
-  try {
-    const payload: AnnouncementInput = {
-      title: announceForm.title,
-      content: announceForm.content,
-      level: announceForm.level,
-      channels: announceForm.channels,
-      tier: announceForm.tier,
-      audience: announceForm.audience,
-      userIds: announceForm.audience === 'specified'
-        ? announceForm.userIds.split(/[,，\s]+/).map(s => Number(s)).filter(n => Number.isInteger(n) && n > 0)
-        : [],
-      startAt: toLocalInput(announceForm.startAt),
-      endAt: toLocalInput(announceForm.endAt)
-    };
-    const res = await publishAnnouncement(payload);
-    announceMessage.value = `公告已发布并投递（${res.item.deliverySummary?.sent ?? 0} 条成功）`;
-    announceForm.title = '';
-    announceForm.content = '';
-    await loadAnnouncements();
-  } catch (err) {
-    announceMessage.value = err instanceof Error ? err.message : '发布失败';
-  } finally {
-    announceSaving.value = false;
-  }
-}
-
-async function doRevoke(id: number): Promise<void> {
-  try {
-    await revokeAnnouncement(id);
-    await loadAnnouncements();
-  } catch (err) {
-    announceMessage.value = err instanceof Error ? err.message : '撤回失败';
-  }
-}
-
 const configGroups = computed(() => {
   if (!creditConfig.value) return [];
   const groups = new Map<string, typeof creditConfig.value.spec>();
@@ -370,7 +269,11 @@ const creditCards = computed(() => {
     { label: '算力总获取', value: fmtNum(t.totalEarn), sub: '贡献算力有效结算' },
     { label: '任务总消耗', value: fmtNum(t.totalSpend), sub: '发布任务预扣积分' },
     { label: '充值总购买', value: fmtNum(t.totalTopup), sub: '单独统计，不计入算力池' },
-    { label: '用户总余额', value: fmtNum(t.totalBalance), sub: `算力池 ${fmtNum(t.totalEarnBalance)} / 购买池 ${fmtNum(t.totalPurchasedBalance)}` },
+    {
+      label: '用户总余额',
+      value: fmtNum(t.totalBalance),
+      sub: `算力池 ${fmtNum(t.totalEarnBalance)} / 购买池 ${fmtNum(t.totalPurchasedBalance)}`
+    },
     { label: '守恒差值', value: fmtNum(t.conservationDelta), sub: '应恒为 0，非 0 即异常注入' },
     { label: '产出/消耗比', value: `${t.earnToSpendRatio.toFixed(2)}`, sub: '算力产出 < 任务消耗' }
   ];
@@ -387,7 +290,6 @@ onBeforeUnmount(() => {
 watch(section, () => {
   if (!data.value) void load();
   else if (section.value === 'credits') void loadCredits();
-  else if (section.value === 'announcements') void loadAnnouncements();
   else if (section.value === 'feedback') void loadFeedback();
 });
 </script>
@@ -395,9 +297,9 @@ watch(section, () => {
 <template>
   <div class="rs-console">
     <header class="rs-head">
-      <div>
+      <div class="rs-head__main">
         <h1 class="rs-head__title">RetroSyn 管理</h1>
-        <p class="rs-head__desc">节点、作业、积分规则与守恒对账、公告通知统一配置</p>
+        <p class="rs-head__desc">节点、作业、积分规则与守恒对账</p>
       </div>
       <div class="rs-head__actions">
         <span v-if="lastLoaded" class="rs-head__time">更新于 {{ lastLoaded }}</span>
@@ -427,14 +329,14 @@ watch(section, () => {
       <div v-if="section === 'credits' && creditCards.length > 0" class="rs-cards">
         <div v-for="card in creditCards" :key="card.label" class="rs-card">
           <div class="rs-card__label">{{ card.label }}</div>
-          <div class="rs-card__value">{{ card.value }}</div>
+          <div class="rs-card__value mono">{{ card.value }}</div>
           <div class="rs-card__sub">{{ card.sub }}</div>
         </div>
       </div>
       <div v-else class="rs-cards">
         <div v-for="card in cards" :key="card.label" class="rs-card">
           <div class="rs-card__label">{{ card.label }}</div>
-          <div class="rs-card__value">{{ card.value }}</div>
+          <div class="rs-card__value mono">{{ card.value }}</div>
           <div class="rs-card__sub">{{ card.sub }}</div>
         </div>
       </div>
@@ -579,7 +481,11 @@ watch(section, () => {
           <div class="rs-panel__head">
             <h2 class="rs-panel__title">总量守恒对账（防刷分 / 异常注入监测）</h2>
             <div class="rs-actions">
-              <span v-if="creditOverview?.latest" class="rs-badge" :class="creditOverview.latest.status === 'ok' ? 'rs-badge--on' : 'rs-badge--danger'">
+              <span
+                v-if="creditOverview?.latest"
+                class="rs-badge"
+                :class="creditOverview.latest.status === 'ok' ? 'rs-badge--on' : 'rs-badge--danger'"
+              >
                 {{ creditOverview.latest.status === 'ok' ? '守恒正常' : '检测到异常' }}
               </span>
               <button v-if="canConfig" class="rs-btn" type="button" :disabled="reconcileRunning" @click="doReconcile">
@@ -588,8 +494,9 @@ watch(section, () => {
             </div>
           </div>
           <p v-if="creditOverview?.latest" class="rs-note">
-            快照 {{ formatTime(creditOverview.latest.checkedAt) }} · 账户 {{ creditOverview.latest.accountCount }} · 流水 {{ creditOverview.latest.ledgerCount }} ·
-            守恒恒等式：总获取 + 总充值 + 总退费 − 总消耗 = 总余额；算力产出 / 任务消耗 ≤ 1（购买积分单独计算，不参与该比值）。
+            快照 {{ formatTime(creditOverview.latest.checkedAt) }} · 账户 {{ creditOverview.latest.accountCount }} · 流水
+            {{ creditOverview.latest.ledgerCount }} · 守恒恒等式：总获取 + 总充值 + 总退费 − 总消耗 = 总余额；算力产出 /
+            任务消耗 ≤ 1（购买积分单独计算，不参与该比值）。
           </p>
           <p v-else class="rs-empty">暂无对账快照，巡检任务每小时自动执行一次</p>
         </section>
@@ -602,12 +509,17 @@ watch(section, () => {
             </button>
           </div>
           <p v-if="configMessage" class="rs-note">{{ configMessage }}</p>
-          <p class="rs-note">后台强制防倒挂：单任务收益 ≤ 预测基础消耗的一半，1 分钟算力收益 ≤ 单任务收益上限，搜索消耗 ≥ 预测消耗。</p>
+          <p class="rs-note">
+            后台强制防倒挂：单任务收益 ≤ 预测基础消耗的一半，1 分钟算力收益 ≤ 单任务收益上限，搜索消耗 ≥ 预测消耗。
+          </p>
           <div v-for="group in configGroups" :key="group.name" class="rs-config-group">
             <h3 class="rs-config-group__title">{{ group.name }}规则</h3>
             <div class="rs-config-grid">
               <label v-for="item in group.items" :key="item.key" class="rs-field">
-                <span class="rs-field__label">{{ item.label }} <em v-if="item.overridden" class="rs-field__mark">已自定义</em></span>
+                <span class="rs-field__label">
+                  {{ item.label }}
+                  <em v-if="item.overridden" class="rs-field__mark">已自定义</em>
+                </span>
                 <span class="rs-field__input">
                   <input
                     v-model.number="configDraft[item.key]"
@@ -629,10 +541,21 @@ watch(section, () => {
           <h2 class="rs-panel__title">用户积分充值（唯一增发入口，单独计入购买池）</h2>
           <p v-if="topupMessage" class="rs-note">{{ topupMessage }}</p>
           <div class="rs-form-inline">
-            <label class="rs-field"><span class="rs-field__label">用户 ID</span><input v-model.number="topupForm.userId" class="rs-input" type="number" min="1" /></label>
-            <label class="rs-field"><span class="rs-field__label">积分</span><input v-model.number="topupForm.amount" class="rs-input" type="number" min="0.01" step="0.01" /></label>
-            <label class="rs-field rs-field--grow"><span class="rs-field__label">备注</span><input v-model="topupForm.note" class="rs-input" type="text" placeholder="充值原因，写入审计日志" /></label>
-            <button class="rs-btn rs-btn--primary" type="button" :disabled="topupSaving" @click="doTopup">{{ topupSaving ? '提交中…' : '充值' }}</button>
+            <label class="rs-field"
+              ><span class="rs-field__label">用户 ID</span
+              ><input v-model.number="topupForm.userId" class="rs-input" type="number" min="1"
+            /></label>
+            <label class="rs-field"
+              ><span class="rs-field__label">积分</span
+              ><input v-model.number="topupForm.amount" class="rs-input" type="number" min="0.01" step="0.01"
+            /></label>
+            <label class="rs-field rs-field--grow"
+              ><span class="rs-field__label">备注</span
+              ><input v-model="topupForm.note" class="rs-input" type="text" placeholder="充值原因，写入审计日志"
+            /></label>
+            <button class="rs-btn rs-btn--primary" type="button" :disabled="topupSaving" @click="doTopup">
+              {{ topupSaving ? '提交中…' : '充值' }}
+            </button>
           </div>
         </section>
 
@@ -657,7 +580,10 @@ watch(section, () => {
                   <td>{{ formatTime(e.createdAt) }}</td>
                   <td class="rs-strong mono">{{ e.eventType }}</td>
                   <td>
-                    <span class="rs-badge" :class="e.severity === 'error' ? 'rs-badge--danger' : (e.severity === 'warn' ? 'rs-badge--wait' : 'rs-badge--off')">
+                    <span
+                      class="rs-badge"
+                      :class="e.severity === 'error' ? 'rs-badge--danger' : (e.severity === 'warn' ? 'rs-badge--wait' : 'rs-badge--off')"
+                    >
                       {{ e.severity }}
                     </span>
                   </td>
@@ -693,33 +619,53 @@ watch(section, () => {
                 :class="{ 'rs-seg__btn--active': feedbackFilter.kind === 'feedback' }"
                 type="button"
                 @click="feedbackFilter.kind = 'feedback'; loadFeedback()"
-              >问题反馈 ({{ feedbackCounts.feedback }})</button>
+              >
+                问题反馈 ({{ feedbackCounts.feedback }})
+              </button>
               <button
                 class="rs-seg__btn"
                 :class="{ 'rs-seg__btn--active': feedbackFilter.kind === 'error' }"
                 type="button"
                 @click="feedbackFilter.kind = 'error'; loadFeedback()"
-              >异常 ({{ feedbackCounts.error }})</button>
+              >
+                异常 ({{ feedbackCounts.error }})
+              </button>
               <button
                 class="rs-seg__btn"
                 :class="{ 'rs-seg__btn--active': feedbackFilter.kind === 'crash' }"
                 type="button"
                 @click="feedbackFilter.kind = 'crash'; loadFeedback()"
-              >崩溃 ({{ feedbackCounts.crash }})</button>
+              >
+                崩溃 ({{ feedbackCounts.crash }})
+              </button>
               <button
                 class="rs-seg__btn"
                 :class="{ 'rs-seg__btn--active': feedbackFilter.kind === '' }"
                 type="button"
                 @click="feedbackFilter.kind = ''; loadFeedback()"
-              >全部</button>
+              >
+                全部
+              </button>
             </div>
             <label class="rs-field rs-field--grow">
               <span class="rs-field__label">设备码</span>
-              <input v-model="feedbackFilter.deviceCode" class="rs-input" type="text" placeholder="RS-XXXX-XXXX-XXXX（可只填前几位）" @keyup.enter="loadFeedback" />
+              <input
+                v-model="feedbackFilter.deviceCode"
+                class="rs-input"
+                type="text"
+                placeholder="RS-XXXX-XXXX-XXXX（可只填前几位）"
+                @keyup.enter="loadFeedback"
+              />
             </label>
             <label class="rs-field rs-field--grow">
               <span class="rs-field__label">内容关键词</span>
-              <input v-model="feedbackFilter.keyword" class="rs-input" type="text" placeholder="按问题描述搜索" @keyup.enter="loadFeedback" />
+              <input
+                v-model="feedbackFilter.keyword"
+                class="rs-input"
+                type="text"
+                placeholder="按问题描述搜索"
+                @keyup.enter="loadFeedback"
+              />
             </label>
             <button class="rs-btn rs-btn--primary" type="button" :disabled="feedbackLoading" @click="loadFeedback">查询</button>
           </div>
@@ -744,13 +690,18 @@ watch(section, () => {
                   <tr>
                     <td class="rs-muted">{{ formatTime(f.created_at) }}</td>
                     <td>
-                      <span class="rs-badge" :class="f.kind === 'feedback' ? 'rs-badge--on' : (f.kind === 'crash' ? 'rs-badge--danger' : 'rs-badge--wait')">
+                      <span
+                        class="rs-badge"
+                        :class="f.kind === 'feedback' ? 'rs-badge--on' : (f.kind === 'crash' ? 'rs-badge--danger' : 'rs-badge--wait')"
+                      >
                         {{ feedbackKindLabel(f.kind) }}
                       </span>
                     </td>
                     <td>
                       <div class="rs-strong">{{ f.message }}</div>
-                      <div v-if="f.extras?.source" class="rs-muted">来源：{{ f.extras.source }}<span v-if="f.extras?.node_name"> · 节点 {{ f.extras.node_name }}</span></div>
+                      <div v-if="f.extras?.source" class="rs-muted">
+                        来源：{{ f.extras.source }}<span v-if="f.extras?.node_name"> · 节点 {{ f.extras.node_name }}</span>
+                      </div>
                     </td>
                     <td class="mono rs-muted">{{ f.device_code || '—' }}</td>
                     <td class="rs-muted">
@@ -781,10 +732,15 @@ watch(section, () => {
                       <div v-if="f.extras && Object.keys(f.extras).length" class="rs-detail-block">
                         <div class="rs-detail-title">附加信息</div>
                         <div class="rs-detail-kv">
-                          <span v-for="(v, k) in f.extras" :key="k" class="rs-kv"><em>{{ k }}</em>：{{ v }}</span>
+                          <span v-for="(v, k) in f.extras" :key="k" class="rs-kv">
+                            <em>{{ k }}</em>：{{ v }}
+                          </span>
                         </div>
                       </div>
-                      <div v-if="!f.stack && !f.recent_errors.length && !(f.extras && Object.keys(f.extras).length)" class="rs-muted">
+                      <div
+                        v-if="!f.stack && !f.recent_errors.length && !(f.extras && Object.keys(f.extras).length)"
+                        class="rs-muted"
+                      >
                         无更多附带信息（仅问题描述与设备信息）。
                       </div>
                     </td>
@@ -798,114 +754,6 @@ watch(section, () => {
           </p>
         </section>
       </template>
-
-      <!-- 公告与通知 -->
-      <template v-if="section === 'announcements'">
-        <section v-if="canConfig" class="rs-panel">
-          <h2 class="rs-panel__title">发布公告（支持后端全部通知模式）</h2>
-          <p v-if="announceMessage" class="rs-note">{{ announceMessage }}</p>
-          <div class="rs-form-grid">
-            <label class="rs-field rs-field--grow">
-              <span class="rs-field__label">标题</span>
-              <input v-model="announceForm.title" class="rs-input" type="text" maxlength="120" placeholder="例如：算力积分规则调整通知" />
-            </label>
-            <label class="rs-field">
-              <span class="rs-field__label">级别</span>
-              <select v-model="announceForm.level" class="rs-input">
-                <option v-for="(label, key) in levelLabels" :key="key" :value="key">{{ label }}</option>
-              </select>
-            </label>
-            <label class="rs-field rs-field--grow">
-              <span class="rs-field__label">正文</span>
-              <textarea v-model="announceForm.content" class="rs-input rs-textarea" rows="4" maxlength="4000" placeholder="公告正文，将同时用于站内信、邮件、飞书与 Webhook 投递"></textarea>
-            </label>
-            <div class="rs-field rs-field--grow">
-              <span class="rs-field__label">通知渠道（可多选）</span>
-              <div class="rs-checks">
-                <label v-for="ch in noticeChannels" :key="ch.id" class="rs-check">
-                  <input type="checkbox" :checked="announceForm.channels.includes(ch.id)" @change="toggleChannel(ch.id)" />
-                  <span>{{ ch.label }}<em class="rs-muted"> · {{ ch.description }}</em></span>
-                </label>
-              </div>
-            </div>
-            <label class="rs-field">
-              <span class="rs-field__label">送达等级</span>
-              <select v-model="announceForm.tier" class="rs-input">
-                <option v-for="(label, key) in tierLabels" :key="key" :value="key">{{ label }}</option>
-              </select>
-            </label>
-            <label class="rs-field">
-              <span class="rs-field__label">受众</span>
-              <select v-model="announceForm.audience" class="rs-input">
-                <option value="all">全部用户</option>
-                <option value="specified">指定用户 ID</option>
-              </select>
-            </label>
-            <label v-if="announceForm.audience === 'specified'" class="rs-field rs-field--grow">
-              <span class="rs-field__label">用户 ID 列表（逗号分隔，最多 200 人）</span>
-              <input v-model="announceForm.userIds" class="rs-input" type="text" placeholder="1, 2, 3" />
-            </label>
-            <label class="rs-field">
-              <span class="rs-field__label">生效开始（可选）</span>
-              <input v-model="announceForm.startAt" class="rs-input" type="datetime-local" />
-            </label>
-            <label class="rs-field">
-              <span class="rs-field__label">生效结束（可选）</span>
-              <input v-model="announceForm.endAt" class="rs-input" type="datetime-local" />
-            </label>
-          </div>
-          <div class="rs-actions">
-            <button class="rs-btn rs-btn--primary" type="button" :disabled="announceSaving" @click="doPublish">
-              {{ announceSaving ? '投递中…' : '发布并投递' }}
-            </button>
-          </div>
-        </section>
-
-        <section class="rs-panel">
-          <h2 class="rs-panel__title">公告记录</h2>
-          <div v-if="announcementList.length === 0" class="rs-empty">暂无公告</div>
-          <div v-else class="rs-table-wrap">
-            <table class="rs-table">
-              <thead>
-                <tr>
-                  <th>标题 / 内容</th>
-                  <th>级别</th>
-                  <th>通知渠道</th>
-                  <th>送达等级</th>
-                  <th>受众</th>
-                  <th>投递结果</th>
-                  <th>状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="a in announcementList" :key="a.id">
-                  <td>
-                    <div class="rs-strong">{{ a.title }}</div>
-                    <div class="rs-muted">{{ a.content.slice(0, 90) }}</div>
-                  </td>
-                  <td>{{ levelLabels[a.level] || a.level }}</td>
-                  <td>{{ a.channels.join(' / ') }}</td>
-                  <td>{{ tierShort[a.tier] || a.tier }}</td>
-                  <td>{{ a.audience === 'all' ? '全部用户' : `指定 ${a.userIds.length} 人` }}</td>
-                  <td class="rs-muted">
-                    {{ a.deliverySummary ? `成功 ${a.deliverySummary.sent ?? 0} / 失败 ${a.deliverySummary.failed ?? 0} / 跳过 ${a.deliverySummary.skipped ?? 0}` : '—' }}
-                  </td>
-                  <td>
-                    <span class="rs-badge" :class="a.status === 'published' ? 'rs-badge--on' : 'rs-badge--off'">
-                      {{ a.status === 'published' ? '已发布' : '已撤回' }}
-                    </span>
-                  </td>
-                  <td>
-                    <button v-if="canConfig && a.status === 'published'" class="rs-btn" type="button" @click="doRevoke(a.id)">撤回</button>
-                    <span v-else class="rs-muted">—</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </template>
     </template>
 
     <div v-else-if="!errorMessage" class="rs-empty">加载中…</div>
@@ -913,193 +761,202 @@ watch(section, () => {
 </template>
 
 <style scoped>
+/* ── 页面骨架：中性配色（珍珠玻璃），主色只留给主操作按钮与焦点态 ── */
 .rs-console {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 20px 24px 32px;
-  color: var(--mauth-primary);
+  padding: 4px 4px 32px;
+  color: var(--mauth-text);
 }
+
 .rs-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
 }
+
 .rs-head__title {
   margin: 0;
   font-size: 20px;
-  font-weight: 500;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--mauth-text);
 }
+
 .rs-head__desc {
   margin: 4px 0 0;
   font-size: 13px;
-  color: var(--mauth-muted);
+  color: var(--mauth-text-soft);
 }
+
 .rs-head__actions {
   display: flex;
   align-items: center;
   gap: 12px;
 }
+
 .rs-head__time {
   font-size: 12px;
-  color: var(--mauth-muted);
+  color: var(--mauth-text-faint);
 }
+
+/* ── 按钮：中性描边；只有 .rs-btn--primary 使用主色 ── */
 .rs-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  border: 0.5px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-md);
-  background: var(--mauth-surface);
-  color: var(--mauth-primary);
+  height: var(--control-h);
+  padding: 0 14px;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-btn-bg, var(--mauth-surface));
+  color: var(--mauth-text);
   font-size: 13px;
   cursor: pointer;
+  transition:
+    background 0.16s var(--ease),
+    border-color 0.16s var(--ease),
+    box-shadow 0.18s var(--ease);
 }
+
+.rs-btn:hover {
+  background: var(--mauth-hover);
+}
+
+.rs-btn:focus-visible {
+  outline: none;
+  border-color: var(--mauth-primary);
+  box-shadow: 0 0 0 3px var(--mauth-primary-soft);
+}
+
 .rs-btn--primary {
-  border-color: var(--mauth-accent);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-accent);
+  border-color: var(--mauth-primary);
+  background: var(--mauth-primary);
+  color: var(--mauth-on-primary);
+  font-weight: 600;
 }
+
+.rs-btn--primary:hover {
+  border-color: var(--mauth-primary-hover);
+  background: var(--mauth-primary-hover);
+}
+
+.rs-btn--primary:focus-visible {
+  box-shadow: 0 0 0 3px var(--mauth-primary-soft);
+}
+
 .rs-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
+  opacity: 0.55;
+  cursor: not-allowed;
 }
+
 .rs-spin {
   animation: rs-rotate 0.9s linear infinite;
 }
+
 @keyframes rs-rotate {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
+
+/* ── 错误提示 ── */
 .rs-error {
+  margin: 0;
   padding: 10px 14px;
-  border: 0.5px solid var(--mauth-danger);
-  border-radius: var(--mauth-radius-md);
+  border: 1px solid var(--mauth-danger);
+  border-radius: var(--mauth-radius-sm);
   background: var(--mauth-danger-soft);
   color: var(--mauth-danger);
   font-size: 13px;
 }
+
+/* ── 分区导航：中性分段胶囊，选中用深墨字 + 浅底，不染蓝 ── */
 .rs-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.rs-tab {
-  padding: 6px 14px;
-  border: 0.5px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-md);
-  background: var(--mauth-surface);
-  color: var(--mauth-muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-.rs-seg {
   display: inline-flex;
   flex-wrap: wrap;
+  align-self: flex-start;
   gap: 2px;
   padding: 3px;
-  border: 0.5px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-md);
-  background: var(--mauth-surface);
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-tabbar-bg, var(--mauth-surface-2));
 }
-.rs-seg__btn {
-  padding: 5px 12px;
+
+.rs-tab {
+  height: calc(var(--control-h) - 8px);
+  padding: 0 14px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--mauth-radius-xs);
   background: transparent;
-  color: var(--mauth-muted);
+  color: var(--mauth-text-mid);
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease);
 }
-.rs-seg__btn--active {
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
+
+.rs-tab:hover {
+  background: var(--mauth-hover);
+  color: var(--mauth-text);
 }
-.rs-feedback-filters {
-  align-items: flex-end;
-  flex-wrap: wrap;
-}
-.rs-feedback-detail td {
-  background: var(--mauth-surface);
-}
-.rs-detail-block + .rs-detail-block {
-  margin-top: 10px;
-}
-.rs-detail-title {
-  margin-bottom: 4px;
-  font-size: 12px;
-  color: var(--mauth-muted);
-}
-.rs-pre {
-  margin: 0;
-  max-height: 260px;
-  overflow: auto;
-  padding: 10px;
-  border: 0.5px solid var(--mauth-border);
-  border-radius: 8px;
-  background: var(--mauth-surface-2, rgba(127, 127, 127, 0.06));
-  font-size: 12px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.rs-detail-list {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  line-height: 1.7;
-}
-.rs-detail-kv {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  font-size: 12px;
-}
-.rs-kv em {
-  font-style: normal;
-  color: var(--mauth-muted);
-}
-.rs-small {
-  font-size: 12px;
-}
+
 .rs-tab--active {
-  border-color: var(--mauth-accent);
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-primary);
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mauth-text) 10%, transparent);
 }
+
+/* ── 读数卡片 ── */
 .rs-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 12px;
 }
+
 .rs-card {
   padding: 14px 16px;
-  border: 0.5px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-lg);
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
   background: var(--mauth-surface);
+  box-shadow: var(--e1);
 }
+
 .rs-card__label {
   font-size: 12px;
-  color: var(--mauth-muted);
+  letter-spacing: var(--mauth-track-eyebrow);
+  color: var(--mauth-text-faint);
 }
+
 .rs-card__value {
   margin: 6px 0 2px;
-  font-size: 22px;
-  font-weight: 500;
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--mauth-text);
 }
+
 .rs-card__sub {
-  font-size: 11px;
-  color: var(--mauth-muted);
+  font-size: 12px;
+  color: var(--mauth-text-soft);
 }
+
+/* ── 内容面板 ── */
 .rs-panel {
   padding: 16px 18px;
-  border: 0.5px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-lg);
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-md);
   background: var(--mauth-surface);
+  box-shadow: var(--e1);
 }
+
 .rs-panel__head {
   display: flex;
   flex-wrap: wrap;
@@ -1108,161 +965,384 @@ watch(section, () => {
   gap: 10px;
   margin-bottom: 10px;
 }
+
 .rs-panel__head .rs-panel__title {
   margin: 0;
 }
+
 .rs-panel__title {
   margin: 0 0 12px;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  color: var(--mauth-text);
 }
+
 .rs-note {
   margin: 0 0 12px;
   font-size: 12px;
-  color: var(--mauth-muted);
+  color: var(--mauth-text-soft);
   line-height: 1.6;
 }
+
 .rs-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.rs-panel > .rs-actions {
   margin-top: 12px;
 }
+
+/* ── 表格 ── */
 .rs-table-wrap {
   overflow-x: auto;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
 }
+
 .rs-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
+
 .rs-table th,
 .rs-table td {
-  padding: 9px 10px;
-  border-bottom: 0.5px solid var(--mauth-border-soft);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--mauth-border);
   text-align: left;
   white-space: nowrap;
 }
+
 .rs-table th {
-  color: var(--mauth-muted);
-  font-weight: 400;
+  background: var(--mauth-table-head-bg, var(--mauth-surface-2));
+  color: var(--mauth-text-soft);
+  font-size: 11.5px;
+  font-weight: 550;
+  letter-spacing: var(--mauth-track-eyebrow);
+}
+
+.rs-table tbody tr {
+  transition: background 0.14s var(--ease);
+}
+
+.rs-table tbody tr:hover {
+  background: var(--mauth-table-row-hover, var(--mauth-hover));
+}
+
+.rs-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.rs-table td {
+  font-variant-numeric: tabular-nums;
+  color: var(--mauth-text);
+}
+
+.rs-strong {
+  font-weight: 550;
+}
+
+.rs-muted {
+  color: var(--mauth-text-soft);
   font-size: 12px;
 }
-.rs-strong {
-  font-weight: 500;
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
-.rs-muted {
-  color: var(--mauth-muted);
-  font-size: 11px;
-}
+
+/* ── 状态徽标：语义色 + 中性 ── */
 .rs-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: var(--mauth-radius-sm);
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--mauth-tag-bg, var(--mauth-hover));
+  color: var(--mauth-tag-ink, var(--mauth-text-mid));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
 }
+
 .rs-badge--on {
-  background: var(--mauth-success-soft);
-  color: var(--mauth-success);
+  background: var(--mauth-tag-ok-bg, var(--mauth-success-soft));
+  color: var(--mauth-tag-ok-ink, var(--mauth-success));
 }
+
 .rs-badge--off {
-  background: var(--mauth-surface-2);
-  color: var(--mauth-muted);
+  background: var(--mauth-tag-bg, var(--mauth-hover));
+  color: var(--mauth-tag-ink, var(--mauth-text-mid));
 }
+
 .rs-badge--wait {
-  background: var(--mauth-primary-soft);
-  color: var(--mauth-accent);
+  background: var(--mauth-warning-soft);
+  color: var(--mauth-warning);
 }
+
 .rs-badge--danger {
-  background: var(--mauth-danger-soft);
-  color: var(--mauth-danger);
+  background: var(--mauth-tag-off-bg, var(--mauth-danger-soft));
+  color: var(--mauth-tag-off-ink, var(--mauth-danger));
 }
+
 .rs-empty {
-  padding: 24px 0;
-  color: var(--mauth-muted);
+  padding: 32px 12px;
+  color: var(--mauth-text-faint);
   font-size: 13px;
   text-align: center;
 }
-.mono {
-  font-family: var(--mauth-font-mono);
+
+/* ── 分段筛选（问题反馈类型） ── */
+.rs-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-tabbar-bg, var(--mauth-surface-2));
 }
+
+.rs-seg__btn {
+  height: calc(var(--control-h) - 8px);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--mauth-radius-xs);
+  background: transparent;
+  color: var(--mauth-text-mid);
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rs-seg__btn:hover {
+  background: var(--mauth-hover);
+  color: var(--mauth-text);
+}
+
+.rs-seg__btn--active {
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mauth-text) 10%, transparent);
+}
+
+/* ── 问题反馈详情 ── */
+.rs-feedback-filters {
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.rs-feedback-detail td {
+  background: var(--mauth-surface-2);
+  white-space: normal;
+}
+
+.rs-detail-block + .rs-detail-block {
+  margin-top: 12px;
+}
+
+.rs-detail-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mauth-text-mid);
+}
+
+.rs-pre {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--mauth-border);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-surface);
+  color: var(--mauth-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.rs-detail-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--mauth-text);
+}
+
+.rs-detail-kv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12px;
+}
+
+.rs-kv em {
+  font-style: normal;
+  color: var(--mauth-text-soft);
+}
+
+.rs-small {
+  font-size: 12px;
+}
+
+/* ── 表单 ── */
 .rs-config-group {
   margin-bottom: 18px;
 }
+
+.rs-config-group:last-child {
+  margin-bottom: 0;
+}
+
 .rs-config-group__title {
   margin: 0 0 10px;
   font-size: 13px;
-  font-weight: 500;
-  color: var(--mauth-accent);
+  font-weight: 600;
+  color: var(--mauth-text);
 }
+
 .rs-config-grid,
 .rs-form-grid,
 .rs-form-inline {
   display: grid;
   gap: 12px;
 }
+
 .rs-config-grid {
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
+
 .rs-form-grid {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
+
 .rs-form-inline {
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   align-items: end;
 }
+
 .rs-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
 }
+
 .rs-field--grow {
   grid-column: 1 / -1;
 }
+
 .rs-field__label {
   font-size: 12px;
-  color: var(--mauth-primary);
+  color: var(--mauth-text-soft);
 }
+
 .rs-field__mark {
   margin-left: 6px;
   font-style: normal;
-  font-size: 10px;
-  color: var(--mauth-accent);
+  font-size: 11px;
+  color: var(--mauth-warning);
 }
+
 .rs-field__input {
   display: flex;
   align-items: center;
   gap: 6px;
 }
+
 .rs-field__unit {
   font-size: 11px;
-  color: var(--mauth-muted);
+  color: var(--mauth-text-faint);
   white-space: nowrap;
 }
+
 .rs-input {
   width: 100%;
-  padding: 6px 10px;
-  border: 0.5px solid var(--mauth-border);
-  border-radius: var(--mauth-radius-md);
-  background: var(--mauth-bg);
-  color: var(--mauth-primary);
+  height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: var(--mauth-radius-sm);
+  background: var(--mauth-input-bg, var(--mauth-surface));
+  color: var(--mauth-text);
+  font: inherit;
   font-size: 13px;
+  transition: border-color 0.16s var(--ease);
 }
+
+.rs-input:hover {
+  border-color: color-mix(in srgb, var(--mauth-border-strong) 45%, var(--mauth-text-faint));
+}
+
+.rs-input:focus {
+  border-color: var(--mauth-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--mauth-primary-soft);
+}
+
+.rs-input::placeholder {
+  color: var(--mauth-text-faint);
+  opacity: 1;
+}
+
 .rs-textarea {
+  height: auto;
+  padding: 8px 10px;
   resize: vertical;
 }
-.rs-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-}
-.rs-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  cursor: pointer;
+
+/* ── 响应式：窄屏卡片收成单列，按钮不溢出 ── */
+@media (max-width: 820px) {
+  .rs-console {
+    gap: 12px;
+    padding-bottom: 24px;
+  }
+
+  .rs-panel {
+    padding: 14px;
+  }
+
+  .rs-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .rs-card {
+    padding: 12px;
+  }
+
+  .rs-card__value {
+    font-size: 20px;
+  }
+
+  .rs-tabs {
+    display: flex;
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+
+  .rs-form-inline {
+    grid-template-columns: 1fr;
+  }
+
+  .rs-form-inline .rs-btn {
+    width: 100%;
+  }
+
+  .rs-feedback-filters .rs-seg {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
 }
 </style>
