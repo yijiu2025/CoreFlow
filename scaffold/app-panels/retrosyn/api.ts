@@ -15,8 +15,12 @@ const BASE = '/api/admin/v1/retrosyn';
 export interface RetrosynProvider {
   id: number;
   publicId: string;
-  ownerUserId: number;
+  ownerUserId: number | null;
   ownerUsername: string | null;
+  /** 匿名算力节点（未归属任何用户、不计积分） */
+  anonymous: boolean;
+  /** 永久设备码（RS-XXXX-XXXX-XXXX），同一设备的稳定身份 */
+  deviceCode: string | null;
   name: string;
   mode: string | null;
   status: string | null;
@@ -85,6 +89,9 @@ export interface RetrosynOverview {
     usersRecent7d: number;
     providersTotal: number;
     providersOnline: number;
+    /** 当前心跳窗口外的离线设备数（仅计数，不进入 providers 列表） */
+    providersOffline: number;
+    providersAnonymous: number;
     modelsReported: number;
     jobsQueued: number;
     jobsRunning: number;

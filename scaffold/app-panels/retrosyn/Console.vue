@@ -18,7 +18,7 @@
  * @author yijiu2025
  * @since 2026-12-26
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   Activity,
@@ -30,7 +30,9 @@ import {
   CreditCard,
   Info,
   Layers,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   PlayCircle,
   RefreshCw,
   Scale,
@@ -357,6 +359,10 @@ const configGroups = computed(() => {
   return [...groups.entries()].map(([name, items]) => ({ name, items }));
 });
 
+/** 在线设备列表（后端已只返回在线节点；前端再做一次兜底过滤） */
+const onlineProviders = computed(() => (data.value?.providers || []).filter(p => p.online));
+const offlineProvidersCount = computed(() => Math.max(0, Number(data.value?.summary?.providersOffline) || 0));
+
 const cards = computed(() => {
   const s = data.value?.summary;
   if (!s) return [];
@@ -365,8 +371,8 @@ const cards = computed(() => {
     {
       key: 'online',
       label: '在线节点',
-      value: `${s.providersOnline} / ${s.providersTotal}`,
-      sub: '90 秒心跳窗口',
+      value: s.providersOnline,
+      sub: s.providersOffline > 0 ? `离线 ${s.providersOffline} 台不展示 · 90 秒心跳` : '90 秒心跳窗口',
       icon: Wifi,
       tone: 'green'
     },
@@ -419,12 +425,28 @@ const creditCards = computed(() => {
 });
 
 let timer: ReturnType<typeof setInterval> | null = null;
+
+/** 全屏展示：贴到 body 铺满视口（与 NoticeTemplateEditor 同款做法），Esc 先退出全屏不离开页面 */
+const fullscreen = ref(false);
+function toggleFullscreen(): void {
+  fullscreen.value = !fullscreen.value;
+  if (fullscreen.value) void nextTick(() => window.scrollTo(0, 0));
+}
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !fullscreen.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  fullscreen.value = false;
+}
+
 onMounted(() => {
   void load();
   timer = setInterval(() => void load(), 30_000);
+  window.addEventListener('keydown', onGlobalKeydown, true);
 });
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
+  window.removeEventListener('keydown', onGlobalKeydown, true);
 });
 watch(section, () => {
   if (!data.value) void load();
@@ -434,21 +456,34 @@ watch(section, () => {
 </script>
 
 <template>
-  <div class="rs-console">
-    <!-- iOS 大标题 + 右上角工具按钮 -->
-    <header class="rs-head">
-      <div class="rs-head__main">
-        <div class="rs-head__eyebrow">RETROSYN CONSOLE</div>
-        <h1 class="rs-head__title">RetroSyn 管理</h1>
-        <p class="rs-head__desc">节点、作业、积分规则与守恒对账</p>
-      </div>
-      <div class="rs-head__actions">
-        <span v-if="lastLoaded" class="rs-head__time">更新于 {{ lastLoaded }}</span>
-        <button class="rs-icon-btn" type="button" aria-label="刷新数据" :disabled="loading" @click="load">
-          <RefreshCw :size="16" :class="{ 'rs-spin': loading }" aria-hidden="true" />
-        </button>
-      </div>
-    </header>
+  <!-- 全屏时整个控制台贴到 body 铺满视口（层级高于弹窗）；退出后原地归还 -->
+  <Teleport to="body" :disabled="!fullscreen">
+    <div class="rs-console" :class="{ 'rs-console--full': fullscreen }">
+      <!-- iOS 大标题 + 右上角工具按钮 -->
+      <header class="rs-head">
+        <div class="rs-head__main">
+          <div class="rs-head__eyebrow">RETROSYN CONSOLE</div>
+          <h1 class="rs-head__title">RetroSyn 管理</h1>
+          <p class="rs-head__desc">节点、作业、积分规则与守恒对账</p>
+        </div>
+        <div class="rs-head__actions">
+          <span v-if="lastLoaded" class="rs-head__time">更新于 {{ lastLoaded }}</span>
+          <button class="rs-icon-btn" type="button" aria-label="刷新数据" :disabled="loading" @click="load">
+            <RefreshCw :size="16" :class="{ 'rs-spin': loading }" aria-hidden="true" />
+          </button>
+          <button
+            class="rs-icon-btn"
+            type="button"
+            :aria-label="fullscreen ? '退出全屏展示' : '全屏展示'"
+            :title="fullscreen ? '退出全屏展示（Esc）' : '全屏展示'"
+            :aria-pressed="fullscreen"
+            @click="toggleFullscreen"
+          >
+            <Minimize2 v-if="fullscreen" :size="16" aria-hidden="true" />
+            <Maximize2 v-else :size="16" aria-hidden="true" />
+          </button>
+        </div>
+      </header>
 
     <!-- iOS 分段控件：一级导航 -->
     <nav class="rs-seg rs-seg--nav" aria-label="RetroSyn 管理分区">
@@ -485,33 +520,34 @@ watch(section, () => {
         </div>
       </div>
 
-      <!-- 注册的模型服务器 -->
+      <!-- 注册的模型服务器（只展示在线设备：离线设备不占列表，自己的设备由用户端「我的模型设备」查看） -->
       <section v-if="section === 'overview' || section === 'providers'" class="rs-group">
         <div class="rs-group__head">
-          <h2 class="rs-group__title">注册的模型服务器</h2>
-          <span class="rs-group__meta">{{ data.providers.length }} 个节点</span>
+          <h2 class="rs-group__title">在线模型服务器</h2>
+          <span class="rs-group__meta">{{ onlineProviders.length }} 个在线</span>
         </div>
         <div class="rs-card">
-          <div v-if="data.providers.length === 0" class="rs-empty">
+          <div v-if="onlineProviders.length === 0" class="rs-empty">
             <Server :size="20" aria-hidden="true" />
-            <span>暂无节点注册，由用户自建 retrosyn-infer 出站接入</span>
+            <span>当前无在线节点，离线设备不再展示；用户自己的设备由「我的模型设备」按账号查看</span>
           </div>
           <div v-else class="rs-list">
-            <div v-for="p in data.providers" :key="p.id" class="rs-row rs-row--stack">
+            <div v-for="p in onlineProviders" :key="p.id" class="rs-row rs-row--stack">
               <div class="rs-row__caption">
                 <div class="rs-row__identity">
                   <span class="rs-row__name">{{ p.name }}</span>
                   <span class="rs-row__id">{{ p.publicId }}</span>
+                  <span v-if="p.anonymous" class="rs-row__id">匿名</span>
                 </div>
-                <span class="rs-pill" :class="p.online ? 'rs-pill--green' : 'rs-pill--gray'">
-                  <component :is="p.online ? Wifi : WifiOff" :size="12" aria-hidden="true" />
-                  {{ p.online ? '在线' : '离线' }}
+                <span class="rs-pill rs-pill--green">
+                  <Wifi :size="12" aria-hidden="true" />
+                  在线
                 </span>
               </div>
               <dl class="rs-fields">
                 <div class="rs-fields__item">
                   <dt>归属用户</dt>
-                  <dd>{{ p.ownerUsername || `#${p.ownerUserId}` }}</dd>
+                  <dd>{{ p.ownerUsername || (p.anonymous ? '匿名节点' : `#${p.ownerUserId}`) }}</dd>
                 </div>
                 <div class="rs-fields__item rs-fields__item--wide">
                   <dt>上报模型</dt>
@@ -532,6 +568,9 @@ watch(section, () => {
               </dl>
             </div>
           </div>
+          <p v-if="offlineProvidersCount > 0" class="rs-group__foot">
+            另有 {{ offlineProvidersCount }} 台离线设备未展示（离线设备只在自己账号的「我的模型设备」中可见）。
+          </p>
         </div>
       </section>
 
@@ -1074,7 +1113,8 @@ watch(section, () => {
       <RefreshCw :size="16" class="rs-spin" aria-hidden="true" />
       <span>加载中…</span>
     </div>
-  </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -1094,6 +1134,23 @@ watch(section, () => {
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC',
     'Helvetica Neue', 'Noto Sans SC', sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* 全屏展示：贴到 body 铺满视口，内部滚动；层级高于弹窗，Esc 或再次点击按钮退出 */
+.rs-console--full {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  max-height: 100vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px clamp(16px, 4vw, 48px) 48px;
+  background: var(--mauth-bg);
+  box-sizing: border-box;
+}
+
+.rs-console--full .rs-head {
+  padding-top: 2px;
 }
 
 /* ── 大标题区 ───────────────────────────────────────────────── */
