@@ -162,6 +162,11 @@ function syncConfigDraft(detail: CreditConfigDetail): void {
   for (const item of detail.spec) configDraft[item.key] = item.value;
 }
 
+/** 0/1 开关型配置项（如注册赠送开关）：用勾选框渲染，读写仍为 0 / 1 数值 */
+function isToggleSpec(item: { min: number; max: number; step: number; unit: string }): boolean {
+  return item.min === 0 && item.max === 1 && item.step === 1 && /开关/.test(item.unit || '');
+}
+
 async function loadCredits(): Promise<void> {
   try {
     const [overview, events] = await Promise.all([
@@ -829,7 +834,18 @@ watch(section, () => {
                     {{ item.label }}
                     <em v-if="item.overridden" class="rs-field__mark">已自定义</em>
                   </span>
-                  <span class="rs-field__input">
+                  <span v-if="isToggleSpec(item)" class="rs-field__input">
+                    <span class="rs-toggle">
+                      <input
+                        :id="`rs-cfg-${item.key}`"
+                        type="checkbox"
+                        :checked="Number(configDraft[item.key]) > 0"
+                        @change="configDraft[item.key] = ($event.target as HTMLInputElement).checked ? 1 : 0"
+                      />
+                      <span>{{ Number(configDraft[item.key]) > 0 ? '已开启' : '已关闭' }}</span>
+                    </span>
+                  </span>
+                  <span v-else class="rs-field__input">
                     <input
                       v-model.number="configDraft[item.key]"
                       class="rs-input mono"
@@ -2237,6 +2253,29 @@ watch(section, () => {
   width: 15px;
   height: 15px;
   accent-color: var(--mauth-accent, #0a84ff);
+}
+
+/* 0/1 开关型配置项（如注册赠送开关） */
+.rs-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--mauth-border-strong);
+  border-radius: 10px;
+  background: var(--mauth-surface-2);
+  color: var(--mauth-text-mid);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.rs-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--mauth-accent, #0a84ff);
+  cursor: pointer;
 }
 
 .rs-grant__result {
