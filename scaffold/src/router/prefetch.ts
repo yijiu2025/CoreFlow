@@ -18,12 +18,10 @@ type RouteComponent = RouteRecordRaw['component'];
 /** 已触发过的路径（含失败重试标记） */
 const requested = new Set<string>();
 
-/** 识别 `() => import(...)` 形式的懒加载 loader */
+/** 识别 `() => import(...)` 形式的懒加载 loader（与 vue-router 的 isRouteComponent 取反同口径） */
 function isLazyLoader(component: RouteComponent): component is () => Promise<unknown> {
   if (typeof component !== 'function') return false;
-  // vue-router 的 `loadRouteComponents()` 用 `typeof fn === 'function' && !('displayName' in fn)`
-  // 判定懒加载函数；函数式组件必须声明 displayName，照同一判据即可不误伤。
-  return !('displayName' in component);
+  return !('displayName' in component || 'props' in component || '__vccOpts' in component);
 }
 
 /** 触发一个路由记录的组件 loader */
