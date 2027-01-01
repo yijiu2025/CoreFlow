@@ -123,8 +123,8 @@ export interface LogFilters {
   ip?: string;
   /** 设备码（子串匹配；audit_logs.device_id，登录日志匹配 details.deviceCode / details.deviceId） */
   deviceId?: string;
-  /** 登录来源（登录日志专用：web = 网页端，model-service = 本地模型服务） */
-  client?: 'web' | 'model-service';
+  /** 登录来源（登录日志专用：web = 网页端，model-service = 本地模型服务，model-admin = 模型服务后台） */
+  client?: 'web' | 'model-service' | 'model-admin';
   /** 事件码（登录日志） */
   event?: string;
   /** 事件码（操作日志） */
@@ -307,6 +307,8 @@ export interface UserSessionRow {
   is_current?: boolean;
   /** 未撤销但最后活跃时间已超过最长会话 TTL：会话大概率已过期，仅剩历史记录 */
   stale?: boolean;
+  /** 最近一次登录来源（web / model-service / model-admin；旧行为 null，按 web） */
+  login_client?: string | null;
   updated_at: string;
 }
 
@@ -331,6 +333,8 @@ export interface MyDeviceRow {
   stale?: boolean;
   /** 是否是发起本次请求的这台设备 */
   isCurrent: boolean;
+  /** 最近一次登录来源（web / model-service / model-admin；旧行为 web） */
+  loginClient?: string | null;
 }
 
 /** 用户在某应用里的账号状态（GET /users/:id/apps） */

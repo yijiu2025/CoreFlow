@@ -63,7 +63,7 @@ const locationText = computed(() => {
   return '未解析';
 });
 
-/** 登录来源（网页端 / 本地模型服务） */
+/** 登录来源（网页端 / 本地模型服务 / 模型服务后台） */
 const clientText = computed(() => loginClientText(props.row?.details));
 
 /** 本机模型服务设备码（RS-xxxx）：仅模型服务登录记录携带 */

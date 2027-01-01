@@ -28,8 +28,8 @@ export interface LoginLogQuery {
   ip: string;
   /** 设备码（登录日志匹配模型服务 RS 码或网页端设备标识） */
   deviceId: string;
-  /** 登录来源：'' 全部 / 'web' 网页端 / 'model-service' 本地模型服务 */
-  client: '' | 'web' | 'model-service';
+  /** 登录来源：'' 全部 / 'web' 网页端 / 'model-service' 本地模型服务 / 'model-admin' 模型服务后台 */
+  client: '' | 'web' | 'model-service' | 'model-admin';
   startTime: string;
   endTime: string;
 }
@@ -76,7 +76,7 @@ export interface LoginLogViewContext {
   seriesLabels: ComputedRef<string[]>;
   /** 归属地文案（空值兜成破折号） */
   locationText: (row: LoginLogRow) => string;
-  /** 登录来源文案（网页端 / 本地模型服务） */
+  /** 登录来源文案（网页端 / 本地模型服务 / 模型服务后台） */
   loginClientText: typeof import('@/utils/loginLogSummary').loginClientText;
   /** 设备码 → 短名（与操作日志同一口径：平台-…-后缀） */
   shortDevice: (code: string) => string;

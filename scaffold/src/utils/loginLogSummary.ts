@@ -37,10 +37,11 @@ const KICK_REASONS: Record<string, string> = {
   kick_all: '该用户全部会话被清空（改密 / 注销 / 管理员操作）'
 };
 
-/** 登录来源 → 中文名（details.client：web = 网页端，model-service = 本地模型服务） */
+/** 登录来源 → 中文名（details.client：web = 网页端，model-service = 本地模型服务，model-admin = 模型服务后台） */
 const LOGIN_CLIENTS: Record<string, string> = {
   web: '网页端',
-  'model-service': '本地模型服务'
+  'model-service': '本地模型服务',
+  'model-admin': '模型服务后台'
 };
 
 /**

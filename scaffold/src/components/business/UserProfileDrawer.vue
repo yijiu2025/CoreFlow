@@ -336,6 +336,7 @@ function isRevoked(row: UserSessionRow): boolean {
  * @returns 类型名
  */
 function deviceKind(row: UserSessionRow): string {
+  if (row.login_client === 'model-admin') return '模型服务后台';
   const code = String(row.device_id || '').toUpperCase();
   if (code.startsWith('MINI')) return '小程序';
   if (code.startsWith('MOBILE') || code.startsWith('APP') || code.startsWith('ANDROID')) return '手机';

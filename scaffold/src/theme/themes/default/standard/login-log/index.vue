@@ -76,7 +76,7 @@ const {
 } = props.ctx;
 
 /**
- * 该行的设备码：本地模型服务优先用 RS- 设备码，网页端用 WEB- 设备标识
+ * 该行的设备码：模型服务（含管理后台）优先用 RS- 设备码，网页端用 WEB- 设备标识
  *
  * @param row 登录日志行
  * @returns 完整设备码；旧记录没有时为空串
@@ -247,11 +247,12 @@ function originTitle(row: LoginLogRow): string {
         :placeholder="t('账号 / IP / 归属地 / 设备码')"
         @keyup.enter="search"
       />
-      <!-- 登录来源：网页端（RetroSyn 前端 / 管理后台）vs 本地模型服务（retrosyn-infer） -->
+      <!-- 登录来源：网页端（RetroSyn 前端）vs 本地模型服务（retrosyn-infer）vs 模型服务后台（retrosyn-infer 管理后台） -->
       <select v-model="query.client" class="select" style="width: 150px" @change="search">
         <option value="">{{ t('全部来源') }}</option>
         <option value="web">{{ t('网页端') }}</option>
         <option value="model-service">{{ t('本地模型服务') }}</option>
+        <option value="model-admin">{{ t('模型服务后台') }}</option>
       </select>
       <!-- 选项 = `models/session/SessionLog.js` 里 event 字段注释列出的全集。
              以前只写了 LOGIN / LOGIN_FAILED / LOGOUT，而库里最多的是 KICK（41/96），
@@ -371,9 +372,10 @@ function originTitle(row: LoginLogRow): string {
               </th>
               <th>{{ t('事件') }}</th>
               <th>{{ t('应用') }}</th>
-              <!-- 来源：从哪条登录链路进来的。网页端 = RetroSyn 前端 / 管理后台（浏览器直连绑定），
-                   本地模型服务 = retrosyn-infer 服务端换绑（带 RS- 设备码）。 -->
-              <th :title="t('登录来源：网页端（浏览器）或本地模型服务（retrosyn-infer）；下方为设备码缩写，完整值见详情')">
+              <!-- 来源：从哪条登录链路进来的。网页端 = RetroSyn 前端（浏览器直连绑定），
+                   本地模型服务 = retrosyn-infer 服务端换绑（带 RS- 设备码），
+                   模型服务后台 = retrosyn-infer 管理后台云端登录（带 RS- 设备码）。 -->
+              <th :title="t('登录来源：网页端（浏览器）、本地模型服务（retrosyn-infer）或模型服务后台（retrosyn-infer 管理后台）；下方为设备码缩写，完整值见详情')">
                 {{ t('来源') }}
               </th>
               <!-- IP 与归属地合并成一列：9 列在 800px 内容区里放不下，

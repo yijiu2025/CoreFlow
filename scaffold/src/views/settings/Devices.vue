@@ -36,6 +36,7 @@ const visibleDevices = computed(() =>
 );
 
 function deviceKind(row: MyDeviceRow): string {
+  if (row.loginClient === 'model-admin') return '模型服务后台';
   const code = String(row.deviceId || '').toUpperCase();
   if (code.startsWith('MINI')) return '小程序';
   if (code.startsWith('MOBILE') || code.startsWith('APP') || code.startsWith('ANDROID')) return '手机';

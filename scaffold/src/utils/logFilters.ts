@@ -97,7 +97,10 @@ export function describeLogFilters(filters: LogFilters): string {
   if (filters.username) parts.push(`账号含「${filters.username}」`);
   if (filters.ip) parts.push(`IP 以 ${filters.ip} 开头`);
   if (filters.deviceId) parts.push(`设备码含「${filters.deviceId}」`);
-  if (filters.client) parts.push(`登录来源 ${filters.client === 'model-service' ? '本地模型服务' : '网页端'}`);
+  if (filters.client) {
+    const clientText = filters.client === 'model-service' ? '本地模型服务' : filters.client === 'model-admin' ? '模型服务后台' : '网页端';
+    parts.push(`登录来源 ${clientText}`);
+  }
   if (filters.action) parts.push(`操作 ${filters.action}`);
   if (filters.event) parts.push(`事件 ${filters.event}`);
   if (filters.status === 1) parts.push('仅成功记录');

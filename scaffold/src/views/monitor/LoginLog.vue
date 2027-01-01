@@ -84,7 +84,7 @@ const query = reactive({
   username: '',
   ip: '',
   deviceId: '',
-  client: '' as '' | 'web' | 'model-service',
+  client: '' as '' | 'web' | 'model-service' | 'model-admin',
   startTime: '',
   endTime: ''
 });
