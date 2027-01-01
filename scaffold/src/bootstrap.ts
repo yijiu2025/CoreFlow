@@ -17,6 +17,7 @@ import type { Plugin } from 'vue';
 import { theme } from 'skinsuite/vue';
 import App from './App.vue';
 import router from './router';
+import { warmRouteChunks } from './router/prefetch';
 import { adoptUrlThemeIntents } from './composables/useThemePackage';
 import { useBackgroundStore } from './stores/background';
 import { useDensityStore } from './stores/density';
@@ -68,7 +69,26 @@ adoptUrlThemeIntents();
 // 4. 路由就绪后再挂载，避免首屏闪一个空壳
 router
   .isReady()
-  .then(() => app.mount('#app'))
+  .then(() => {
+    app.mount('#app');
+    /*
+     * 空闲预热常用页面 chunk：把切页时的网络往返提前到首屏之后，
+     * 按优先级每次空闲 2 个，避免一次并发下载一大堆文件抢首屏带宽。
+     * 只做成对导航菜单路径，登录页不会触发。
+     */
+    warmRouteChunks(router, [
+      '/dashboard',
+      '/system/user',
+      '/monitor/login-log',
+      '/monitor/oper-log',
+      '/system/dept',
+      '/system/role',
+      '/system/app',
+      '/monitor/firewall',
+      '/settings/profile',
+      '/settings/theme'
+    ]);
+  })
   .catch(err => {
     console.error('[Admin] 路由初始化失败，降级挂载:', err);
     app.mount('#app');

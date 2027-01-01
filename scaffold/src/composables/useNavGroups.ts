@@ -20,8 +20,9 @@
  * @since 2026-11-15
  */
 import { computed, type ComputedRef } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
+import { prefetchRoute } from '@/router/prefetch';
 import type { MenuNode } from '@/api/types';
 import type { AdminNavGroup, AdminNavItem } from '@/theme/views/admin';
 
@@ -55,9 +56,12 @@ export function useNavGroups(): {
   pages: ComputedRef<NavPage[]>;
   /** 这条路径当前账号进不进得去（侧栏用来禁用入口、命令面板用来过滤） */
   can: (path: string) => boolean;
+  /** 悬停/聚焦入口时预取其路由 chunk（不触发业务请求） */
+  prefetch: (path: string) => void;
 } {
   const auth = useAuthStore();
   const router = useRouter();
+  const route = useRoute();
 
   const groups = computed<AdminNavGroup[]>(() => {
     const out: AdminNavGroup[] = [];
@@ -123,5 +127,16 @@ export function useNavGroups(): {
     return canEnterPath(path, router, auth.hasPermission);
   }
 
-  return { groups, pages, can };
+  /**
+   * 悬停/键盘聚焦导航入口时预取目标 chunk
+   *
+   * 光标移到菜单到真正点下通常在 100~300ms，够把几十 KB 的 chunk 提前发出去；
+   * 只预取当前账号有权限的入口，且 `prefetchRoute` 内部按路径去重。
+   */
+  function prefetch(path: string): void {
+    if (!path || path === route.path || !can(path)) return;
+    prefetchRoute(router, path);
+  }
+
+  return { groups, pages, can, prefetch };
 }

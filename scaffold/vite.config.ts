@@ -164,6 +164,21 @@ export default defineConfig(({ mode }) => {
         input: {
           main: fileURLToPath(new URL('./index.html', import.meta.url)),
           challenge: fileURLToPath(new URL('./challenge.html', import.meta.url))
+        },
+        output: {
+          /*
+           * 把 70+ 个几百字节的 lucide 图标 chunk 打成一个共享包。
+           *
+           * 原先每个图标各自成块（`x-*.js` 324B、`trash-2-*.js` 532B…），切一次页
+           * 常要额外拉 5~15 个 300~500B 的小文件。在公网高抖动链路上，每个文件的
+           * TTFB 都是一次独立的 0.07~3s  lottery，文件数比字节数更影响体感。
+           * 合并后图标只占 1 个请求（gzip 后 ~20KB，且带哈希永久缓存），
+           * 后续切页全部命中缓存，不再产生图标相关请求。
+           */
+          manualChunks(id) {
+            if (id.includes('node_modules/lucide-vue-next')) return 'icons';
+            return undefined;
+          }
         }
       }
     }

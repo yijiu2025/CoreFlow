@@ -7,7 +7,7 @@
  *
  * 这里换成「表头即标签」：**列名的唯一来源仍然是 `<thead>`**，运行时把它抄到
  * 对应单元格的 `data-label` 上，再由 `components.css` 的窄屏规则
- * （`td::before { content: attr(data-label) }`）渲染成卡片。
+ * （`td::before { content: attr(data-label) }`，≤820px）渲染成卡片。
  * 于是：
  *   · 新增/改名一列 → 卡片自动跟着变，不需要第二份定义；
  *   · 桌面端完全不受影响（样式只在 `max-width: 720px` 生效，DOM 上只多一个属性）；
@@ -46,12 +46,24 @@ function labelTables(root: ParentNode): void {
 /**
  * 安装「表格 → 卡片」标签器
  *
- * 全局只需调用一次（`AppShell` 挂载时）。返回卸载函数，便于将来做热更新清理。
+ * 全站**只由 `AppShell` 调用一次**（主题版式不得重复安装，否则会有多个
+ * MutationObserver 盯着整个 document.body，每次切页都触发几遍全文档扫描）。
+ *
+ * 两项针对性优化：
+ *   · **只在窄屏（≤820px）工作**：`data-label` 仅在 `components.css` 的
+ *     `@media (max-width: 820px)` 里用 `td::before { content: attr(data-label) }`
+ *     渲染，桌面端写了也没人读 —— 没必要在桌面端扫描 DOM、挂 observer。
+ *   · **只观察 `.page` 内容区**（挂载瞬间还没找到则退回 `document.body`）：
+ *     切页时不会把侧栏/顶栏的 DOM 变动也算进来；宽屏转窄屏时补扫一次。
  *
  * @returns 卸载函数
  */
 export function useResponsiveTables(): () => void {
-  labelTables(document);
+  const mq = window.matchMedia('(max-width: 820px)');
+  if (!mq.matches) return () => {};
+
+  const scanRoot = (): ParentNode => document.querySelector('.page') ?? document.body;
+  labelTables(scanRoot());
 
   let timer = 0;
   const observer = new MutationObserver(records => {
@@ -60,12 +72,18 @@ export function useResponsiveTables(): () => void {
     if (!hasAdded) return;
     window.clearTimeout(timer);
     // 一帧内的多次插入合并成一次：表格常在同一个 tick 里插入整批行
-    timer = window.setTimeout(() => labelTables(document), 60);
+    timer = window.setTimeout(() => labelTables(scanRoot()), 60);
   });
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(scanRoot(), { childList: true, subtree: true });
+
+  const onChange = (): void => {
+    if (mq.matches) labelTables(scanRoot());
+  };
+  mq.addEventListener('change', onChange);
 
   return () => {
     window.clearTimeout(timer);
     observer.disconnect();
+    mq.removeEventListener('change', onChange);
   };
 }

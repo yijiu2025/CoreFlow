@@ -105,6 +105,8 @@ export interface AdminViewContext {
   content: Component;
   /** 跳转到某条入口（版式不用管重复点击，宿主会短路同路径） */
   nav: (path: string) => void;
+  /** 悬停/聚焦某条入口时预取其路由 chunk（不执行组件、不发业务请求） */
+  prefetch: (path: string) => void;
   /**
    * 这条路径当前账号进不进得去（路由未注册 / 权限码不满足 → false）
    *

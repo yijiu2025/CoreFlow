@@ -119,7 +119,7 @@ function goBack(): void {
  * 导航分组（侧栏用）：与命令面板共用同一份计算，见 `composables/useNavGroups.ts`。
  * 分组规则（去下架 / 去未注册 / 去无权限 / 空目录消失）只在那里写一次。
  */
-const { groups, can } = useNavGroups();
+const { groups, can, prefetch } = useNavGroups();
 
 /**
  * 站内信入口的路径
@@ -156,7 +156,7 @@ const messagesStore = useMessagesStore();
 /**
  * 需要缓存（切走再回来保留现场）的页面组件名
  *
- * 判据是「列表 / 看板类，状态多、重建贵、且不持有一次性会话」：
+ * 判据是「列表 / 看板类、状态多、重建贵、且不持有一次性会话」：
  * 这些页切走再回来，筛选条件、分页页码、滚动位置、展开的树都该还在。
  *
  * 🔴 白名单按**组件名**匹配（`<KeepAlive include>` 用组件名，不是路由名）：
@@ -168,6 +168,10 @@ const messagesStore = useMessagesStore();
  *      按组件类型缓存会串页：打开"组织"再打开"监控"显示的是同一个实例；
  *    · `Messages` —— 有轮询与会话态（见 stores/messages.ts），缓住会一直挂在那儿；
  *    · 所有 `meta.stack` 的详情页 —— 要求每次进来都是最新数据。
+ *
+ * 监控 / 设置类页面也纳入缓存：它们切换频率高、重建时要重新发好几个请求，
+ * 而 `useActivatedRefresh` 已保证带不同 query 进入时会刷新，不缓存也不会漏数据。
+ * `FirewallWall` 有 5s 定时轮询，刻意排除。
  */
 const KEEP_ALIVE_PAGES = [
   'Dashboard',
@@ -179,7 +183,25 @@ const KEEP_ALIVE_PAGES = [
   'Posts',
   'OperLog',
   'LoginLog',
-  'NoticeConfig'
+  'NoticeConfig',
+  /* 监控 / 设置 / 应用子页：避免切回时重下 chunk + 重新拉取 */
+  'Firewall',
+  'FirewallSettingsView',
+  'About',
+  'DataManagement',
+  'Devices',
+  'Help',
+  'MyLogs',
+  'Privacy',
+  'Profile',
+  'Theme',
+  'AppApiModule',
+  'AppApis',
+  'AppDetail',
+  'AppDevGuide',
+  'AppKeys',
+  'NoticeApprovals',
+  'NoticePrefs'
 ];
 
 /**
@@ -203,7 +225,7 @@ const RouteContent = defineComponent({
     h(RouterView, null, {
       default: ({ Component }: { Component: VNode | null }) =>
         Component
-          ? h(KeepAlive, { include: KEEP_ALIVE_PAGES, max: 12 }, { default: () => Component })
+          ? h(KeepAlive, { include: KEEP_ALIVE_PAGES, max: 40 }, { default: () => Component })
           : null
     })
 });
@@ -233,6 +255,7 @@ const ctx = computed<AdminViewContext>(() => ({
   nav: path => {
     if (route.path !== path) router.push(path);
   },
+  prefetch,
   can,
   back: goBack,
   toggleTheme: () => themeStore.toggleTheme(),

@@ -23,10 +23,9 @@ const { t: t } = useI18n();
  * @author yijiu2025
  * @since 2026-11-09
  */
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { ArrowLeft, Inbox, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, UserRound } from 'lucide-vue-next';
 import AppIcon from '@/components/ui/AppIcon.vue';
-import { useResponsiveTables } from '@/composables/useResponsiveTables';
 import type { AdminNavItem, AdminViewContext } from '@/theme/views/admin';
 
 const props = defineProps<{
@@ -71,17 +70,6 @@ function go(node: AdminNavItem): void {
   props.ctx.nav(node.path);
 }
 
-/**
- * 窄屏表格卡片化
- *
- * 全站只需在这里装一次：它把 `<thead>` 的列名抄到单元格 `data-label` 上，
- * 由 CSS 在 ≤820px 时渲染成卡片（详见 composable 文件头）。
- */
-let uninstallTables: (() => void) | null = null;
-onMounted(() => {
-  uninstallTables = useResponsiveTables();
-});
-onBeforeUnmount(() => uninstallTables?.());
 </script>
 
 <template>
@@ -103,6 +91,8 @@ onBeforeUnmount(() => uninstallTables?.());
             :aria-current="ctx.activePath === node.path ? 'page' : undefined"
             :title="collapsed ? node.name : undefined"
             @click="go(node)"
+            @mouseenter="ctx.prefetch(node.path)"
+            @focus="ctx.prefetch(node.path)"
           >
             <AppIcon :name="node.icon" />
             <span v-show="!collapsed">{{ node.name }}</span>
