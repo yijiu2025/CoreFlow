@@ -53,6 +53,7 @@ import {
   fetchRetrosynAccess,
   fetchRetrosynFeedback,
   fetchRetrosynOverview,
+  grantAllCredits,
   runCreditReconcile,
   saveCreditConfig,
   searchRetrosynUsers,
@@ -111,6 +112,13 @@ const topupUserResults = ref<RetrosynUserSearchItem[]>([]);
 const topupSelectedUser = ref<RetrosynUserSearchItem | null>(null);
 const topupSearchMessage = ref('');
 let topupSearchSeq = 0;
+
+/* 全员一次性赠送：按批次码幂等，默认同时发布全屏到账公告 */
+const grantForm = reactive({ amount: 0, note: '', batchId: '', notify: true });
+const grantSaving = ref(false);
+const grantMessage = ref('');
+const grantSuccess = ref(false);
+const grantResult = ref<{ batchId: string; amount: number; totalUsers: number; granted: number; skipped: number; failed: number } | null>(null);
 
 const feedbackList = ref<RetrosynFeedbackItem[]>([]);
 const feedbackTotal = ref(0);
@@ -345,6 +353,56 @@ async function doTopup(): Promise<void> {
     topupMessage.value = err instanceof Error ? err.message : '充值失败';
   } finally {
     topupSaving.value = false;
+  }
+}
+
+/** 生成默认批次码：同批次重复提交只会到账一次（按 grant:<batchId>:<userId> 幂等） */
+function newGrantBatchId(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `grant-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+async function doGrantAll(): Promise<void> {
+  const amount = Number(grantForm.amount) || 0;
+  if (!(amount > 0)) {
+    grantSuccess.value = false;
+    grantMessage.value = '请填写大于 0 的赠送积分';
+    return;
+  }
+  if (!grantForm.batchId.trim()) grantForm.batchId = newGrantBatchId();
+  const batchId = grantForm.batchId.trim();
+  const tip = `确认向全部正常用户每人赠送 ${fmtNum(amount)} 积分？\n\n批次码：${batchId}\n同一批次码重复提交不会重复到账；${grantForm.notify ? '将同时发布全屏到账公告。' : '不发布公告。'}`;
+  if (typeof window !== 'undefined' && !window.confirm(tip)) return;
+
+  grantSaving.value = true;
+  grantMessage.value = '';
+  try {
+    const res = await grantAllCredits({
+      amount,
+      note: grantForm.note.trim(),
+      batchId,
+      notify: grantForm.notify
+    });
+    grantSuccess.value = true;
+    grantResult.value = {
+      batchId: res.batchId,
+      amount: res.amount,
+      totalUsers: res.totalUsers,
+      granted: res.granted,
+      skipped: res.skipped,
+      failed: res.failed
+    };
+    const ann = res.announcement as { error?: string } | null | undefined;
+    const notifyText = !grantForm.notify ? '（未发布公告）' : ann?.error ? `（公告发布失败：${String(ann.error).slice(0, 120)}）` : '（已发布全屏到账公告）';
+    grantMessage.value = `已向 ${res.granted} 名用户每人赠送 ${fmtNum(res.amount)} 积分${res.skipped ? `，跳过已发放 ${res.skipped} 人` : ''}${res.failed ? `，失败 ${res.failed} 人` : ''}${notifyText}`;
+    grantForm.batchId = newGrantBatchId();
+    await loadCredits();
+  } catch (err) {
+    grantSuccess.value = false;
+    grantMessage.value = err instanceof Error ? err.message : '全员赠送失败';
+  } finally {
+    grantSaving.value = false;
   }
 }
 
@@ -898,6 +956,66 @@ watch(section, () => {
           </div>
         </section>
 
+        <section v-if="canConfig" class="rs-group">
+          <div class="rs-group__head">
+            <h2 class="rs-group__title">全员一次性赠送</h2>
+            <span class="rs-group__meta">全体正常用户 · 按批次码幂等 · 同步全屏公告</span>
+          </div>
+          <div class="rs-card rs-card--pad rs-topup">
+            <p v-if="grantMessage" class="rs-banner" :class="grantSuccess ? 'rs-banner--info' : 'rs-banner--error'">
+              <component :is="grantSuccess ? Info : AlertTriangle" :size="15" aria-hidden="true" />
+              <span>{{ grantMessage }}</span>
+            </p>
+            <p class="rs-note">
+              通过 <code>POST /admin/v1/retrosyn/credits/grant-all</code> 向全部 <strong>status=1</strong> 的注册用户每人赠送一次积分（计入购买池，写 <code>credit.grant_batch</code> 审计），并发布「积分到账」公告：通知中心站内信 + 用户端全屏弹窗（用户下次打开页面即可看到）。同一批次码重复提交不会重复到账。
+            </p>
+            <div class="rs-grant__form">
+              <label class="rs-field rs-grant__amount">
+                <span class="rs-field__label">每人赠送积分</span>
+                <input v-model.number="grantForm.amount" class="rs-input mono" type="number" min="0.01" step="0.01" placeholder="例如 50" />
+              </label>
+              <label class="rs-field rs-grant__batch">
+                <span class="rs-field__label">批次码</span>
+                <input v-model="grantForm.batchId" class="rs-input mono" type="text" placeholder="留空自动生成，如 newyear-2027" autocomplete="off" />
+              </label>
+              <label class="rs-field rs-grant__note">
+                <span class="rs-field__label">备注</span>
+                <input v-model="grantForm.note" class="rs-input" type="text" placeholder="赠送原因，写入审计日志与公告" />
+              </label>
+              <button
+                class="rs-btn rs-btn--primary rs-topup__submit"
+                type="button"
+                :disabled="grantSaving || !(Number(grantForm.amount) > 0)"
+                @click="doGrantAll"
+              >
+                {{ grantSaving ? '发放中…' : '全员赠送' }}
+              </button>
+            </div>
+            <label class="rs-grant__check">
+              <input v-model="grantForm.notify" type="checkbox" />
+              <span>同时发布全屏到账公告（通知中心站内信 + 用户端弹窗）</span>
+            </label>
+            <div v-if="grantResult" class="rs-inline rs-grant__result">
+              <div class="rs-inline__item">
+                <span class="rs-inline__k">批次</span>
+                <span class="rs-inline__v mono">{{ grantResult.batchId }}</span>
+              </div>
+              <div class="rs-inline__item">
+                <span class="rs-inline__k">每人</span>
+                <span class="rs-inline__v mono">{{ fmtNum(grantResult.amount) }}</span>
+              </div>
+              <div class="rs-inline__item">
+                <span class="rs-inline__k">覆盖用户</span>
+                <span class="rs-inline__v mono">{{ grantResult.totalUsers }}</span>
+              </div>
+              <div class="rs-inline__item">
+                <span class="rs-inline__k">成功 / 跳过 / 失败</span>
+                <span class="rs-inline__v mono">{{ grantResult.granted }} / {{ grantResult.skipped }} / {{ grantResult.failed }}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="rs-group">
           <div class="rs-group__head">
             <h2 class="rs-group__title">积分与派单审计日志</h2>
@@ -1149,8 +1267,22 @@ watch(section, () => {
   box-sizing: border-box;
 }
 
+/* 关键修复：.rs-console 是列向 flex，全屏后受 max-height 约束；
+   内容高于视口时直接子项默认 flex-shrink:1 会被整体压扁（导航分段条、标题区被裁切）。
+   全屏内所有直接子项禁止收缩，由容器自身滚动。 */
+.rs-console--full > * {
+  flex: 0 0 auto;
+}
+
 .rs-console--full .rs-head {
   padding-top: 2px;
+}
+
+/* 分段导航在全屏下保持单行高度，并允许横向滚动而不纵向压缩 */
+.rs-console--full .rs-seg--nav {
+  height: auto;
+  min-height: 38px;
+  flex-shrink: 0;
 }
 
 /* ── 大标题区 ───────────────────────────────────────────────── */
@@ -2083,6 +2215,36 @@ watch(section, () => {
   height: 36px;
 }
 
+/* ── 全员一次性赠送 ─────────────────────────────────────────── */
+.rs-grant__form {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(160px, 1fr) minmax(180px, 1.2fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.rs-grant__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--mauth-text-mid);
+  cursor: pointer;
+}
+
+.rs-grant__check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--mauth-accent, #0a84ff);
+}
+
+.rs-grant__result {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--mauth-border);
+}
+
 /* ── 反馈详情展开 ───────────────────────────────────────────── */
 .rs-detail {
   margin-top: 12px;
@@ -2187,6 +2349,10 @@ watch(section, () => {
   }
 
   .rs-topup__form {
+    grid-template-columns: 1fr;
+  }
+
+  .rs-grant__form {
     grid-template-columns: 1fr;
   }
 

@@ -274,6 +274,33 @@ export function topupUserCredit(payload: { userId: number; amount: number; note?
   return post<Record<string, unknown>>(`${BASE}/credits/topup`, payload);
 }
 
+export interface GrantAllResult {
+  batchId: string;
+  amount: number;
+  totalUsers: number;
+  granted: number;
+  skipped: number;
+  failed: number;
+  failedUserIds: number[];
+  summary?: string;
+  announcement?: Record<string, unknown> | null;
+}
+
+/**
+ * 全员一次性赠送积分（按批次幂等）。
+ * 同一 batchId 重复提交/重试不会重复到账；默认同时发布全屏到账公告。
+ */
+export function grantAllCredits(payload: {
+  amount: number;
+  note?: string;
+  batchId?: string;
+  notify?: boolean;
+  noticeTitle?: string;
+  noticeContent?: string;
+}): Promise<GrantAllResult> {
+  return post<GrantAllResult>(`${BASE}/credits/grant-all`, payload);
+}
+
 /** 问题反馈 / 异常 / 崩溃上报（只读，管理后台查看本机模型服务主动上报的反馈） */
 export function fetchRetrosynFeedback(
   params: { kind?: string; deviceCode?: string; keyword?: string; limit?: number; offset?: number } = {}
