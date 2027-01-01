@@ -85,7 +85,8 @@ function formatDeviceList(rows, currentTokenHash, liveTokens = null) {
       lastActive: r.last_active,
       revoked: r.revoked,
       stale: resolveStale(r, liveTokens),
-      isCurrent: Boolean(currentTokenHash) && r.token === currentTokenHash
+      isCurrent: Boolean(currentTokenHash) && r.token === currentTokenHash,
+      loginClient: r.login_client || 'web'
     })),
     total: merged.length
   };

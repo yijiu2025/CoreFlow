@@ -105,7 +105,18 @@ async function listUserDeviceRows(userId) {
   return SessionToken.findAll({
     where: { user_id: uid },
     order: [['last_active', 'DESC']],
-    attributes: ['id', 'app_id', 'device_id', 'device_id_original', 'token', 'ip', 'user_agent', 'last_active', 'revoked'],
+    attributes: [
+      'id',
+      'app_id',
+      'device_id',
+      'device_id_original',
+      'token',
+      'ip',
+      'user_agent',
+      'last_active',
+      'revoked',
+      'login_client'
+    ],
     raw: true
   });
 }
@@ -147,7 +158,8 @@ async function listDeviceRows({ userId, appId, revoked }) {
       'last_active',
       'revoked',
       'updated_at',
-      'token'
+      'token',
+      'login_client'
     ],
     raw: true
   });

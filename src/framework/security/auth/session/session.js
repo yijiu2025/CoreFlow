@@ -104,7 +104,7 @@ function getSingleDeviceTypes() {
  * @param {string} params.deviceType 设备类型（browser/app/desktop/miniapp/api）
  * @param {string} params.userAgent User-Agent
  * @param {boolean} params.rememberMe 是否长期登录
- * @param {string} [params.loginClient='web'] 登录来源（web / model-service）；[params.deviceCode] 设备码（RS-xxxx）
+ * @param {string} [params.loginClient='web'] 登录来源（web / model-service / model-admin）；[params.deviceCode] 设备码（RS-xxxx）
  * @param {boolean} [params.multiDevice=false] 是否允许多设备登录，true=不踢旧会话，false=同设备类型只允许一个
  * @param {import('fastify').FastifyReply} params.reply Fastify Reply 对象
  * @returns {Promise<{sessionId: string, refreshToken: string|null, familyId: string}>} 会话标识与刷新令牌
@@ -213,7 +213,8 @@ async function createSession(params) {
     familyId,
     loginAt: Math.floor(Date.now() / 1000),
     lastActiveAt: Math.floor(Date.now() / 1000),
-    rememberMe: !!rememberMe
+    rememberMe: !!rememberMe,
+    loginClient: params.loginClient || 'web'
   };
 
   // 6-7. Redis Saga + DB 事务。DB 永远是最后一步：任何 DB 失败都会回滚整笔事务，
@@ -309,7 +310,8 @@ async function createSession(params) {
           user_agent: userAgent,
           last_active: new Date(),
           revoked: false,
-          remember_me: rememberMe
+          remember_me: rememberMe,
+          login_client: params.loginClient || 'web'
         };
 
         if (deviceId) {
@@ -360,7 +362,7 @@ async function createSession(params) {
               rememberMe,
               deviceId,
               deviceType: deviceType || DEVICE_TYPE.BROWSER,
-              client: params.loginClient || 'web', // web / model-service；缺省按 web
+              client: params.loginClient || 'web', // web / model-service / model-admin；缺省按 web
               ...(params.deviceCode ? { deviceCode: params.deviceCode } : {})
             }
           },
@@ -676,7 +678,8 @@ async function getSession(params) {
     userAgent: token.user_agent,
     loginAt: Math.floor(token.createdAt.getTime() / 1000),
     lastActiveAt: Math.floor(Date.now() / 1000),
-    rememberMe: isRemember // 用 DB 存的 remember_me 真值（而非硬编码 false）
+    rememberMe: isRemember, // 用 DB 存的 remember_me 真值（而非硬编码 false）
+    loginClient: token.login_client || 'web' // 登录来源随 DB 恢复保持（旧行 NULL 按 web）
   };
 
   // 重建 TTL 用真值：记住我=长期，非记住我=短期

@@ -54,10 +54,16 @@ const DEFAULT_CONFIG = {
   }
 };
 
-/** 读取配置文件，缺失字段用 DEFAULT_CONFIG 兜底 */
-function loadConfig() {
+/**
+ * 读取配置文件，缺失字段用 DEFAULT_CONFIG + 应用级 defaultTasks 兜底。
+ *
+ * 优先级：data/scheduler_config.json > 应用传入的 defaultTasks > 框架内置 DEFAULT_CONFIG。
+ * 应用级默认配置由调用方（src/app.js）注入，框架本身不感知任何具体业务任务。
+ */
+function loadConfig(defaultTasks = {}) {
+  const baseTasks = { ...DEFAULT_CONFIG.tasks, ...defaultTasks };
   try {
-    if (!fs.existsSync(CONFIG_PATH)) return DEFAULT_CONFIG;
+    if (!fs.existsSync(CONFIG_PATH)) return { ...DEFAULT_CONFIG, tasks: baseTasks };
     const raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8'));
 
     // 值级校验（2026-11-05）：非法字段丢弃 → 下面的浅合并会用默认值补回。
@@ -72,7 +78,7 @@ function loadConfig() {
     }
 
     // 浅合并顶层 + 每个 task 浅合并默认值
-    const tasks = { ...DEFAULT_CONFIG.tasks };
+    const tasks = { ...baseTasks };
     for (const [key, val] of Object.entries(sanitized.value.tasks)) {
       tasks[key] = { ...tasks[key], ...val };
     }
@@ -160,9 +166,10 @@ async function executeTask({ taskKey, taskFactory, taskConfig, intervalMs, app }
 /**
  * 启动调度器：扫描 tasks/ 目录，按 config 启用并启动每个任务
  * @param {object} app Fastify 实例
+ * @param {{ defaultTasks?: Record<string, object> }} [options] 应用级默认任务配置
  */
-async function startScheduler(app) {
-  const config = loadConfig();
+async function startScheduler(app, options = {}) {
+  const config = loadConfig(options.defaultTasks);
   if (!config.enabled) {
     log.info(`ℹ️ [Scheduler] ${C.cyan}调度器已禁用（config.enabled=false）${C.reset}`);
     return;

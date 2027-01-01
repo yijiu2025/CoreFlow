@@ -119,7 +119,8 @@ async function refreshSessionCore(refreshToken, request, reply) {
     familyId,
     loginAt: Math.floor(record.createdAt.getTime() / 1000),
     lastActiveAt: Math.floor(Date.now() / 1000),
-    rememberMe: !!record.remember_me
+    rememberMe: !!record.remember_me,
+    loginClient: record.login_client || 'web' // 登录来源随刷新保持（旧行 NULL 按 web）
   };
 
   // 原子领取旧 sid_r 后执行轮转 Saga。旧凭证只在成功路径失效；
@@ -362,5 +363,4 @@ async function updateRememberMe(userId, sessionId, rememberMe) {
   await deleteRefreshTokensForSession(userId, sessionId, familyId);
   return { refreshToken: null };
 }
-
 export { refreshSessionCore, updateRememberMe };

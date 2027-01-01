@@ -44,8 +44,8 @@ const listQuerySchema = {
     ip: { type: 'string', maxLength: 50 },
     // 设备码：设备码是客户端自报的字符串（WEB-xxxx / MOB-xxxx），按子串匹配
     deviceId: { type: 'string', maxLength: 100 },
-    // 登录来源：web（网页端）/ model-service（本地模型服务）；登录日志专用
-    client: { type: 'string', enum: ['web', 'model-service'] },
+    // 登录来源：web（网页端）/ model-service（本地模型服务）/ model-admin（模型服务后台）；登录日志专用
+    client: { type: 'string', enum: ['web', 'model-service', 'model-admin'] },
     event: { type: 'string', maxLength: 50 },
     action: { type: 'string', maxLength: 50 },
     startTime: { type: 'string', maxLength: 32 },
@@ -68,7 +68,7 @@ const FILTER_KEYS = [
 ];
 
 /** 登录来源 → 导出文案（旧记录无 client 字段按网页端看） */
-const LOGIN_CLIENT_TEXT = { web: '网页端', 'model-service': '本地模型服务' };
+const LOGIN_CLIENT_TEXT = { web: '网页端', 'model-service': '本地模型服务', 'model-admin': '模型服务后台' };
 
 /**
  * 从请求体里取筛选条件

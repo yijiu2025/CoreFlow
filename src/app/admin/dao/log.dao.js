@@ -462,7 +462,7 @@ function buildLoginFilter(filters = {}) {
     );
     replacements.keyword = `%${keyword}%`;
   }
-  // 登录来源：web（网页端）/ model-service（本地模型服务）；旧记录没有该字段按 web 看
+  // 登录来源：web（网页端）/ model-service（本地模型服务）/ model-admin（模型服务后台）；旧记录没有该字段按 web 看
   if (client) {
     if (client === 'web') {
       conditions.push(

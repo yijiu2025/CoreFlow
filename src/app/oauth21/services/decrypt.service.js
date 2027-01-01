@@ -11,9 +11,12 @@
  * @since 2026-08-17
  */
 
-import { decrypt, validateTimestamp } from '../../../framework/security/keys/encryption.js';
+import { decrypt, validateTimestamp, clockSkewMs } from '../../../framework/security/keys/encryption.js';
 import { emailDao } from '../../../framework/security/verify/email/index.js';
 import { getStore, createNonceStore } from '../../../framework/persistence/redis/index.js';
+
+// 客户端时钟偏差不再阻断登录；设 OAUTH21_STRICT_TIMESTAMP=1 可恢复严格 ±30s 窗口。
+const STRICT_TIMESTAMP = process.env.OAUTH21_STRICT_TIMESTAMP === '1';
 
 // nonce 去重存储（延迟初始化，通过 app 引用自动感知 failover 切换）
 let nonceStore = null;
@@ -39,9 +42,14 @@ async function decryptLoginRequest(request) {
 
   // RSA 加密路径
   if (encrypted) {
-    // 时间戳校验
-    if (!validateTimestamp(timestamp)) {
+    // 时间戳只做形态校验；防重放由下方 nonce 原子去重承担，不依赖客户端绝对时钟
+    // （本地 CMOS 未同步 / 虚拟机恢复等场景时钟可偏差数小时，不该成为登录硬门槛）。
+    if (!validateTimestamp(timestamp, 30_000, { allowClockSkew: !STRICT_TIMESTAMP })) {
       return { success: false, error: '请求时间戳异常', statusCode: 400 };
+    }
+    const skew = clockSkewMs(timestamp);
+    if (Math.abs(skew) > 30_000) {
+      request.log?.info({ clockSkewMs: skew }, 'oauth21 login client clock skew tolerated');
     }
 
     // Nonce 防重放（使用原子 checkAndMark 消除并发窗口）

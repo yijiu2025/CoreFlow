@@ -70,6 +70,12 @@ const defineSessionToken = (sequelize, DataTypes) => {
         defaultValue: false,
         allowNull: false,
         comment: '是否记住我（长期登录）：true=30d 长期会话，false=30min 短期会话'
+      },
+      /** 最近一次写入该设备行的登录来源：web / model-service / model-admin（旧行为 NULL，读侧按 web） */
+      login_client: {
+        type: DataTypes.STRING(32),
+        allowNull: true,
+        comment: '最近一次登录来源：web / model-service / model-admin'
       }
     },
     {

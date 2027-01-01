@@ -246,7 +246,7 @@ async function pruneStaleSessionTokens(retentionDays = 90) {
  * @param {string} params.userAgent User-Agent
  * @param {string} params.reason 失败原因
  * @param {string} [params.deviceType] 设备类型
- * @param {string} [params.client='web'] 登录来源（web / model-service）
+ * @param {string} [params.client='web'] 登录来源（web / model-service / model-admin）
  */
 async function logLoginFailure(params) {
   const { email, appId, ip, userAgent, reason, deviceType, client } = params;

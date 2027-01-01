@@ -91,7 +91,8 @@ function liveSessionToRow(userId, item) {
     last_active: lastActive,
     revoked: false,
     updated_at: lastActive,
-    token: item.token
+    token: item.token,
+    login_client: sd.loginClient || 'web'
   };
 }
 

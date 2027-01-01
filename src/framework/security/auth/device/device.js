@@ -319,11 +319,15 @@ async function getClientDeviceId(request) {
 
 // ── 3.1 登录来源（客户端类型）解析 ──
 
-/** 登录来源合法值：web = 网页端；model-service = 本地模型服务（retrosyn-infer） */
+/** 登录来源合法值：web = 网页端；model-service = 本地模型服务（retrosyn-infer）；model-admin = 模型服务后台（retrosyn-infer 管理后台） */
 const LOGIN_CLIENT = {
   WEB: 'web',
-  MODEL_SERVICE: 'model-service'
+  MODEL_SERVICE: 'model-service',
+  MODEL_ADMIN: 'model-admin'
 };
+
+/** 登录来源合法值集合（白名单） */
+const LOGIN_CLIENT_VALUES = new Set(Object.values(LOGIN_CLIENT));
 
 /** 本机模型服务设备码（与 retrosyn/node-report 的 DEVICE_CODE_RE 同口径） */
 const LOGIN_DEVICE_CODE_RE = /^RS-(?:[0-9A-F]{8}-){2}[0-9A-F]{8}$|^RS-(?:[0-9A-F]{4}-){2}[0-9A-F]{4}$/;
@@ -336,13 +340,13 @@ const LOGIN_DEVICE_CODE_RE = /^RS-(?:[0-9A-F]{8}-){2}[0-9A-F]{8}$|^RS-(?:[0-9A-F
  * 旧版模型服务）；其余默认 web（网页端）。
  *
  * @param {import('fastify').FastifyRequest} request 请求
- * @returns {'web'|'model-service'} 登录来源
+ * @returns {'web'|'model-service'|'model-admin'} 登录来源
  */
 function resolveLoginClient(request) {
   const raw = String(request?.body?.client ?? request?.headers?.['x-retrosyn-client'] ?? '')
     .trim()
     .toLowerCase();
-  if (raw === LOGIN_CLIENT.WEB || raw === LOGIN_CLIENT.MODEL_SERVICE) return raw;
+  if (LOGIN_CLIENT_VALUES.has(raw)) return raw;
   const code = String(request?.headers?.['x-retrosyn-device-code'] ?? '')
     .trim()
     .toUpperCase();
