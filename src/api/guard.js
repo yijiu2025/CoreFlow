@@ -423,9 +423,19 @@ async function applyGuardLogic(opts = {}, request, reply) {
  * @param {string|null|undefined} credentialAppId 凭据里的登录应用
  * @returns {boolean} 是否不一致
  */
+/**
+ * 「凭据所属应用 ↔ 请求所属应用」归属判据
+ *
+ * 复用框架通用机制 `resolvePermissionAppId`：应用在自己的 `src/app/<app>/config.js`
+ * 声明 `permission_app_id` 后，该登录客户端与命名空间所属 API 路由视为同一权限域，
+ * 归属校验按命名空间比较而非按字符串相等。公共守卫层不认识、也不硬编码任何具体应用名，
+ * 新应用只需声明式配置即可获得桥接。
+ *
+ * 注意这不是跨应用换签：本函数只做归属判定，不签发任何其它 appId 的会话。
+ */
 function isSessionAppMismatch(requestAppId, credentialAppId) {
   if (!requestAppId || !credentialAppId) return false;
-  return String(requestAppId) !== String(credentialAppId);
+  return resolvePermissionAppId(String(requestAppId)) !== resolvePermissionAppId(String(credentialAppId));
 }
 
 function createGuard(systemKey, groupKey, apiKey = null) {

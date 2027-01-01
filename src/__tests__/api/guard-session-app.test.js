@@ -10,6 +10,7 @@
  */
 import { describe, it, expect } from '@jest/globals';
 import { __test__isSessionAppMismatch as mismatch } from '../../api/guard.js';
+import { registerAppConfig } from '../../framework/config/app-registry.js';
 
 describe('isSessionAppMismatch', () => {
   it('同一应用不算不一致', () => {
@@ -33,5 +34,12 @@ describe('isSessionAppMismatch', () => {
 
   it('非字符串也能比（防御 JWT aud 为数组的极端情况）', () => {
     expect(mismatch(123, '123')).toBe(false);
+  });
+
+  it('声明 permission_app_id 的客户端与命名空间互通（通用声明式桥接，不硬编码应用名）', () => {
+    registerAppConfig({ app_id: 'scope-client-demo', permission_app_id: 'scope-owner-demo' });
+    expect(mismatch('scope-owner-demo', 'scope-client-demo')).toBe(false);
+    expect(mismatch('scope-client-demo', 'scope-owner-demo')).toBe(false);
+    expect(mismatch('other-demo', 'scope-client-demo')).toBe(true);
   });
 });
