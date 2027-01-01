@@ -29,7 +29,7 @@ import {
 import { getPermissions, computePermFingerprint } from '../permission/perm-cache.js';
 // 会话恢复时的权限解析（第 3 层指纹在会话路径的落地点），已拆为独立子模块
 import { resolveSessionPermissions } from './session-perm.js';
-import { resolvePermissionAppId } from '../../../config/app-registry.js';
+import { resolvePermissionAppId, getAppConfig } from '../../../config/app-registry.js';
 // 设备类型常量与判定统一由 device.js 提供，此处导入为本地绑定并在文件末尾 re-export
 import { DEVICE_TYPE, detectDeviceType, computeDeviceFingerprint } from '../device/device.js';
 import { createLogger } from '../../../support/log/index.js';
@@ -138,10 +138,12 @@ async function createSession(params) {
     await kickSessionsByIds(userId, params.offlineSessionIds);
   }
 
-  // 1. 单设备单登录策略：multiDevice=true 显式豁免；否则 deviceType 命中
-  //    SESSION_SINGLE_DEVICE_TYPES 白名单（默认全部类型，与历史行为一致）才互顶。
+  // 1. 单设备单登录策略：调用方 multiDevice=true 或应用级 session.multiDevice=true 显式豁免；
+  //    否则 deviceType 命中 SESSION_SINGLE_DEVICE_TYPES 白名单（默认全部类型）才互顶。
+  //    应用级开关由 src/app/<appId>/config.js 声明，属通用策略，框架不感知具体业务应用。
   //    放在配额之前：先让同类型旧会话让位，配额检查才不会把它算进"已满"。
-  if (!params.multiDevice && getSingleDeviceTypes().includes(deviceType || DEVICE_TYPE.BROWSER)) {
+  const appMultiDevice = getAppConfig(appId)?.session?.multiDevice === true;
+  if (!params.multiDevice && !appMultiDevice && getSingleDeviceTypes().includes(deviceType || DEVICE_TYPE.BROWSER)) {
     await kickByDeviceType(userId, appId, deviceType || DEVICE_TYPE.BROWSER);
   }
 

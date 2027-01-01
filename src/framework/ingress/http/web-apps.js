@@ -276,8 +276,8 @@ function injectBase(html, prefix) {
  *
  * 为什么不是 JSON：这是浏览器直接导航（或被 iframe 嵌入）的 HTML 入口，
  * 返回 JSON 用户看到的是一坨花括号。
- * 为什么不带"去登录"链接：控制台可能被嵌在 iframe 里，链接会把 iframe 导去登录页，
- * 外层容器就失去控制；跳转由外层容器（AppConsole.vue）负责。
+ * 为什么不带"去登录"链接：挂载点可能被嵌在 iframe 里，链接会把 iframe 导去登录页，
+ * 外层容器就失去控制；跳转由外层容器负责。
  *
  * `message` 用于区分「没登录」与「登录了但没这个应用的准入」：两件事对用户的
  * 处置完全不同（一个要重新登录，一个要找管理员要权限）。文案来自应用
@@ -350,7 +350,7 @@ function missingHtml(mount) {
  *    「会话还在 = 还有权限」；但权限被收回（角色调整、准入策略变严）不会立刻
  *    吊销已发出的会话 —— 于是页壳会继续开到会话 TTL 到期，最长 30 分钟。
  *    补上 `checkAppAccess` 之后，判定变成「这个账号现在还能不能进这个应用」，
- *    与换签闸门（`grantAppSession` 里的同一次调用）口径完全一致。
+ *    与登录时的 `bindSessionToCookie` 口径完全一致（本项目已移除跨应用换签）。
  * 🔴 未声明 `access` 的应用在 `checkAppAccess` 里是**早退放行**（不走 Redis / DB），
  *    所以这一步对绝大多数挂载点是零成本；只有真的声明了策略的应用才付这次判定。
  * 🔴 判定失败按拒绝处理（`checkAppAccess` 内部已 fail-closed）：Redis 抖动时
