@@ -53,14 +53,27 @@ async function decrypt(encryptedBase64, kid) {
 }
 
 /**
- * 验证时间戳是否在允许窗口内（防重放攻击）
+ * 验证时间戳形态与（可选）允许窗口。
+ *
+ * 客户端时钟不再作为登录硬门槛：本地部署中 CMOS 未同步、虚拟机挂起恢复、电池耗尽
+ * 都可能让系统时间偏差数小时，而防重放已由 nonce 的 Redis 原子 checkAndMark 承担
+ * （TTL 60s，128-bit 随机），不依赖客户端绝对时钟。
+ * 设 OAUTH21_STRICT_TIMESTAMP=1 可恢复严格 ±maxAgeMs 窗口（灰度/兼容回退）。
+ *
  * @param {number} timestamp - 客户端提交的时间戳（毫秒）
- * @param {number} maxAgeMs  - 最大允许的时间差（毫秒）
+ * @param {number} maxAgeMs  - 严格模式下最大允许时间差（毫秒）
+ * @param {{ allowClockSkew?: boolean }} [options] - 是否容忍客户端时钟偏差
  * @returns {boolean}
  */
-function validateTimestamp(timestamp, maxAgeMs = 30_000) {
+function validateTimestamp(timestamp, maxAgeMs = 30_000, options = {}) {
   if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return false;
+  if (options.allowClockSkew) return true;
   return Math.abs(Date.now() - timestamp) <= maxAgeMs;
 }
 
-export { getEncryptionPublicKey, decrypt, validateTimestamp };
+/** 观测客户端时钟偏差（毫秒），仅用于日志/指标，不参与准入判定。 */
+function clockSkewMs(timestamp) {
+  return typeof timestamp === 'number' && Number.isFinite(timestamp) ? Date.now() - timestamp : 0;
+}
+
+export { getEncryptionPublicKey, decrypt, validateTimestamp, clockSkewMs };

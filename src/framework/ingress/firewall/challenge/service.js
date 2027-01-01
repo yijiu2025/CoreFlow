@@ -181,10 +181,15 @@ async function verifyChallenge(request, reply) {
 
   // 设置 HttpOnly Cookie（maxAge 与 Redis TTL 必须一致：否则 cookie 还在、服务端已失效，
   // 每个请求都白跑一次 hasPass 查询）
+  // Secure 按实际请求协议决定，而非只看 NODE_ENV：HTTP 部署下加 Secure 会让浏览器
+  // 直接丢弃 fw_verified，导致 PoW 验证通过仍反复跳回挑战页；启用 HTTPS 后自动恢复。
+  const proto = String(request?.headers?.['x-forwarded-proto'] || request?.protocol || 'http')
+    .split(',')[0]
+    .trim();
   reply.setCookie('fw_verified', token, {
     path: '/',
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: proto === 'https',
     maxAge: ttlSec,
     sameSite: 'Strict'
   });

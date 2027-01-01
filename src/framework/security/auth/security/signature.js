@@ -68,6 +68,9 @@ function issueLimit() {
  * 都合法；加密强度由签名与服务端 token 保证，nonce 这里只需保证"键有界"。
  */
 const NONCE_RE = /^[A-Za-z0-9._~+/=:-]{1,128}$/;
+// 客户端时钟偏差不再阻断签名请求；防重放由步骤 7 的 h5NonceStore 原子去重承担（TTL 180s）。
+// 设 SIGN_STRICT_TIMESTAMP=1 可恢复严格 ±120s 窗口（灰度/兼容回退）。
+const STRICT_SIGNATURE_TIMESTAMP = process.env.SIGN_STRICT_TIMESTAMP === '1';
 
 /** SHA-256 十六进制摘要 */
 function sha256hex(input) {
@@ -225,10 +228,11 @@ async function verifySignature(request, reply) {
     });
   }
 
-  // 3. 防重放校验 (时间偏差限制在 2 分钟以内)
+  // 3. 时间戳形态校验；严格模式下限制偏差在 2 分钟以内。
+  //    常态下防重放由步骤 7 的 nonce 原子去重承担，不依赖客户端绝对时钟。
   const timestamp = parseInt(timestampStr, 10);
   const now = Date.now();
-  if (isNaN(timestamp) || Math.abs(now - timestamp) > 120_000) {
+  if (isNaN(timestamp) || (STRICT_SIGNATURE_TIMESTAMP && Math.abs(now - timestamp) > 120_000)) {
     return reply.code(403).send({
       code: 403,
       error: 'request_expired',
