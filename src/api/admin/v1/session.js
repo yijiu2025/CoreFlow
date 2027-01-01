@@ -569,7 +569,8 @@ async function registerSessionRoutes(fastify) {
         userId: user?.userId,
         appId: user?.appId,
         ip: request.ip,
-        reply
+        reply,
+        revokeLongLived: true
       });
       clearAuthCookies(reply, request.cookies);
       return reply.result.success('已退出登录', null);

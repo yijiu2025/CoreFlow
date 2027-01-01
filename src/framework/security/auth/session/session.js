@@ -765,25 +765,50 @@ async function switchSessionByRefreshToken(refreshToken, request, reply) {
 
 /**
  * 销毁会话 (登出)
+ *
+ * 🔴 `revokeLongLived: false`（默认）是「软退出」：只删 Redis session + 清 cookie，
+ *    刻意保留 refreshToken 映射与 DB 行，供前端 localStorage 调 /switch-account
+ *    免密切回。但**所有「退出登录」入口必须传 `revokeLongLived: true`**：
+ *    否则用户点了退出，只要还持有 sid_r（本地模型服务 SQLite 就完整保存了它），
+ *    调一次 /api/auth/v1/refresh-session 就能复活全新会话并重新出现在设备列表；
+ *    Redis 被驱逐时旧 sid 还能凭未 revoke 的 DB token 重建会话。
+ *
+ *    完整吊销链：删 Redis session → 失效该 session 的全部 refreshToken（含 family）
+ *    → 清 user_sessions / user_refresh 逆索引 → DB token revoked → 清所有 cookie
+ *    → 写 SessionLog(LOGOUT) → 广播 session:logout。
+ *    与 `kickSession` 的吊销粒度对齐；区别是主动退出不写踢出墓碑（不提示「被踢」）。
+ *
  * @param {object} params
  * @param {string} params.sessionId 会话 ID
  * @param {number} params.userId 用户 ID (用于日志)
  * @param {string} params.appId 应用 ID (用于日志)
  * @param {string} params.ip 客户端 IP
  * @param {import('fastify').FastifyReply} params.reply Fastify Reply 对象
+ * @param {boolean} [params.revokeLongLived=false] 是否彻底吊销 refreshToken 家族与 DB token
  */
 async function destroySession(params) {
-  const { sessionId, userId, appId, ip, reply } = params;
+  const { sessionId, userId, appId, ip, reply, revokeLongLived = false } = params;
+
+  // familyId 必须在删 Redis session 之前读取（删后就拿不到了）
+  const sd = sessionId && revokeLongLived ? await sessionStore.get(sessionId) : null;
 
   // 1. 删 Redis session + 用户会话索引（当前会话立即失效）
   if (sessionId) {
     await sessionStore.delete(sessionId);
     if (userId != null) await userSessionsStore.zRem(String(userId), [sessionId]);
+    if (revokeLongLived) {
+      // 失效 sid_r + 清 user_refresh / family 索引，阻止「退出后刷新复活」
+      await deleteRefreshTokensForSession(userId, sessionId, sd?.familyId || null);
+      if (sd?.familyId) await familyStore.delete(sd.familyId);
+      // DB 兜底：Redis 驱逐/降级路径也不再能从 session_tokens 恢复旧会话
+      const SessionToken = getModel('SessionToken');
+      await SessionToken.update({ revoked: true }, { where: { token: sidHash(sessionId) } });
+    }
   }
 
   // 2. 清 sid + sid_r cookie（彻底结束当前登录态，sid_r 没了 → 前端 401 无法自动 refresh-session 恢复）
-  //    注意：不删 refreshToken 映射、不 revoke DB token——保留供前端 localStorage 凭证
-  //    主动调 /switch-account 免密切换（refreshToken 是 localStorage 持有的，非 cookie）
+  //    软退出时保留 refreshToken 映射与 DB token，供前端 localStorage 凭证主动调 /switch-account
+  //    免密切换；退出登录入口全部传 revokeLongLived=true，不走保留分支。
   reply.clearCookie(COOKIE_SID, { ...COOKIE_OPTIONS.SID });
   reply.clearCookie(COOKIE_SID_R, { ...COOKIE_OPTIONS.SID_R });
 

@@ -34,7 +34,8 @@ async function registerLogoutRoutes(fastify) {
       userId: user?.userId,
       appId: user?.appId,
       ip: request.ip,
-      reply
+      reply,
+      revokeLongLived: true
     });
     return reply.result.success('已登出');
   }

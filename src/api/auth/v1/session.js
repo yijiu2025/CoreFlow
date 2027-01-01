@@ -175,7 +175,8 @@ async function registerSessionRoutes(fastify) {
           userId: actor.userId,
           appId: actor.appId,
           ip: request.ip,
-          reply
+          reply,
+          revokeLongLived: true
         });
       }
       /*

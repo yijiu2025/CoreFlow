@@ -29,6 +29,7 @@
 import crypto from 'node:crypto';
 import { createLogger } from '../../../support/log/index.js';
 import { authSessionConfig } from '../session/session-config.js';
+import { listAppConfigs } from '../../../config/app-registry.js';
 
 const log = createLogger('framework.auth.cookie');
 
@@ -98,6 +99,34 @@ function sidCookieName(appId) {
 }
 
 /**
+ * 归属同一权限域的兄弟登录客户端列表
+ *
+ * `src/app/<app>/config.js` 声明 `permission_app_id` 后，该登录客户端与命名空间所属
+ * API 路由（如 `model-retrosyn` 与 `retrosyn`）共用同一权限空间，guard 层也已按
+ * `resolvePermissionAppId` 放行。开启 `cookieScopedByApp` 时，登录写的是
+ * `sid_<登录客户端>`（如 `sid_model-retrosyn`），而请求路由解析出的 `requestAppId`
+ * 是命名空间（如 `retrosyn`）—— 若只读 `sid_<requestAppId>`，这些合法会话会 401，
+ * 模型后台登录随即被前端误判为本地管理密码失效。
+ *
+ * 本函数只列出「permission_app_id 等于当前权限域」的兄弟客户端，不放松真正的跨应用
+ * 隔离（如 `sid_admin` / `sid_vault` 仍互不认领），且只在 `cookieScopedByApp` 开启时
+ * 参与候选。
+ *
+ * @param {string|null|undefined} appId 请求所属应用（或权限命名空间）
+ * @returns {string[]} 兄弟客户端 app_id（去重、已排序）
+ */
+function siblingPermissionClients(appId) {
+  if (!appId || !cookieScopedByApp()) return [];
+  const namespace = String(appId);
+  const out = new Set();
+  for (const cfg of listAppConfigs()) {
+    if (!cfg?.app_id || !cfg?.permission_app_id) continue;
+    if (String(cfg.permission_app_id) === namespace) out.add(String(cfg.app_id));
+  }
+  return [...out].sort();
+}
+
+/**
  * 读取 sid 时的候选名（按命中顺序）
  *
  * 先试该应用专属名，再回落裸 `sid`：开启分名的**迁移期**，用户手里还握着旧 cookie，
@@ -121,13 +150,18 @@ function sidCookieName(appId) {
  * 它们被设计成跨应用可用。带 `app_id` 的应用（`/api/admin`、`/api/vault`）仍然只认
  * 自己的 `sid_<app>` + 裸 `sid`，隔离边界不变。
  *
+ * 同权限域的兄弟客户端（由 `permission_app_id` 声明）额外纳入候选，与 guard 的
+ * `resolvePermissionAppId` 判据同源；不同权限域的 cookie 仍然互不认领。
+ *
  * @param {string} [appId] 应用标识
  * @param {Record<string, string>} [cookies] 请求 cookie 表；传入后共享系统才能枚举
  * @returns {string[]} 候选 cookie 名
  */
 function sidCookieCandidates(appId, cookies) {
   const scoped = sidCookieName(appId);
-  if (scoped !== COOKIE_SID) return [scoped, COOKIE_SID];
+  const siblings = siblingPermissionClients(appId).map(name => `${COOKIE_SID}_${name}`);
+  const names = [scoped, ...siblings];
+  if (scoped !== COOKIE_SID) return [...new Set([...names, COOKIE_SID])];
   // 分名关着 ⇒ 历史行为，只有裸 `sid` 一种可能
   if (!cookieScopedByApp()) return [COOKIE_SID];
   // 共享系统：裸 `sid` 优先（迁移期旧 cookie），再按名字枚举实际存在的分名 cookie。
@@ -136,7 +170,7 @@ function sidCookieCandidates(appId, cookies) {
   const scopedPresent = Object.keys(cookies || {})
     .filter(name => name.startsWith(`${COOKIE_SID}_`) && name !== COOKIE_SID_R)
     .sort();
-  return [COOKIE_SID, ...scopedPresent];
+  return [...new Set([COOKIE_SID, ...names, ...scopedPresent])];
 }
 
 // ── 2. SESSION_SECRET 校验 ──
