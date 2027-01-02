@@ -307,6 +307,20 @@ Run `npm run lint && npm test` before committing. Commit messages follow Convent
 Translations are welcome — add `README.<locale>.md` next to this file and link it in the
 language switcher at the top.
 
+## Sponsorship
+
+If you're still grinding just to get by, **don't give a single cent** — this flame shouldn't be fueled by you.
+
+Pass it to someone who can: to those who have already reached financial freedom, yet still carry that restless urge to burn for something that matters. **Don't wait for "someday when I'm rich" — light the fire now.** Even the price of a single coffee will be received with gratitude and thrown into the blaze that pushes open science further into the unknown.
+
+(or open the [sponsorship page](https://yijiu2025.github.io/CoreFlow/payment.html) — same codes, easier to zoom on a phone):
+
+| WeChat Pay (scan to transfer) | Alipay |
+| --- | --- |
+| <img src="docs/public/donate/wechat.png" width="180" alt="WeChat Pay"> | <img src="docs/public/donate/alipay.png" width="180" alt="Alipay"> |
+
+Beyond sponsoring, **following the official account "柒染靓月"** is the most direct support.
+
 ## License
 
 [GPL-3.0](./LICENSE)

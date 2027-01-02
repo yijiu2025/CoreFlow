@@ -277,6 +277,20 @@ npm run docs:dev       # 本地起文档站
 （`fix` → patch、`feat` → minor、破坏性变更 → major），发版由 `node scripts/release.mjs --apply` 执行，
 规则详见 [Git 提交与发版规则](https://yijiu2025.github.io/CoreFlow/standards/git-release-rules)。
 
+## 赞助支持
+
+还在为生活硬扛的人，**一分钱都别给**——这束火，不该由你来添柴。
+
+但请替我把它递到有余力的人手里：那些已经财务自由、心里却仍憋着一口气，想为一件值得的事狠狠燃烧一次的人。**别等「以后有钱了」——就是现在，把火烧起来！** 哪怕只是一杯咖啡，我也会郑重接过，投进推动开源、把人类推向未知的烈焰。
+
+（也可以直接打开[赞助页](https://yijiu2025.github.io/CoreFlow/payment.html)，手机上更好放大）：
+
+| 微信收款码（扫码直接转账） | 支付宝 |
+| --- | --- |
+| <img src="docs/public/donate/wechat.png" width="180" alt="微信收款码"> | <img src="docs/public/donate/alipay.png" width="180" alt="支付宝收款码"> |
+
+赞助之外，**关注公众号「柒染靓月」** 也是最直接的支持。
+
 ## 许可
 
 [GPL-3.0](./LICENSE)
