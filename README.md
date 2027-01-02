@@ -309,9 +309,9 @@ language switcher at the top.
 
 ## Sponsorship
 
-If you're still grinding just to get by, **don't give a single cent** — this flame shouldn't be fueled by you.
+If this project has helped you, don't let it cost you a thing — **if you're still fighting to make a living, give me nothing, not a cent**.
 
-Pass it to someone who can: to those who have already reached financial freedom, yet still carry that restless urge to burn for something that matters. **Don't wait for "someday when I'm rich" — light the fire now.** Even the price of a single coffee will be received with gratitude and thrown into the blaze that pushes open science further into the unknown.
+Pass this invitation on to those who can afford to care: people who have already reached financial freedom, yet still ache to burn for something bigger than themselves. **Don't let a dream wait for "someday when I'm rich" — fuel it now.** Even the price of one coffee is gratefully received, and turned into a spark that pushes open-source science further into the unknown.
 
 (or open the [sponsorship page](https://yijiu2025.github.io/CoreFlow/payment.html) — same codes, easier to zoom on a phone):
 
