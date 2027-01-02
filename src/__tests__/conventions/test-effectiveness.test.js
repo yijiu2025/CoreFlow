@@ -70,8 +70,8 @@ const STRUCTURAL_GUARD_WHITELIST = new Map([
   ['conventions/terminal-colors.test.js', '读 colors.js 源码文本，校验输出用 IS_TTY 判断而非直读 stdout'],
   [
     'conventions/framework-parity.test.js',
-    '逐字节比对 CoreFlow 与 retrosyn-backend 的 488 个上游托管文件（sha256 文件集合 + 内容）——' +
-      '断言对象是两仓磁盘文件内容的一致性，import 任一模块都无法发现「后端框架漏同步」这种漂移'
+    '逐字节比对 CoreFlow 与 retrosyn-backend 的 489 个上游托管生产文件（移除 vault 与测试后的整个 src/，sha256 文件集合 + 内容）——' +
+      '断言对象是两仓磁盘文件内容的一致性，import 任一模块都无法发现「后端架构层漏同步」这种漂移'
   ],
   [
     'conventions/model-access-boundary.test.js',

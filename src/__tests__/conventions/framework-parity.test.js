@@ -1,15 +1,16 @@
 /**
  * 框架一致性守卫：CoreFlow ↔ retrosyn-backend
  *
- * 背景：retrosyn-backend 是 CoreFlow 的「拷贝式 vendoring」部署副本
- *   （src/framework、src/config、src/shared、src/utils 及共享的 api/app/models
- *   共 488 个文件逐字节一致），但没有 submodule / npm 依赖 / 自动同步，
- *   导致一次框架修复必须手工改两处，漏改即线上回归。
+ * 背景：retrosyn-backend 是 CoreFlow 的「拷贝式 vendoring」部署副本。
+ *   移除 CoreFlow 独占的 vault（藏宝阁）应用与 __tests__ 后，src/ 下
+ *   全部生产代码（489 个共同文件，含入口 src/app.js）逐字节一致；
+ *   但没有 submodule / npm 依赖 / 自动同步，导致一次架构层修复
+ *   必须手工改两处，漏改即线上回归。
  *
- * 本守卫把「CoreFlow 是框架唯一真源」写成可执行断言：
+ * 本守卫把「CoreFlow 是上游架构层唯一真源」写成可执行断言：
  *   - 只有当本机存在 neighbor `retrosyn-backend` 工作区时比对（CI / 其它机器跳过）；
- *   - 校验 488 个上游托管文件与后端逐字节一致（sha256）；
- *   - 允许的业务独占路径与独立维护根文件见 scripts/sync-framework.py。
+ *   - 校验 src/ 下全部上游托管生产文件与后端逐字节一致（sha256）；
+ *   - 允许的业务独占路径与 vault 排除项见 scripts/sync-framework.py。
  *
  * 用法：
  *   python scripts/sync-framework.py --check    # 校验并给出逐文件差异
@@ -30,15 +31,7 @@ const BACKEND_CANDIDATES = [
 ].filter(Boolean);
 const BACKEND_ROOT = BACKEND_CANDIDATES.find(p => fs.existsSync(path.join(p, 'src/framework')));
 
-const UPSTREAM_PREFIXES = [
-  'src/framework/',
-  'src/config/',
-  'src/shared/',
-  'src/utils/',
-  'src/api/',
-  'src/app/',
-  'src/models/'
-];
+const UPSTREAM_ROOT = 'src/';
 const BACKEND_OWNED_PREFIXES = [
   'src/api/retrosyn/',
   'src/app/retrosyn/',
@@ -53,28 +46,25 @@ function isManaged(rel) {
   if (BACKEND_OWNED_PREFIXES.some(p => rel.startsWith(p))) return false;
   if (BACKEND_OWNED_GLOB_PREFIXES.some(p => rel.startsWith(p))) return false;
   if (UPSTREAM_EXCLUDED_PREFIXES.some(p => rel.startsWith(p))) return false;
-  return UPSTREAM_PREFIXES.some(p => rel.startsWith(p));
+  return rel.startsWith(UPSTREAM_ROOT);
 }
 
 function snapshot(root) {
   const out = new Map();
-  const topDirs = [...new Set(UPSTREAM_PREFIXES.map(p => p.split('/')[0]))];
-  for (const top of topDirs) {
-    const base = path.join(root, top);
-    if (!fs.existsSync(base)) continue;
-    const walk = dir => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          if (!SKIP_DIRS.has(entry.name)) walk(full);
-        } else if (entry.isFile()) {
-          const rel = path.relative(root, full).replace(/\\/g, '/');
-          if (isManaged(rel)) out.set(rel, full);
-        }
+  const base = path.join(root, UPSTREAM_ROOT);
+  if (!fs.existsSync(base)) return out;
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name)) walk(full);
+      } else if (entry.isFile()) {
+        const rel = path.relative(root, full).replace(/\\/g, '/');
+        if (isManaged(rel)) out.set(rel, full);
       }
-    };
-    walk(base);
-  }
+    }
+  };
+  walk(base);
   return out;
 }
 
