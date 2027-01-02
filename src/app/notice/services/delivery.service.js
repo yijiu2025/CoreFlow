@@ -506,18 +506,55 @@ function appendImagesToHtml(html, urls) {
  * 生成兜底正文
  *
  * 没有模板时仍然发送：管理员还没配模板是很正常的状态，静默失败会让"通知中心"
- * 看起来完全没上线。兜底正文只放事件说明与 payload 的 JSON（已转义）。
+ * 看起来完全没上线。
+ *
+ * 🔴 绝不把整个渲染变量表 JSON 化进正文：resolveVariablesForUser 会把用户邮箱、
+ *    UID、注册时间、appIds 等内部字段塞进 renderPayload，原样 <pre> 输出会
+ *    (1) 把管理员公告正文淹没在一坨 JSON 里；(2) 把收件人隐私与内部标识下发到站内信。
+ *    只展示**显式业务正文**（content / body / message / reason 等）与事件说明；
+ *    其余仅在没有业务正文时打印业务自定义键名（不含自动补齐的用户字段）。
  *
  * @param {object} event 事件定义
  * @param {object} payload 变量
+ * @param {object} [explicitPayload] 调用方显式传入的变量（不含自动补齐的用户字段）
  * @returns {{subject: string, body: string}}
  */
-function fallbackMessage(event, payload) {
-  const data = payload && Object.keys(payload).length > 0 ? JSON.stringify(payload, null, 2) : '';
+const FALLBACK_CONTENT_KEYS = ['content', 'body', 'message', 'detail', 'reason', 'description'];
+const AUTO_USER_VARIABLE_KEYS = new Set([
+  'username',
+  'email',
+  'phone',
+  'uid',
+  'userId',
+  'createdAt',
+  'deptId',
+  'dept',
+  'appId',
+  'app',
+  'appIds'
+]);
+
+function fallbackMessage(event, payload, explicitPayload = null) {
+  const source = explicitPayload || payload || {};
+  const text = FALLBACK_CONTENT_KEYS.map(key => source[key]).find(value => typeof value === 'string' && value.trim());
+  const subject = typeof source.title === 'string' && source.title.trim() ? source.title.trim() : `[${event.label}]`;
+  if (text) {
+    return {
+      subject,
+      body: `<p style="white-space:pre-wrap;">${escapeHtml(text)}</p>`
+    };
+  }
+  const data = Object.keys(source)
+    .filter(key => !AUTO_USER_VARIABLE_KEYS.has(key))
+    .reduce((acc, key) => {
+      acc[key] = source[key];
+      return acc;
+    }, {});
+  const json = Object.keys(data).length > 0 ? JSON.stringify(data, null, 2) : '';
   return {
-    subject: `[${event.label}]`,
+    subject,
     body: `<p>${escapeHtml(event.description || event.label)}</p>${
-      data ? `<pre style="white-space:pre-wrap;">${escapeHtml(data)}</pre>` : ''
+      json ? `<pre style="white-space:pre-wrap;">${escapeHtml(json)}</pre>` : ''
     }`
   };
 }
@@ -933,7 +970,7 @@ async function send({
                   ? renderTemplate(template.body, renderPayload)
                   : renderHtml(template.body, renderPayload)
               }
-            : fallbackMessage(event, renderPayload);
+            : fallbackMessage(event, renderPayload, payload);
           // 邮件正文：markdown → 安全 HTML；html → 原样（管理员可信）；text → 变量转义后的文本
           const renderedBody = isMarkdown && template ? renderMarkdown(template.body, renderPayload) : message.body;
           // 邮件客户端不认相对路径，只有非站内渠道才把图片拼成绝对地址内嵌到正文
