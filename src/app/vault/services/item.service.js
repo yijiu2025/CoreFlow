@@ -34,7 +34,6 @@
 import crypto from 'node:crypto';
 import { Op } from 'sequelize';
 import { createLogger } from '../../../framework/support/log/index.js';
-import { getModel } from '../../../framework/persistence/db/index.js';
 import templateDao from '../dao/template.dao.js';
 import blockDao from '../dao/block.dao.js';
 import templateBlockDao from '../dao/template-block.dao.js';
@@ -694,8 +693,7 @@ async function createItem({ ownerId: creatorId, roles = [], permissions, input }
   if (blockText) searchTextParts.push(blockText);
   const searchText = searchTextParts.join('\n').slice(0, 20000);
 
-  const ItemModel = getModel('VaultItem');
-  const transaction = await ItemModel.sequelize.transaction();
+  const transaction = await itemDao.transaction();
   let row;
   try {
     row = await itemDao.create(
@@ -820,8 +818,7 @@ async function updateItem({ ownerId: viewerId, roles = [], permissions, publicId
     });
   }
 
-  const ItemModel = getModel('VaultItem');
-  const transaction = await ItemModel.sequelize.transaction();
+  const transaction = await itemDao.transaction();
   try {
     if (hasBlocks) {
       // 只更新输入里出现的积木位（局部语义），按 templateBlockId 定位
@@ -1075,8 +1072,7 @@ async function publish({ ownerId: viewerId, roles = [], permissions, publicId })
  */
 async function remove({ ownerId: viewerId, roles = [], permissions, publicId }) {
   const row = await loadDeletable({ viewerId, roles, permissions, publicId });
-  const ItemModel = getModel('VaultItem');
-  const transaction = await ItemModel.sequelize.transaction();
+  const transaction = await itemDao.transaction();
   try {
     await blockValueDao.softDeleteByItem(row.id, viewerId, { transaction });
     await itemDao.updateById(

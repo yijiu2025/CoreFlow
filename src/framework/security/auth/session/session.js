@@ -58,9 +58,8 @@ import { kickByDeviceType, kickSessionsByIds, getKickTombstone } from './session
 import { checkDisable, isDisable, BAN_SERVICE_LOGIN, BAN_SERVICE_ACCESS } from '../security/ban.js';
 // 认证事件总线（登录/登出广播给审计、推送等监听者）
 import { emitAuthEvent, AUTH_EVENTS } from '../audit/events.js';
-import { refreshSessionCore } from './session-refresh.js';
 // updateRememberMe 随刷新/记住我逻辑一并归位到 session-refresh.js，此处按原公开面转发
-export { updateRememberMe } from './session-refresh.js';
+import { refreshSessionCore, updateRememberMe } from './session-refresh.js';
 import { runSessionSaga, withSessionTransaction } from './session-saga.js';
 
 const log = createLogger('framework.auth.session');
@@ -974,6 +973,8 @@ export {
   revokeRememberMe,
   updateSessionBaseline,
   getSessionTokenDevice,
+  // updateRememberMe（./session-refresh.js 导入的本地绑定，按原公开面转发）
+  updateRememberMe,
   // 设备类型透传（自 ./device.js 导入的本地绑定，原 session.js 即如此对外暴露）
   DEVICE_TYPE,
   detectDeviceType

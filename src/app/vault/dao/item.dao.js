@@ -178,6 +178,16 @@ class ItemDao {
     return [...counts.values()];
   }
 
+  /** 统计引用某模板且未软删的条目数（模板删除前引用校验） */
+  async countByTemplate(templateId) {
+    return model().count({ where: { templateId: Number(templateId), deletedAt: null } });
+  }
+
+  /** 开启事务（条目 + 积木位的原子写；调用方负责 commit / rollback） */
+  async transaction() {
+    return model().sequelize.transaction();
+  }
+
   /**
    * @param {number|string} id 主键
    * @returns {Promise<boolean>} 是否删除成功

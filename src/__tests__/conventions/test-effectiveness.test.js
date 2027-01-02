@@ -74,6 +74,12 @@ const STRUCTURAL_GUARD_WHITELIST = new Map([
       '断言对象是两仓磁盘文件内容的一致性，import 任一模块都无法发现「后端架构层漏同步」这种漂移'
   ],
   [
+    'conventions/vault-permission-dictionary.test.js',
+    '静态抽取后端权限注册表与前端 TS 常量里的 vault:* 字面量并断言集合相等 —— ' +
+      '断言对象是"两个文件的字符串字面量是否逐字一致"，Jest ESM 环境不编译 TS，' +
+      '且 import 后端注册表只能拿到运行时对象，无法发现前端常量拼写漂移'
+  ],
+  [
     'conventions/model-access-boundary.test.js',
     '扫描 src/app 与 src/api 的源码文本，统计每个文件的 getModel( 次数并与基线比对 ——' +
       '断言对象是"有没有直接取模型"，import 模块只会拿到导出，看不到这个区别'

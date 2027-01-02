@@ -57,7 +57,7 @@ function listBuiltinCodes() {
     .filter(Boolean);
 }
 
-export { toBlockView, listBuiltinViews, listBuiltinCodes };
-
 const blockCatalog = { toBlockView, listBuiltinViews, listBuiltinCodes };
+
+export { toBlockView, listBuiltinViews, listBuiltinCodes };
 export default blockCatalog;

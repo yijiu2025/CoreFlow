@@ -120,7 +120,7 @@ function buildTemplateGenerationSpec(template, blocksById, templateBlocks = []) 
   return parts.filter(Boolean).join('\n\n');
 }
 
-export { describeSchema, buildGenerationSpec, buildTemplateGenerationSpec };
-
 const generationSpec = { describeSchema, buildGenerationSpec, buildTemplateGenerationSpec };
+
+export { describeSchema, buildGenerationSpec, buildTemplateGenerationSpec };
 export default generationSpec;

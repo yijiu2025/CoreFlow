@@ -23,6 +23,7 @@ import { createLogger } from '../../../framework/support/log/index.js';
 import templateDao from '../dao/template.dao.js';
 import blockDao from '../dao/block.dao.js';
 import templateBlockDao from '../dao/template-block.dao.js';
+import itemDao from '../dao/item.dao.js';
 import blockCatalog from './block-catalog.js';
 import { canManage, toAccessCtx, isAdmin, hasCode } from './access.service.js';
 
@@ -481,12 +482,8 @@ async function deleteTemplate({ actorId, roles = [], permissions, code }) {
   const current = await getTemplate(targetCode);
   // 有条目绑定的模板禁止删除（items.template_id FK），交给数据库约束 + 这里提示
   try {
-    const { getModel } = await import('../../../framework/persistence/db/index.js');
-    const Item = getModel('VaultItem');
-    if (Item) {
-      const used = await Item.count({ where: { templateId: Number(current.id), deletedAt: null } });
-      if (Number(used) > 0) throw new Error('CONFLICT:该模板已有条目引用，不能删除（可停用）');
-    }
+    const used = await itemDao.countByTemplate(current.id);
+    if (Number(used) > 0) throw new Error('CONFLICT:该模板已有条目引用，不能删除（可停用）');
   } catch (err) {
     if (String(err?.message || '').startsWith('CONFLICT:')) throw err;
     // 无 DB / 表未迁移时降级：继续删模板行

@@ -27,7 +27,8 @@
  * @since 2026-12-08
  */
 import { createLogger } from '../../../framework/support/log/index.js';
-import { getModel } from '../../../framework/persistence/db/index.js';
+import profileDao from '../../../app/vault/dao/profile.dao.js';
+import sharedUserDao from '../../../app/vault/dao/shared-user.dao.js';
 import { registerGroupMetadata, registerSecureRoute } from '../../guard.js';
 
 const log = createLogger('api.vault');
@@ -54,11 +55,7 @@ async function loadAvatar(user) {
 
   // 1) vault 自己的头像覆盖值（应用内档案）
   try {
-    const profile = await getModel('VaultUserProfile').findOne({
-      where: { userId },
-      attributes: ['avatarOverride'],
-      raw: true
-    });
+    const profile = await profileDao.findOne(userId, { attributes: ['avatarOverride'], raw: true });
     if (profile?.avatarOverride) return '/api/vault/v1/avatar';
   } catch (err) {
     log.warn('读取 vault 头像覆盖值失败，继续回落共享头像', { error: err?.message });
@@ -66,11 +63,7 @@ async function loadAvatar(user) {
 
   // 2) 共享账号头像（老用户兜底）
   try {
-    const row = await getModel('User').findOne({
-      where: { id: userId },
-      attributes: ['avatar'],
-      raw: true
-    });
+    const row = await sharedUserDao.findOne(userId, { attributes: ['avatar'], raw: true });
     return row?.avatar || fallback;
   } catch (err) {
     log.warn('读取共享头像失败，回落会话快照', { error: err?.message });
@@ -105,11 +98,7 @@ async function registerMeRoutes(fastify) {
       let displayName = '';
       if (userId) {
         try {
-          const profile = await getModel('VaultUserProfile').findOne({
-            where: { userId },
-            attributes: ['displayName'],
-            raw: true
-          });
+          const profile = await profileDao.findOne(userId, { attributes: ['displayName'], raw: true });
           displayName = profile?.displayName || '';
         } catch (err) {
           log.warn('读取应用内昵称失败，回落登录名', { error: err?.message });

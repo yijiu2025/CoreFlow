@@ -382,6 +382,8 @@ function flattenSearchText(blockValues = [], blocksById) {
   return chunks.join('\n').slice(0, 20000);
 }
 
+const fieldSchema = { validateOther, getBlockFillTemplate, flattenSearchText };
+
 export {
   FIELD_TYPES,
   STRING_HARD_MAX,
@@ -395,6 +397,4 @@ export {
   getBlockFillTemplate,
   flattenSearchText
 };
-
-const fieldSchema = { validateOther, getBlockFillTemplate, flattenSearchText };
 export default fieldSchema;

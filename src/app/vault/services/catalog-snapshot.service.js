@@ -15,9 +15,9 @@
  * @since 2026-12-14
  */
 
-import { getModel } from '../../../framework/persistence/db/index.js';
 import { createLogger } from '../../../framework/support/log/index.js';
 import { canRead } from './access.service.js';
+import catalogSnapshotDao from '../dao/catalog-snapshot.dao.js';
 
 const log = createLogger('app.vault.catalog-snapshot');
 
@@ -27,14 +27,7 @@ const TIER_ROLES = { public: [], vip: ['vault_vip'], admin: ['vault_admin'] };
 
 /** 按可见性分组的统计条 */
 async function aggregateTotals() {
-  const [rows] = await getModel('VaultItem').sequelize.query(`
-    SELECT visibility,
-           COUNT(*) AS items,
-           SUM(CASE WHEN collection_id IS NULL THEN 1 ELSE 0 END) AS unfiled
-    FROM vault_items
-    WHERE deleted_at IS NULL
-    GROUP BY visibility
-  `);
+  const rows = await catalogSnapshotDao.aggregateItemTotals();
   return rows;
 }
 
@@ -72,7 +65,7 @@ async function rebuild({ now = new Date() } = {}) {
     builtAt: now
   };
 
-  await getModel('VaultCatalogSnapshot').upsert(snapshot);
+  await catalogSnapshotDao.upsert(snapshot);
   log.info('库概览快照已重算', { items: totals.admin.items });
   return { builtAt: now, totals: totals.admin };
 }
@@ -104,12 +97,10 @@ async function invalidate() {
  * @returns {Promise<object|null>}
  */
 async function read() {
-  const row = await getModel('VaultCatalogSnapshot').findByPk(1);
-  return row ? row.get({ plain: true }) : null;
+  return catalogSnapshotDao.read();
 }
-
-export { TIERS, TIER_ROLES, rebuild, invalidate, read, mapTotalsByTier };
 
 const catalogSnapshot = { rebuild, invalidate, read, TIERS, TIER_ROLES };
 
+export { TIERS, TIER_ROLES, rebuild, invalidate, read, mapTotalsByTier };
 export default catalogSnapshot;

@@ -17,9 +17,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { Op } from 'sequelize';
-import { getModel } from '../../../framework/persistence/db/index.js';
 import { createLogger } from '../../../framework/support/log/index.js';
+import seedSyncDao from '../dao/seed-sync.dao.js';
 
 const log = createLogger('app.vault.seed');
 
@@ -191,25 +190,17 @@ function loadSeed(file = SEED_FILE) {
  */
 async function syncSeeds({ file = SEED_FILE } = {}) {
   const seed = loadSeed(file);
-  const VaultBlock = getModel('VaultBlock');
 
   // 现有 builtin 行（含软删的，避免对已软删行重复插入）
-  const existing = await VaultBlock.findAll({ where: { source: 'builtin' }, raw: true });
+  const existing = await seedSyncDao.listBuiltinBlocks();
   // 被模板引用的 code（引用了就只软删标记，不级联）
   let referencedCodes = new Set();
   try {
-    const TemplateBlock = getModel('VaultTemplateBlock');
-    if (TemplateBlock) {
-      const ids = [...new Set(existing.map(r => Number(r.id)).filter(Boolean))];
-      if (ids.length > 0) {
-        const refs = await TemplateBlock.findAll({
-          where: { blockId: { [Op.in]: ids } },
-          attributes: ['blockId'],
-          raw: true
-        });
-        const idToCode = new Map(existing.map(r => [Number(r.id), String(r.code)]));
-        referencedCodes = new Set(refs.map(r => idToCode.get(Number(r.blockId))).filter(Boolean));
-      }
+    const ids = [...new Set(existing.map(r => Number(r.id)).filter(Boolean))];
+    const refs = await seedSyncDao.listReferencedBlockIds(ids);
+    if (refs.length > 0) {
+      const idToCode = new Map(existing.map(r => [Number(r.id), String(r.code)]));
+      referencedCodes = new Set(refs.map(id => idToCode.get(id)).filter(Boolean));
     }
   } catch (err) {
     log.warn('读取 template_blocks 引用失败，软删按无引用处理', { error: err?.message });
@@ -218,10 +209,10 @@ async function syncSeeds({ file = SEED_FILE } = {}) {
   const plan = planSync({ seed, existing, referencedCodes });
   const stats = { inserted: 0, updated: 0, skipped: plan.skips.length, softDeleted: 0 };
 
-  const transaction = await VaultBlock.sequelize.transaction();
+  const transaction = await seedSyncDao.transaction();
   try {
     for (const entry of plan.inserts) {
-      await VaultBlock.create(
+      await seedSyncDao.insertBlock(
         {
           ...entry,
           source: 'builtin',
@@ -229,16 +220,16 @@ async function syncSeeds({ file = SEED_FILE } = {}) {
           createdBy: null,
           updatedBy: null
         },
-        { transaction }
+        transaction
       );
       stats.inserted += 1;
     }
     for (const { code, patch } of plan.updates) {
-      await VaultBlock.update(patch, { where: { code }, transaction });
+      await seedSyncDao.updateBlock(code, patch, transaction);
       stats.updated += 1;
     }
     for (const { code, patch } of plan.softDeletes) {
-      await VaultBlock.update(patch, { where: { code }, transaction });
+      await seedSyncDao.updateBlock(code, patch, transaction);
       stats.softDeleted += 1;
     }
     await transaction.commit();

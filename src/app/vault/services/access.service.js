@@ -16,11 +16,10 @@
  * @author yijiu2025
  * @since 2026-12-13
  */
-import { Op } from 'sequelize';
-import { getModel } from '../../../framework/persistence/db/index.js';
 import { createLogger } from '../../../framework/support/log/index.js';
 import { isWildcardMatch } from '../../../framework/security/auth/permission/wildcard-match.js';
 import { VAULT_PERMISSIONS } from '../permission/index.js';
+import accessDao from '../dao/access.dao.js';
 
 const log = createLogger('app.vault.access');
 
@@ -61,17 +60,9 @@ async function getPlatformOwnerId() {
   const now = Date.now();
   if (cachedOwnerId != null && now - cachedOwnerIdAt < OWNER_ID_TTL_MS) return cachedOwnerId;
   try {
-    const Role = getModel('Role');
-    const UserRole = getModel('UserRole');
-    if (!Role || !UserRole) return null;
-    const role = await Role.findOne({ where: { code: 'superadmin', app_id: 'GLOBAL' } });
+    const role = await accessDao.findSuperadminRole();
     if (!role) return null;
-    const hit = await UserRole.findOne({
-      where: { role_id: role.id, delete_version: 0 },
-      order: [['user_id', 'ASC']],
-      attributes: ['user_id']
-    });
-    const id = hit ? Number(hit.get('user_id')) : null;
+    const id = await accessDao.findFirstUserIdByRole(role.id);
     if (Number.isInteger(id) && id > 0) {
       cachedOwnerId = id;
       cachedOwnerIdAt = Date.now();
@@ -107,27 +98,7 @@ async function membershipExpiresAt(user) {
   const roles = Array.isArray(user?.roles) ? user.roles : [];
   if (!roles.some(code => code === 'vault_vip' || code === 'vault_admin')) return null;
   try {
-    const Role = getModel('Role');
-    const UserRole = getModel('UserRole');
-    if (!Role || !UserRole) return null;
-    const hit = await UserRole.findOne({
-      where: {
-        user_id: viewerId,
-        app_id: 'vault',
-        delete_version: 0,
-        [Op.or]: [{ expire_at: null }, { expire_at: { [Op.gt]: new Date() } }]
-      },
-      include: [
-        {
-          model: Role,
-          as: 'role',
-          where: { app_id: 'vault', code: { [Op.in]: ['vault_vip', 'vault_admin'] } },
-          required: true
-        }
-      ],
-      order: [[{ model: Role, as: 'role' }, 'rank_level', 'DESC']],
-      attributes: ['expire_at']
-    });
+    const hit = await accessDao.findVaultMembership(viewerId);
     if (!hit) return null;
     const raw = hit.get('expire_at');
     if (!raw) return null;
